@@ -114,8 +114,16 @@ export class AppleIdentityService {
    * `rawNonce` is the one-time value the phone made up for this sign-in. Apple
    * was given its SHA-256 and wrote that into the token, so a token lifted
    * from another sign-in does not answer it.
+   *
+   * `audience` is for the web: a browser signs in as the web Services ID, not
+   * as the app, and its tokens are made out to that and nothing else. Left
+   * out, a token must be made out to the app, as the phone's are.
    */
-  async verify(identityToken: string, rawNonce: string): Promise<AppleIdentity> {
+  async verify(
+    identityToken: string,
+    rawNonce: string,
+    audience?: string,
+  ): Promise<AppleIdentity> {
     const refused = () =>
       new UnauthorizedException('Apple could not confirm that sign-in. Try again.');
 
@@ -143,7 +151,7 @@ export class AppleIdentityService {
         publicKey: pem,
         algorithms: ['RS256'],
         issuer: APPLE_ISSUER,
-        audience: this.audiences() as [string, ...string[]],
+        audience: audience ?? (this.audiences() as [string, ...string[]]),
       });
     } catch {
       throw refused();

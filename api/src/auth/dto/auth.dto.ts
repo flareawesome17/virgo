@@ -578,3 +578,35 @@ export class AppleSignInDto {
   @MaxLength(120)
   displayName?: string;
 }
+
+/** A sign-in with Apple begun in a browser: the web app or the desktop app. */
+export class AppleWebStartDto {
+  @IsIn(['web', 'desktop'])
+  surface!: 'web' | 'desktop';
+}
+
+/**
+ * The page that began a sign-in with Apple, back with what it was given: its
+ * own secret from the start, and the code Apple's answer sent it.
+ */
+export class AppleWebClaimDto {
+  @IsString()
+  @MinLength(20)
+  @MaxLength(100)
+  attempt!: string;
+
+  @IsString()
+  @MinLength(20)
+  @MaxLength(100)
+  secret!: string;
+
+  @IsString()
+  @MinLength(20)
+  @MaxLength(100)
+  code!: string;
+
+  /** Lifts a pause of the person's own, as signing in with a password can. */
+  @IsOptional()
+  @IsBoolean()
+  unpause?: boolean;
+}

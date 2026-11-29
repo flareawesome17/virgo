@@ -430,6 +430,27 @@ export interface AuthResult {
  */
 export type AppleSignInResult = (AuthResult & { isNew: boolean }) | TwoFactorLoginRequired;
 
+/**
+ * A sign-in with Apple begun in a browser: the web app, or the desktop app
+ * through the system browser. Apple answers the API, not the page, so the
+ * page keeps `secret` and sends it back with the code the answer brings.
+ */
+export interface AppleWebStart {
+  /** Apple's page, to send the browser to. */
+  url: string;
+  attempt: string;
+  secret: string;
+}
+
+export interface AppleWebClaim {
+  attempt: string;
+  secret: string;
+  /** What Apple's answer sent back to the page. */
+  code: string;
+  /** Lifts a pause of your own as it signs in. */
+  unpause?: boolean;
+}
+
 export interface TwoFactorLoginRequired {
   twoFactorRequired: true;
   challengeToken: string;

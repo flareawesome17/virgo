@@ -3,6 +3,8 @@ import { clearTokens, getRefreshToken, setTokens } from '../tokens';
 import type {
   AppleConfirmation,
   AppleSignInResult,
+  AppleWebClaim,
+  AppleWebStart,
   AuthResult,
   AuthUser,
   LoginResult,
@@ -153,6 +155,34 @@ export const authApi = {
   }): Promise<AppleSignInResult> {
     const result = await api.post<AppleSignInResult>('/auth/apple', {
       body: proof,
+      anonymous: true,
+    });
+    if (!('twoFactorRequired' in result)) {
+      await setTokens(result.accessToken, result.refreshToken);
+    }
+    return result;
+  },
+
+  /**
+   * Whether this server signs in with Apple from a browser. The web and the
+   * desktop app show the button only when it does.
+   */
+  appleWebAvailable(): Promise<{ available: boolean }> {
+    return api.get('/auth/apple/web', { anonymous: true });
+  },
+
+  /**
+   * Begins a sign-in with Apple in a browser. Send the browser to `url`;
+   * keep `secret` with this page, for the claim once Apple has answered.
+   */
+  startAppleWeb(surface: 'web' | 'desktop'): Promise<AppleWebStart> {
+    return api.post('/auth/apple/web/start', { body: { surface }, anonymous: true });
+  },
+
+  /** The session for a browser sign-in Apple has answered. */
+  async claimAppleWeb(claim: AppleWebClaim): Promise<AppleSignInResult> {
+    const result = await api.post<AppleSignInResult>('/auth/apple/web/claim', {
+      body: claim,
       anonymous: true,
     });
     if (!('twoFactorRequired' in result)) {
