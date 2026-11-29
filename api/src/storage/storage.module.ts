@@ -17,6 +17,7 @@ import { ChatFilesService } from './chat-files.service';
 import { UploadHandoffService } from './upload-handoff.service';
 import { HeicConverter } from './heic/heic-converter.service';
 import { HeicSweepService } from './heic/heic-sweep.service';
+import { FilmShapeSweepService } from './film-shape-sweep.service';
 
 @Module({
   controllers: [StorageController],
@@ -31,6 +32,7 @@ import { HeicSweepService } from './heic/heic-sweep.service';
     ThumbnailsService,
     MediaLinkService,
     MediaProcessingService,
+    FilmShapeSweepService,
     HlsService,
     MediaSweepService,
     DisplayBackfillService,

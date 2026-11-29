@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
+import { scaleShortEdge } from './frame-scale';
 import { MediaLinkService, hlsPrefixFor } from './media-link.service';
 import { StorageService } from './storage.service';
 
@@ -103,8 +104,11 @@ export function buildLadderArgs(
   rungs: readonly SizedRung[],
 ): string[] {
   const splits = rungs.map((_, i) => `[s${i}]`).join('');
+  // Each rung by its short edge, measured on the decoded frame. `width` and
+  // `height` are what that comes to for the stored size; scaling to them
+  // stretched every film whose stored size was wrong (frame-scale.ts).
   const scales = rungs
-    .map((rung, i) => `[s${i}]scale=${rung.width}:${rung.height}[v${i}]`)
+    .map((rung, i) => `[s${i}]${scaleShortEdge(rung.shortEdge)}[v${i}]`)
     .join('; ');
 
   const args = [
