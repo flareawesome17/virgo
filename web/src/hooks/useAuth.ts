@@ -18,6 +18,7 @@ import {
   watchTokensAcrossTabs,
   type AuthUser,
   type UpdateProfileInput,
+  type AppleWebClaim,
   type Credentials,
   type SignupProfile,
 } from '@/api';
@@ -265,6 +266,26 @@ export function useAuth() {
     },
   });
 
+  /**
+   * Finishes a sign-in with Apple begun in a browser: the page that started
+   * it, back with Apple's answer. Like a password, it can come back as a
+   * two-step challenge instead of a session.
+   */
+  const claimAppleSignIn = useMutation({
+    mutationFn: async (claim: AppleWebClaim) => {
+      try {
+        return await authApi.claimAppleWeb(claim);
+      } catch (err) {
+        throw toAuthError(err);
+      }
+    },
+    onSuccess: (result) => {
+      if ('twoFactorRequired' in result) return;
+      queryClient.setQueryData(queryKeys.auth.session, result.user);
+      track(result.isNew ? 'signed_up' : 'signed_in');
+    },
+  });
+
   const signUp = useMutation({
     mutationFn: async (input: Credentials & SignupProfile) => {
       try {
@@ -385,6 +406,7 @@ export function useAuth() {
     isCheckingSession: sessionQuery.isFetching,
     retrySession: sessionQuery.refetch,
     signIn,
+    claimAppleSignIn,
     completeTwoFactorSignIn,
     resendTwoFactorCode,
     signUp,

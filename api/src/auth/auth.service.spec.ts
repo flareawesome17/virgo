@@ -344,3 +344,73 @@ describe('AuthService and sign-in alerts', () => {
     expect(sessions.alertNewSignIn).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * The second half of signing in with Apple, which the web reaches only when
+ * its page claims the session. `spend` marks that claim used, so it must run
+ * after every refusal (a refused claim stays open to try again) and before
+ * anything is issued (a claim that went through cannot be claimed twice).
+ */
+describe('AuthService.finishAppleSignIn', () => {
+  const PAUSED = { disabled_until: new Date(Date.now() + 30 * 86_400_000) };
+
+  it('issues a session, after spending the claim', async () => {
+    const { service, jwt } = serviceFor(userWith());
+    const order: string[] = [];
+    jwt.signAsync.mockImplementation(async () => {
+      order.push('issued');
+      return 'access-token';
+    });
+    const result = await service.finishAppleSignIn(userWith(), true, {}, async () => {
+      order.push('spent');
+    });
+    expect(result).toMatchObject({ accessToken: 'access-token', isNew: true });
+    expect(order[0]).toBe('spent');
+  });
+
+  it('issues nothing when the claim was already spent', async () => {
+    const { service, jwt } = serviceFor(userWith());
+    await expect(
+      service.finishAppleSignIn(userWith(), false, {}, async () => {
+        throw new Error('spent already');
+      }),
+    ).rejects.toThrow('spent already');
+    expect(jwt.signAsync).not.toHaveBeenCalled();
+  });
+
+  it('refuses a pause without spending, and lifts it when asked', async () => {
+    const { service, users } = serviceFor(userWith(PAUSED));
+    const spend = jest.fn(async () => undefined);
+    await expect(service.finishAppleSignIn(userWith(PAUSED), false, {}, spend)).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'ACCOUNT_DISABLED' }),
+    });
+    expect(spend).not.toHaveBeenCalled();
+
+    const result = await service.finishAppleSignIn(userWith(PAUSED), false, { unpause: true }, spend);
+    expect(users.enable).toHaveBeenCalledWith('user-1');
+    expect(spend).toHaveBeenCalledTimes(1);
+    expect(result).toHaveProperty('accessToken');
+  });
+
+  it('never lifts a suspension', async () => {
+    const user = userWith({ ...PAUSED, ...SUSPENDED });
+    const { service, users } = serviceFor(user);
+    const spend = jest.fn(async () => undefined);
+    await expect(service.finishAppleSignIn(user, false, { unpause: true }, spend)).rejects.toEqual(
+      suspendedRefusal,
+    );
+    expect(users.enable).not.toHaveBeenCalled();
+    expect(spend).not.toHaveBeenCalled();
+  });
+
+  it('sends the second-step code, after spending, with no session', async () => {
+    const user = userWith({ two_factor_enabled_at: new Date('2026-02-01T00:00:00Z') });
+    const { service, jwt, twoFactor } = serviceFor(user);
+    const spend = jest.fn(async () => undefined);
+    const result = await service.finishAppleSignIn(user, false, {}, spend);
+    expect(result).toMatchObject({ twoFactorRequired: true, challengeToken: 'challenge' });
+    expect(spend).toHaveBeenCalledTimes(1);
+    expect(twoFactor.createLoginChallenge).toHaveBeenCalled();
+    expect(jwt.signAsync).not.toHaveBeenCalled();
+  });
+});

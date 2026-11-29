@@ -271,6 +271,17 @@ export default function AccountSettingsPage({
                   )}
                 </button>
               </div>
+              {/* An account Apple made has a password nobody was told. The
+                  phone confirms with Apple instead; here, one is set first. */}
+              {profile?.signsInWithApple && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  You sign in with Apple. If you never set a password,{' '}
+                  <Link href="/forgot-password" className="font-medium text-primary hover:underline">
+                    set one by email
+                  </Link>{' '}
+                  first, or do this from Virgo on your iPhone.
+                </p>
+              )}
             </div>
 
             {closing === 'delete' && (

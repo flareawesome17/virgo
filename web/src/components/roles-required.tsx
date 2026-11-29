@@ -68,7 +68,10 @@ export function RolesRequiredDialog() {
           </div>
           <DialogTitle>What do you do on a shoot?</DialogTitle>
           <DialogDescription>
-            Your account was created before we asked this. It is how people find
+            {profile?.signsInWithApple
+              ? 'Apple told us who you are, not what you do. '
+              : 'Your account was created before we asked this. '}
+            It is how people find
             each other in Nearby — somebody looking to hire a photographer or an
             SDE editor searches by role, so without one you do not appear at all.
             Pick everything that applies.

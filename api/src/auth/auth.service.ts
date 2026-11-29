@@ -26,7 +26,7 @@ import { PromosService } from '../promos/promos.service';
 import { accountRefusal } from './account-state';
 import { sessionClient, type SessionClient } from './device-label';
 import { splitRoles } from './roles';
-import { AppleIdentityService } from './apple-identity.service';
+import { AppleIdentityService, type AppleIdentity } from './apple-identity.service';
 import { SessionsService, type SignInContext } from './sessions.service';
 import { TwoFactorService } from './two-factor.service';
 
@@ -383,7 +383,22 @@ export class AuthService {
     context: SignInContext = {},
   ): Promise<(AuthResult & { isNew: boolean }) | TwoFactorLoginRequired> {
     const identity = await this.apple.verify(identityToken, nonce);
+    const { user, isNew } = await this.appleAccount(identity, displayName, context);
+    return this.finishAppleSignIn(user, isNew, context);
+  }
 
+  /**
+   * The account an Apple ID opens, made if there is none: the first half of
+   * signing in with Apple, shared by the phone and the web.
+   *
+   * The web does this when Apple posts its answer, and the second half,
+   * finishAppleSignIn, only when the page that started it claims the session.
+   */
+  async appleAccount(
+    identity: AppleIdentity,
+    displayName: string | undefined,
+    context: SignInContext = {},
+  ): Promise<{ user: UserRow; isNew: boolean }> {
     let user = await this.users.findByAppleSub(identity.sub);
     let isNew = false;
 
@@ -426,7 +441,36 @@ export class AuthService {
       isNew = true;
     }
 
+    return { user, isNew };
+  }
+
+  /**
+   * The second half of signing in with Apple, once the account is known: a
+   * pause or a suspension refuses it, two-step sign-in sends its code, and
+   * otherwise a session is issued.
+   *
+   * `unpause` lifts a pause of the person's own, as signing in with a
+   * password can; Apple has just proved who they are. `spend` runs after
+   * every refusal and before anything is issued, so a web sign-in refused for
+   * a pause can be tried again with `unpause`, and one that went through
+   * cannot be claimed a second time.
+   */
+  async finishAppleSignIn(
+    user: UserRow,
+    isNew: boolean,
+    context: SignInContext & { unpause?: boolean } = {},
+    spend?: () => Promise<void>,
+  ): Promise<(AuthResult & { isNew: boolean }) | TwoFactorLoginRequired> {
+    if (
+      context.unpause &&
+      !user.suspended_at &&
+      user.disabled_until &&
+      new Date(user.disabled_until).getTime() > Date.now()
+    ) {
+      user = (await this.users.enable(user.id)) ?? user;
+    }
     this.assertNotDisabled(user);
+    await spend?.();
 
     if (user.two_factor_enabled_at) {
       this.auditLogin('apple-ok-code-sent', user.email, context);
