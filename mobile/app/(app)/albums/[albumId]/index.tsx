@@ -36,6 +36,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
+import { downloadOriginal } from '@/src/lib/download-original';
 import * as WebBrowser from 'expo-web-browser';
 import {
   ArrowLeftIcon,
@@ -278,7 +279,8 @@ export default function AlbumScreen() {
   const [naming, setNaming] = useState<{ id?: string; initial: string } | null>(null);
   // "New section…" in the move sheet, waiting for that sheet to finish closing.
   const [nameAfterMove, setNameAfterMove] = useState(false);
-  const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
+  /** `percent` is the file being fetched now, so the bar moves within one. */
+  const [saving, setSaving] = useState<{ done: number; total: number; percent: number } | null>(null);
   const insets = useSafeAreaInsets();
   // Set by Cancel, or by leaving the album, to stop after the current file.
   const stopSaving = useRef(false);
@@ -556,26 +558,30 @@ export default function AlbumScreen() {
     let saved = 0;
     let tried = 0;
     stopSaving.current = false;
-    setSaving({ done: 0, total: targets.length });
+    setSaving({ done: 0, total: targets.length, percent: 0 });
     for (const file of targets) {
       if (stopSaving.current) break;
+      const name = file.originalName.replace(/[^a-z0-9._-]/gi, '_');
+      // Photos names the picture after this file, so it is the camera's name;
+      // a timestamp in front of it ended up in the phone's gallery. One file
+      // at a time, each removed before the next, so two of a name never meet.
+      const target = `${FileSystem.cacheDirectory}${name}`;
       try {
-        const name = file.originalName.replace(/[^a-z0-9._-]/gi, '_');
-        const target = `${FileSystem.cacheDirectory}${Date.now()}-${name}`;
-        const result = await FileSystem.downloadAsync(
-          (file.downloadUrl ?? file.url) as string,
-          target,
-        );
-        if (result.status >= 200 && result.status < 300) {
-          await MediaLibrary.saveToLibraryAsync(result.uri);
-          saved += 1;
-        }
-        await FileSystem.deleteAsync(result.uri, { idempotent: true });
+        await downloadOriginal((file.downloadUrl ?? file.url) as string, target, {
+          sizeBytes: file.sizeBytes,
+          // Photographs in parts; a film whole (see download-original.ts).
+          split: Boolean(file.contentType?.startsWith('image/')),
+          onProgress: (percent) =>
+            setSaving({ done: tried, total: targets.length, percent }),
+        });
+        await MediaLibrary.saveToLibraryAsync(target);
+        saved += 1;
       } catch {
         // Counted below; one failure must not stop the rest.
       }
+      await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
       tried += 1;
-      setSaving({ done: tried, total: targets.length });
+      setSaving({ done: tried, total: targets.length, percent: 0 });
     }
     const stopped = tried < targets.length;
     setSaving(null);
@@ -1490,7 +1496,9 @@ export default function AlbumScreen() {
               <View className="h-1 rounded-full bg-muted mt-2 overflow-hidden">
                 <View
                   className="h-1 rounded-full bg-primary"
-                  style={{ width: `${Math.round((saving.done / saving.total) * 100)}%` }}
+                  style={{
+                    width: `${Math.round(((saving.done + saving.percent / 100) / saving.total) * 100)}%`,
+                  }}
                 />
               </View>
             </View>
