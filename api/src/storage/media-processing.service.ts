@@ -5,6 +5,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { takenAtFromVideoTags } from './capture-time';
+import { scaleLongEdge } from './frame-scale';
 import { MediaLinkService, proxyKeyFor } from './media-link.service';
 import { StorageService } from './storage.service';
 
@@ -51,7 +52,7 @@ interface PendingMedia {
   processing_attempts: number;
 }
 
-interface ProbeStream {
+export interface ProbeStream {
   codec_type?: string;
   codec_name?: string;
   width?: number;
@@ -87,31 +88,85 @@ const STILL_IMAGE_CODECS = new Set([
   'pgm',
 ]);
 
-interface ProbeResult {
+export interface ProbeResult {
   streams?: ProbeStream[];
   format?: { duration?: string; tags?: Record<string, string> };
 }
 
 /**
- * Proxy dimensions for a source, capped on the LONG edge.
+ * The proxy's scale, capped on the LONG edge.
  *
  * Capping the long edge rather than the width is what makes vertical film
  * work. A 1080×1920 phone export capped on width stays 1080 wide and 1920
  * tall — bigger than the source it was meant to shrink; capped on the long
  * edge it becomes 720×1280, which is the intent.
  *
- * Both dimensions are rounded to even numbers because libx264 with yuv420p
- * refuses odd ones, and it refuses them by failing the encode rather than by
- * rounding.
+ * Taken from the decoded frame (frame-scale.ts) rather than from the probed
+ * size, which is what stretched iPhone HDR films sideways.
  */
-export function proxyScale(
-  width: number,
-  height: number,
-): { width: number; height: number } {
-  const longest = Math.max(width, height);
-  const factor = longest > PROXY_EDGE ? PROXY_EDGE / longest : 1;
-  const even = (value: number) => Math.max(2, Math.round((value * factor) / 2) * 2);
-  return { width: even(width), height: even(height) };
+export const PROXY_FILTER = scaleLongEdge(PROXY_EDGE);
+
+/**
+ * What ffprobe is asked for, for a film's metadata and for the shape check.
+ *
+ * Every format tag rather than a list: the capture date lives under a
+ * different name per recorder (`creation_time`, Apple's
+ * `com.apple.quicktime.creationdate`), and naming a dotted key in
+ * -show_entries is a parsing gamble not worth taking for a few bytes.
+ *
+ * `codec_name` is what tells a photograph from a film: ffprobe calls a JPEG a
+ * video stream, and the still-image guard in processOne reads the codec to
+ * know better. Without it, every image goes down the film path and fails
+ * three times.
+ *
+ * `rotate` among the stream tags is where an ffmpeg older than 5 put the
+ * rotation, before the display matrix; see rotationOf.
+ */
+export const PROBE_ENTRIES =
+  'stream=codec_type,codec_name,width,height,duration:stream_tags=title,artist,rotate:stream_side_data=rotation:format=duration:format_tags';
+
+/**
+ * A film's rotation, in quarter turns' worth of degrees: 0 or 90.
+ *
+ * From whichever side-data entry has one, not the first. ffprobe prints every
+ * entry and only the fields asked for, so an entry without a rotation is an
+ * empty object. An iPhone's Dolby Vision film (HDR, the camera's default)
+ * carries its "DOVI configuration record" before its display matrix:
+ *
+ *     "side_data_list": [{}, {"rotation": -90}]
+ *
+ * Reading the first entry found no rotation there, and every portrait HDR
+ * clip was stored as landscape.
+ */
+export function rotationOf(stream: ProbeStream | undefined): number {
+  const fromMatrix = stream?.side_data_list?.find(
+    (entry) => typeof entry.rotation === 'number',
+  )?.rotation;
+  const degrees = fromMatrix ?? Number(stream?.tags?.rotate ?? 0);
+  if (!Number.isFinite(degrees)) return 0;
+  return Math.abs(Math.round(degrees)) % 180 === 90 ? 90 : 0;
+}
+
+/** A film's size as it is shown: its stored size, turned if it is turned. */
+export function displayShape(stream: ProbeStream | undefined): {
+  width: number | undefined;
+  height: number | undefined;
+} {
+  const turned = rotationOf(stream) === 90;
+  return {
+    width: turned ? stream?.height : stream?.width,
+    height: turned ? stream?.width : stream?.height,
+  };
+}
+
+/** ffprobe on a source, read as JSON. Throws when ffprobe does. */
+export async function probeMedia(sourceUrl: string): Promise<ProbeResult> {
+  const { stdout } = await run(
+    'ffprobe',
+    ['-v', 'error', '-show_entries', PROBE_ENTRIES, '-of', 'json', sourceUrl],
+    { maxBuffer: 2 * 1024 * 1024, timeout: 120_000 },
+  );
+  return JSON.parse(stdout) as ProbeResult;
 }
 
 /**
@@ -133,14 +188,29 @@ export class MediaProcessingService {
     private readonly mediaLink: MediaLinkService,
   ) {}
 
+  /** Uploads being processed right now. */
+  private working = 0;
+
+  /**
+   * Processing uploads right now. FilmShapeSweep waits rather than add a
+   * third encode. Counted only once files are claimed: both run on the same
+   * minute, and `running` is also true while this finds the queue empty, which
+   * would have kept the sweep waiting every minute for nothing.
+   */
+  get busy(): boolean {
+    return this.working > 0;
+  }
+
   @Cron(CronExpression.EVERY_MINUTE)
   async processPending(): Promise<void> {
     if (this.running) return;
     this.running = true;
     try {
       const claimed = await this.claimBatch();
+      this.working = claimed.length;
       await Promise.all(claimed.map((file) => this.processOne(file)));
     } finally {
+      this.working = 0;
       this.running = false;
     }
   }
@@ -182,34 +252,10 @@ export class MediaProcessingService {
     }
 
     try {
-      const { stdout } = await run(
-        'ffprobe',
-        [
-          '-v',
-          'error',
-          '-show_entries',
-          // Every format tag rather than a list: the capture date lives under
-          // a different name per recorder (`creation_time`, Apple's
-          // `com.apple.quicktime.creationdate`), and naming a dotted key in
-          // -show_entries is a parsing gamble not worth taking for a few bytes.
-          //
-          // `codec_name` is what tells a photograph from a film: ffprobe calls
-          // a JPEG a video stream, and the still-image guard below reads the
-          // codec to know better. Without it, every image goes down the film
-          // path and fails three times.
-          'stream=codec_type,codec_name,width,height,duration:stream_tags=title,artist:stream_side_data=rotation:format=duration:format_tags',
-          '-of',
-          'json',
-          sourceUrl,
-        ],
-        { maxBuffer: 2 * 1024 * 1024, timeout: 120_000 },
-      );
-      const probe = JSON.parse(stdout) as ProbeResult;
+      const probe = await probeMedia(sourceUrl);
       const video = probe.streams?.find((stream) => stream.codec_type === 'video');
       const audio = probe.streams?.find((stream) => stream.codec_type === 'audio');
-      const rotation = Math.abs(video?.side_data_list?.[0]?.rotation ?? 0) % 180;
-      const width = rotation === 90 ? video?.height : video?.width;
-      const height = rotation === 90 ? video?.width : video?.height;
+      const { width, height } = displayShape(video);
       const rawDuration =
         video?.duration ?? audio?.duration ?? probe.format?.duration ?? '0';
       const durationMs = Math.max(0, Math.round(Number(rawDuration) * 1000)) || null;
@@ -257,6 +303,9 @@ export class MediaProcessingService {
       await this.db.query(
         // No poster_key: a poster made for a post must survive this file
         // being processed again, as migration 065 does to re-proxy films.
+        //
+        // shape_checked_at: measured by this code, so FilmShapeSweep, which
+        // re-measures what the old probe got wrong, has nothing to do here.
         `update user_files
             set proxy_key = $2,
                 width_px = $3,
@@ -267,7 +316,8 @@ export class MediaProcessingService {
                 taken_at = coalesce($8::timestamp, taken_at),
                 processing_status = 'ready',
                 next_processing_at = null,
-                processed_at = now()
+                processed_at = now(),
+                shape_checked_at = now()
           where key = $1`,
         [
           file.key,
@@ -305,8 +355,11 @@ export class MediaProcessingService {
    * The consequence is that a failure is not retried by the queue — the job
    * still completes. `proxy_key is null` is the backfill predicate, and the
    * `update` at the end of migration 060 is the tool.
+   *
+   * Public for FilmShapeSweep, which re-encodes a proxy the old probe made
+   * the wrong shape.
    */
-  private async createProxy(
+  async createProxy(
     key: string,
     sourceUrl: string,
     width: number | undefined,
@@ -330,7 +383,6 @@ export class MediaProcessingService {
     }
 
     const proxyKey = proxyKeyFor(key);
-    const scale = proxyScale(width, height);
     let staged: string | undefined;
 
     try {
@@ -340,7 +392,7 @@ export class MediaProcessingService {
         [
           '-v', 'error',
           '-i', sourceUrl,
-          '-vf', `scale=${scale.width}:${scale.height}`,
+          '-vf', PROXY_FILTER,
           '-c:v', 'libx264',
           '-preset', 'veryfast',
           // CRF with a ceiling: quality-targeted for the quiet parts, capped

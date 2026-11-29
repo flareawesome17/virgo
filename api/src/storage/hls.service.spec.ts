@@ -1,3 +1,4 @@
+import { scaleShortEdge } from './frame-scale';
 import { LADDER, buildLadderArgs, ladderFor } from './hls.service';
 import { hlsPrefixFor } from './media-link.service';
 
@@ -69,9 +70,16 @@ describe('buildLadderArgs', () => {
     expect(valueAfter('-filter_complex')).toContain(`split=${rungs.length}`);
     for (const [i, rung] of rungs.entries()) {
       expect(valueAfter('-filter_complex')).toContain(
-        `[s${i}]scale=${rung.width}:${rung.height}[v${i}]`,
+        `[s${i}]${scaleShortEdge(rung.shortEdge)}[v${i}]`,
       );
     }
+  });
+
+  it('sizes each rung from the decoded frame, never from the stored size', () => {
+    // Scaling to the stored width and height stretched every film whose
+    // stored size was wrong: iPhone HDR portrait clips, stored as landscape.
+    expect(valueAfter('-filter_complex')).not.toMatch(/scale=\d/);
+    expect(valueAfter('-filter_complex')).toContain('min(iw,ih)');
   });
 
   it('gives every rung its own bitrate ceiling', () => {

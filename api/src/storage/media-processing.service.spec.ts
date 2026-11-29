@@ -1,6 +1,12 @@
 import { proxyKeyFor } from './media-link.service';
 import { posterKeyFor } from './film-poster.service';
-import { proxyScale } from './media-processing.service';
+import { scaleLongEdge } from './frame-scale';
+import {
+  PROBE_ENTRIES,
+  PROXY_FILTER,
+  displayShape,
+  rotationOf,
+} from './media-processing.service';
 
 describe('media processing keys', () => {
   it('places posters beside their source without changing the ownership prefix', () => {
@@ -21,34 +27,55 @@ describe('media processing keys', () => {
   });
 });
 
-describe('proxyScale', () => {
-  it('caps a landscape source on its long edge', () => {
-    expect(proxyScale(1920, 1080)).toEqual({ width: 1280, height: 720 });
+describe('PROXY_FILTER', () => {
+  it('caps the long edge at 1280, measured on the decoded frame', () => {
+    // iw and ih, never numbers worked out from the stored size: that size was
+    // wrong for iPhone HDR films, and scaling to it stretched them sideways.
+    expect(PROXY_FILTER).toBe(scaleLongEdge(1280));
+    expect(PROXY_FILTER).toContain('max(iw,ih)');
+    expect(PROXY_FILTER).not.toMatch(/scale=\d/);
+  });
+});
+
+describe('rotationOf', () => {
+  it('reads the rotation from whichever side-data entry carries it', () => {
+    // An iPhone Dolby Vision film: the DOVI record comes first, and ffprobe
+    // prints it as an empty object because only rotation was asked for.
+    expect(rotationOf({ side_data_list: [{}, { rotation: -90 }] })).toBe(90);
   });
 
-  it('caps a PORTRAIT source on its long edge, not its width', () => {
-    // The regression this exists for: capping width leaves a 1080x1920 phone
-    // film at 1080x1920 — larger than the source it was meant to shrink.
-    expect(proxyScale(1080, 1920)).toEqual({ width: 720, height: 1280 });
+  it('reads a plain display matrix', () => {
+    expect(rotationOf({ side_data_list: [{ rotation: 90 }] })).toBe(90);
+    expect(rotationOf({ side_data_list: [{ rotation: 180 }] })).toBe(0);
+    expect(rotationOf({ side_data_list: [{ rotation: -270 }] })).toBe(90);
   });
 
-  it('leaves a source smaller than the cap alone', () => {
-    expect(proxyScale(640, 480)).toEqual({ width: 640, height: 480 });
+  it('falls back to the rotate tag of an older ffmpeg', () => {
+    expect(rotationOf({ tags: { rotate: '90' } })).toBe(90);
+    expect(rotationOf({ tags: { rotate: '0' } })).toBe(0);
   });
 
-  it('always returns even dimensions, because libx264 refuses odd ones', () => {
-    for (const [w, h] of [[1919, 1079], [1081, 1921], [999, 333], [3, 7]]) {
-      const scaled = proxyScale(w, h);
-      expect(scaled.width % 2).toBe(0);
-      expect(scaled.height % 2).toBe(0);
-    }
+  it('is 0 when nothing says otherwise', () => {
+    expect(rotationOf(undefined)).toBe(0);
+    expect(rotationOf({})).toBe(0);
+    expect(rotationOf({ side_data_list: [{}] })).toBe(0);
+    expect(rotationOf({ tags: { rotate: 'sideways' } })).toBe(0);
+  });
+});
+
+describe('displayShape', () => {
+  it('turns a portrait phone film upright, whatever side data comes first', () => {
+    expect(
+      displayShape({ width: 1920, height: 1080, side_data_list: [{}, { rotation: -90 }] }),
+    ).toEqual({ width: 1080, height: 1920 });
   });
 
-  it('never returns a zero dimension for a very thin source', () => {
-    // 2 is the floor: rounding 1280/8000 * 4 lands on 0 without it, and
-    // ffmpeg fails the encode rather than clamping.
-    const scaled = proxyScale(8000, 4);
-    expect(scaled.width).toBeGreaterThanOrEqual(2);
-    expect(scaled.height).toBeGreaterThanOrEqual(2);
+  it('leaves a landscape film as stored', () => {
+    expect(displayShape({ width: 1920, height: 1080 })).toEqual({ width: 1920, height: 1080 });
+  });
+
+  it('asks for the rotate tag, so the fallback has something to read', () => {
+    expect(PROBE_ENTRIES).toContain('stream_tags=title,artist,rotate');
+    expect(PROBE_ENTRIES).toContain('stream_side_data=rotation');
   });
 });

@@ -8,6 +8,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import sharp from 'sharp';
 import { DatabaseService } from '../database/database.service';
+import { scaleLongEdge } from '../storage/frame-scale';
 import { StorageService } from '../storage/storage.service';
 import { MAX_SOURCE_BYTES } from '../storage/thumbnails.service';
 import { MAX_SHOWCASE_ITEMS } from './dto/showcase.dto';
@@ -47,6 +48,26 @@ export function copyEdges(longEdge: number): number[] {
   const own = Math.min(longEdge, COPY_EDGES[COPY_EDGES.length - 1]);
   if (!edges.includes(own) && own > THUMB_EDGE) edges.push(own);
   return edges;
+}
+
+/**
+ * A film copy's real width and height, from its first video stream, or null
+ * when ffprobe cannot say. The copy carries no rotation: ffmpeg turned the
+ * frames upright as it encoded them.
+ */
+async function measuredSize(path: string): Promise<{ width: number; height: number } | null> {
+  try {
+    const { stdout } = await run(
+      'ffprobe',
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', path],
+      { timeout: 30_000 },
+    );
+    const stream = (JSON.parse(stdout) as { streams?: { width?: number; height?: number }[] })
+      .streams?.[0];
+    return stream?.width && stream.height ? { width: stream.width, height: stream.height } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A film's copy size: capped on the long edge, both sides even for x264. */
@@ -347,7 +368,7 @@ export class ShowcaseMediaService {
 
     const sourceUrl = await this.storage.mediaUrl(piece.file_key, SOURCE_URL_TTL_SECONDS);
     if (!sourceUrl) throw new Error('Storage is not configured');
-    const scale = filmScale(piece.width_px, piece.height_px);
+    let scale = filmScale(piece.width_px, piece.height_px);
     const folder = await mkdtemp(join(tmpdir(), 'virgo-showcase-'));
     const output = join(folder, 'film.mp4');
     const videoKey = `${base}.mp4`;
@@ -357,7 +378,9 @@ export class ShowcaseMediaService {
         [
           '-v', 'error',
           '-i', sourceUrl,
-          '-vf', `scale=${scale.width}:${scale.height}`,
+          // Shaped by the decoded frame, not the stored size, which an
+          // iPhone HDR film's probe once got wrong (frame-scale.ts).
+          '-vf', scaleLongEdge(FILM_EDGE),
           '-c:v', 'libx264',
           '-preset', 'veryfast',
           // Sharper than the albums' 720p proxy, and still capped so a busy
@@ -376,6 +399,9 @@ export class ShowcaseMediaService {
         ],
         { timeout: FILM_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 },
       );
+      // The copy's own size, so the post reserves the shape that plays. The
+      // stored size is the fallback: it is right for nearly every film.
+      scale = (await measuredSize(output)) ?? scale;
       await this.storage.putDerivedFile(videoKey, output, 'video/mp4');
       written.push(videoKey);
     } catch (err) {
