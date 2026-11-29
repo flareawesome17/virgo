@@ -1,7 +1,7 @@
 import { Alert } from 'react-native';
 import { router } from 'expo-router';
 import type { Workspace } from '@/src/api';
-import { SELLS_PLANS_HERE } from '@/src/lib/store-purchasing';
+import { useShowsPlans } from '@/src/lib/apple-purchases';
 import { useUsage } from './useUsage';
 
 /**
@@ -12,18 +12,20 @@ import { useUsage } from './useUsage';
  * is telling the user *before* they fill in a form that they cannot submit it.
  */
 export function usePlanLimits() {
+  // Plans only where one can be bought: see useShowsPlans.
+  const showsPlans = useShowsPlans();
   const { usage, atWorkspaceLimit, albumLimit, isAlbumLimitReached } = useUsage();
 
   const workspaceLimit = usage?.workspaces.limit ?? null;
   const plan = usage?.plan ?? 'free';
 
-  // Plans only where one can be bought (SELLS_PLANS_HERE). On a phone the
+  // Plans only where one can be bought (useShowsPlans). On a phone the
   // alert explains the limit and stops there, with the platform's plain OK.
   const warn = (title: string, message: string) =>
     Alert.alert(
       title,
       message,
-      SELLS_PLANS_HERE
+      showsPlans
         ? [
             { text: 'Not now', style: 'cancel' },
             { text: 'See plans', onPress: () => router.push('/settings/storage/plans') },

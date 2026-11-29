@@ -8,7 +8,7 @@ import {
 import { cssInterop } from 'nativewind';
 import { downloadsPaused, formatBytes, type UsageSummary } from '@/src/api';
 import { useStorageBreakdown, useUnassignedFiles, useUsage, useTheme } from '@/src/hooks';
-import { SELLS_PLANS_HERE } from '@/src/lib/store-purchasing';
+import { useShowsPlans } from '@/src/lib/apple-purchases';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ChatStorageSection } from '@/components/chat/files/ChatStorageSection';
 
@@ -36,6 +36,8 @@ const TYPE_META: Record<string, { label: string; icon: typeof ImageIcon; color: 
 const ALBUM_COLORS = ['#B66A40', '#C17745', '#8B5E3C', '#6B8E4E', '#5B7B9A', '#A89489'];
 
 export default function StorageOverviewScreen() {
+  // Plans only where one can be bought: see useShowsPlans.
+  const showsPlans = useShowsPlans();
   const { isDark } = useTheme();
   // Every number on this screen used to be hardcoded — 254.4 GB of 512 GB with
   // an invented workspace breakdown, shown identically to every account.
@@ -142,8 +144,8 @@ export default function StorageOverviewScreen() {
           </>
         ) : null}
 
-        {/* Upgrade CTA. Only where a plan can be bought: see SELLS_PLANS_HERE. */}
-        {SELLS_PLANS_HERE && (
+        {/* Upgrade CTA. Only where a plan can be bought: see useShowsPlans. */}
+        {showsPlans && (
           <Pressable onPress={() => router.push('/settings/storage/plans')}
             className="mx-5 mt-4 bg-action rounded-2xl p-4 flex-row items-center justify-center gap-2 active:scale-[0.97]"
             style={{ shadowColor: '#B66A40', shadowOpacity: 0.25, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4 }}>
@@ -249,7 +251,7 @@ export default function StorageOverviewScreen() {
         {/* Was "Billing History", a screen of invented paid invoices against a
             card nobody had entered. Plans is the real destination until there
             is a billing backend with history to read. On a phone it is "Your
-            plan" and compares nothing: see SELLS_PLANS_HERE. */}
+            plan" and compares nothing: see useShowsPlans. */}
         <Pressable onPress={() => router.push('/settings/storage/plans')}
           className="mx-5 mt-6 bg-card rounded-2xl p-4 flex-row items-center gap-4 active:scale-[0.98]"
           style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
@@ -258,10 +260,10 @@ export default function StorageOverviewScreen() {
           </View>
           <View className="flex-1">
             <Text className="text-foreground text-sm font-semibold">
-              {SELLS_PLANS_HERE ? 'Plans' : 'Your plan'}
+              {showsPlans ? 'Plans' : 'Your plan'}
             </Text>
             <Text className="text-muted-foreground text-xs mt-0.5">
-              {SELLS_PLANS_HERE
+              {showsPlans
                 ? 'Compare storage and workspace limits'
                 : 'What your plan includes'}
             </Text>

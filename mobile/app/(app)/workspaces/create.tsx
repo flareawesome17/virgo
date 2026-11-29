@@ -8,7 +8,7 @@ import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormHeader } from '@/components/FormHeader';
 import { useState } from 'react';
 import { FormField, FormFooter, FormInput, FormNotice } from '@/components/Form';
-import { SELLS_PLANS_HERE } from '@/src/lib/store-purchasing';
+import { useShowsPlans } from '@/src/lib/apple-purchases';
 
 const ACCENT_COLORS = [
   { name: 'Copper', hex: '#B66A40' },
@@ -22,6 +22,8 @@ const ACCENT_COLORS = [
 ];
 
 export default function CreateWorkspaceScreen() {
+  // Plans only where one can be bought: see useShowsPlans.
+  const showsPlans = useShowsPlans();
   const { atWorkspaceLimit, workspaceLimit, plan } = usePlanLimits();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -84,8 +86,8 @@ export default function CreateWorkspaceScreen() {
             <FormNotice
               title="You have every workspace your plan includes."
               body={`The ${plan} plan includes ${workspaceLimit} workspace${workspaceLimit === 1 ? '' : 's'}. Archived ones count too, so delete one you have finished with to add another.`}
-              // Only where a plan can be bought: see SELLS_PLANS_HERE.
-              action={SELLS_PLANS_HERE ? { label: 'Plans', onPress: () => router.push('/settings/storage/plans') } : undefined}
+              // Only where a plan can be bought: see useShowsPlans.
+              action={showsPlans ? { label: 'Plans', onPress: () => router.push('/settings/storage/plans') } : undefined}
             />
           )}
 

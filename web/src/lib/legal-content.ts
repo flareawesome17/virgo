@@ -17,7 +17,7 @@ export interface Clause {
 }
 
 export const CONTACT_EMAIL = 'support@virgo.ph';
-export const LAST_UPDATED = '25 October 2026';
+export const LAST_UPDATED = '29 November 2026';
 
 export const TERMS: Clause[] = [
   {
@@ -72,7 +72,8 @@ export const TERMS: Clause[] = [
     heading: 'Plans and limits',
     body: [
       'Virgo is free for now, with 15 GB of storage and 3 workspaces of up to 10 albums each.',
-      'Paid plans are not on sale yet. When they are, the price and what it includes will be shown before you pay, and payment will be handled by PayMongo.',
+      'On an iPhone, paid plans are bought through the App Store and billed to your Apple Account. The price and what the plan includes are shown before you pay. A plan renews each month until you cancel it in your iPhone’s settings at least 24 hours before the period ends, and Apple handles the payment, refunds and cancelling.',
+      'Elsewhere, paid plans are not on sale yet. When they are, the price and what it includes will be shown before you pay, and payment will be handled by PayMongo.',
       'Album limits are counted per workspace, not in total, and archived workspaces count towards the workspace limit. When you reach a limit, creating more is blocked until you delete something.',
       'Rewards and referral bonuses add to your limits. We may take back a bonus gained by abuse, such as referring accounts you made yourself.',
     ],
@@ -109,7 +110,7 @@ export const TERMS: Clause[] = [
   {
     heading: 'Changes and ending',
     body: [
-      'You can stop using Virgo at any time, and delete your account in Settings, Account & security. Deleting it removes your files and what you posted, and cancels any paid plan.',
+      'You can stop using Virgo at any time, and delete your account in Settings, Account & security. Deleting it removes your files and what you posted, and cancels any paid plan bought from us. A plan bought through the App Store is billed by Apple, so cancel it in your iPhone’s settings too: deleting your Virgo account does not stop Apple charging for it.',
       'We may update these terms. If a change materially affects you, we will say so in the app before it takes effect.',
       'These terms are governed by the laws of the Republic of the Philippines.',
     ],
@@ -192,7 +193,8 @@ export const PRIVACY: Clause[] = [
       'Backblaze B2 stores your uploaded files, served through a Cloudflare content network.',
       'Expo delivers push notifications. The notification title and a preview of the message pass through their service.',
       'SMTP2GO sends our emails — confirmations, password resets and notices — so your address and the email pass through their service.',
-      'PayMongo will take payment for paid plans. Your card details go to them, not to us; we keep the plan, the amount and whether it is paid.',
+      'Apple takes payment for plans bought on an iPhone through the App Store. We receive the plan, the price, its renewal dates and an id for the purchase, never your card or Apple Account details.',
+      'PayMongo will take payment for paid plans bought elsewhere. Your card details go to them, not to us; we keep the plan, the amount and whether it is paid.',
       'PostHog receives the web usage events described above.',
       'These providers process data on our instructions. We do not sell your data to anyone, and there are no advertising partners.',
     ],

@@ -2,7 +2,7 @@ import { Controller, Get, Logger } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { Public } from '../auth/public.decorator';
 import { QuotaService, type UsageSummary } from './quota.service';
-import { PLAN_CATALOGUE, toJsonLimit } from './quota.config';
+import { appleProductIdsFor, PLAN_CATALOGUE, toJsonLimit } from './quota.config';
 import { DownloadAllowanceService, type DownloadUsage } from './download-allowance.service';
 
 @Controller('me')
@@ -72,6 +72,9 @@ export class PlansController {
         workspaces: toJsonLimit(plan.workspaces),
         albumsPerWorkspace: toJsonLimit(plan.albumsPerWorkspace),
         downloadBytesPerMonth: toJsonLimit(plan.downloadBytesPerMonth),
+        // What an iPhone buys this plan as, through the App Store. Empty for
+        // Free. The phone offers a plan only when the store returns one of these.
+        appleProductIds: appleProductIdsFor(plan.name),
       })),
       total: PLAN_CATALOGUE.length,
     };

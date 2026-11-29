@@ -53,6 +53,21 @@ const COLUMNS: Column<Row>[] = [
     csv: (row) => row.kind,
   },
   {
+    // PayMongo on the web, or the App Store on an iPhone. A sandbox purchase
+    // (App Review, TestFlight) is marked: no money moved, and it is left out
+    // of the revenue figure.
+    id: 'store',
+    header: 'Store',
+    cell: (row) => (
+      <span className="text-muted-foreground">
+        {row.provider === 'apple' ? 'App Store' : 'PayMongo'}
+        {row.environment === 'Sandbox' ? ' · sandbox' : ''}
+      </span>
+    ),
+    csv: (row) =>
+      `${row.provider ?? 'paymongo'}${row.environment === 'Sandbox' ? ' (sandbox)' : ''}`,
+  },
+  {
     id: 'status',
     header: 'Status',
     cell: (row) => (

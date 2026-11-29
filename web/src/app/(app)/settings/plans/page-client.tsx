@@ -149,8 +149,13 @@ function PlansContent() {
       />
 
       <div className="w-full">
-        {/* What they are on now, when it renews, and how to stop it. */}
-        {subscription && subscription.status !== 'incomplete' && (
+        {/* What they are on now, when it renews, and how to stop it. A plan
+            bought on an iPhone is Apple's to change or cancel, so it says
+            where instead of offering a button that cannot work. */}
+        {subscription &&
+          (subscription.provider === 'apple'
+            ? ['active', 'past_due'].includes(subscription.status)
+            : subscription.status !== 'incomplete') && (
           <Card className="mb-6 border-primary/30">
             <CardContent className="flex flex-wrap items-center gap-4 py-4">
               <div className="min-w-0 flex-1">
@@ -162,16 +167,23 @@ function PlansContent() {
                   </span>
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {subscription.status === 'past_due'
-                    ? 'Your last payment did not go through. Update your card to keep this plan.'
-                    : subscription.cancelledAt
-                      ? `Cancelled — your access runs until ${dateLabel(subscription.currentPeriodEnd)}.`
-                      : subscription.renews
-                        ? `Renews on ${dateLabel(subscription.currentPeriodEnd)}.`
-                        : `Paid until ${dateLabel(subscription.currentPeriodEnd)}. This does not renew on its own.`}
+                  {subscription.provider === 'apple'
+                    ? subscription.status === 'past_due'
+                      ? 'Apple could not charge your payment method. Update it on your iPhone to keep this plan.'
+                      : subscription.cancelledAt
+                        ? `Cancelled — your plan runs until ${dateLabel(subscription.currentPeriodEnd)}.`
+                        : `Billed by Apple. Renews on ${dateLabel(subscription.currentPeriodEnd)}. Change or cancel it on your iPhone: Settings → your name → Subscriptions.`
+                    : subscription.status === 'past_due'
+                      ? 'Your last payment did not go through. Update your card to keep this plan.'
+                      : subscription.cancelledAt
+                        ? `Cancelled — your access runs until ${dateLabel(subscription.currentPeriodEnd)}.`
+                        : subscription.renews
+                          ? `Renews on ${dateLabel(subscription.currentPeriodEnd)}.`
+                          : `Paid until ${dateLabel(subscription.currentPeriodEnd)}. This does not renew on its own.`}
                 </p>
               </div>
-              {!subscription.cancelledAt &&
+              {subscription.provider !== 'apple' &&
+                !subscription.cancelledAt &&
                 ['active', 'past_due'].includes(subscription.status) && (
                   <Button
                     variant="outline"

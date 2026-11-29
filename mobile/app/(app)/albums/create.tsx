@@ -10,11 +10,13 @@ import { LoadFailed } from '@/components/LoadFailed';
 import { FormHeader } from '@/components/FormHeader';
 import { useState } from 'react';
 import { FolderIcon } from 'lucide-react-native';
-import { SELLS_PLANS_HERE } from '@/src/lib/store-purchasing';
+import { useShowsPlans } from '@/src/lib/apple-purchases';
 import { FormCard, FormField, FormFooter, FormInput, FormNotice, FormRow, FormSection } from '@/components/Form';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
 
 export default function CreateAlbumScreen() {
+  // Plans only where one can be bought: see useShowsPlans.
+  const showsPlans = useShowsPlans();
   const { isAlbumLimitReached, albumLimit, plan } = usePlanLimits();
   const { workspaceId } = useLocalSearchParams<{ workspaceId?: string }>();
   const { user } = useAuth();
@@ -147,8 +149,8 @@ export default function CreateAlbumScreen() {
             <FormNotice
               title={`${selectedWs?.name ?? 'This workspace'} is full.`}
               body={`The ${plan} plan allows ${albumLimit} album${albumLimit === 1 ? '' : 's'} in each workspace. Choose another workspace, or delete an album you have finished with.`}
-              // Only where a plan can be bought: see SELLS_PLANS_HERE.
-              action={SELLS_PLANS_HERE ? { label: 'Plans', onPress: () => router.push('/settings/storage/plans') } : undefined}
+              // Only where a plan can be bought: see useShowsPlans.
+              action={showsPlans ? { label: 'Plans', onPress: () => router.push('/settings/storage/plans') } : undefined}
             />
           )}
 
