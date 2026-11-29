@@ -10,21 +10,38 @@ import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../database/database.service';
 import { MailConfig } from '../mail/mail.config';
 import { NotifyService } from '../notifications/notify.service';
-import { planInfo, PURCHASE_REFUSAL, type PlanInfo } from '../quota/quota.config';
+import {
+  APPLE_PRODUCTS,
+  planInfo,
+  PURCHASE_REFUSAL,
+  type PlanInfo,
+} from '../quota/quota.config';
 import { PayMongoClient, PayMongoError } from './paymongo.client';
+import { accountsOutOfStep, ENTITLED_SQL, refreshPlan, type PlanChange } from './plan-resolution';
 
-/** PayMongo's own vocabulary, stored verbatim. */
+/**
+ * PayMongo's own vocabulary, stored verbatim, plus two words of ours:
+ * 'expired' (a period that ran out without renewing) and 'revoked' (refunded
+ * or taken back by Apple).
+ */
 export type SubscriptionStatus =
   | 'incomplete'
   | 'incomplete_cancelled'
   | 'active'
   | 'past_due'
   | 'unpaid'
-  | 'cancelled';
+  | 'cancelled'
+  | 'expired'
+  | 'revoked';
+
+/** Which store took the money. */
+export type BillingProvider = 'paymongo' | 'apple';
 
 export interface SubscriptionRow {
   id: string;
   user_id: string;
+  provider: BillingProvider;
+  /** PayMongo's id, or Apple's originalTransactionId. */
   provider_id: string;
   plan_name: string;
   status: SubscriptionStatus;
@@ -35,7 +52,26 @@ export interface SubscriptionRow {
   current_period_end: Date | null;
   cancelled_at: Date | null;
   created_at: Date;
+  /** App Store only, below. */
+  product_id: string | null;
+  environment: string | null;
+  renews_to_product_id: string | null;
+  grace_until: Date | null;
+  billing_retry: boolean;
+  revoked_at: Date | null;
+  latest_transaction_id: string | null;
+  latest_purchase_at: Date | null;
+  latest_signed_at: Date | null;
+  renewal_signed_at: Date | null;
 }
+
+/**
+ * Said whenever someone tries to change or cancel, anywhere but the iPhone, a
+ * plan they bought through Apple. Only Apple can cancel or change an App
+ * Store subscription, and only the person can ask it to.
+ */
+export const APPLE_MANAGED =
+  'This plan is billed by Apple. Change or cancel it on your iPhone: Settings → your name → Subscriptions.';
 
 /** A subscription still entitled to its plan. */
 const ENTITLED: SubscriptionStatus[] = ['active', 'past_due'];
@@ -306,6 +342,11 @@ export class BillingService {
     }
 
     const live = await this.liveSubscription(userId);
+    // Paying twice for one account, through two stores, is the thing to stop
+    // before it happens: neither store can refund the other's charge.
+    if (live?.provider === 'apple') {
+      throw new ConflictException(APPLE_MANAGED);
+    }
     if (live && live.plan_name === planName) {
       throw new ConflictException(`You are already on ${plan.label}.`);
     }
@@ -468,14 +509,30 @@ export class BillingService {
     );
   }
 
-  /** The subscription currently entitling this account to its plan, if any. */
+  /**
+   * The subscription currently entitling this account to its plan, if any,
+   * from either store. A one-off month or an App Store period that has run out
+   * is not live, whatever its stored status still says. Nor is a PayMongo plan
+   * already cancelled: it still pays for the plan to its end date, but there
+   * is nothing left to cancel, and a new plan may start alongside it.
+   */
   async liveSubscription(userId: string): Promise<SubscriptionRow | null> {
     return this.db.queryOne<SubscriptionRow>(
       `select * from subscriptions
-        where user_id = $1 and status = any($2::text[])
+        where user_id = $1 and ${ENTITLED_SQL} and status <> 'cancelled'
         order by created_at desc limit 1`,
-      [userId, ENTITLED],
+      [userId],
     );
+  }
+
+  /**
+   * Recalculates an account's plan from everything that pays for it.
+   * See refreshPlan; exposed here for the App Store side and the console.
+   */
+  async refreshPlan(userId: string): Promise<PlanChange | null> {
+    const change = await refreshPlan(this.db, userId);
+    if (change) this.logger.log(`${userId}: ${change.from} -> ${change.to}`);
+    return change;
   }
 
   /** What the billing screen shows. */
@@ -484,6 +541,8 @@ export class BillingService {
     planSince: string | null;
     subscription: {
       id: string;
+      /** Where it is managed: PayMongo here, or Apple on the iPhone. */
+      provider: BillingProvider;
       planName: string;
       status: SubscriptionStatus;
       amountMinor: number;
@@ -491,6 +550,11 @@ export class BillingService {
       renews: boolean;
       currentPeriodEnd: string | null;
       cancelledAt: string | null;
+      /**
+       * App Store only: the plan it moves to at the next renewal, when the
+       * person chose a lower one. Null when it renews as it is.
+       */
+      renewsToPlan: string | null;
     } | null;
     paymentsEnabled: boolean;
   }> {
@@ -499,13 +563,17 @@ export class BillingService {
       [userId],
     );
 
-    // The most recent one, entitled or not: somebody who just cancelled should
-    // still see when their access ends.
+    // The live one first, then the most recent, entitled or not: somebody who
+    // just cancelled should still see when their access ends.
     const row = await this.db.queryOne<SubscriptionRow>(
       `select * from subscriptions where user_id = $1
-        order by created_at desc limit 1`,
+        order by ${ENTITLED_SQL} desc, created_at desc limit 1`,
       [userId],
     );
+
+    const renewsTo = row?.renews_to_product_id
+      ? (APPLE_PRODUCTS[row.renews_to_product_id] ?? null)
+      : null;
 
     return {
       plan: user?.plan ?? 'free',
@@ -513,14 +581,19 @@ export class BillingService {
       subscription: row
         ? {
             id: row.provider_id,
+            provider: row.provider,
             planName: row.plan_name,
             status: row.status,
             amountMinor: row.amount_minor,
             currency: row.currency,
             // The screen says "renews on" or "ends on" from this.
-            renews: row.kind === 'subscription' && !row.cancelled_at,
+            renews:
+              row.kind === 'subscription' &&
+              !row.cancelled_at &&
+              ENTITLED.includes(row.status),
             currentPeriodEnd: row.current_period_end?.toISOString() ?? null,
             cancelledAt: row.cancelled_at?.toISOString() ?? null,
+            renewsToPlan: renewsTo && renewsTo !== row.plan_name ? renewsTo : null,
           }
         : null,
       paymentsEnabled: this.paymongo.isConfigured,
@@ -541,6 +614,7 @@ export class BillingService {
   ): Promise<{ cancelled: true; accessUntil: string | null }> {
     const live = await this.liveSubscription(userId);
     if (!live) throw new NotFoundException('You do not have a plan to cancel.');
+    if (live.provider === 'apple') throw new ConflictException(APPLE_MANAGED);
 
     // A one-off month has nothing at PayMongo to cancel — it was paid for and
     // will simply not repeat. Calling their cancel endpoint with a checkout
@@ -589,11 +663,17 @@ export class BillingService {
    *
    * Only subscriptions that can still take money: a one-off month will not
    * repeat, and a cancelled one has already stopped.
+   *
+   * Only PayMongo's. An App Store subscription can be cancelled by nobody but
+   * the person, in their iPhone's settings — Apple has no API for a server to
+   * do it — so the app tells them before they delete, and Apple goes on
+   * billing it until they do.
    */
   async cancelBeforeDeletion(userId: string): Promise<number> {
     const renewing = await this.db.query<SubscriptionRow>(
       `select * from subscriptions
         where user_id = $1
+          and provider = 'paymongo'
           and kind = 'subscription'
           and cancelled_at is null
           and status = any($2::text[])`,
@@ -637,26 +717,21 @@ export class BillingService {
       return;
     }
 
-    const entitled = ENTITLED.includes(status);
-    const plan = entitled ? row.plan_name : 'free';
+    // Not simply "this plan, or free": an account can have something else
+    // still paying for it — a plan given in the console, or one bought on the
+    // iPhone — and this subscription ending must not take that away.
+    const change = await this.refreshPlan(row.user_id);
+    this.logger.log(`Subscription ${providerId} is ${status}`);
 
-    await this.db.query(
-      `update users
-          set plan = $2,
-              plan_since = case when plan <> $2 then now() else plan_since end,
-              updated_at = now()
-        where id = $1`,
-      [row.user_id, plan],
-    );
-
-    this.logger.log(
-      `${row.user_id} -> ${plan} (subscription ${providerId} is ${status})`,
-    );
-
-    await this.announce(row.user_id, status, row.plan_name);
+    // "Back on the free plan" only when it is: a comp or the other store may
+    // still be paying.
+    if (ENTITLED.includes(status) || change?.to === 'free') {
+      await this.announce(row.user_id, status, row.plan_name);
+    }
   }
 
-  private async announce(
+  /** Tells the person their plan started, failed to renew or ended. */
+  async announce(
     userId: string,
     status: SubscriptionStatus,
     planName: string,
@@ -672,7 +747,10 @@ export class BillingService {
               title: 'Payment did not go through',
               body: `We could not charge your card for ${label}. Update it to keep your plan.`,
             }
-          : status === 'unpaid' || status === 'cancelled'
+          : status === 'unpaid' ||
+              status === 'cancelled' ||
+              status === 'expired' ||
+              status === 'revoked'
             ? {
                 title: `${label} has ended`,
                 body: 'Your account is back on the free plan.',
@@ -697,22 +775,35 @@ export class BillingService {
    * nobody is paying for, indefinitely.
    */
   async expireLapsed(): Promise<number> {
-    const rows = await this.db.query<{ user_id: string }>(
-      `update users u
-          set plan = 'free', updated_at = now()
-         from subscriptions s
-        where s.user_id = u.id
-          and u.plan <> 'free'
-          and s.status in ('cancelled', 'unpaid', 'incomplete_cancelled')
-          and s.current_period_end is not null
-          and s.current_period_end < now()
-        returning u.id as user_id`,
+    // One-off months that ran out. They used to stay 'active' for ever, and
+    // the account kept the plan for ever with them.
+    await this.db.query(
+      `update subscriptions
+          set status = 'expired', updated_at = now()
+        where kind = 'one_time'
+          and status = 'active'
+          and current_period_end is not null
+          and current_period_end < now()`,
       [],
     );
-    if (rows.length > 0) {
-      this.logger.log(`Expired ${rows.length} lapsed plan(s)`);
+
+    // Then every account whose plan is not what its subscriptions and comp
+    // add up to. This used to drop an account to free whenever it had any old
+    // lapsed subscription — even with a newer one paying, or a plan given in
+    // the console — and now recalculates instead.
+    let changed = 0;
+    for (const userId of await accountsOutOfStep(this.db)) {
+      const change = await this.refreshPlan(userId);
+      if (!change) continue;
+      changed++;
+      if (change.to === 'free') {
+        await this.announce(userId, 'expired', change.from);
+      }
     }
-    return rows.length;
+    if (changed > 0) {
+      this.logger.log(`Recalculated ${changed} plan(s)`);
+    }
+    return changed;
   }
 
   /**
@@ -743,15 +834,7 @@ export class BillingService {
     until.setMonth(until.getMonth() + 1);
 
     await this.record(userId, sessionId, plan, 'active', 'one_time', until);
-
-    await this.db.query(
-      `update users
-          set plan = $2,
-              plan_since = case when plan <> $2 then now() else plan_since end,
-              updated_at = now()
-        where id = $1`,
-      [userId, plan.name],
-    );
+    await this.refreshPlan(userId);
 
     this.logger.log(
       `${userId} -> ${plan.name} until ${until.toISOString()} (session ${sessionId})`,
@@ -775,7 +858,9 @@ export class BillingService {
   async reconcile(userId: string): Promise<{ applied: number; plan: string }> {
     const pending = await this.db.query<SubscriptionRow>(
       `select * from subscriptions
-        where user_id = $1 and status in ('incomplete', 'past_due')
+        where user_id = $1
+          and provider = 'paymongo'
+          and status in ('incomplete', 'past_due')
         order by created_at desc limit 10`,
       [userId],
     );

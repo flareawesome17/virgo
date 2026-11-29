@@ -32,6 +32,7 @@ import {
 import { cssInterop } from 'nativewind';
 import {
   useAuth,
+  useBilling,
   useLocationSharing,
   useSetNearbyHidden,
   useShareLocation,
@@ -41,6 +42,7 @@ import {
 import { api } from '@/src/api/client';
 import type { ClosingProof } from '@/src/hooks/useAuth';
 import { appleSignInAvailable, confirmWithApple } from '@/src/lib/apple-sign-in';
+import { APPLE_SUBSCRIPTIONS_URL, appleStore } from '@/src/lib/apple-store';
 import {
   ensurePermissions,
   getPushRegistration,
@@ -84,6 +86,13 @@ export default function PrivacyScreen() {
   // made has a password nobody was ever told, and Apple's rules want it
   // deletable from the app. Deleting that way also ends its Apple sign-in.
   const appleAccount = !!profile?.signsInWithApple;
+  // A plan bought through the App Store that will renew: deleting the account
+  // cannot stop it (see the delete sheet).
+  const { billing } = useBilling();
+  const appleRenewing =
+    billing?.subscription?.provider === 'apple' &&
+    billing.subscription.renews &&
+    ['active', 'past_due'].includes(billing.subscription.status);
   const [appleHere, setAppleHere] = useState(false);
   const [passwordInstead, setPasswordInstead] = useState(false);
   const [askingApple, setAskingApple] = useState(false);
@@ -617,6 +626,33 @@ export default function PrivacyScreen() {
               ? 'You will be signed out on every device. Nobody can message you or invite you until it lifts — on the date, or when you sign in again and choose to unpause.'
               : 'Your workspaces, albums, messages and every uploaded file are erased. Share links stop working. This cannot be undone.'}
           </Text>
+
+          {/* Apple bills its subscriptions, and only the person can stop one:
+              no server can cancel it for them. Said before they delete, with
+              the way to do it, so Apple does not go on charging for an
+              account that is gone. */}
+          {closing === 'delete' && appleRenewing && (
+            <View className="mt-4 bg-card rounded-2xl px-4 py-3.5">
+              <Text className="text-foreground text-sm leading-5">
+                Deleting your account does not cancel your plan with Apple. Cancel it first in
+                Settings → your name → Subscriptions, or Apple keeps charging for it.
+              </Text>
+              {appleStore && (
+                <Pressable
+                  onPress={() => {
+                    void appleStore
+                      ?.showManageSubscriptions()
+                      .then((shown) => (shown ? undefined : Linking.openURL(APPLE_SUBSCRIPTIONS_URL)))
+                      .catch(() => Linking.openURL(APPLE_SUBSCRIPTIONS_URL));
+                  }}
+                  accessibilityRole="button"
+                  className="self-start mt-1 py-2 active:opacity-60"
+                >
+                  <Text className="text-primary text-sm font-semibold">Manage subscription</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
 
           {closing === 'pause' && (
             <View className="mt-5">

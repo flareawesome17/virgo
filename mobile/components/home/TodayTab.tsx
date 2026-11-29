@@ -62,7 +62,7 @@ import {
   todayKey,
 } from '@/src/lib/calendar';
 import { goToTab } from '@/src/lib/navigation';
-import { SELLS_PLANS_HERE } from '@/src/lib/store-purchasing';
+import { useShowsPlans } from '@/src/lib/apple-purchases';
 import { plural } from '@/src/lib/workspaces';
 import { CHART_COLORS, PALETTES } from '@/theme';
 
@@ -537,6 +537,8 @@ interface Need {
  * not push the week off the screen.
  */
 function NeedsYou() {
+  // Plans only where one can be bought: see useShowsPlans.
+  const showsPlans = useShowsPlans();
   const { user } = useAuth();
   const enabled = { enabled: !!user?.id };
   const { count: newJobs, applications } = useUnseenJobs();
@@ -609,7 +611,7 @@ function NeedsYou() {
       icon: HardDriveIcon,
       text: `Storage ${Math.round(storageFraction * 100)}% full`,
       where: 'Storage',
-      href: SELLS_PLANS_HERE ? '/settings/storage/plans' : '/settings/storage',
+      href: showsPlans ? '/settings/storage/plans' : '/settings/storage',
       tone: 'destructive',
     });
   }

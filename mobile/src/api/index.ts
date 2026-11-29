@@ -270,6 +270,7 @@ export {
 } from './endpoints/jobs';
 export {
   billingApi,
+  type AppleClaim,
   type BillingStatus,
   type StartedCheckout,
   type SubscriptionStatus,

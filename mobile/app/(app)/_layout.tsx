@@ -21,6 +21,7 @@ import { useOutboxSender } from '@/src/hooks/useChat';
 import { useChatUploadSender } from '@/src/lib/chat-uploads';
 import { useMessageNotificationActions } from '@/src/lib/message-actions';
 import { useMoneyOutboxSender } from '@/src/lib/money-outbox';
+import { useApplePurchaseSync } from '@/src/lib/apple-purchases';
 import { CrashScreen } from '@/components/CrashScreen';
 import { AlbumAudioProvider } from '@/src/providers/AlbumAudioProvider';
 import { VideoPlayerProvider } from '@/src/providers/VideoPlayerProvider';
@@ -276,6 +277,10 @@ function NotificationServices() {
   // Reply, Mark as read and Mute under a message's notification: after the
   // outbox sender, which a reply goes through.
   useMessageNotificationActions(!!user?.id);
+  // App Store purchases, renewals and restores reach the server even when the
+  // app closed before it heard of them. Nothing outside iPhone builds with
+  // the StoreKit module.
+  useApplePurchaseSync(user?.id);
 
   return null;
 }

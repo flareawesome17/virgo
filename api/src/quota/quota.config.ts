@@ -206,6 +206,58 @@ export const PURCHASE_REFUSAL = PURCHASABLE_PLANS.length
   ? `Choose one of: ${PURCHASABLE_PLANS.map((p) => p.name).join(', ')}`
   : 'Paid plans are not available yet — Virgo is free for now.';
 
+/**
+ * The App Store's products, by product id: what each one buys.
+ *
+ * An iPhone sells paid plans through Apple, never PayMongo (App Review
+ * 3.1.1). These ids are made once in App Store Connect, in one subscription
+ * group, and can never be reused once created — so they are spelled out here
+ * rather than built from the plan name. A product the server does not know is
+ * refused, whatever Apple says was paid for it.
+ *
+ * Independent of `comingSoon`, which is about selling through PayMongo on the
+ * web: the iPhone offers a plan exactly when the App Store returns its
+ * product.
+ */
+export const APPLE_PRODUCTS: Readonly<Record<string, PlanName>> = {
+  'com.virgo.app.freelancer.monthly': 'freelance',
+  'com.virgo.app.studio.monthly': 'studio',
+  'com.virgo.app.business.monthly': 'business',
+};
+
+/** The App Store products that buy a plan, for the plans endpoint. */
+export function appleProductIdsFor(plan: string): string[] {
+  return Object.entries(APPLE_PRODUCTS)
+    .filter(([, name]) => name === plan)
+    .map(([id]) => id);
+}
+
+/**
+ * How plans compare. When an account has more than one reason to be on a
+ * plan — a subscription and a plan given in the console, say — it gets the
+ * highest. `pro` is Freelancer under its old name.
+ */
+const PLAN_RANK: Record<PlanName, number> = {
+  free: 0,
+  freelance: 1,
+  pro: 1,
+  studio: 2,
+  business: 3,
+};
+
+export function planRank(plan: string | null | undefined): number {
+  return plan && plan in PLAN_RANK ? PLAN_RANK[plan as PlanName] : 0;
+}
+
+/** The highest of these plans, or free when there are none. */
+export function bestPlan(plans: readonly (string | null | undefined)[]): string {
+  let best = 'free';
+  for (const plan of plans) {
+    if (plan && planRank(plan) > planRank(best)) best = plan;
+  }
+  return best;
+}
+
 export function planInfo(name: string): PlanInfo | undefined {
   return PLAN_CATALOGUE.find((plan) => plan.name === name);
 }

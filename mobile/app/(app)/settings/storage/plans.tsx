@@ -6,7 +6,9 @@ import { cssInterop } from 'nativewind';
 import { Linking } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
+  useAuth,
   useBilling,
   useCancelSubscription,
   usePlans,
@@ -17,7 +19,18 @@ import {
 } from '@/src/hooks';
 import { formatMoney, planCurrency, planPrice } from '@/src/api';
 import type { PlanInfo } from '@/src/api';
-import { SELLS_PLANS_HERE } from '@/src/lib/store-purchasing';
+import { SELLS_PLANS_HERE, SELLS_THROUGH_APPLE } from '@/src/lib/store-purchasing';
+import {
+  APPLE_SUBSCRIPTIONS_URL,
+  appleStore,
+  pricePerPeriod,
+  type StoreProduct,
+} from '@/src/lib/apple-store';
+import {
+  refreshPlanQueries,
+  settleTransactions,
+  useAppleProducts,
+} from '@/src/lib/apple-purchases';
 import { LoadFailed } from '@/components/LoadFailed';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -26,11 +39,44 @@ cssInterop(InfoIcon, { className: { target: 'style', nativeStyleToProp: { color:
 
 const GB = 1024 ** 3;
 
+/** Plans, lowest first, by what they hold. `pro` is Freelancer. */
+const RANK: Record<string, number> = { free: 0, freelance: 1, pro: 1, studio: 2, business: 3 };
+const rank = (plan: string | undefined) => (plan ? (RANK[plan] ?? 0) : 0);
+
+/** Where an iPhone's subscriptions are changed, in words. */
+const APPLE_SETTINGS_PATH = 'Settings → your name → Subscriptions';
+
 /** "15 GB", "1 TB" — TB once the number of gigabytes stops reading well. */
 function storageLabel(bytes: number): string {
   const gb = bytes / GB;
   if (gb >= 1024) return `${Math.round(gb / 1024)} TB`;
   return `${Math.round(gb)} GB`;
+}
+
+/**
+ * What a plan holds, from the limits the server enforces — what the App
+ * Store screen promises, so it can only promise what the server gives.
+ */
+function limitLines(plan: PlanInfo): string[] {
+  const lines = [`${storageLabel(plan.storageBytes)} cloud storage`];
+  if (plan.downloadBytesPerMonth !== undefined) {
+    lines.push(
+      plan.downloadBytesPerMonth === null
+        ? 'Unlimited client downloads'
+        : `${storageLabel(plan.downloadBytesPerMonth)} of client downloads a month`,
+    );
+  }
+  lines.push(
+    plan.workspaces === null
+      ? 'Unlimited workspaces'
+      : `${plan.workspaces} workspace${plan.workspaces === 1 ? '' : 's'}`,
+  );
+  lines.push(
+    plan.albumsPerWorkspace === null
+      ? 'Unlimited albums within your storage'
+      : `${plan.albumsPerWorkspace} albums per workspace`,
+  );
+  return lines;
 }
 
 /**
@@ -55,31 +101,40 @@ function dateLabel(iso: string | null): string {
 }
 
 /**
- * Subscription tiers, and paying for one — or, on a phone, "Your plan": only
- * the plan the account is on, with no other tier, price or "Coming soon" on
- * the screen. See SELLS_PLANS_HERE for why.
+ * Subscription tiers, and paying for one.
+ *
+ * - Web: every tier, through PayMongo's hosted checkout.
+ * - iPhone builds with the StoreKit module: every tier the App Store returns,
+ *   bought through Apple (App Review 3.1.1), with Restore and Apple's own
+ *   Manage sheet.
+ * - Every other phone: "Your plan" — only the plan the account is on, with no
+ *   other tier, price or "Coming soon". See SELLS_PLANS_HERE for why.
  *
  * The plans come from the API, which serves the same table the quota service
  * enforces — a screen with its own copy of the limits eventually advertises
  * something the server will refuse.
  *
- * The card never touches the app. Upgrading opens PayMongo's hosted checkout
- * in the system browser, and coming back proves nothing: the plan changes when
- * PayMongo tells the server the money arrived. So the return trip refetches and
- * the screen shows what the server says.
+ * Paying never changes the plan by itself. PayMongo tells the server by
+ * webhook; an App Store purchase goes to the server as the transaction Apple
+ * signed, and the server checks the signature. Either way the screen shows
+ * what the server says afterwards.
  */
 export default function PlansScreen() {
   const { plans, isLoading, loadFailed: plansFailed, refetch: refetchPlans } = usePlans();
   const { usage } = useUsage();
   const { billing } = useBilling();
+  const { user } = useAuth();
   const subscribe = useSubscribe('mobile');
   const cancelPlan = useCancelSubscription();
   const refresh = useRefreshBilling();
+  const queryClient = useQueryClient();
+  const apple = useAppleProducts(plans);
 
   // Settles a checkout that was paid but never confirmed — see the hook.
   useSettlePendingCheckout();
   const { paid } = useLocalSearchParams<{ paid?: string }>();
   const [starting, setStarting] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   // PayMongo redirects back with ?paid=1. That means "they came back", not
   // "they paid" — the server confirms with PayMongo before anything moves.
@@ -97,13 +152,27 @@ export default function PlansScreen() {
   const rawPlan = billing?.plan ?? usage?.plan ?? 'free';
   const currentPlan = rawPlan === 'pro' ? 'freelance' : rawPlan;
   const subscription = billing?.subscription ?? null;
+  const live = subscription && ['active', 'past_due'].includes(subscription.status);
+  const billedByApple = subscription?.provider === 'apple';
 
   // The catalogue entry the account is on. A plan name the catalogue does not
   // know gets Free's limits from the server (limitsFor), so it reads as Free.
   const yourPlan =
     plans.find((p) => p.name === currentPlan) ?? plans.find((p) => p.name === 'free');
-  // A phone lists only that one: nothing it cannot sell, nothing "coming soon".
-  const shownPlans = SELLS_PLANS_HERE ? plans : yourPlan ? [yourPlan] : [];
+
+  // The App Store has products for this storefront: the iPhone sells.
+  const appleSells = SELLS_THROUGH_APPLE && apple.products.length > 0;
+  const comparing = SELLS_PLANS_HERE || appleSells;
+
+  // Web: all of them. iPhone: your plan and whatever Apple sells. Other
+  // phones: only yours — nothing it cannot sell, nothing "coming soon".
+  const shownPlans = SELLS_PLANS_HERE
+    ? plans
+    : appleSells
+      ? plans.filter((p) => p === yourPlan || apple.productFor(p))
+      : yourPlan
+        ? [yourPlan]
+        : [];
 
   const upgrade = (plan: PlanInfo) => {
     setStarting(plan.name);
@@ -129,6 +198,113 @@ export default function PlansScreen() {
     });
   };
 
+  /**
+   * Buys a plan through the App Store, for this account.
+   *
+   * An Apple Account holds one Virgo subscription, whichever Virgo account it
+   * was bought on. When it already holds one this account does not, say so
+   * first: it may be this account's, not yet restored, or another Virgo
+   * account's — and buying here moves that one's plan to this account.
+   */
+  const buyFromApple = async (plan: PlanInfo, product: StoreProduct) => {
+    if (!appleStore || !user?.id || starting) return;
+    if (!billedByApple) {
+      const virgoIds = new Set(plans.flatMap((p) => p.appleProductIds ?? []));
+      const held = await appleStore.currentEntitlements().catch(() => []);
+      if (held.some((t) => virgoIds.has(t.productId))) {
+        const go = await new Promise<boolean>((resolve) =>
+          Alert.alert(
+            'This Apple Account already has a Virgo plan',
+            'If it is this account’s, tap Restore purchases instead. If it belongs to another Virgo account, buying here moves the plan to this one.',
+            [
+              { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
+              { text: 'Continue', onPress: () => resolve(true) },
+            ],
+            { cancelable: true, onDismiss: () => resolve(false) },
+          ),
+        );
+        if (!go) return;
+      }
+    }
+    setStarting(plan.name);
+
+    let result: Awaited<ReturnType<NonNullable<typeof appleStore>['purchase']>>;
+    try {
+      // The account's id rides along as the purchase's appAccountToken, so
+      // the server grants it to this account and no other.
+      result = await appleStore.purchase(product.id, user.id);
+    } catch (err: any) {
+      Alert.alert('Could not start the purchase', err?.message || 'Please try again.');
+      setStarting(null);
+      return;
+    }
+
+    try {
+      if (result.status === 'cancelled') return;
+      if (result.status === 'pending') {
+        Alert.alert(
+          'Waiting for approval',
+          `${plan.label} starts as soon as the purchase is approved.`,
+        );
+        return;
+      }
+      const claim = await settleTransactions([result]);
+      await refreshPlanQueries(queryClient);
+      if (claim?.refused.length) {
+        Alert.alert('Not added to this account', claim.refused[0]);
+      } else {
+        Alert.alert(`You are on ${plan.label}`, 'Your new limits are live.');
+      }
+    } catch {
+      // Apple has the payment; the server has not heard yet. The transaction
+      // stays unfinished, and the next launch sends it again.
+      Alert.alert(
+        'Almost done',
+        'Apple took the payment, but Virgo could not confirm it yet. Your plan is added on its own the next time Virgo opens with a connection.',
+      );
+    } finally {
+      setStarting(null);
+    }
+  };
+
+  /** Restore Purchases: what this Apple Account already pays for. */
+  const restore = async () => {
+    if (!appleStore || restoring) return;
+    setRestoring(true);
+    try {
+      await appleStore.sync();
+      const current = await appleStore.currentEntitlements();
+      if (current.length === 0) {
+        Alert.alert('Nothing to restore', 'This Apple Account has no Virgo plan.');
+        return;
+      }
+      const claim = await settleTransactions(current);
+      await refreshPlanQueries(queryClient);
+      if (claim?.refused.length) {
+        Alert.alert('Not restored', claim.refused[0]);
+      } else {
+        const label = plans.find((p) => p.name === claim?.plan)?.label ?? claim?.plan;
+        Alert.alert('Restored', `You are on ${label}.`);
+      }
+    } catch (err: any) {
+      Alert.alert('Could not restore', err?.message || 'Please try again.');
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  /** Apple's own sheet for changing or cancelling. */
+  const manageWithApple = async () => {
+    try {
+      const shown = await appleStore?.showManageSubscriptions();
+      if (!shown) await Linking.openURL(APPLE_SUBSCRIPTIONS_URL);
+    } catch {
+      await Linking.openURL(APPLE_SUBSCRIPTIONS_URL);
+    }
+    // A change made there reaches the server from Apple; this picks it up.
+    void refreshPlanQueries(queryClient);
+  };
+
   const confirmCancel = () => {
     Alert.alert(
       'Cancel your plan?',
@@ -150,6 +326,8 @@ export default function PlansScreen() {
     );
   };
 
+  const canPay = appleStore?.canMakePayments() ?? false;
+
   const cardShadow = {
     shadowColor: '#000',
     shadowOpacity: 0.04,
@@ -157,6 +335,105 @@ export default function PlansScreen() {
     shadowOffset: { width: 0, height: 3 },
     elevation: 2,
   } as const;
+
+  /** What the subscription card says about the period. */
+  const periodLine = (): string => {
+    if (!subscription) return '';
+    const until = dateLabel(subscription.currentPeriodEnd);
+    if (billedByApple) {
+      if (subscription.status === 'past_due') {
+        return 'Apple could not charge your payment method. Update it in Settings → your name → Payment & Shipping to keep your plan.';
+      }
+      if (subscription.cancelledAt) return `Cancelled — your plan runs until ${until}.`;
+      const next = plans.find((p) => p.name === subscription.renewsToPlan)?.label;
+      if (next) return `Changes to ${next} on ${until}.`;
+      return `Renews on ${until} through your Apple Account.`;
+    }
+    return subscription.status === 'past_due'
+      ? // There is no card screen to send anybody to; say what happens.
+        'Your last payment did not go through. If it is not paid, the account returns to Free at the end of the period.'
+      : subscription.cancelledAt
+        ? `Cancelled — your access runs until ${until}.`
+        : subscription.renews
+          ? `Renews on ${until}.`
+          : `Paid until ${until}. This does not renew on its own.`;
+  };
+
+  /** The button under a plan card, if any. */
+  const planAction = (plan: PlanInfo, isCurrent: boolean) => {
+    if (isCurrent) {
+      // The phone's screen is titled "Your plan" already.
+      return comparing ? (
+        <View className="mt-4 rounded-xl py-3 items-center bg-muted">
+          <Text className="text-muted-foreground text-sm font-bold">Your plan</Text>
+        </View>
+      ) : null;
+    }
+
+    if (appleSells) {
+      const product = apple.productFor(plan);
+      if (!product) return null;
+      // Paid for on the web already: a second subscription through Apple
+      // would bill the account twice.
+      if (live && !billedByApple) return null;
+      // Bought through Apple: Apple moves between its plans (up at once, down
+      // at the renewal). Otherwise only upward from a plan given by hand.
+      const switching = live && billedByApple;
+      if (!switching && rank(plan.name) <= rank(currentPlan)) return null;
+
+      return (
+        <Pressable
+          onPress={() => void buyFromApple(plan, product)}
+          disabled={starting !== null || !canPay}
+          accessibilityRole="button"
+          className={`mt-4 rounded-xl py-3 items-center active:scale-[0.97] ${
+            canPay ? 'bg-action' : 'bg-muted'
+          }`}
+        >
+          <Text className={`text-sm font-bold ${canPay ? 'text-white' : 'text-muted-foreground'}`}>
+            {!canPay
+              ? 'Purchases are turned off on this iPhone'
+              : starting === plan.name
+                ? 'Waiting for the App Store…'
+                : switching
+                  ? `Switch to ${plan.label}`
+                  : `Subscribe for ${pricePerPeriod(product)}`}
+          </Text>
+        </Pressable>
+      );
+    }
+
+    if (!SELLS_PLANS_HERE) return null;
+    if (plan.comingSoon) {
+      return (
+        <View className="mt-4 rounded-xl py-3 items-center bg-muted">
+          <Text className="text-muted-foreground text-sm font-bold">Not available yet</Text>
+        </View>
+      );
+    }
+    if (planPrice(plan) === 0) return null;
+    return (
+      <Pressable
+        onPress={() => upgrade(plan)}
+        disabled={starting !== null || billing?.paymentsEnabled === false}
+        className={`mt-4 rounded-xl py-3 items-center active:scale-[0.97] ${
+          billing?.paymentsEnabled === false ? 'bg-muted' : 'bg-action'
+        }`}
+      >
+        <Text
+          className={`text-sm font-bold ${
+            billing?.paymentsEnabled === false ? 'text-muted-foreground' : 'text-white'
+          }`}
+        >
+          {billing?.paymentsEnabled === false
+            ? 'Payments unavailable'
+            : starting === plan.name
+              ? 'Opening checkout…'
+              : `Get ${plan.label}`}
+        </Text>
+      </Pressable>
+    );
+  };
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
@@ -175,16 +452,23 @@ export default function PlansScreen() {
           </Pressable>
           <View className="flex-1">
             <Text className="text-foreground text-[22px] font-bold tracking-tight">
-              {SELLS_PLANS_HERE ? 'Plans' : 'Your plan'}
+              {comparing ? 'Plans' : 'Your plan'}
             </Text>
             <Text className="text-muted-foreground text-sm mt-0.5">
-              {SELLS_PLANS_HERE ? 'Billed monthly. Cancel any time.' : 'What your plan includes.'}
+              {appleSells
+                ? 'Billed through your Apple Account. Cancel any time.'
+                : SELLS_PLANS_HERE
+                  ? 'Billed monthly. Cancel any time.'
+                  : 'What your plan includes.'}
             </Text>
           </View>
         </View>
 
-        {/* What they are on, when it renews, and how to stop it. */}
-        {subscription && subscription.status !== 'incomplete' && (
+        {/* What they are on, when it renews, and how to change it. A PayMongo
+            plan stays here after cancelling, to say when access ends; Apple
+            says that in its own sheet. */}
+        {subscription &&
+          (billedByApple ? live : subscription.status !== 'incomplete') && (
           <View
             className="mx-5 mt-5 rounded-2xl p-4 bg-card"
             style={{ ...cardShadow, borderWidth: 1, borderColor: '#B66A4033' }}
@@ -197,18 +481,26 @@ export default function PlansScreen() {
                 {formatMoney(subscription.amountMinor, subscription.currency)} a month
               </Text>
             </Text>
-            <Text className="text-muted-foreground text-xs mt-1 leading-4">
-              {subscription.status === 'past_due'
-                ? // There is no card screen to send anybody to; say what happens.
-                  'Your last payment did not go through. If it is not paid, the account returns to Free at the end of the period.'
-                : subscription.cancelledAt
-                  ? `Cancelled — your access runs until ${dateLabel(subscription.currentPeriodEnd)}.`
-                  : subscription.renews
-                    ? `Renews on ${dateLabel(subscription.currentPeriodEnd)}.`
-                    : `Paid until ${dateLabel(subscription.currentPeriodEnd)}. This does not renew on its own.`}
-            </Text>
-            {!subscription.cancelledAt &&
-              ['active', 'past_due'].includes(subscription.status) && (
+            <Text className="text-muted-foreground text-xs mt-1 leading-4">{periodLine()}</Text>
+
+            {billedByApple ? (
+              // Only Apple can change or cancel it, and only on the iPhone.
+              appleStore ? (
+                <Pressable
+                  onPress={() => void manageWithApple()}
+                  accessibilityRole="button"
+                  className="mt-3 rounded-xl py-2.5 items-center bg-muted active:scale-[0.97]"
+                >
+                  <Text className="text-foreground text-xs font-bold">Manage subscription</Text>
+                </Pressable>
+              ) : (
+                <Text className="text-muted-foreground text-xs mt-2 leading-4">
+                  Billed by Apple. Change or cancel it on your iPhone: {APPLE_SETTINGS_PATH}.
+                </Text>
+              )
+            ) : (
+              !subscription.cancelledAt &&
+              live && (
                 <Pressable
                   onPress={confirmCancel}
                   disabled={cancelPlan.isPending}
@@ -218,7 +510,8 @@ export default function PlansScreen() {
                     {cancelPlan.isPending ? 'Cancelling…' : 'Cancel plan'}
                   </Text>
                 </Pressable>
-              )}
+              )
+            )}
           </View>
         )}
 
@@ -229,7 +522,7 @@ export default function PlansScreen() {
         ) : plansFailed && plans.length === 0 ? (
           // Not an empty screen with only the footnote on it.
           <LoadFailed
-            what={SELLS_PLANS_HERE ? 'the plans' : 'your plan'}
+            what={comparing ? 'the plans' : 'your plan'}
             onRetry={() => void refetchPlans()}
             compact
           />
@@ -237,8 +530,8 @@ export default function PlansScreen() {
           <View className="px-5 mt-5 gap-4">
             {shownPlans.map((plan) => {
               const isCurrent = plan === yourPlan;
-              // Freelance is the paid tier on offer; free is the floor and
-              // studio is not purchasable yet.
+              const product = appleSells ? apple.productFor(plan) : undefined;
+              // Freelance is the first paid step up from Free.
               const highlight = plan.name === 'freelance' && !isCurrent;
 
               return (
@@ -267,8 +560,9 @@ export default function PlansScreen() {
                           </View>
                         )}
                         {/* Never on your own plan: one granted ahead of its
-                            launch is yours now, not "coming soon". */}
-                        {plan.comingSoon && !isCurrent && (
+                            launch is yours now, not "coming soon". Never on an
+                            iPhone, which lists only what Apple sells. */}
+                        {SELLS_PLANS_HERE && plan.comingSoon && !isCurrent && (
                           <View className="rounded-full px-2 py-0.5 bg-muted">
                             <Text className="text-muted-foreground text-[10px] font-bold">
                               COMING SOON
@@ -282,20 +576,33 @@ export default function PlansScreen() {
                     </View>
 
                     {/* No prices where they cannot be paid: see SELLS_PLANS_HERE. */}
-                    {SELLS_PLANS_HERE && (
+                    {product ? (
                       <View className="items-end">
                         <Text className="text-foreground text-2xl font-extrabold">
-                          {plan.comingSoon ? '—' : priceLabel(plan)}
+                          {product.displayPrice}
                         </Text>
-                        {(planPrice(plan) ?? 0) > 0 && !plan.comingSoon && (
-                          <Text className="text-muted-foreground text-[11px]">/month</Text>
-                        )}
+                        <Text className="text-muted-foreground text-[11px]">
+                          /{product.periodUnit ?? 'month'}
+                        </Text>
                       </View>
+                    ) : (
+                      SELLS_PLANS_HERE && (
+                        <View className="items-end">
+                          <Text className="text-foreground text-2xl font-extrabold">
+                            {plan.comingSoon ? '—' : priceLabel(plan)}
+                          </Text>
+                          {(planPrice(plan) ?? 0) > 0 && !plan.comingSoon && (
+                            <Text className="text-muted-foreground text-[11px]">/month</Text>
+                          )}
+                        </View>
+                      )
                     )}
                   </View>
 
                   <View className="mt-4 gap-2">
-                    {plan.features.map((f) => (
+                    {/* On an iPhone, only what the limits give: Apple holds a
+                        subscription screen to exactly what it promises. */}
+                    {(appleSells ? limitLines(plan) : plan.features).map((f) => (
                       <View key={f} className="flex-row items-center gap-2">
                         <CheckIcon
                           size={13}
@@ -306,47 +613,38 @@ export default function PlansScreen() {
                     ))}
                   </View>
 
-                  {/* The phone's screen is titled "Your plan" already. */}
-                  {isCurrent && !SELLS_PLANS_HERE ? null : isCurrent ? (
-                    <View className="mt-4 rounded-xl py-3 items-center bg-muted">
-                      <Text className="text-muted-foreground text-sm font-bold">
-                        Your plan
-                      </Text>
-                    </View>
-                  ) : plan.comingSoon ? (
-                    <View className="mt-4 rounded-xl py-3 items-center bg-muted">
-                      <Text className="text-muted-foreground text-sm font-bold">
-                        Not available yet
-                      </Text>
-                    </View>
-                  ) : planPrice(plan) === 0 || !SELLS_PLANS_HERE ? null : (
-                    <Pressable
-                      onPress={() => upgrade(plan)}
-                      disabled={
-                        starting !== null || billing?.paymentsEnabled === false
-                      }
-                      className={`mt-4 rounded-xl py-3 items-center active:scale-[0.97] ${
-                        billing?.paymentsEnabled === false ? 'bg-muted' : 'bg-action'
-                      }`}
-                    >
-                      <Text
-                        className={`text-sm font-bold ${
-                          billing?.paymentsEnabled === false
-                            ? 'text-muted-foreground'
-                            : 'text-white'
-                        }`}
-                      >
-                        {billing?.paymentsEnabled === false
-                          ? 'Payments unavailable'
-                          : starting === plan.name
-                            ? 'Opening checkout…'
-                            : `Get ${plan.label}`}
-                      </Text>
-                    </Pressable>
-                  )}
+                  {planAction(plan, isCurrent)}
                 </View>
               );
             })}
+          </View>
+        )}
+
+        {SELLS_THROUGH_APPLE && (
+          // What App Review asks of a subscription screen: how it renews, how
+          // to cancel, the terms and privacy policy, and Restore.
+          <View className="mx-5 mt-5 gap-3">
+            {appleSells && (
+              <Text className="text-muted-foreground text-[11px] leading-4">
+                Payment is charged to your Apple Account when you confirm. A plan renews
+                automatically each month unless it is cancelled at least 24 hours before the
+                end of the period, and the renewal is charged in the 24 hours before then.
+                Change or cancel it any time in {APPLE_SETTINGS_PATH}.
+              </Text>
+            )}
+            <View className="flex-row flex-wrap items-center gap-x-4 gap-y-2">
+              <Pressable onPress={() => void restore()} disabled={restoring} accessibilityRole="button">
+                <Text className="text-primary text-xs font-semibold">
+                  {restoring ? 'Restoring…' : 'Restore purchases'}
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => router.push('/legal')} accessibilityRole="link">
+                <Text className="text-primary text-xs font-semibold">Terms of Use</Text>
+              </Pressable>
+              <Pressable onPress={() => router.push('/legal?tab=privacy')} accessibilityRole="link">
+                <Text className="text-primary text-xs font-semibold">Privacy Policy</Text>
+              </Pressable>
+            </View>
           </View>
         )}
 

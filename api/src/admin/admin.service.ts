@@ -3,6 +3,7 @@ import { DatabaseService } from '../database/database.service';
 import { StorageService } from '../storage/storage.service';
 import { MailService } from '../mail/mail.service';
 import { PLAN_CATALOGUE, limitsFor, toJsonLimit } from '../quota/quota.config';
+import { refreshPlan } from '../billing/plan-resolution';
 import { audienceWhere, planStorageCase, storageThreshold, type AudienceFilters } from './audience';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { VisitsService } from '../visits/visits.service';
@@ -405,13 +406,14 @@ export class AdminService {
   }
 
   /**
-   * Moves an account between plans by hand.
+   * Gives an account a plan by hand, or takes one given back ('free').
    *
-   * The console can do this while checkout is switched off for the
-   * pre-release, which is the only way to give someone paid limits today. It
-   * does not create a subscription — no money changed hands — and the plan
-   * name is checked against the catalogue so a typo cannot produce an account
-   * whose limits fall back to free.
+   * Kept as a comp (users.comped_plan), apart from anything bought: no money
+   * changed hands, and a subscription starting or ending later must neither
+   * erase it nor be erased by it. The account is then on whichever is higher,
+   * so setting 'free' here removes a comp but never takes away a plan the
+   * person is paying for. The plan name is checked against the catalogue so a
+   * typo cannot produce an account whose limits fall back to free.
    */
   async setUserPlan(id: string, plan: string) {
     if (!PLAN_CATALOGUE.some((p) => p.name === plan)) {
@@ -419,14 +421,20 @@ export class AdminService {
         `Unknown plan. One of: ${PLAN_CATALOGUE.map((p) => p.name).join(', ')}`,
       );
     }
-    const row = await this.db.queryOne<{ id: string; email: string; plan: string }>(
+    const found = await this.db.queryOne<{ id: string }>(
       `update users
-          set plan = $2,
-              plan_since = case when plan <> $2 then now() else plan_since end,
+          set comped_plan = $2,
               updated_at = now()
         where id = $1
-        returning id, email, plan`,
-      [id, plan],
+        returning id`,
+      [id, plan === 'free' ? null : plan],
+    );
+    if (!found) throw new NotFoundException('No such account');
+
+    await refreshPlan(this.db, id);
+    const row = await this.db.queryOne<{ id: string; email: string; plan: string }>(
+      'select id, email, plan from users where id = $1',
+      [id],
     );
     if (!row) throw new NotFoundException('No such account');
     return row;
@@ -530,8 +538,9 @@ export class AdminService {
     const status = params.status?.trim() || null;
 
     const rows = await this.db.query(
-      `select s.id, s.provider_id, s.plan_name, s.status, s.amount_minor, s.currency,
-              s.kind, s.current_period_end, s.cancelled_at, s.created_at,
+      `select s.id, s.provider, s.provider_id, s.plan_name, s.status, s.amount_minor,
+              s.currency, s.kind, s.current_period_end, s.cancelled_at, s.created_at,
+              s.environment,
               u.id as user_id, u.email as user_email, u.display_name as user_name
          from subscriptions s join users u on u.id = s.user_id
         where ($3::text is null or s.status = $3)
@@ -547,7 +556,9 @@ export class AdminService {
     const revenue = await this.db.queryOne<{ mrr: string; active: string }>(
       `select coalesce(sum(amount_minor), 0)::text as mrr, count(*)::text as active
          from subscriptions
-        where status = 'active' and kind = 'subscription' and cancelled_at is null`,
+        where status = 'active' and kind = 'subscription' and cancelled_at is null
+          -- App Review and TestFlight buy in Apple's sandbox: no money moves.
+          and coalesce(environment, 'Production') <> 'Sandbox'`,
     );
 
     return {

@@ -85,6 +85,12 @@ export interface PlanInfo {
   /** Client downloads included per month. null means unlimited. Absent from an older API. */
   downloadBytesPerMonth?: number | null;
   features: string[];
+  /**
+   * The App Store products an iPhone buys this plan as. Empty for Free, and
+   * absent from an older API. The phone offers a plan only when the App Store
+   * returns one of these.
+   */
+  appleProductIds?: string[];
 }
 
 /**
