@@ -44,7 +44,9 @@ export function useFooterInset(): number {
  * KeyboardAvoidingView lifted the footer on iOS, but never scrolled the field
  * into what was left: the Notes on a new event, last on the form, stayed under
  * the keyboard. On Android, drawing edge to edge, it often did not lift at all.
- * Put a KeyboardScroll inside, where the ScrollView was.
+ * Put a KeyboardScroll inside, where the ScrollView was, and the footer after
+ * it, in the flow: a footer laid over the scrolling part leaves the field being
+ * typed in under the footer once the form scrolls it to the keyboard's edge.
  */
 export function KeyboardFrame({
   children,
@@ -67,9 +69,13 @@ export function KeyboardFrame({
         ref={keyboard.frameRef}
         onLayout={keyboard.onFrameLayout}
         className={className}
-        style={[style, { paddingBottom: keyboard.lift }]}
+        style={style}
       >
-        {children}
+        {/* The keyboard's room comes off this box rather than padding the
+            frame. A child pinned with position absolute and bottom 0 is placed
+            against its parent's edge and ignores padding, so Edit profile's
+            Save stayed under the keyboard on Android while the form rose. */}
+        <View style={{ flex: 1, marginBottom: keyboard.lift }}>{children}</View>
       </View>
     </KeyboardContext.Provider>
   );
