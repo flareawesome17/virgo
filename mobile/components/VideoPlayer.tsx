@@ -23,6 +23,7 @@ import * as Haptics from 'expo-haptics';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
+import { downloadOriginal } from '@/src/lib/download-original';
 import { pauseAlbumAudio } from '@/src/providers/AlbumAudioProvider';
 import { registerDockedPause } from '@/src/providers/VideoPlayerProvider';
 import {
@@ -141,6 +142,8 @@ export function VideoPlayer({
   const [failed, setFailed] = useState<'error' | 'stalled' | null>(null);
   const [status, setStatus] = useState<VideoPlayerStatus>('loading');
   const [saving, setSaving] = useState(false);
+  /** How far the original has come while Save fetches it. */
+  const [fetched, setFetched] = useState<number | null>(null);
   const stallTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const controls = useSharedValue(1);
   const visible = useRef(true);
@@ -327,15 +330,18 @@ export function VideoPlayer({
     try {
       if (!(await canSaveToPhotos('this video'))) return;
       const safeName = file.originalName.replace(/[^a-z0-9._-]/gi, '_');
-      const result = await FileSystem.downloadAsync(
-        source,
-        `${FileSystem.cacheDirectory}${safeName}`,
-      );
-      if (result.status < 200 || result.status >= 300) {
-        throw new Error('The video could not be downloaded.');
-      }
-      await MediaLibrary.saveToLibraryAsync(result.uri);
-      await FileSystem.deleteAsync(result.uri, { idempotent: true });
+      const target = `${FileSystem.cacheDirectory}${safeName}`;
+      setFetched(0);
+      // Whole, not in parts: joining parts runs through JavaScript, and a
+      // film is too big for that (see download-original.ts). It shows how far
+      // it has got, which is most of what a long wait needs.
+      await downloadOriginal(source, target, {
+        sizeBytes: file.sizeBytes,
+        onProgress: setFetched,
+      });
+      setFetched(null);
+      await MediaLibrary.saveToLibraryAsync(target);
+      await FileSystem.deleteAsync(target, { idempotent: true });
       Alert.alert('Saved', 'The video is in your library.');
     } catch (error) {
       Alert.alert(
@@ -343,6 +349,7 @@ export function VideoPlayer({
         error instanceof Error ? error.message : 'Please try again.',
       );
     } finally {
+      setFetched(null);
       setSaving(false);
     }
   };
@@ -952,7 +959,11 @@ export function VideoPlayer({
               {muted ? <VolumeXIcon size={22} color="#fff" /> : <Volume2Icon size={22} color="#fff" />}
             </FilmAction>
             {file.capabilities.download && (
-              <FilmAction label="Save" onPress={saveOriginal} disabled={saving}>
+              <FilmAction
+                label={saving && fetched !== null ? `${fetched}%` : 'Save'}
+                onPress={saveOriginal}
+                disabled={saving}
+              >
                 {saving ? <ActivityIndicator size="small" color="#fff" /> : <DownloadIcon size={22} color="#fff" />}
               </FilmAction>
             )}

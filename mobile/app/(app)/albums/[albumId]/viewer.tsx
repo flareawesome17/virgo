@@ -20,6 +20,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
+import { downloadOriginal } from '@/src/lib/download-original';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   interpolate,
@@ -488,6 +489,8 @@ export default function PhotoViewerScreen() {
   const [holding, setHolding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
+  /** How far the original has come, for Save or Share, while one is fetching. */
+  const [fetched, setFetched] = useState<number | null>(null);
   const chrome = useSharedValue(1);
   // Whether the controls are showing, for touches. Their opacity alone hid
   // them without taking them away: a tap that hid them left the filmstrip,
@@ -496,7 +499,18 @@ export default function PhotoViewerScreen() {
 
   const photo = photos[currentIndex] ?? photos[0];
 
+  /**
+   * When a finger last came down on one of the bars. On Android the photo
+   * underneath sees the same tap as the button on the bar, so pressing Save
+   * also hid the bars, and with them how far the save had got.
+   */
+  const barTouchAt = useRef(0);
+  const markBarTouch = useCallback(() => {
+    barTouchAt.current = Date.now();
+  }, []);
+
   const toggleChrome = useCallback(() => {
+    if (Date.now() - barTouchAt.current < 700) return;
     // With Info open a tap on the photo puts Info away, as a tap outside any
     // sheet does; it took the whole chrome with it.
     if (showInfoRef.current) {
@@ -598,20 +612,19 @@ export default function PhotoViewerScreen() {
   const canShare = Platform.OS === 'ios' && Boolean(photo?.capabilities.download);
   const sharePhoto = async () => {
     const source = photo?.downloadUrl ?? photo?.url;
-    if (!source || sharing || !canShare || !photo) return;
+    // One fetch at a time: the two share the progress shown on the bar.
+    if (!source || sharing || saving || !canShare || !photo) return;
     setSharing(true);
-    let local: string | null = null;
+    setFetched(0);
+    const local = `${FileSystem.cacheDirectory}share-${Date.now()}-${photo.originalName.replace(/[^a-z0-9._-]/gi, '_')}`;
     try {
-      const safeName = photo.originalName.replace(/[^a-z0-9._-]/gi, '_');
-      const result = await FileSystem.downloadAsync(
-        source,
-        `${FileSystem.cacheDirectory}share-${Date.now()}-${safeName}`,
-      );
-      local = result.uri;
-      if (result.status < 200 || result.status >= 300) {
-        throw new Error('The photo could not be downloaded.');
-      }
-      await Share.share({ url: result.uri });
+      await downloadOriginal(source, local, {
+        sizeBytes: photo.sizeBytes,
+        split: true,
+        onProgress: setFetched,
+      });
+      setFetched(null);
+      await Share.share({ url: local });
     } catch (error) {
       // Cancelling the sheet rejects on some platforms, which is not a failure
       // worth interrupting anybody over. A real one is.
@@ -619,25 +632,29 @@ export default function PhotoViewerScreen() {
         Alert.alert('Could not share', 'Check your connection and try again.');
       }
     } finally {
-      if (local) await FileSystem.deleteAsync(local, { idempotent: true }).catch(() => {});
+      await FileSystem.deleteAsync(local, { idempotent: true }).catch(() => {});
+      setFetched(null);
       setSharing(false);
     }
   };
 
   const savePhoto = async () => {
     const source = photo?.downloadUrl ?? photo?.url;
-    if (!source || saving || !photo?.capabilities.download) return;
+    if (!source || saving || sharing || !photo?.capabilities.download) return;
     setSaving(true);
     try {
       if (!(await canSaveToPhotos('this photo'))) return;
       const safeName = photo.originalName.replace(/[^a-z0-9._-]/gi, '_');
       const target = `${FileSystem.cacheDirectory}${safeName}`;
-      const result = await FileSystem.downloadAsync(source, target);
-      if (result.status < 200 || result.status >= 300) {
-        throw new Error('The image could not be downloaded.');
-      }
-      await MediaLibrary.saveToLibraryAsync(result.uri);
-      await FileSystem.deleteAsync(result.uri, { idempotent: true });
+      setFetched(0);
+      await downloadOriginal(source, target, {
+        sizeBytes: photo.sizeBytes,
+        split: true,
+        onProgress: setFetched,
+      });
+      setFetched(null);
+      await MediaLibrary.saveToLibraryAsync(target);
+      await FileSystem.deleteAsync(target, { idempotent: true });
       Alert.alert('Saved', 'The photo is in your library.');
     } catch (error) {
       Alert.alert(
@@ -645,6 +662,7 @@ export default function PhotoViewerScreen() {
         error instanceof Error ? error.message : 'Please try again.',
       );
     } finally {
+      setFetched(null);
       setSaving(false);
     }
   };
@@ -825,7 +843,11 @@ export default function PhotoViewerScreen() {
 
         {/* When it was taken, not what the camera called it. "DSC_0421.JPG"
             led the screen; the name is in Info for whoever needs it. */}
-        <SafeAreaView edges={['top']} className="absolute top-0 left-0 right-0">
+        <SafeAreaView
+          edges={['top']}
+          className="absolute top-0 left-0 right-0"
+          onTouchStart={markBarTouch}
+        >
           <View className="px-2 pt-1 flex-row items-center">
             <Pressable
               accessibilityRole="button"
@@ -858,6 +880,7 @@ export default function PhotoViewerScreen() {
         <SafeAreaView
           edges={['bottom']}
           className="absolute bottom-0 left-0 right-0"
+          onTouchStart={markBarTouch}
           style={
             showInfo
               ? { backgroundColor: SHEET, borderTopLeftRadius: 24, borderTopRightRadius: 24 }
@@ -950,12 +973,22 @@ export default function PhotoViewerScreen() {
               Info and Share are not glyphs everybody reads. */}
           <View className={`flex-row px-2 pb-1 ${showInfo ? 'mt-2 border-t border-white/10' : 'pt-2'}`}>
             {canShare && (
-              <Action onPress={sharePhoto} label="Share" disabled={sharing}>
+              <Action
+                onPress={sharePhoto}
+                // An original from a 48 MP camera is 15 to 22 MB: how far it
+                // has come, rather than a spinner that says nothing.
+                label={sharing && fetched !== null ? `${fetched}%` : 'Share'}
+                disabled={sharing || saving}
+              >
                 {sharing ? <ActivityIndicator size="small" color="#fff" /> : <Share2Icon size={22} color="#fff" />}
               </Action>
             )}
             {photo.capabilities.download && (
-              <Action onPress={savePhoto} label="Save" disabled={saving}>
+              <Action
+                onPress={savePhoto}
+                label={saving && fetched !== null ? `${fetched}%` : 'Save'}
+                disabled={saving || sharing}
+              >
                 {saving ? <ActivityIndicator size="small" color="#fff" /> : <DownloadIcon size={22} color="#fff" />}
               </Action>
             )}
