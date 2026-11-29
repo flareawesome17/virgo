@@ -2,15 +2,23 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react';
-import { Archive, ArrowDown, ArrowUp, Folder, FolderOpen, Plus, Search } from 'lucide-react';
-import { formatBytes, type Album, type MediaAccess, type Workspace } from '@/api';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
+import { Archive, ChevronDown, Folder, FolderOpen, Plus, Search } from 'lucide-react';
+import type { Album, MediaAccess, Workspace } from '@/api';
 import { PageHeader } from '@/components/app-shell';
 import { FilterChip, HintBar, Pill } from '@/components/kit';
 import { useCreate } from '@/components/shell/create';
 import { EmptyState, ErrorState } from '@/components/states';
 import { WorkspaceInvitations } from '@/components/workspace-invitations';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { IS_WINDOWS } from '@/lib/desktop';
@@ -21,24 +29,34 @@ import {
   DesktopWorkspacePaneSkeleton,
   PANE_UPLOAD_TRIGGER,
 } from './desktop-workspace-pane';
-import { workspaceCover, workspaceTint, yoursLine } from './workspace-card';
+import { workspaceCover, workspaceHolds, workspaceTint, yoursLine } from './workspace-card';
 
 // The page's own two choices, as it keeps them.
 type Scope = 'all' | 'yours' | 'shared';
 type Sort = 'last_activity_at' | 'name' | 'created_at';
 
-/** The table's columns, on its headings and on every row, so they line up. */
-const COLS =
-  'grid grid-cols-[minmax(150px,3fr)_70px_70px_80px_minmax(100px,2fr)_90px] items-center gap-3 px-3';
+/** The orders the API can put the list in, and nothing else: by activity, by name and by age. */
+const SORTS: { value: Sort; label: string }[] = [
+  { value: 'last_activity_at', label: 'Last activity' },
+  { value: 'name', label: 'Name' },
+  { value: 'created_at', label: 'Newest' },
+];
 
-/** Under this much sheet the preview goes, and the table has the width. */
+/** The list's column while the chosen workspace has the rest of the sheet. */
+const LIST_BESIDE = 'w-[360px] shrink-0 border-r border-border';
+
+/** Under this much sheet the workspace goes, and the list has the width. */
 const PANE_FROM = 1000;
 
 /** The key beside N and U, as the title bar names it beside K. */
 const MOD = IS_WINDOWS ? 'Ctrl ' : '⌘';
 
-/** Anything open over the page: its keys are its own while it is. */
-const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+/**
+ * Anything open over the page: its keys are its own while it is. The list of
+ * workspaces is a listbox too, and is the one that is not over anything.
+ */
+const OVERLAY =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not([data-workspace-list])';
 
 /** Whether a key press landed somewhere that takes typing. */
 function isTyping(target: EventTarget | null): boolean {
@@ -103,46 +121,71 @@ function whoseLine(workspace: Workspace, albums: Album[]): string {
 }
 
 /**
- * A column's heading. A button where the list can be put in that column's
- * order, plain words where it cannot: the API orders by name, by activity
- * and by age, and nothing else.
+ * A row's second line: what the workspace holds, after its owner's name when
+ * it is somebody else's. Your own say nothing of whose they are: in a list
+ * that is mostly yours, "Yours" on every row tells nothing apart, and the
+ * workspace beside the list says it in full.
  */
-function Heading({
-  label,
-  sorted,
+function rowLine(workspace: Workspace): string {
+  const holds = workspaceHolds(workspace);
+  return workspace.is_owner ? holds : `${workspace.owner.name} · ${holds}`;
+}
+
+/** The list's order, as one small menu over it. */
+function SortMenu({
+  sort,
   onSort,
-  right = false,
+  onChosen,
 }: {
-  label: string;
-  /** The way it runs, when this is the column the list is in order of. */
-  sorted?: 'ascending' | 'descending';
-  onSort?: () => void;
-  right?: boolean;
+  sort: Sort;
+  onSort: (sort: Sort) => void;
+  /** After an order is picked and the menu has gone: where focus should go. */
+  onChosen: () => void;
 }) {
-  const Arrow = sorted === 'ascending' ? ArrowUp : ArrowDown;
+  const label = SORTS.find((s) => s.value === sort)?.label ?? SORTS[0].label;
+  // Whether the menu is closing because an order was picked, not put away.
+  const picked = useRef(false);
   return (
-    <span
-      role="columnheader"
-      aria-sort={onSort ? (sorted ?? 'none') : undefined}
-      className={cn('flex min-w-0', right && 'justify-end')}
-    >
-      {onSort ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
         <button
           type="button"
-          onClick={onSort}
-          title={`Sort by ${label.toLowerCase()}`}
-          className={cn(
-            'inline-flex items-center gap-1 rounded outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
-            sorted && 'text-foreground',
-          )}
+          aria-label={`Sort by: ${label}`}
+          className="inline-flex shrink-0 items-center gap-1 rounded text-foreground outline-none transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           {label}
-          {sorted && <Arrow aria-hidden className="size-3" />}
+          <ChevronDown aria-hidden className="size-3.5" />
         </button>
-      ) : (
-        label
-      )}
-    </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-44"
+        // Back to the list once an order is picked. Left on the menu's own
+        // button, the next arrow key would open the menu again and not move
+        // through the workspaces just put in order.
+        onCloseAutoFocus={(event) => {
+          if (!picked.current) return;
+          picked.current = false;
+          event.preventDefault();
+          onChosen();
+        }}
+      >
+        <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={sort}
+          onValueChange={(value) => {
+            picked.current = true;
+            onSort(value as Sort);
+          }}
+        >
+          {SORTS.map((s) => (
+            <DropdownMenuRadioItem key={s.value} value={s.value}>
+              {s.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -151,16 +194,12 @@ function RowSkeletons() {
   return (
     <>
       {[0, 1, 2, 3, 4].map((i) => (
-        <div key={i} aria-hidden className={cn(COLS, 'h-11')}>
-          <span className="flex items-center gap-2.5">
-            <Skeleton className="h-6 w-8 shrink-0 rounded-md" />
+        <div key={i} aria-hidden className="flex h-16 items-center gap-3 px-2.5">
+          <Skeleton className="h-10 w-[52px] shrink-0 rounded-lg" />
+          <span className="flex flex-1 flex-col gap-2">
             <Skeleton className="h-3.5 w-2/5" />
+            <Skeleton className="h-3 w-3/5" />
           </span>
-          <Skeleton className="ml-auto h-3 w-4" />
-          <Skeleton className="ml-auto h-3 w-7" />
-          <Skeleton className="ml-auto h-3 w-10" />
-          <Skeleton className="h-3 w-3/5" />
-          <Skeleton className="ml-auto h-3 w-8" />
         </div>
       ))}
     </>
@@ -168,13 +207,14 @@ function RowSkeletons() {
 }
 
 /**
- * Workspaces in the desktop app: a table to move through, and the one chosen
- * shown beside it.
+ * Workspaces in the desktop app: a short list to move through, and the one
+ * chosen given the rest of the window.
  *
- * The web's tiles are for somebody choosing by the photograph. Here the list
- * is worked down with the arrows, so each workspace is one 44px row of what
- * can be compared (albums, files, size, whose it is, when it last moved) and
- * its photograph, albums and schedule are in the pane, without opening it.
+ * It was a table across the window with the chosen workspace in a 320px strip
+ * at its far edge. Most people have a handful of workspaces, so the table was
+ * mostly empty while the part they act from (Open, Upload, the albums) was
+ * the smallest thing on the screen. Now each workspace is one two-line row,
+ * and its photograph, its ways in and its albums have the room.
  *
  * The page keeps the queries, the filter, the order and the search; this
  * only lays them out, and keeps which row is chosen.
@@ -290,9 +330,10 @@ export function DesktopWorkspaces({
 
   const firstLoad = loading && workspaces.length === 0;
   const query = search.trim();
-  // The web's own order for each: names from A, the rest newest first.
-  const sortedBy = (column: Sort) =>
-    sort === column ? (column === 'name' ? 'ascending' : 'descending') : undefined;
+  const listed = firstLoad || shown.length > 0;
+  // The workspace is beside the list only with a list to choose from: an
+  // empty page or a failed one says so across the whole sheet.
+  const beside = roomy && listed;
 
   return (
     <>
@@ -346,8 +387,13 @@ export function DesktopWorkspaces({
 
       <div ref={setRoot} className="flex h-full min-h-0 flex-col text-[13px]">
         <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-2 pb-2">
-            {/* Above the table on purpose: an invitation is the one thing
+          <div
+            className={cn(
+              'flex flex-col overflow-y-auto overflow-x-hidden px-2 pb-2',
+              beside ? LIST_BESIDE : 'min-w-0 flex-1',
+            )}
+          >
+            {/* Above the list on purpose: an invitation is the one thing
                 here that expires on someone else's patience. */}
             {!archived && (
               <div className="px-1 pt-3 empty:hidden">
@@ -361,7 +407,7 @@ export function DesktopWorkspaces({
               <div className="p-3">
                 <ErrorState message="Could not load your workspaces." onRetry={onRetry} />
               </div>
-            ) : shown.length === 0 && !firstLoad ? (
+            ) : !listed ? (
               <div className="grid flex-1 place-items-center">
                 {workspaces.length > 0 ? (
                   // Narrowed down to nothing, which is not the same as having none.
@@ -397,59 +443,60 @@ export function DesktopWorkspaces({
                 )}
               </div>
             ) : (
-              <div
-                role="grid"
-                aria-label={archived ? 'Archived workspaces' : 'Workspaces'}
-                aria-busy={firstLoad}
-                className="flex flex-col gap-0.5"
-              >
-                <div
-                  role="row"
-                  className={cn(
-                    COLS,
-                    'sticky top-0 z-[1] h-10 bg-background pt-2 text-xs font-semibold text-muted-foreground',
-                  )}
-                >
-                  <Heading label="Name" sorted={sortedBy('name')} onSort={() => onSort('name')} />
-                  <Heading label="Albums" right />
-                  <Heading label="Files" right />
-                  <Heading label="Size" right />
-                  <Heading label="Who" />
-                  <Heading
-                    label="Last activity"
-                    right
-                    sorted={sortedBy('last_activity_at')}
-                    onSort={() => onSort('last_activity_at')}
+              <>
+                {/* How many, and the order they are in: what the table's
+                    headings said, in one line. */}
+                <div className="sticky top-0 z-[1] flex h-10 shrink-0 items-center gap-2 bg-background px-2.5 pt-1 text-xs font-semibold text-muted-foreground">
+                  <span className="min-w-0 flex-1 truncate">
+                    {firstLoad ? (
+                      <Skeleton className="h-3 w-24" />
+                    ) : (
+                      plural(shown.length, archived ? 'archived workspace' : 'workspace')
+                    )}
+                  </span>
+                  <SortMenu
+                    sort={sort}
+                    onSort={onSort}
+                    onChosen={() =>
+                      root
+                        ?.querySelector<HTMLElement>('[data-row][aria-selected="true"]')
+                        ?.focus({ preventScroll: true })
+                    }
                   />
                 </div>
 
-                {firstLoad ? (
-                  <RowSkeletons />
-                ) : (
-                  shown.map((workspace) => {
-                    const on = workspace.id === chosen?.id;
-                    const cover = workspaceCover(workspace, albums);
-                    return (
-                      <div
-                        key={workspace.id}
-                        role="row"
-                        aria-selected={on}
-                        // The chosen row is the list's one stop for Tab.
-                        tabIndex={on ? 0 : -1}
-                        data-row={workspace.id}
-                        onClick={() => setChosenId(workspace.id)}
-                        onDoubleClick={() => openWorkspace(workspace.id)}
-                        className={cn(
-                          COLS,
-                          // The margins keep a row the arrows reach clear of the headings.
-                          'min-h-11 cursor-default select-none scroll-mb-2 scroll-mt-10 rounded-[10px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60',
-                          on ? 'bg-muted' : 'hover:bg-muted/50',
-                        )}
-                      >
-                        <span role="gridcell" className="flex min-w-0 items-center gap-2.5">
+                <div
+                  role="listbox"
+                  data-workspace-list
+                  aria-label={archived ? 'Archived workspaces' : 'Workspaces'}
+                  aria-busy={firstLoad}
+                  className="flex flex-col gap-0.5"
+                >
+                  {firstLoad ? (
+                    <RowSkeletons />
+                  ) : (
+                    shown.map((workspace) => {
+                      const on = workspace.id === chosen?.id;
+                      const cover = workspaceCover(workspace, albums);
+                      return (
+                        <div
+                          key={workspace.id}
+                          role="option"
+                          aria-selected={on}
+                          // The chosen row is the list's one stop for Tab.
+                          tabIndex={on ? 0 : -1}
+                          data-row={workspace.id}
+                          onClick={() => setChosenId(workspace.id)}
+                          onDoubleClick={() => openWorkspace(workspace.id)}
+                          className={cn(
+                            // The margins keep a row the arrows reach clear of the line above.
+                            'flex min-h-16 cursor-default select-none scroll-mb-2 scroll-mt-10 items-center gap-3 rounded-[10px] px-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60',
+                            on ? 'bg-muted' : 'hover:bg-muted/50',
+                          )}
+                        >
                           <span
                             aria-hidden
-                            className="grid h-6 w-8 shrink-0 place-items-center overflow-hidden rounded-md"
+                            className="grid h-10 w-[52px] shrink-0 place-items-center overflow-hidden rounded-lg"
                             style={{ backgroundColor: workspaceTint(workspace) }}
                           >
                             {cover ? (
@@ -457,42 +504,42 @@ export function DesktopWorkspaces({
                               <img src={cover} alt="" loading="lazy" className="size-full object-cover" />
                             ) : (
                               <Folder
-                                className="size-3.5"
+                                className="size-[18px]"
                                 style={{ color: workspace.accent_color || 'var(--primary)' }}
                               />
                             )}
                           </span>
-                          <span className="truncate font-semibold">{workspace.name}</span>
-                          {workspace.archived_at && <Pill>Archived</Pill>}
-                        </span>
-                        <span role="gridcell" className="text-right tabular-nums">
-                          {workspace.album_count.toLocaleString()}
-                        </span>
-                        <span role="gridcell" className="text-right tabular-nums">
-                          {workspace.media_count.toLocaleString()}
-                        </span>
-                        {/* Blank for a member: the API keeps the owner's storage to itself. */}
-                        <span role="gridcell" className="text-right tabular-nums">
-                          {workspace.storage_bytes ? formatBytes(workspace.storage_bytes) : ''}
-                        </span>
-                        <span role="gridcell" className="truncate text-secondary-foreground">
-                          {whoseLine(workspace, albums)}
-                        </span>
-                        <span role="gridcell" className="text-right text-muted-foreground">
-                          <time dateTime={workspace.last_activity_at}>
-                            {relativeTime(workspace.last_activity_at)}
-                          </time>
-                        </span>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+                          <span className="flex min-w-0 flex-1 flex-col gap-px">
+                            <span className="flex items-baseline gap-2">
+                              <span className="flex min-w-0 flex-1 items-center gap-2">
+                                <span className="truncate text-sm font-semibold">{workspace.name}</span>
+                                {workspace.archived_at && <Pill>Archived</Pill>}
+                              </span>
+                              <time
+                                dateTime={workspace.last_activity_at}
+                                className="shrink-0 text-xs text-muted-foreground"
+                              >
+                                {relativeTime(workspace.last_activity_at)}
+                              </time>
+                            </span>
+                            <span className="truncate text-[12.5px] text-muted-foreground">
+                              {rowLine(workspace)}
+                            </span>
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </>
             )}
 
             {/* Places to go, not work: two quiet words under the last row. */}
             {!archived && (archivedCount > 0 || deletedCount > 0) && (
-              <nav aria-label="Archived and deleted" className="flex gap-4 px-3 pb-1 pt-3 text-xs">
+              <nav
+                aria-label="Archived and deleted"
+                className="flex flex-wrap gap-x-4 gap-y-1 px-2.5 pb-1 pt-3 text-xs"
+              >
                 {archivedCount > 0 && (
                   <Link
                     href="/workspaces?archived=1"
@@ -513,8 +560,8 @@ export function DesktopWorkspaces({
             )}
           </div>
 
-          {/* Its own albums and schedule load inside it: the table never waits. */}
-          {roomy &&
+          {/* Its own albums and schedule load inside it: the list never waits. */}
+          {beside &&
             (chosen ? (
               <DesktopWorkspacePane
                 key={chosen.id}
@@ -524,9 +571,9 @@ export function DesktopWorkspaces({
                 uploadOpen={uploadFor === chosen.id}
                 onUploadOpenChange={(open) => setUploadFor(open ? chosen.id : null)}
               />
-            ) : firstLoad ? (
+            ) : (
               <DesktopWorkspacePaneSkeleton />
-            ) : null)}
+            ))}
         </div>
 
         <HintBar
@@ -536,7 +583,7 @@ export function DesktopWorkspaces({
             ['Enter', 'Open'],
             [`${MOD}N`, 'New workspace'],
             // The upload is the pane's, so its key goes when the pane does.
-            ...(roomy ? ([[`${MOD}U`, 'Upload to the one chosen']] as [string, string][]) : []),
+            ...(beside ? ([[`${MOD}U`, 'Upload to the one chosen']] as [string, string][]) : []),
           ]}
         />
       </div>
