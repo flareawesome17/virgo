@@ -6,7 +6,7 @@ import {
   Alert,
   ActivityIndicator,
   } from 'react-native';
-import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
+import { KeyboardFrame, KeyboardScroll, useFooterInset } from '@/components/KeyboardForm';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { goToTab } from '@/src/lib/navigation';
@@ -39,6 +39,7 @@ cssInterop(SearchIcon, { className: { target: 'style', nativeStyleToProp: { colo
  */
 export default function NewChatScreen() {
   const { isDark } = useTheme();
+  const footerInset = useFooterInset();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [mode, setMode] = useState<'direct' | 'group'>('direct');
   const [search, setSearch] = useState('');
@@ -116,7 +117,7 @@ export default function NewChatScreen() {
       <KeyboardFrame>
         <KeyboardScroll
           className="flex-1"
-          contentContainerStyle={{ paddingBottom: 120 }}
+          contentContainerStyle={{ paddingBottom: 24 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -263,7 +264,7 @@ export default function NewChatScreen() {
         </KeyboardScroll>
 
         {chattable.length > 0 && (
-          <View className="absolute bottom-0 left-0 right-0 px-5 pt-4 pb-8 bg-background">
+          <View className="px-5 pt-4 bg-background" style={{ paddingBottom: footerInset + 16 }}>
             <Pressable
               onPress={start}
               disabled={selected.length === 0 || busy}

@@ -295,7 +295,7 @@ export default function ProfileSettingsScreen() {
       <KeyboardScroll keyboardDismissMode="on-drag"
         className="flex-1"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 140 }}
+        contentContainerStyle={{ paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
       >
         {/* Header */}
@@ -578,8 +578,9 @@ export default function ProfileSettingsScreen() {
         </View>
       </KeyboardScroll>
 
-      {/* Save FAB */}
-      <View className="absolute bottom-0 left-0 right-0 px-5 pt-4 bg-background" style={{ paddingBottom: footerInset + 16 }}>
+      {/* Save, under the form rather than over it, so the field being typed
+          in scrolls clear of the button as well as the keyboard. */}
+      <View className="px-5 pt-4 bg-background" style={{ paddingBottom: footerInset + 16 }}>
         <Pressable
           onPress={handleSave}
           // Roles are required and a part-filled address is rejected, so both
