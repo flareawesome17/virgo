@@ -4,7 +4,6 @@ import {
   FlatList,
   Pressable,
   Keyboard,
-  KeyboardAvoidingView,
   Platform,
   Alert,
   ActivityIndicator,
@@ -106,6 +105,7 @@ import {
 } from '@/src/lib/chat-uploads';
 import { stopVoice } from '@/src/lib/voice-player';
 import { measureScreenTop } from '@/src/lib/keyboard';
+import { KeyboardLift } from '@/components/KeyboardForm';
 import { takeChatPhoto } from '@/components/chat/files/camera';
 import { PendingFilesBubble } from '@/components/chat/files/FilesMessage';
 import { alertStorageFull, alertTurnedOff, quoteLine, tell } from '@/components/chat/files/files-words';
@@ -181,7 +181,7 @@ export default function ConversationScreen() {
   const keyboardUp = useKeyboardUp();
 
   /*
-   * The composer sat above the keyboard. The avoiding view measures itself
+   * The composer sat above the keyboard. On iOS the avoiding view measures itself
    * inside this SafeAreaView, which already starts below the status bar, so
    * what keyboardVerticalOffset has to be is where this screen starts in the
    * window: 0, or the verify-email banner's height when that pushes
@@ -1361,11 +1361,7 @@ export default function ConversationScreen() {
         measureScreenTop(rootRef.current, setScreenTop)
       }
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
-        keyboardVerticalOffset={screenTop}
-      >
+      <KeyboardLift keyboardVerticalOffset={screenTop}>
         {/* Header, or the search box while searching this chat */}
         {searching ? (
           <>
@@ -1655,7 +1651,7 @@ export default function ConversationScreen() {
             )}
           </View>
         )}
-      </KeyboardAvoidingView>
+      </KeyboardLift>
 
       {/* Holding a message: reactions above it, what can be done below. */}
       <MessageHold

@@ -1,7 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -26,6 +24,7 @@ import { DetailFallback } from '@/components/DetailFallback';
 import { useAuth, useShowcase } from '@/src/hooks';
 import { makerOf, showcaseStatus } from '@/src/api';
 import { measureScreenTop } from '@/src/lib/keyboard';
+import { KeyboardLift } from '@/components/KeyboardForm';
 
 for (const Icon of [ArrowLeftIcon, EllipsisIcon, Maximize2Icon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -205,11 +204,7 @@ export default function ShowcaseScreen() {
 
       {/* Moves the comment box out from under the keyboard. Android does
           not resize the window for it: the app draws edge to edge. */}
-      <KeyboardAvoidingView
-        className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={screenTop}
-      >
+      <KeyboardLift keyboardVerticalOffset={screenTop}>
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={{ paddingBottom: 110 }}
@@ -277,7 +272,7 @@ export default function ShowcaseScreen() {
             }
           />
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
 
       <ShowcaseViewer
         pieces={showcase.pieces}
