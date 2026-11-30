@@ -1,0 +1,143 @@
+import { ConflictException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
+import type { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcryptjs';
+import type { PromosService } from '../promos/promos.service';
+import type { StorageService } from '../storage/storage.service';
+import type { AppleIdentity } from './apple-identity.service';
+import { AuthService } from './auth.service';
+import type { SessionsService } from './sessions.service';
+import type { TwoFactorService } from './two-factor.service';
+import type { UserRow, UsersRepository } from './users.repository';
+
+/**
+ * Which account a sign-in with Apple opens, when no account has that Apple ID
+ * yet: the one with its address, or a new one.
+ *
+ * Somebody can register with another person's address and a password of their
+ * own, and wait. The account cannot sign in until the address is proven, so
+ * when its owner later signs in with Apple and the account is tied to their
+ * Apple ID, the password whoever registered typed must not come with it.
+ */
+
+const PASSWORD = 'correct horse battery staple';
+const HASH = bcrypt.hashSync(PASSWORD, 4);
+
+const APPLE: AppleIdentity = {
+  sub: 'apple-sub-1',
+  email: 'mika@icloud.com',
+  emailVerified: true,
+  privateEmail: false,
+};
+
+function userWith(overrides: Partial<UserRow> = {}): UserRow {
+  return {
+    id: 'user-1',
+    email: 'mika@icloud.com',
+    password_hash: HASH,
+    email_verified_at: new Date('2026-01-01T00:00:00Z'),
+    disabled_until: null,
+    suspended_at: null,
+    two_factor_enabled_at: null,
+    two_factor_recovery_codes: [],
+    apple_sub: null,
+    ...overrides,
+  } as UserRow;
+}
+
+/**
+ * The repository, with linkApple doing what APPLE_LINK_SQL does: nothing to an
+ * account with another Apple ID, and a new password only where the address
+ * was never proven. That SQL itself is run against Postgres separately.
+ */
+function serviceWith(found: { byEmail?: UserRow | null }) {
+  const made = userWith({ id: 'user-new', apple_sub: APPLE.sub });
+  const users = {
+    findByAppleSub: jest.fn(async (_sub: string) => null as UserRow | null),
+    findByEmail: jest.fn(async (_email: string) => found.byEmail ?? null),
+    linkApple: jest.fn(async (id: string, sub: string, hash: string | null) => {
+      const row = found.byEmail;
+      if (!row || row.id !== id || row.apple_sub) return null;
+      return {
+        ...row,
+        apple_sub: sub,
+        password_hash: !row.email_verified_at && hash !== null ? hash : row.password_hash,
+        email_verified_at: row.email_verified_at ?? new Date(),
+      } as UserRow;
+    }),
+    create: jest.fn(async (..._args: unknown[]) => made),
+  };
+  const config = {
+    get: jest.fn((key: string, fallback?: string) => (key === 'BCRYPT_ROUNDS' ? '4' : fallback)),
+  };
+  const service = new AuthService(
+    users as unknown as UsersRepository,
+    {} as unknown as JwtService,
+    config as unknown as ConfigService,
+    {} as unknown as StorageService,
+    {} as unknown as PromosService,
+    {} as unknown as TwoFactorService,
+    {} as unknown as SessionsService,
+    {} as never,
+  );
+  return { service, users };
+}
+
+describe('AuthService.appleAccount', () => {
+  it('ties itself to an account whose address was never proven, and its old password stops working', async () => {
+    const unproven = userWith({ email_verified_at: null });
+    const { service, users } = serviceWith({ byEmail: unproven });
+
+    const { user, isNew } = await service.appleAccount(APPLE, undefined);
+
+    expect(isNew).toBe(false);
+    expect(user).toMatchObject({ id: 'user-1', apple_sub: 'apple-sub-1' });
+    expect(user.email_verified_at).not.toBeNull();
+    const [id, sub, hash] = users.linkApple.mock.calls[0];
+    expect([id, sub]).toEqual(['user-1', 'apple-sub-1']);
+    expect(typeof hash).toBe('string');
+    // Not the password whoever made the account typed.
+    expect(await bcrypt.compare(PASSWORD, user.password_hash)).toBe(false);
+    expect(users.create).not.toHaveBeenCalled();
+  });
+
+  it('ties itself to an account whose address was proven, keeping its password', async () => {
+    const { service, users } = serviceWith({ byEmail: userWith() });
+
+    const { user, isNew } = await service.appleAccount(APPLE, undefined);
+
+    expect(isNew).toBe(false);
+    expect(users.linkApple).toHaveBeenCalledWith('user-1', 'apple-sub-1', null);
+    expect(user.password_hash).toBe(HASH);
+    expect(await bcrypt.compare(PASSWORD, user.password_hash)).toBe(true);
+    expect(users.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses an account that already has a different Apple ID on it', async () => {
+    const { service, users } = serviceWith({ byEmail: userWith({ apple_sub: 'someone-else' }) });
+
+    await expect(service.appleAccount(APPLE, undefined)).rejects.toBeInstanceOf(ConflictException);
+    expect(users.create).not.toHaveBeenCalled();
+  });
+
+  it('makes a new account, proven, with no roles and no known password, when nobody has the address', async () => {
+    const { service, users } = serviceWith({});
+
+    const result = await service.appleAccount(APPLE, '  Mika   Reyes ');
+
+    expect(result).toMatchObject({ isNew: true, user: { id: 'user-new' } });
+    expect(users.linkApple).not.toHaveBeenCalled();
+    const [email, hash, name, roles, details] = users.create.mock.calls[0] as [
+      string,
+      string,
+      string,
+      string[],
+      Record<string, unknown>,
+    ];
+    expect(email).toBe('mika@icloud.com');
+    expect(name).toBe('Mika Reyes');
+    expect(roles).toEqual([]);
+    expect(details).toEqual({ appleSub: 'apple-sub-1', emailVerified: true });
+    expect(await bcrypt.compare(PASSWORD, hash)).toBe(false);
+  });
+});
