@@ -1,5 +1,13 @@
 import { createContext, useContext, type ReactNode, type Ref } from 'react';
-import { ScrollView, View, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  View,
+  type ScrollViewProps,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardAwareScroll, useKeyboardUp } from '@/src/lib/keyboard';
@@ -78,6 +86,37 @@ export function KeyboardFrame({
         <View style={{ flex: 1, marginBottom: keyboard.lift }}>{children}</View>
       </View>
     </KeyboardContext.Provider>
+  );
+}
+
+/**
+ * Keeps a screen's bottom input above the keyboard: a chat's composer, a
+ * post's comment box. Wrap everything under the screen's top inset in it.
+ *
+ * iOS keeps KeyboardAvoidingView, which follows the keyboard as it moves.
+ * Android gets a KeyboardFrame, because KeyboardAvoidingView failed there in
+ * both of its modes. "height" shrinks the view by giving it a height with
+ * flex: 0, and NativeWind's flex-1 class on it won over that flex: 0, so the
+ * view kept its full height and the composer stayed under the keyboard.
+ * "padding" works out its padding from the keyboard-hidden event too, and
+ * Android reads that position partway through the keyboard going down: about
+ * 100 points of empty band stayed under the composer once the keyboard closed.
+ * KeyboardFrame measures on the way up and drops to nothing on the way down.
+ */
+export function KeyboardLift({
+  children,
+  keyboardVerticalOffset = 0,
+}: {
+  children: ReactNode;
+  /** iOS: where this starts on screen, when something above pushes it down. */
+  keyboardVerticalOffset?: number;
+}) {
+  if (Platform.OS === 'android') return <KeyboardFrame>{children}</KeyboardFrame>;
+  return (
+    // Flex as a style, not a class: see above.
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }} keyboardVerticalOffset={keyboardVerticalOffset}>
+      {children}
+    </KeyboardAvoidingView>
   );
 }
 
