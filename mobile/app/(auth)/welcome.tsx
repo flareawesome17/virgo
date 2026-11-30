@@ -3,6 +3,7 @@ import { Redirect, router } from 'expo-router';
 import { useAuth } from '@/src/hooks';
 import { AuthButton, AuthFooter, AuthFrame } from '@/components/auth/AuthFrame';
 import { AppleButton } from '@/components/auth/AppleButton';
+import { GoogleButton } from '@/components/auth/GoogleButton';
 
 /** What Virgo is for, in three plain lines. No icons: the words carry it. */
 const REASONS = [
@@ -27,12 +28,11 @@ export default function WelcomeScreen() {
     <AuthFrame
       footer={
         <AuthFooter>
-          {/* There was a "Continue with Google" button here. It was wired to
-              the email sign-in screen — tapping Google asked for a password,
-              which is the kind of thing that makes people think they have the
-              wrong app. There is no OAuth client behind it. It comes back when
-              it works. */}
+          {/* Apple's draws on an iPhone only, Google's wherever the API has
+              a Google client; each draws nothing otherwise. Either makes the
+              account when there is none, then asks what sign-up would. */}
           <AppleButton />
+          <GoogleButton />
           <AuthButton label="Sign up with email" onPress={() => router.push('/sign-up')} />
           <AuthButton label="Sign in" quiet onPress={() => router.push('/sign-in')} />
 

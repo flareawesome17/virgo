@@ -70,7 +70,9 @@ export function RolesRequiredDialog() {
           <DialogDescription>
             {profile?.signsInWithApple
               ? 'Apple told us who you are, not what you do. '
-              : 'Your account was created before we asked this. '}
+              : profile?.signsInWithGoogle
+                ? 'Google told us who you are, not what you do. '
+                : 'Your account was created before we asked this. '}
             It is how people find
             each other in Nearby — somebody looking to hire a photographer or an
             SDE editor searches by role, so without one you do not appear at all.

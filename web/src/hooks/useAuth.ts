@@ -19,6 +19,7 @@ import {
   type AuthUser,
   type UpdateProfileInput,
   type AppleWebClaim,
+  type GoogleSignInClaim,
   type Credentials,
   type SignupProfile,
 } from '@/api';
@@ -286,6 +287,22 @@ export function useAuth() {
     },
   });
 
+  /** The same for a sign-in with Google, on the web or in the desktop app. */
+  const claimGoogleSignIn = useMutation({
+    mutationFn: async (claim: GoogleSignInClaim) => {
+      try {
+        return await authApi.claimGoogle(claim);
+      } catch (err) {
+        throw toAuthError(err);
+      }
+    },
+    onSuccess: (result) => {
+      if ('twoFactorRequired' in result) return;
+      queryClient.setQueryData(queryKeys.auth.session, result.user);
+      track(result.isNew ? 'signed_up' : 'signed_in');
+    },
+  });
+
   const signUp = useMutation({
     mutationFn: async (input: Credentials & SignupProfile) => {
       try {
@@ -407,6 +424,7 @@ export function useAuth() {
     retrySession: sessionQuery.refetch,
     signIn,
     claimAppleSignIn,
+    claimGoogleSignIn,
     completeTwoFactorSignIn,
     resendTwoFactorCode,
     signUp,

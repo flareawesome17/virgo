@@ -3,6 +3,22 @@ import { DatabaseService } from '../database/database.service';
 import type { AddressPlace } from '../discover/places';
 import type { SessionClient } from './device-label';
 
+/**
+ * A Google account tied to an existing account (UsersRepository.linkGoogle).
+ * $3 is a new password hash, or null to keep the one there; it only ever
+ * replaces the password of an account whose address was never proven.
+ */
+export const GOOGLE_LINK_SQL = `
+  update users
+     set google_sub = $2,
+         password_hash = case
+           when email_verified_at is null and $3::text is not null then $3::text
+           else password_hash
+         end,
+         email_verified_at = coalesce(email_verified_at, now())
+   where id = $1 and google_sub is null
+  returning *`;
+
 export type TwoFactorPurpose =
   | 'setup'
   | 'login'
@@ -35,6 +51,11 @@ export interface UserRow {
   custom_roles?: string[];
   /** Apple's identifier for them, once they have signed in with Apple. */
   apple_sub?: string | null;
+  /**
+   * Google's identifier for them, once they have signed in with Google.
+   * Optional: a row read before migration 122 has none.
+   */
+  google_sub?: string | null;
   /**
    * Postal address, collected at signup. Private — see PublicUser below for
    * why it is safe to return. Null on accounts made before migration 050.
@@ -146,6 +167,11 @@ export interface PublicUser {
    * anybody knows.
    */
   signsInWithApple: boolean;
+  /**
+   * Whether a Google account opens this account. One Google made has a
+   * password nobody knows, so the apps say how to set one where it is asked.
+   */
+  signsInWithGoogle: boolean;
   coverUrl: string | null;
   availableForBookings: boolean;
   showStudio: boolean;
@@ -186,6 +212,8 @@ export function toPublicUser(row: UserRow): PublicUser {
     twoFactorEnabled: !!row.two_factor_enabled_at,
     // Defaulted for a row read before migration 108.
     signsInWithApple: !!row.apple_sub,
+    // Defaulted for a row read before migration 122.
+    signsInWithGoogle: !!row.google_sub,
     // Defaulted for a row read before migration 070, which the previous
     // image's database can still hand back during a rollback window.
     coverUrl: row.cover_url ?? null,
@@ -261,8 +289,10 @@ export interface SignupDetails {
   customRoles?: string[];
   /** Set when the account is being made by a sign-in with Apple. */
   appleSub?: string;
+  /** Set when the account is being made by a sign-in with Google. */
+  googleSub?: string;
   /**
-   * The address is already proven, by whoever vouched for it (Apple), so the
+   * The address is already proven, by whoever vouched for it (Apple or Google), so the
    * account is made verified and no link is emailed.
    */
   emailVerified?: boolean;
@@ -313,6 +343,25 @@ export class UsersRepository {
     );
   }
 
+  /** The account a Google account opens, if it has opened one before. */
+  async findByGoogleSub(sub: string): Promise<UserRow | null> {
+    return this.db.queryOne<UserRow>('select * from users where google_sub = $1', [sub]);
+  }
+
+  /**
+   * Ties a Google account to an account that was made another way.
+   *
+   * Only ever called with an address Google is the provider for and has
+   * vouched for, so the address is marked proven if it was not already.
+   * `passwordHash` replaces the password of an account whose address was
+   * never proven: whoever made it only typed the address, and Google has now
+   * shown somebody else may hold it. Null keeps the password as it is.
+   * Does nothing to an account that already has a different Google account.
+   */
+  async linkGoogle(id: string, sub: string, passwordHash: string | null): Promise<UserRow | null> {
+    return this.db.queryOne<UserRow>(GOOGLE_LINK_SQL, [id, sub, passwordHash]);
+  }
+
   async create(
     email: string,
     passwordHash: string,
@@ -330,14 +379,16 @@ export class UsersRepository {
          address_postal, address_country, studio_name, social_handle,
          referred_by_user_id, location,
          address_latitude, address_longitude, address_place, address_precision,
-         address_geocoded_at, custom_roles, apple_sub, email_verified_at
+         address_geocoded_at, custom_roles, apple_sub, email_verified_at,
+         google_sub
        )
        values ($1, $2, $3, $4::text[], $5, $6, $7, $8, $9, $10, $11, $12, $13,
                $14, $15, $16, $17, $18,
                -- Looked at whenever there is a city, placed or not, so the
                -- backfill does not try it again.
                case when $7::text is not null then now() end,
-               $19::text[], $20, case when $21::boolean then now() end)
+               $19::text[], $20, case when $21::boolean then now() end,
+               $22)
        returning *`,
       [
         email,
@@ -361,6 +412,7 @@ export class UsersRepository {
         details.customRoles ?? [],
         details.appleSub ?? null,
         details.emailVerified === true,
+        details.googleSub ?? null,
       ],
     );
     return row as UserRow;

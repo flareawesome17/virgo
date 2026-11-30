@@ -30,7 +30,7 @@ export function RolesRequiredSheet() {
   const { profile, isAuthenticated, updateProfile } = useAuth();
   const [picked, setPicked] = useState<string[]>([]);
   const [postponed, setPostponed] = useState(false);
-  // A new Apple account is being asked the same thing, with the rest, on
+  // A new Apple or Google account is being asked the same thing, with the rest, on
   // "Almost there": one question is enough.
   const finishing = useAppleFinishing();
 
@@ -78,7 +78,12 @@ export function RolesRequiredSheet() {
           What do you do on a shoot?
         </Text>
         <Text className="text-muted-foreground text-sm mt-2 leading-5">
-          Your account was made before we asked this. It is how people find
+          {profile?.signsInWithApple
+            ? 'Apple told us who you are, not what you do. '
+            : profile?.signsInWithGoogle
+              ? 'Google told us who you are, not what you do. '
+              : 'Your account was made before we asked this. '}
+          It is how people find
           each other in Nearby — somebody looking to hire a photographer or an
           SDE editor searches by role, so without one you do not appear at
           all. Pick everything that applies.

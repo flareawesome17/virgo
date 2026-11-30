@@ -5,6 +5,9 @@ import type {
   AppleSignInResult,
   AppleWebClaim,
   AppleWebStart,
+  GoogleSignInClaim,
+  GoogleSignInResult,
+  GoogleSignInStart,
   AuthResult,
   AuthUser,
   LoginResult,
@@ -182,6 +185,34 @@ export const authApi = {
   /** The session for a browser sign-in Apple has answered. */
   async claimAppleWeb(claim: AppleWebClaim): Promise<AppleSignInResult> {
     const result = await api.post<AppleSignInResult>('/auth/apple/web/claim', {
+      body: claim,
+      anonymous: true,
+    });
+    if (!('twoFactorRequired' in result)) {
+      await setTokens(result.accessToken, result.refreshToken);
+    }
+    return result;
+  },
+
+  /**
+   * Whether this server signs in with Google. The apps show the button only
+   * when it does.
+   */
+  googleAvailable(): Promise<{ available: boolean }> {
+    return api.get('/auth/google', { anonymous: true });
+  },
+
+  /**
+   * Begins a sign-in with Google. Send the browser to `url`; keep `secret`
+   * here, for the claim once Google has answered.
+   */
+  startGoogle(surface: 'web' | 'desktop' | 'phone'): Promise<GoogleSignInStart> {
+    return api.post('/auth/google/start', { body: { surface }, anonymous: true });
+  },
+
+  /** The session for a sign-in Google has answered. */
+  async claimGoogle(claim: GoogleSignInClaim): Promise<GoogleSignInResult> {
+    const result = await api.post<GoogleSignInResult>('/auth/google/claim', {
       body: claim,
       anonymous: true,
     });
