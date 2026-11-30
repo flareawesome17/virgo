@@ -41,7 +41,11 @@ export function AppRail({
 }) {
   const [hovered, setHovered] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const open = pinned || hovered;
+  // Set by Collapse: the pointer and focus are still on the rail at that
+  // moment, so without this the hover state would hold it open and the click
+  // would look like it did nothing. Cleared once the pointer leaves.
+  const [held, setHeld] = useState(false);
+  const open = pinned || (hovered && !held);
 
   // A short delay before opening, so sweeping the pointer across the edge on
   // the way to something else does not throw a panel over the page.
@@ -52,6 +56,15 @@ export function AppRail({
   function leave() {
     clearTimeout(timer.current);
     setHovered(false);
+    setHeld(false);
+  }
+  function changePinned(next: boolean) {
+    if (!next) {
+      clearTimeout(timer.current);
+      setHovered(false);
+      setHeld(true);
+    }
+    onPinnedChange(next);
   }
 
   return (
@@ -62,7 +75,10 @@ export function AppRail({
         onMouseLeave={leave}
         onFocus={() => setHovered(true)}
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setHovered(false);
+          if (!e.currentTarget.contains(e.relatedTarget)) {
+            setHovered(false);
+            setHeld(false);
+          }
         }}
         className={cn(
           'absolute inset-y-0 left-0 z-30 flex flex-col overflow-hidden border-r bg-sidebar text-sidebar-foreground transition-[width,box-shadow] duration-200 ease-out',
@@ -75,7 +91,7 @@ export function AppRail({
           me={me}
           expanded={open}
           pinned={pinned}
-          onPinnedChange={onPinnedChange}
+          onPinnedChange={changePinned}
         />
       </nav>
     </div>
