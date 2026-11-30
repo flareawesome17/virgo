@@ -131,6 +131,8 @@ function New-TestAdapter {
     }
 
     if ($joined -like 'compose * pull *') { return [pscustomobject]@{ ExitCode = 0; Output = @('images pulled') } }
+    if ($joined -like 'image ls *') { return [pscustomobject]@{ ExitCode = 0; Output = @('v1.0.2', 'v1.0.1', 'v1.0.0', 'v0.9.0', '<none>', 'latest') } }
+    if ($joined -like 'image rm *v0.9.0') { return [pscustomobject]@{ ExitCode = 1; Output = @('image is being used') } }
     if ($joined -like 'image inspect *') { return [pscustomobject]@{ ExitCode = 0; Output = @('{}') } }
     if ($joined -like 'exec virgo-web node*' -or $joined -like 'exec virgo-dashboard node*') { return [pscustomobject]@{ ExitCode = 0; Output = @('200') } }
     return [pscustomobject]@{ ExitCode = 0; Output = @() }
@@ -433,6 +435,34 @@ Invoke-Test 'dry run makes no filesystem or production changes' {
     Assert-True ($trace -notlike '*pg_dump*') 'dry run touched the database'
     Assert-True ($trace -notlike '*compose * pull*') 'dry run pulled images'
     Assert-True ($trace -notlike '*compose * up*') 'dry run changed containers'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'successful deployment removes old Virgo images but keeps current and previous' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter
+    Assert-True ($result.Status -eq 'healthy') 'a failed image removal must not fail the deployment'
+    $trace = $mock.Behavior.Trace -join "`n"
+    foreach ($name in @('virgo-api', 'virgo-web', 'virgo-dashboard')) {
+      Assert-True ($trace -like "*image rm ghcr.io/flareawesome17/${name}:v1.0.0*") "old $name image must be removed"
+    }
+    Assert-True ($trace -notlike '*image rm *:v1.0.2*') 'running release image must be kept'
+    Assert-True ($trace -notlike '*image rm *:v1.0.1*') 'previous release image must be kept for rollback'
+    Assert-True ($trace -notlike '*image rm *:latest*') 'non-release tags must be left alone'
+    Assert-True ($trace -notlike '*prune -a*') 'cleanup must never prune images of other projects'
+    Assert-True ($trace -notlike '*volume*') 'cleanup must never touch volumes'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'rolled-back deployment removes no images' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root -TargetHealthFailure
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter -HealthTimeoutSeconds 3 -HealthPollSeconds 1
+    Assert-True ($result.Status -eq 'rolled-back') 'rollback expected'
+    Assert-True (($mock.Behavior.Trace -join "`n") -notlike '*image rm*') 'no image may be removed after a failed deployment'
   } finally { Remove-TestRoot $root }
 }
 

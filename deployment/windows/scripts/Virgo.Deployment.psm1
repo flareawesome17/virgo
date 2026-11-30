@@ -720,6 +720,34 @@ function Invoke-VirgoApplicationStart {
   return [pscustomobject]@{ Health = $health.Results; Smoke = $smoke }
 }
 
+function Invoke-VirgoImageRetention {
+  # Every release pulls three new images and nothing else removes the old ones;
+  # on 2026-11-30 that filled the production drive. Keep the running release and
+  # the one before it (rollback needs no pull), drop every other tag of the
+  # Virgo images only. Cleanup must never fail a healthy deployment.
+  param(
+    [Parameter(Mandatory = $true)]$Context,
+    [Parameter(Mandatory = $true)][string]$CurrentTag,
+    [string]$PreviousTag
+  )
+  try {
+    $keep = @($CurrentTag, $PreviousTag) | Where-Object { $_ }
+    foreach ($entry in $script:ExpectedImages.GetEnumerator()) {
+      $listed = Invoke-VirgoCommand $Context 'docker' @('image', 'ls', $entry.Value, '--format', '{{.Tag}}') -AllowFailure
+      if ($listed.ExitCode -ne 0) { continue }
+      foreach ($line in @($listed.Output)) {
+        $tag = ([string]$line).Trim()
+        if (-not (Test-VirgoTag $tag) -or $keep -contains $tag) { continue }
+        $removed = Invoke-VirgoCommand $Context 'docker' @('image', 'rm', "$($entry.Value):$tag") -AllowFailure
+        if ($removed.ExitCode -ne 0) { Write-VirgoLog $Context "Image retention could not remove $($entry.Value):$tag; continuing." 'WARN' }
+      }
+    }
+    Invoke-VirgoCommand $Context 'docker' @('image', 'prune', '-f') -AllowFailure | Out-Null
+  } catch {
+    Write-VirgoLog $Context "Image retention failed: $($_.Exception.Message)" 'WARN'
+  }
+}
+
 function Test-VirgoLocalImages {
   param([Parameter(Mandatory = $true)]$Context, [string]$Tag)
   foreach ($entry in $script:ExpectedImages.GetEnumerator()) {
@@ -857,6 +885,7 @@ function Invoke-VirgoDeployment {
       Remove-VirgoFailedRelease $state $Tag
       Save-VirgoState $context.StatePath $state
       Invoke-VirgoBackupRetention $context
+      Invoke-VirgoImageRetention $context $Tag $current
       Write-VirgoLog $context "Deployment successful: $Tag"
       return [pscustomobject]@{ ExitCode = 0; Status = 'healthy'; Tag = $Tag; Previous = $current; BackupPath = $backupPath; LogPath = $logPath }
     } catch {
