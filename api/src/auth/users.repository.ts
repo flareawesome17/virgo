@@ -3,6 +3,22 @@ import { DatabaseService } from '../database/database.service';
 import type { AddressPlace } from '../discover/places';
 import type { SessionClient } from './device-label';
 
+/**
+ * An Apple ID tied to an existing account (UsersRepository.linkApple).
+ * $3 is a new password hash, or null to keep the one there; it only ever
+ * replaces the password of an account whose address was never proven.
+ */
+export const APPLE_LINK_SQL = `
+  update users
+     set apple_sub = $2,
+         password_hash = case
+           when email_verified_at is null and $3::text is not null then $3::text
+           else password_hash
+         end,
+         email_verified_at = coalesce(email_verified_at, now())
+   where id = $1 and apple_sub is null
+  returning *`;
+
 export type TwoFactorPurpose =
   | 'setup'
   | 'login'
@@ -300,17 +316,13 @@ export class UsersRepository {
    * Only ever called with an address Apple has vouched for, which is also why
    * the address is marked proven here if it was not already: somebody who
    * registered and never followed the link has now proved it another way.
+   * `passwordHash` replaces the password of an account whose address was
+   * never proven: whoever made it only typed the address, and Apple has now
+   * shown somebody else holds it. Null keeps the password as it is.
    * Does nothing to an account that already has a different Apple ID.
    */
-  async linkApple(id: string, sub: string): Promise<UserRow | null> {
-    return this.db.queryOne<UserRow>(
-      `update users
-          set apple_sub = $2,
-              email_verified_at = coalesce(email_verified_at, now())
-        where id = $1 and apple_sub is null
-        returning *`,
-      [id, sub],
-    );
+  async linkApple(id: string, sub: string, passwordHash: string | null): Promise<UserRow | null> {
+    return this.db.queryOne<UserRow>(APPLE_LINK_SQL, [id, sub, passwordHash]);
   }
 
   async create(

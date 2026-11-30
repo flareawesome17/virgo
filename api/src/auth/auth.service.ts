@@ -405,8 +405,12 @@ export class AuthService {
     if (!user && identity.email && identity.emailVerified) {
       const byEmail = await this.users.findByEmail(identity.email);
       if (byEmail) {
+        // An account whose address was never proven could have been made by
+        // anybody who typed it, password and all. Apple has now proven who
+        // holds the address, so that password is not theirs to keep using.
+        const passwordHash = byEmail.email_verified_at ? null : await this.unknownPasswordHash();
         // Null when that account already has another Apple ID on it.
-        user = await this.users.linkApple(byEmail.id, identity.sub);
+        user = await this.users.linkApple(byEmail.id, identity.sub, passwordHash);
         if (!user) {
           this.auditLogin('apple-other-id', identity.email, context);
           throw new ConflictException(
@@ -424,8 +428,7 @@ export class AuthService {
       }
       // Nobody knows this password, including them: the account is opened by
       // Apple. "Forgot password" sets a real one if they ever want it.
-      const rounds = Number(this.config.get('BCRYPT_ROUNDS', '12'));
-      const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), rounds);
+      const passwordHash = await this.unknownPasswordHash();
       const name = displayName?.replace(/\s+/g, ' ').trim().slice(0, 120) || undefined;
       try {
         user = await this.users.create(identity.email, passwordHash, name, [], {
@@ -482,6 +485,12 @@ export class AuthService {
     }
 
     return { user: toPublicUser(user), ...(await this.signIn(user, context)), isNew };
+  }
+
+  /** A bcrypt hash of a password nobody is ever told. */
+  private async unknownPasswordHash(): Promise<string> {
+    const rounds = Number(this.config.get('BCRYPT_ROUNDS', '12'));
+    return bcrypt.hash(randomBytes(32).toString('hex'), rounds);
   }
 
   private readonly loginCodeAsks = new Map<string, number[]>();
