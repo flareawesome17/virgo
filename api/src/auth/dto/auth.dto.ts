@@ -610,3 +610,35 @@ export class AppleWebClaimDto {
   @IsBoolean()
   unpause?: boolean;
 }
+
+/** A sign-in with Google: the web app, the desktop app, or a phone. */
+export class GoogleStartDto {
+  @IsIn(['web', 'desktop', 'phone'])
+  surface!: 'web' | 'desktop' | 'phone';
+}
+
+/**
+ * The page or app that began a sign-in with Google, back with what it was
+ * given: its own secret from the start, and the code Google's answer sent it.
+ */
+export class GoogleClaimDto {
+  @IsString()
+  @MinLength(20)
+  @MaxLength(100)
+  attempt!: string;
+
+  @IsString()
+  @MinLength(20)
+  @MaxLength(100)
+  secret!: string;
+
+  @IsString()
+  @MinLength(20)
+  @MaxLength(100)
+  code!: string;
+
+  /** Lifts a pause of the person's own, as signing in with a password can. */
+  @IsOptional()
+  @IsBoolean()
+  unpause?: boolean;
+}

@@ -282,6 +282,17 @@ export default function AccountSettingsPage({
                   first, or do this from Virgo on your iPhone.
                 </p>
               )}
+              {/* The same for an account Google made, which has nothing else
+                  to confirm with. */}
+              {profile?.signsInWithGoogle && !profile?.signsInWithApple && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  You sign in with Google. If you never set a password,{' '}
+                  <Link href="/forgot-password" className="font-medium text-primary hover:underline">
+                    set one by email
+                  </Link>{' '}
+                  first.
+                </p>
+              )}
             </div>
 
             {closing === 'delete' && (

@@ -16,7 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useAuth, type AuthError } from '@/hooks/useAuth';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { TwoFactorChallenge } from '@/components/two-factor-challenge';
-import { AppleSignInButton } from '@/components/auth/apple-sign-in';
+import { SignInProviders } from '@/components/auth/sign-in-providers';
 
 /**
  * Sign in and sign up.
@@ -455,11 +455,11 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
                 )}
               </form>
 
-              {/* One button for both: Apple says whether the account is new.
-                  A new one is asked its roles by the prompt every account
-                  without them gets. */}
+              {/* One button each for sign-in and sign-up: Google and Apple say
+                  whether the account is new. A new one is asked its roles by
+                  the prompt every account without them gets. */}
               <div className="mt-4">
-                <AppleSignInButton next={next} onChallenge={setChallenge} />
+                <SignInProviders next={next} onChallenge={setChallenge} />
               </div>
             </CardContent>
           </Card>

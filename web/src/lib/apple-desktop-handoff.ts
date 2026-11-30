@@ -17,6 +17,10 @@
  * Kept on globalThis, not in this module, so the two route handlers share one
  * map however Next bundles them. It only ever runs in the desktop app's own
  * server, which serves one person.
+ *
+ * Sign in with Google comes back the same way, to /google/return, and shares
+ * this store: attempts are random ids from different tables, so they never
+ * meet.
  */
 
 export const IS_DESKTOP_SERVER = process.env.NEXT_PUBLIC_VIRGO_DESKTOP === '1';
@@ -27,7 +31,15 @@ const WAIT_MS = 10 * 60_000;
 const MAX_WAITING = 20;
 
 /** The failure words the API sends; anything else is read as 'failed'. */
-const FAILURES = new Set(['cancelled', 'expired', 'no-email', 'other-apple-id', 'failed']);
+const FAILURES = new Set([
+  'cancelled',
+  'expired',
+  'no-email',
+  'other-apple-id',
+  'other-google-account',
+  'email-in-use',
+  'failed',
+]);
 /** The shape of an attempt id and a code: URL-safe base64. */
 const TOKEN = /^[A-Za-z0-9_-]{20,100}$/;
 

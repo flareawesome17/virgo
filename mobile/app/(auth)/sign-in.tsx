@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { FormField, FormHint, FormInput, FormLabel } from '@/components/Form';
 import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { AppleButton } from '@/components/auth/AppleButton';
+import { GoogleButton } from '@/components/auth/GoogleButton';
 import { PasswordInput } from '@/components/auth/AuthFields';
 
 export default function SignInScreen() {
@@ -86,19 +87,16 @@ export default function SignInScreen() {
       onBack={() => router.back()}
       footer={
         <AuthFooter>
-          {/* There was a "Continue with Google" button here that did nothing —
-              no handler, no provider, no OAuth client. Offering a sign-in
-              method that cannot sign anyone in is worse than not offering it:
-              somebody with a Google-created account taps it, gets nothing, and
-              reasonably concludes the app is broken. It comes back when it
-              works. */}
           <AuthButton
             label={signIn.isPending ? 'Signing in…' : 'Sign in'}
             onPress={() => handleSignIn()}
             disabled={!canSubmit}
             busy={signIn.isPending}
           />
+          {/* Apple's draws on an iPhone only, Google's wherever the API has
+              a Google client; each draws nothing otherwise. */}
           <AppleButton />
+          <GoogleButton />
           <AuthFooterLine lead="New to Virgo?" action="Create an account" onPress={() => router.push('/sign-up')} />
         </AuthFooter>
       }

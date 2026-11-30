@@ -328,6 +328,12 @@ export interface AuthUser {
    * older API, and from a session saved before it: read it as false.
    */
   signsInWithApple?: boolean;
+  /**
+   * Whether a Google account opens this account. One Google made has a
+   * password nobody was told, so pausing and deleting say how to set one.
+   * Absent from an older API, and from a saved session: read it as false.
+   */
+  signsInWithGoogle?: boolean;
   createdAt: string;
   /*
    * The three below are optional: an older API leaves them out, and so does a
@@ -450,6 +456,31 @@ export interface AppleWebClaim {
   /** Lifts a pause of your own as it signs in. */
   unpause?: boolean;
 }
+
+/**
+ * A sign-in with Google: the web app, the desktop app through the system
+ * browser, or a phone through the system's sign-in sheet. Google sends the
+ * browser back to the API, not to whatever started it, so the page or app
+ * keeps `secret` and sends it back with the code the answer brings.
+ */
+export interface GoogleSignInStart {
+  /** Google's page, to send the browser to. */
+  url: string;
+  attempt: string;
+  secret: string;
+}
+
+export interface GoogleSignInClaim {
+  attempt: string;
+  secret: string;
+  /** What Google's answer sent back. */
+  code: string;
+  /** Lifts a pause of your own as it signs in. */
+  unpause?: boolean;
+}
+
+/** What signing in with Google returns, as signing in with Apple does. */
+export type GoogleSignInResult = AppleSignInResult;
 
 export interface TwoFactorLoginRequired {
   twoFactorRequired: true;

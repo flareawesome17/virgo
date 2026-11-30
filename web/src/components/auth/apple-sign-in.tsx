@@ -280,12 +280,6 @@ export function AppleSignInButton({
 
   return (
     <div className="grid gap-3">
-      <div className="flex items-center gap-3 text-xs text-muted-foreground">
-        <span className="h-px flex-1 bg-border" />
-        or
-        <span className="h-px flex-1 bg-border" />
-      </div>
-
       {waiting ? (
         <div className="rounded-lg border bg-muted/40 p-3 text-center text-sm" aria-live="polite">
           <p className="flex items-center justify-center gap-2 font-medium">

@@ -11,15 +11,15 @@ import { ChoiceChips, FormField, FormInput, FormNotice } from '@/components/Form
 import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { RoleChip } from '@/components/auth/AuthFields';
 import { CustomRolesField } from '@/components/auth/CustomRolesField';
-import { setAppleFinishing } from '@/src/lib/apple-sign-in';
+import { setAppleFinishing, useFinishingProvider } from '@/src/lib/apple-sign-in';
 
 const STEP_COUNT = 3;
 
 /**
- * What a new account made with Apple is still asked.
+ * What a new account made with Apple or Google is still asked.
  *
- * Apple confirms who somebody is and passes on a name and an address,
- * sometimes a relay one. It knows nothing about what they do on a shoot or
+ * Apple and Google confirm who somebody is and pass on a name and an address,
+ * Apple's sometimes a relay one. Neither knows anything about what they do on a shoot or
  * where they work, and those are what the job board and Nearby run on, so
  * they are asked here exactly as sign-up asks them: the name to check, then
  * roles, then where.
@@ -34,6 +34,12 @@ export default function AlmostThere() {
   const navigation = useNavigation();
   const [step, setStep] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
+  // Which made the account: the sign-in that just happened, or failing that
+  // (the app reopened here) what the account says.
+  const finishing = useFinishingProvider();
+  const google =
+    finishing === 'google' || (!finishing && !!profile?.signsInWithGoogle && !profile?.signsInWithApple);
+  const by = google ? 'Google' : 'Apple';
 
   const [name, setName] = useState('');
   const [named, setNamed] = useState(false);
@@ -46,7 +52,7 @@ export default function AlmostThere() {
   const [postal, setPostal] = useState('');
   const [country, setCountry] = useState('PH');
 
-  // The name Apple passed on, once it has arrived, and never over typing.
+  // The name Apple or Google passed on, once it has arrived, and never over typing.
   useEffect(() => {
     if (named || !profile) return;
     setName(profile.displayName ?? '');
@@ -113,7 +119,7 @@ export default function AlmostThere() {
   };
 
   const email = profile?.email ?? '';
-  const relay = /@privaterelay\.appleid\.com$/i.test(email);
+  const relay = !google && /@privaterelay\.appleid\.com$/i.test(email);
 
   return (
     <AuthFrame
@@ -141,7 +147,7 @@ export default function AlmostThere() {
       {step === 0 && (
         <>
           <AuthTitle title="Almost there">
-            Apple has confirmed it is you. Check what it passed on, then two short steps.
+            {by} has confirmed it is you. Check what it passed on, then two short steps.
           </AuthTitle>
 
           <FormField label="Your name" hint="As clients and other photographers will see it.">
@@ -158,9 +164,11 @@ export default function AlmostThere() {
 
           <View className="rounded-[20px] border border-border/40 bg-card overflow-hidden">
             <View className="min-h-[60px] justify-center px-4 py-2">
-              <Text className="text-foreground text-[15px] leading-5 font-semibold">Signed in with Apple</Text>
+              <Text className="text-foreground text-[15px] leading-5 font-semibold">Signed in with {by}</Text>
               <Text className="text-muted-foreground text-[13px] leading-[18px]">
-                No password to remember. Face ID or your passcode signs you in.
+                {google
+                  ? 'No password to remember. Your Google account signs you in.'
+                  : 'No password to remember. Face ID or your passcode signs you in.'}
               </Text>
             </View>
             <View className="min-h-[60px] justify-center px-4 py-2 border-t border-border/40">

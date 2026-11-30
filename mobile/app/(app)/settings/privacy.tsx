@@ -740,6 +740,12 @@ export default function PrivacyScreen() {
                   Forgot password on the sign-in screen to set one.
                 </Text>
               )}
+              {!appleAccount && profile?.signsInWithGoogle && (
+                <Text className="text-muted-foreground text-xs mt-2 leading-4">
+                  This account signs in with Google. If you never set a password for it, choose
+                  Forgot password on the sign-in screen to set one.
+                </Text>
+              )}
             </View>
           )}
 

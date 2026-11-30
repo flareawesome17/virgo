@@ -8,6 +8,9 @@ import { AppleIdentityService } from './apple-identity.service';
 import { AppleTokensService } from './apple-tokens.service';
 import { AppleWebController } from './apple-web.controller';
 import { AppleWebService } from './apple-web.service';
+import { GoogleIdentityService } from './google-identity.service';
+import { GoogleSignInController } from './google-sign-in.controller';
+import { GoogleSignInService } from './google-sign-in.service';
 import { AccountService } from './account.service';
 import { AccountFlowsService } from './account-flows.service';
 import { AuthTokensService } from './auth-tokens.service';
@@ -39,12 +42,14 @@ import { SessionsService } from './sessions.service';
     // keeps charging a card with no account left to stop it from.
     BillingModule,
   ],
-  controllers: [AuthController, AppleWebController, SessionsController],
+  controllers: [AuthController, AppleWebController, GoogleSignInController, SessionsController],
   providers: [
     AuthService,
     AppleIdentityService,
     AppleWebService,
     AppleTokensService,
+    GoogleIdentityService,
+    GoogleSignInService,
     AccountService,
     AccountFlowsService,
     AuthTokensService,

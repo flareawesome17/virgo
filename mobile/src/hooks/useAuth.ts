@@ -11,7 +11,7 @@ import { clearReminderNotifications, knownPushToken, setAppBadgeCount } from '@/
 import { forgetUploadQueue } from '@/src/lib/upload-queue-storage';
 import { readLastAccount } from '@/src/lib/last-account';
 import { useEffect, useMemo } from 'react';
-import { setAppleFinishing, type AppleProof } from '@/src/lib/apple-sign-in';
+import { setAppleFinishing, setGoogleFinishing, type AppleProof } from '@/src/lib/apple-sign-in';
 import {
   useIsRestoring,
   useMutation,
@@ -31,6 +31,7 @@ import {
   setAuthFailureHandler,
   type AuthUser,
   type Credentials,
+  type GoogleSignInClaim,
   type SignupProfile,
   type UpdateProfileInput,
 } from '@/src/api';
@@ -315,6 +316,29 @@ export function useAuth() {
     },
   });
 
+  /**
+   * Claims the session for a sign-in Google has answered (lib/google-sign-in).
+   * Like a password, it can come back as a two-step challenge, or be refused
+   * for a pause until `unpause` is asked.
+   */
+  const signInWithGoogle = useMutation({
+    mutationFn: async (claim: GoogleSignInClaim) => {
+      try {
+        return await authApi.claimGoogle(claim);
+      } catch (err) {
+        throw toAuthError(err);
+      }
+    },
+    onSuccess: (result) => {
+      if ('twoFactorRequired' in result) return;
+      // Before the session: the signed-in layout reads this as it mounts.
+      const owes =
+        (result.user.roles ?? []).length + (result.user.customRoles ?? []).length === 0;
+      setGoogleFinishing(result.isNew && owes);
+      queryClient.setQueryData(queryKeys.auth.session, result.user);
+    },
+  });
+
   const completeTwoFactorSignIn = useMutation({
     mutationFn: async ({
       challengeToken,
@@ -515,6 +539,7 @@ export function useAuth() {
     deleteAccount,
     signIn,
     signInWithApple,
+    signInWithGoogle,
     completeTwoFactorSignIn,
     resendTwoFactorCode,
     signUp,

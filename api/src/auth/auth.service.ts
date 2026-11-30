@@ -27,6 +27,7 @@ import { accountRefusal } from './account-state';
 import { sessionClient, type SessionClient } from './device-label';
 import { splitRoles } from './roles';
 import { AppleIdentityService, type AppleIdentity } from './apple-identity.service';
+import type { GoogleIdentity } from './google-identity.service';
 import { SessionsService, type SignInContext } from './sessions.service';
 import { TwoFactorService } from './two-factor.service';
 
@@ -56,6 +57,19 @@ export interface TwoFactorLoginRequired {
 export interface RegisterResult {
   user: PublicUser;
   verificationRequired: true;
+}
+
+/**
+ * A Google sign-in whose address belongs to a Virgo account, where Google is
+ * not the address's own provider (see GoogleIdentity.emailAuthoritative), so
+ * its word is not enough to open that account.
+ */
+export class GoogleEmailInUseException extends ConflictException {
+  constructor() {
+    super(
+      'That email already has a Virgo account. Sign in with your email and password instead.',
+    );
+  }
 }
 
 export interface JwtPayload {
@@ -464,6 +478,98 @@ export class AuthService {
     context: SignInContext & { unpause?: boolean } = {},
     spend?: () => Promise<void>,
   ): Promise<(AuthResult & { isNew: boolean }) | TwoFactorLoginRequired> {
+    return this.finishVouchedSignIn('apple', user, isNew, context, spend);
+  }
+
+  /**
+   * The account a Google account opens, made if there is none: the first
+   * half of signing in with Google, done when Google's answer comes back.
+   *
+   * The account that Google account has opened before; then the account
+   * with its address, but only where Google is that address's own provider
+   * (Gmail, or a Workspace domain). Google lets anybody make a Google account
+   * on any address and checks it only once, so for any other address its
+   * word says nothing about who holds the address today, and the Virgo
+   * account on it is left to its password. Otherwise a new account, for an
+   * address Google has checked.
+   */
+  async googleAccount(
+    identity: GoogleIdentity,
+    context: SignInContext = {},
+  ): Promise<{ user: UserRow; isNew: boolean }> {
+    let user = await this.users.findByGoogleSub(identity.sub);
+    let isNew = false;
+
+    if (!user && identity.email && identity.emailVerified) {
+      const byEmail = await this.users.findByEmail(identity.email);
+      if (byEmail) {
+        if (!identity.emailAuthoritative) {
+          this.auditLogin('google-email-in-use', identity.email, context);
+          throw new GoogleEmailInUseException();
+        }
+        // An account whose address was never proven could have been made by
+        // anybody who typed it, password and all. Google has now proven who
+        // holds the address, so that password is not theirs to keep using.
+        const passwordHash = byEmail.email_verified_at ? null : await this.unknownPasswordHash();
+        // Null when that account already has another Google account on it.
+        user = await this.users.linkGoogle(byEmail.id, identity.sub, passwordHash);
+        if (!user) {
+          this.auditLogin('google-other-account', identity.email, context);
+          throw new ConflictException(
+            'That email already belongs to an account that signs in with a different Google account.',
+          );
+        }
+      }
+    }
+
+    if (!user) {
+      if (!identity.email || !identity.emailVerified) {
+        throw new BadRequestException(
+          'Google did not share a confirmed email address, so an account could not be made. Sign up with email instead.',
+        );
+      }
+      // Nobody knows this password, including them: the account is opened by
+      // Google. "Forgot password" sets a real one if they ever want it.
+      const passwordHash = await this.unknownPasswordHash();
+      try {
+        user = await this.users.create(identity.email, passwordHash, identity.name ?? undefined, [], {
+          googleSub: identity.sub,
+          emailVerified: true,
+        });
+      } catch (error) {
+        // Two sign-ins for the same new person at once: the second finds the
+        // first's row.
+        user = await this.users.findByGoogleSub(identity.sub);
+        if (!user) throw error;
+      }
+      isNew = true;
+    }
+
+    return { user, isNew };
+  }
+
+  /** The second half of signing in with Google; see finishVouchedSignIn. */
+  async finishGoogleSignIn(
+    user: UserRow,
+    isNew: boolean,
+    context: SignInContext & { unpause?: boolean } = {},
+    spend?: () => Promise<void>,
+  ): Promise<(AuthResult & { isNew: boolean }) | TwoFactorLoginRequired> {
+    return this.finishVouchedSignIn('google', user, isNew, context, spend);
+  }
+
+  /**
+   * Signing in once Apple or Google has vouched for the person, as a password
+   * would have: a pause or a suspension refuses it, two-step sign-in sends
+   * its code, and otherwise a session is issued.
+   */
+  private async finishVouchedSignIn(
+    provider: 'apple' | 'google',
+    user: UserRow,
+    isNew: boolean,
+    context: SignInContext & { unpause?: boolean },
+    spend?: () => Promise<void>,
+  ): Promise<(AuthResult & { isNew: boolean }) | TwoFactorLoginRequired> {
     if (
       context.unpause &&
       !user.suspended_at &&
@@ -476,7 +582,7 @@ export class AuthService {
     await spend?.();
 
     if (user.two_factor_enabled_at) {
-      this.auditLogin('apple-ok-code-sent', user.email, context);
+      this.auditLogin(`${provider}-ok-code-sent`, user.email, context);
       this.limitLoginCodes(user.id);
       return {
         twoFactorRequired: true,
