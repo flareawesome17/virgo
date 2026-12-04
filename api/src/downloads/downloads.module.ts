@@ -5,5 +5,6 @@ import { DownloadsService } from './downloads.service';
 @Module({
   controllers: [DownloadsController],
   providers: [DownloadsService],
+  exports: [DownloadsService],
 })
 export class DownloadsModule {}

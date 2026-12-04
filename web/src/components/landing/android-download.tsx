@@ -1,4 +1,7 @@
+'use client';
+
 import { Smartphone } from 'lucide-react';
+import { reportDownloadClick } from '@/lib/install-ping';
 
 /**
  * Mirrors what GET /downloads/android returns.
@@ -49,6 +52,7 @@ export function AndroidDownload({ build }: { build: AndroidBuild | null }) {
       <a
         href={build.url}
         download
+        onClick={() => reportDownloadClick('android', build.filename)}
         className="group flex min-h-14 w-full items-center gap-3.5 rounded-2xl border border-[#2A2522] bg-[linear-gradient(165deg,#211C19,#1A1614)] px-4 py-3.5 text-[#F2EDE8] shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_18px_40px_-28px_rgba(0,0,0,0.9)] transition-[border-color,transform] duration-300 hover:-translate-y-0.5 hover:border-[#D18A5A]/50 focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-[#F2EDE8] motion-reduce:hover:translate-y-0 sm:w-[calc(50%-0.3125rem)]"
       >
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[radial-gradient(120%_120%_at_30%_20%,#3A2F28,#1A1513_70%)] text-[#F0C88E] shadow-[inset_0_1px_0_rgba(240,200,142,0.35),inset_0_0_0_1px_rgba(209,138,90,0.28)]">

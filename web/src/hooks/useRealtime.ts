@@ -31,6 +31,7 @@ import { crewKeys } from '@/hooks/useChatCrew';
 import { removeFromOutbox } from '@/lib/outbox';
 import { applyWorkspaceDeleted, applyWorkspaceRestored } from '@/hooks/useWorkspaces';
 import { useAuth } from '@/hooks/useAuth';
+import { clientIdentity } from '@/api/client-identity';
 import {
   registerTypingSender,
   resetPresence,
@@ -465,7 +466,9 @@ export function useRealtime(enabled: boolean): void {
       socket.onopen = () => {
         // Authentication is the first frame, not a query parameter: a token in
         // a URL ends up in proxy logs and browser history.
-        socket?.send(JSON.stringify({ type: 'auth', token }));
+        // Which app and version this is, for the console's device list. An
+        // API from before the field ignores it.
+        socket?.send(JSON.stringify({ type: 'auth', token, client: clientIdentity() }));
       };
 
       // The composer needs a way to say "still typing". Registered here

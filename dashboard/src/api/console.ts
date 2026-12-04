@@ -909,6 +909,49 @@ export interface PromoInput {
   claimWindowDays?: number | null;
 }
 
+/** Which Virgo app a device runs: the phone app on each OS, the desktop app, or a browser. */
+export type AppClient = 'ios' | 'android' | 'desktop' | 'web';
+export type AppKind = 'phone' | 'desktop' | 'web';
+
+export interface AppsSummary {
+  installs: {
+    platform: 'ios' | 'android' | 'windows' | 'macos';
+    channel: 'app_store' | 'play' | 'apk' | 'desktop';
+    total: number;
+    new_30d: number;
+    active_30d: number;
+  }[];
+  downloadClicks: { platform: 'android' | 'windows' | 'macos'; total: number; last_30d: number }[];
+  signedIn: { client: AppClient | 'unknown'; devices: number; accounts: number }[];
+  /** GitHub's own counts; null when the server cannot read them. */
+  github: { android: number; windows: number; macos: number; releases: number } | null;
+  online: AppsOnline;
+}
+
+export interface AppsOnline {
+  at: string;
+  devices: number;
+  accounts: number;
+  byClient: Record<AppClient | 'unknown', number>;
+  versions: { client: AppClient | 'unknown'; version: string; devices: number }[];
+}
+
+export interface AppDevice {
+  familyId: string;
+  user: { id: string; name: string | null; email: string };
+  client: AppClient | null;
+  platform: string | null;
+  appVersion: string | null;
+  build: string | null;
+  device: string;
+  app: string;
+  signedInAt: string;
+  lastActiveAt: string;
+  lastOnlineAt: string | null;
+  online: boolean;
+  connectedAt: string | null;
+}
+
 export const console_ = {
   me: () => api.get<AdminMe>('/admin/me'),
   overview: (days = 30) => api.get<Overview>(`/admin/overview?days=${days}`),
@@ -999,6 +1042,11 @@ export const console_ = {
     api.get<
       Paged<Record<string, unknown>> & { mrrMinor: number; activeCount: number }
     >(`/admin/subscriptions${qs(p)}`),
+
+  apps: () => api.get<AppsSummary>('/admin/apps'),
+  appsOnline: () => api.get<AppsOnline>('/admin/apps/online'),
+  appDevices: (p: { kind?: AppKind; online?: 1; limit?: number; offset?: number }) =>
+    api.get<Paged<AppDevice>>(`/admin/apps/devices${qs(p)}`),
 
   health: () =>
     api.get<{

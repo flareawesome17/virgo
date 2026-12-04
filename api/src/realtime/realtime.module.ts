@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import { DeviceActivityService } from './device-activity.service';
 import { PresenceService } from './presence.service';
 import { RealtimeGateway } from './realtime.gateway';
 
@@ -14,7 +15,7 @@ import { RealtimeGateway } from './realtime.gateway';
 @Global()
 @Module({
   imports: [JwtModule.register({})],
-  providers: [RealtimeGateway, PresenceService],
+  providers: [RealtimeGateway, PresenceService, DeviceActivityService],
   exports: [RealtimeGateway, PresenceService],
 })
 export class RealtimeModule {}

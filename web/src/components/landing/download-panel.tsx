@@ -2,6 +2,7 @@
 
 import { Apple, Check, Monitor } from 'lucide-react';
 import { useHydrated } from '@/lib/hydration';
+import { reportDownloadClick } from '@/lib/install-ping';
 import { cn } from '@/lib/utils';
 import { APP_URL } from './links';
 
@@ -81,6 +82,7 @@ function DownloadButton({
       // same-origin navigation would replace the page for as long as the
       // download takes to start.
       download
+      onClick={() => reportDownloadClick(asset.platform, asset.filename)}
       className={cn(
         'group relative flex min-h-14 items-center gap-3.5 overflow-hidden rounded-2xl px-4 py-3.5 transition-[background-color,border-color,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-colors motion-reduce:hover:translate-y-0',
         FOCUS,

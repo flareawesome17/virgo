@@ -1,5 +1,15 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
+import { requireOptionalNativeModule } from 'expo';
+
+/**
+ * expo-application's native module, read without importing the package: it is
+ * in every build only because expo-notifications depends on it, and an
+ * optional lookup returns null rather than throwing if a build ever lacks it.
+ */
+const application = requireOptionalNativeModule<{ nativeBuildVersion?: string | null }>(
+  'ExpoApplication',
+);
 
 /**
  * What this client is, for the parts of the API that answer differently by
@@ -15,6 +25,11 @@ export interface ClientIdentity {
   platform: ClientPlatform;
   /** Null when the build carries no version, which matches no version bound. */
   version: string | null;
+  /**
+   * The native build number: what tells two builds of one version apart, and
+   * a Google Play install from the virgo.ph APK. Null where there is none.
+   */
+  build: string | null;
 }
 
 /**
@@ -29,5 +44,9 @@ export interface ClientIdentity {
 export function clientIdentity(): ClientIdentity {
   const platform: ClientPlatform =
     Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web';
-  return { platform, version: Constants.expoConfig?.version ?? null };
+  return {
+    platform,
+    version: Constants.expoConfig?.version ?? null,
+    build: platform === 'web' ? null : (application?.nativeBuildVersion ?? null),
+  };
 }

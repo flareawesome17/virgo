@@ -9,6 +9,7 @@ import {
   Megaphone,
   ScrollText,
   ShieldCheck,
+  Smartphone,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -120,6 +121,13 @@ export const NAV: NavGroup[] = [
   {
     label: 'Operations',
     items: [
+      {
+        href: '/apps',
+        label: 'Apps',
+        icon: Smartphone,
+        permission: 'apps.read',
+        keywords: 'installs downloads devices online now presence versions phone desktop web apk play app store',
+      },
       {
         href: '/system',
         label: 'System',
