@@ -19,6 +19,7 @@ import { ThemeProvider, useTheme } from "@/src/providers/ThemeProvider";
 import { PALETTES } from "@/theme";
 import { wireQueryFocusToAppState } from "@/src/lib/query-focus";
 import { wireOtaUpdates } from "@/src/lib/ota-updates";
+import { reportInstall } from "@/src/lib/install-ping";
 import { UploadProvider } from "@/src/providers/UploadProvider";
 import { KeyboardDoneBar } from '@/components/KeyboardDoneBar';
 import { guardDoublePush } from '@/src/lib/navigation';
@@ -69,6 +70,12 @@ function RootLayoutNav() {
   // current, not about its data. A no-op in Expo Go and development builds,
   // where the bundle comes from Metro.
   useEffect(() => wireOtaUpdates(), []);
+
+  // Counts this installed copy for the console, once a day at most, signed in
+  // or not.
+  useEffect(() => {
+    void reportInstall();
+  }, []);
 
   // The navigators in the app's own colours. Without a theme React
   // Navigation paints every screen container its default near-white

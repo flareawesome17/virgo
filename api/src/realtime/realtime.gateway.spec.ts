@@ -1,6 +1,8 @@
+import type { IncomingMessage } from 'node:http';
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 import type { WebSocket } from 'ws';
+import type { DeviceActivityService } from './device-activity.service';
 import type { PresenceService } from './presence.service';
 import { RealtimeGateway } from './realtime.gateway';
 
@@ -33,9 +35,17 @@ const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 function gatewayOver(mayConnect: (userId: string) => Promise<boolean> = async () => true) {
   const jwt = {
     // The token is the account id, which is all these tests need of it.
-    verify: jest.fn((token: string) => ({ sub: token })),
+    // A token may name its session after a colon: 'user-1:<family uuid>'.
+    verify: jest.fn((token: string) => {
+      const [sub, sid] = token.split(':');
+      return sid ? { sub, sid } : { sub };
+    }),
   };
   const config = { getOrThrow: jest.fn(() => 'secret') };
+  const devices = {
+    connected: jest.fn(async () => undefined),
+    disconnected: jest.fn(async () => undefined),
+  };
   const presence = {
     touch: jest.fn(async () => undefined),
     audienceFor: jest.fn(async () => [] as string[]),
@@ -45,12 +55,19 @@ function gatewayOver(mayConnect: (userId: string) => Promise<boolean> = async ()
     jwt as unknown as JwtService,
     config as unknown as ConfigService,
     presence as unknown as PresenceService,
+    devices as unknown as DeviceActivityService,
   );
 
-  const open = (userId: string) => {
+  const open = (
+    userId: string,
+    extra: { client?: unknown; headers?: Record<string, string> } = {},
+  ) => {
     const s = fakeSocket();
-    gateway.handleConnection(s.socket as unknown as WebSocket);
-    s.emit('message', JSON.stringify({ type: 'auth', token: userId }));
+    gateway.handleConnection(
+      s.socket as unknown as WebSocket,
+      { headers: extra.headers ?? {} } as unknown as IncomingMessage,
+    );
+    s.emit('message', JSON.stringify({ type: 'auth', token: userId, client: extra.client }));
     return s;
   };
   const connect = async (userId: string) => {
@@ -61,7 +78,7 @@ function gatewayOver(mayConnect: (userId: string) => Promise<boolean> = async ()
   const sent = (socket: { send: jest.Mock }) =>
     socket.send.mock.calls.map(([frame]) => JSON.parse(String(frame)) as { type: string });
 
-  return { gateway, presence, open, connect, sent };
+  return { gateway, presence, devices, open, connect, sent };
 }
 
 describe('RealtimeGateway auth', () => {
@@ -203,5 +220,85 @@ describe('RealtimeGateway.closeUser', () => {
 
     expect(again.close).toHaveBeenCalledWith(4001, 'Session ended');
     expect(h.sent(again)).toEqual([]);
+  });
+});
+
+describe('RealtimeGateway devices', () => {
+  let gateway: RealtimeGateway | undefined;
+  afterEach(() => gateway?.onModuleDestroy());
+
+  const FAMILY = '11111111-2222-4333-8444-555555555555';
+
+  it('records the app and version an auth frame reports, per signed-in device', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+
+    h.open(`user-1:${FAMILY}`, { client: { platform: 'windows', version: '1.20.63' } });
+    await settle();
+
+    expect(h.devices.connected).toHaveBeenCalledWith({
+      familyId: FAMILY,
+      userId: 'user-1',
+      client: 'desktop',
+      platform: 'windows',
+      appVersion: '1.20.63',
+      build: null,
+    });
+    expect(h.gateway.onlineDevices()).toEqual([
+      expect.objectContaining({ userId: 'user-1', familyId: FAMILY, client: 'desktop', appVersion: '1.20.63' }),
+    ]);
+  });
+
+  it('falls back to the handshake for an app that reports nothing', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+
+    h.open(`user-1:${FAMILY}`, {
+      headers: { 'user-agent': 'Virgo/17 CFNetwork/3826.500.111 Darwin/24.4.0' },
+    });
+    await settle();
+
+    expect(h.devices.connected).toHaveBeenCalledWith(
+      expect.objectContaining({ client: 'ios', platform: 'ios', appVersion: null, build: '17' }),
+    );
+  });
+
+  it('drops a reported value that is not plain text', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+
+    h.open(`user-1:${FAMILY}`, { client: { platform: 'tv', version: '<b>1</b>' } });
+    await settle();
+
+    expect(h.devices.connected).toHaveBeenCalledWith(
+      expect.objectContaining({ platform: null, appVersion: null }),
+    );
+  });
+
+  it('counts two tabs on one sign-in as one device, and notes it leaving only when both close', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+
+    const a = h.open(`user-1:${FAMILY}`, { client: { platform: 'web' } });
+    const b = h.open(`user-1:${FAMILY}`, { client: { platform: 'web' } });
+    await settle();
+    expect(h.gateway.onlineDevices()).toHaveLength(1);
+
+    a.emit('close');
+    expect(h.devices.disconnected).not.toHaveBeenCalled();
+    b.emit('close');
+    expect(h.devices.disconnected).toHaveBeenCalledWith(FAMILY);
+    expect(h.gateway.onlineDevices()).toEqual([]);
+  });
+
+  it('lists a token with no session as its own device and writes nothing for it', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+
+    await h.connect('user-1');
+    await h.connect('user-2');
+
+    expect(h.gateway.onlineDevices()).toHaveLength(2);
+    expect(h.devices.connected).not.toHaveBeenCalled();
   });
 });

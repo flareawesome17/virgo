@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import {
   console_,
   type AdminRole,
+  type AppKind,
   type AuditQuery,
   type PromoInput,
   type RoleInput,
@@ -37,6 +38,9 @@ export const keys = {
   moderationComments: (p: unknown) => ['moderation', 'comments', p] as QueryKey,
   subscriptions: (p: unknown) => ['subscriptions', p] as QueryKey,
   health: ['health'] as QueryKey,
+  apps: ['apps'] as QueryKey,
+  appsOnline: ['apps', 'online'] as QueryKey,
+  appDevices: (p: unknown) => ['apps', 'devices', p] as QueryKey,
   tickets: (p: unknown) => ['tickets', p] as QueryKey,
   ticket: (id: string) => ['ticket', id] as QueryKey,
   accounts: ['accounts'] as QueryKey,
@@ -274,6 +278,36 @@ export function useSetShowcaseHidden() {
 
 export function useSubscriptions(p: { status?: string; limit?: number; offset?: number }) {
   return useQuery({ queryKey: keys.subscriptions(p), queryFn: () => console_.subscriptions(p) });
+}
+
+/** Installs, downloads and signed-in devices: slow-moving, so once a minute. */
+export function useApps() {
+  return useQuery({ queryKey: keys.apps, queryFn: console_.apps, refetchInterval: 60_000 });
+}
+
+/**
+ * What is open right now. Read from the API's memory, so it is cheap enough to
+ * ask every five seconds, which is as live as the number needs to be.
+ */
+export const ONLINE_POLL_MS = 5_000;
+
+export function useAppsOnline() {
+  return useQuery({
+    queryKey: keys.appsOnline,
+    queryFn: console_.appsOnline,
+    refetchInterval: ONLINE_POLL_MS,
+    staleTime: 0,
+  });
+}
+
+export function useAppDevices(p: { kind?: AppKind; online?: 1; limit?: number; offset?: number }) {
+  return useQuery({
+    queryKey: keys.appDevices(p),
+    queryFn: () => console_.appDevices(p),
+    placeholderData: keepPreviousData,
+    // Online dots go stale with the count above them; keep them in step.
+    refetchInterval: 15_000,
+  });
 }
 
 export function useHealth() {

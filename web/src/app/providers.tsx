@@ -6,7 +6,8 @@ import { ThemeProvider } from 'next-themes';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { queryClient, persistOptions } from '@/lib/queryClient';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { reportInstall } from '@/lib/install-ping';
 import { useMessageAlerts, useOutboxSender } from '@/hooks/useChat';
 import { useRealtime } from '@/hooks/useRealtime';
 import { useAuth } from '@/hooks/useAuth';
@@ -25,6 +26,11 @@ import { DiscardPrompt } from '@/components/discard-prompt';
  * client-only — it is never shared between requests on a server.
  */
 export function Providers({ children }: { children: ReactNode }) {
+  // The desktop app counting itself as installed; nothing in a browser.
+  useEffect(() => {
+    void reportInstall();
+  }, []);
+
   return (
     <ThemeProvider
       attribute="class"

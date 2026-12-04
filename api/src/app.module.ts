@@ -29,6 +29,7 @@ import { StorageModule } from './storage/storage.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { DiscoverModule } from './discover/discover.module';
 import { DownloadsModule } from './downloads/downloads.module';
+import { AppsModule } from './apps/apps.module';
 import { MessagesModule } from './messages/messages.module';
 import { ChatCardsModule } from './messages/cards/chat-cards.module';
 import { ChatCrewModule } from './messages/crew/chat-crew.module';
@@ -86,6 +87,7 @@ import { MoneyModule } from './money/money.module';
     HiringModule,
     PromosModule,
     DownloadsModule,
+    AppsModule,
   ],
   providers: [
     // Deny by default: every route requires a valid JWT unless it carries

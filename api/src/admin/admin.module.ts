@@ -27,6 +27,8 @@ import { VisitsModule } from '../visits/visits.module';
 import { VisitsService } from '../visits/visits.service';
 import { PromosModule } from '../promos/promos.module';
 import { AdminPromosController } from '../promos/admin-promos.controller';
+import { AppsModule } from '../apps/apps.module';
+import { AdminAppsController } from '../apps/apps.controller';
 
 /**
  * The management console's API.
@@ -54,6 +56,8 @@ import { AdminPromosController } from '../promos/admin-promos.controller';
     // they are registered here to inherit this module's guard and audit log
     // rather than reimplementing either inside PromosModule.
     PromosModule,
+    // The Apps page's routes, for the same reason as the promos above.
+    AppsModule,
   ],
   controllers: [
     AdminAuthController,
@@ -65,6 +69,7 @@ import { AdminPromosController } from '../promos/admin-promos.controller';
     AdminModerationController,
     AdminOutreachController,
     AdminPromosController,
+    AdminAppsController,
   ],
   providers: [
     AdminAuthService,

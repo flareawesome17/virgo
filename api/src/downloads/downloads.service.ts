@@ -76,6 +76,23 @@ interface GitHubAsset {
   id: number;
   name: string;
   size: number;
+  /** How many times GitHub has served the file. */
+  download_count?: number;
+}
+
+/**
+ * GitHub's own count of each installer, summed over every release.
+ *
+ * Read for the console, and only a floor: the files reach people through this
+ * API and Cloudflare, so a download Cloudflare answered from its cache never
+ * reaches GitHub. The Windows installer is also what the desktop updater
+ * fetches, so its number includes updates.
+ */
+export interface ReleaseDownloadCounts {
+  android: number;
+  windows: number;
+  macos: number;
+  releases: number;
 }
 
 interface GitHubRelease {
@@ -151,6 +168,9 @@ const MOBILE_TAG_PATTERN =
  */
 const CACHE_TTL_MS = 5 * 60_000;
 
+/** How long the console's download counts are reused. */
+const COUNTS_TTL_MS = 10 * 60_000;
+
 /**
  * How the release list is read: newest first, a page of 100 (GitHub's
  * largest) at a time, up to RELEASE_PAGES pages, stopping at the first
@@ -182,6 +202,7 @@ export class DownloadsService {
    * behind. Every launch asks, so it is held like the listings are.
    */
   private cachedMobile: { at: number; latest: { version: string; tag: string } | null } | null = null;
+  private cachedCounts: { at: number; counts: ReleaseDownloadCounts } | null = null;
 
   constructor(private readonly config: ConfigService) {}
 
@@ -526,6 +547,51 @@ export class DownloadsService {
       if (releases.length < RELEASES_PER_PAGE) break;
     }
     return { found: null };
+  }
+
+  /**
+   * GitHub's download counts for the APK and the desktop installers.
+   *
+   * Null when downloads are not configured or GitHub cannot be read, so the
+   * console can say "not available" rather than show a zero. Cached for ten
+   * minutes: the console polls its page, and five pages of releases per look
+   * would spend the token's rate limit for a number that moves slowly.
+   */
+  async releaseDownloadCounts(): Promise<ReleaseDownloadCounts | null> {
+    if (this.cachedCounts && Date.now() - this.cachedCounts.at < COUNTS_TTL_MS) {
+      return this.cachedCounts.counts;
+    }
+    if (!this.isConfigured()) return null;
+
+    const counts: ReleaseDownloadCounts = { android: 0, windows: 0, macos: 0, releases: 0 };
+    try {
+      for (let page = 1; page <= RELEASE_PAGES; page++) {
+        const response = await this.github(
+          `/repos/${this.repository}/releases?per_page=${RELEASES_PER_PAGE}&page=${page}`,
+          'application/vnd.github+json',
+        );
+        if (!response.ok) return this.cachedCounts?.counts ?? null;
+        const releases = (await response.json()) as GitHubRelease[];
+        for (const release of releases) {
+          if (release.draft) continue;
+          counts.releases++;
+          for (const asset of release.assets) {
+            const n = asset.download_count ?? 0;
+            const lower = asset.name.toLowerCase();
+            if (lower.endsWith('.apk')) counts.android += n;
+            else if (lower.endsWith('.exe') || lower.endsWith('.msi')) counts.windows += n;
+            else if (lower.endsWith('.dmg')) counts.macos += n;
+          }
+        }
+        if (releases.length < RELEASES_PER_PAGE) break;
+      }
+    } catch (err) {
+      this.logger.warn(`Could not read release download counts: ${String(err)}`);
+      return this.cachedCounts?.counts ?? null;
+    }
+
+    this.cachedCounts = { at: Date.now(), counts };
+    return counts;
   }
 
   /**

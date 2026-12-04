@@ -443,6 +443,7 @@ export {
   type SendMessageInput,
 } from './endpoints/chat';
 export { versionApi, type ServerVersion } from './endpoints/version';
+export { appsApi, type InstallReport } from './endpoints/apps';
 export {
   discoverApi,
   type NearbyPerson,

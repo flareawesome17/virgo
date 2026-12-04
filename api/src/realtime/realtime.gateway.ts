@@ -2,8 +2,17 @@ import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+import type { IncomingMessage } from 'node:http';
 import type { Server, WebSocket } from 'ws';
 import type { JwtPayload } from '../auth/auth.service';
+import { sessionClient, type SessionClient } from '../auth/device-label';
+import {
+  clientOfPlatform,
+  DeviceActivityService,
+  iosBuildFromUserAgent,
+  readReportedClient,
+  type ClientPlatform,
+} from './device-activity.service';
 import { PresenceService } from './presence.service';
 
 /**
@@ -164,6 +173,37 @@ interface Session {
   /** Cleared once the socket authenticates. */
   authTimer?: NodeJS.Timeout;
   alive: boolean;
+  /**
+   * The signed-in device (refresh_tokens.family_id), from the token's `sid`.
+   * Absent for a token issued before sessions had one.
+   */
+  familyId?: string;
+  /** Which app: from the auth frame, else worked out from the handshake. */
+  client: SessionClient | null;
+  platform: ClientPlatform | null;
+  appVersion: string | null;
+  build: string | null;
+  /** The handshake's User-Agent, kept only until the socket authenticates. */
+  userAgent?: string;
+  connectedAt: number;
+}
+
+/** One open app, as the console's Apps page lists it. */
+export interface OnlineDevice {
+  userId: string;
+  familyId: string | null;
+  client: SessionClient | null;
+  platform: ClientPlatform | null;
+  appVersion: string | null;
+  build: string | null;
+  connectedAt: Date;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function header(request: IncomingMessage | undefined, name: string): string | null {
+  const value = request?.headers?.[name];
+  return typeof value === 'string' ? value : null;
 }
 
 /**
@@ -201,6 +241,7 @@ export class RealtimeGateway implements OnModuleDestroy {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly presence: PresenceService,
+    private readonly devices: DeviceActivityService,
   ) {}
 
   /**
@@ -208,13 +249,23 @@ export class RealtimeGateway implements OnModuleDestroy {
    *
    * Named `handleConnection` by convention; the adapter wires it up.
    */
-  handleConnection(socket: WebSocket): void {
+  handleConnection(socket: WebSocket, request?: IncomingMessage): void {
     this.startHeartbeat();
 
+    // Which app this is, from what the handshake already carries: the desktop
+    // app's loopback Origin, the phones' native User-Agents. The same rule as
+    // sign-in (device-label.ts), so a socket and its session agree.
+    const userAgent = header(request, 'user-agent');
     const session: Session = {
       socket,
       userId: '',
       alive: true,
+      client: sessionClient(userAgent, header(request, 'origin')),
+      platform: null,
+      appVersion: null,
+      build: null,
+      userAgent: userAgent ?? undefined,
+      connectedAt: Date.now(),
       authTimer: setTimeout(() => {
         // Never authenticated. 4001 rather than a plain close so the client
         // can tell this apart from a network drop and not retry blindly.
@@ -237,6 +288,7 @@ export class RealtimeGateway implements OnModuleDestroy {
       token?: string;
       conversationId?: string;
       typing?: boolean;
+      client?: unknown;
     };
     try {
       payload = JSON.parse(raw.toString()) as typeof payload;
@@ -272,6 +324,20 @@ export class RealtimeGateway implements OnModuleDestroy {
       this.close(session.socket, 4001, 'Invalid token');
       return;
     }
+
+    // What the app says it is. Older apps send nothing here, and keep what
+    // the handshake told us.
+    const reported = readReportedClient(payload.client);
+    session.client = clientOfPlatform(reported.platform) ?? session.client;
+    session.platform =
+      reported.platform ??
+      (session.client === 'ios' || session.client === 'android' ? session.client : null);
+    session.appVersion = reported.version;
+    session.build =
+      reported.build ??
+      (session.client === 'ios' ? iosBuildFromUserAgent(session.userAgent) : null);
+    session.userAgent = undefined;
+    if (claims.sid && UUID.test(claims.sid)) session.familyId = claims.sid;
 
     void this.register(session, claims.sub);
   }
@@ -323,6 +389,16 @@ export class RealtimeGateway implements OnModuleDestroy {
 
     this.send(session.socket, { type: 'ready', userId });
     if (wasOffline) void this.announcePresence(userId, true);
+    if (session.familyId) {
+      void this.devices.connected({
+        familyId: session.familyId,
+        userId,
+        client: session.client,
+        platform: session.platform,
+        appVersion: session.appVersion,
+        build: session.build,
+      });
+    }
   }
 
   /**
@@ -377,6 +453,35 @@ export class RealtimeGateway implements OnModuleDestroy {
     } catch (err) {
       this.logger.debug(`Typing relay failed: ${String(err)}`);
     }
+  }
+
+  /**
+   * Every app open right now, one entry per signed-in device.
+   *
+   * A device with two sockets — two browser tabs sharing one sign-in — is one
+   * entry, the earlier connection. A socket from a token with no session id
+   * cannot be matched to a device and is an entry of its own.
+   */
+  onlineDevices(): OnlineDevice[] {
+    const byDevice = new Map<string, OnlineDevice>();
+    let anonymous = 0;
+    for (const [userId, set] of this.sessions) {
+      for (const s of set) {
+        const key = s.familyId ?? `socket:${anonymous++}`;
+        const existing = byDevice.get(key);
+        if (existing && existing.connectedAt.getTime() <= s.connectedAt) continue;
+        byDevice.set(key, {
+          userId,
+          familyId: s.familyId ?? null,
+          client: s.client,
+          platform: s.platform,
+          appVersion: s.appVersion,
+          build: s.build,
+          connectedAt: new Date(s.connectedAt),
+        });
+      }
+    }
+    return [...byDevice.values()];
   }
 
   /** Whether this account has a socket open right now. */
@@ -461,7 +566,14 @@ export class RealtimeGateway implements OnModuleDestroy {
     clearTimeout(session.authTimer);
     const set = this.sessions.get(session.userId);
     if (!set) return;
-    set.delete(session);
+    if (!set.delete(session)) return;
+
+    // The device's last socket: note when it was last online. Another tab on
+    // the same sign-in still open means the device has not left.
+    const familyId = session.familyId;
+    if (familyId && ![...set].some((other) => other.familyId === familyId)) {
+      void this.devices.disconnected(familyId);
+    }
     if (set.size > 0) return;
 
     // Their last socket. Closing the app on the phone while the web is still

@@ -72,6 +72,11 @@ export const ADMIN_PERMISSIONS = [
 
   'system.read',
 
+  // Installs, what is open right now, and every signed-in device with its app
+  // and version. Each device row names its account, so it is not handed to
+  // every role that can see the overview.
+  'apps.read',
+
   // Managing the console's own accounts, roles and sessions. Owner-only: an
   // account that can grant roles can grant itself anything, which makes every
   // other line here decorative.
@@ -177,6 +182,13 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    key: 'apps',
+    label: 'Apps',
+    permissions: [
+      { key: 'apps.read', label: 'See apps and devices', description: 'Installs, who is online now, and each signed-in device with its app and version.' },
+    ],
+  },
+  {
     key: 'admins',
     label: 'Console accounts',
     permissions: [
@@ -218,6 +230,7 @@ const ADMIN: AdminPermission[] = [
   'outreach.manage',
   'audit.read',
   'admins.read',
+  'apps.read',
 ];
 
 /**

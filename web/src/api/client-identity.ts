@@ -14,6 +14,11 @@ export interface ClientIdentity {
   platform: ClientPlatform;
   /** Null on a local build, which is not a release and matches no version bound. */
   version: string | null;
+  /**
+   * The native build number: what tells two builds of one version apart, and
+   * a Google Play install from the virgo.ph APK. Null where there is none.
+   */
+  build: string | null;
 }
 
 /** Set when the web client is being staged for the desktop app. */
@@ -33,7 +38,8 @@ export function clientIdentity(): ClientIdentity {
     return {
       platform: /Mac/i.test(agent) ? 'macos' : 'windows',
       version: DESKTOP_VERSION,
+      build: null,
     };
   }
-  return { platform: 'web', version: APP_VERSION };
+  return { platform: 'web', version: APP_VERSION, build: null };
 }
