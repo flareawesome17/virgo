@@ -210,7 +210,8 @@ jobs:
   # macOS is built twice rather than as one universal binary because the app
   # ships a Node runtime, and `stage-web.mjs` takes it from the runner it is
   # executing on. A universal app would carry a single-architecture sidecar and
-  # fail on half the Macs that installed it.
+  # fail on half the Macs that installed it. Both builds run one after the other
+  # on a single Mac runner: see the matrix for why.
   #
   # This job runs code from npm and crates.io, so it can read the repository
   # and nothing more. It hands its installers to `publish-desktop` rather than
@@ -227,11 +228,12 @@ jobs:
     # `startsWith` is the cheap half; the strict vMAJOR.MINOR.PATCH check stays
     # in "Resolve the release tag", which is what a dispatch still goes through.
     if: ${{ github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v') }}
-    # A normal leg takes 10 to 40 minutes, notarisation included. The cap is for
-    # one that has stopped making progress: in the first signed release a Mac
-    # leg sat in notarisation for over two hours, billed at macOS rates, while
-    # every installer waited on it. GitHub's default is six hours.
-    timeout-minutes: 75
+    # A normal build takes 10 to 40 minutes, notarisation included, and the Mac
+    # leg does two. The cap is for one that has stopped making progress: in the
+    # first signed release a Mac leg sat in notarisation for over two hours,
+    # billed at macOS rates, while every installer waited on it. GitHub's
+    # default is six hours.
+    timeout-minutes: 120
     permissions:
       contents: read
 
@@ -241,26 +243,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # `targets` is empty for Windows, which builds for the host.
           - name: windows-x64
             runner: windows-latest
-          - name: macos-arm64
-            runner: macos-latest
-            target: aarch64-apple-darwin
-          # Intel, cross-compiled on the Apple Silicon runner rather than built
-          # on a `macos-13` one. Those are no longer being handed out: two
-          # consecutive releases sat with this job queued, never picked up, and
-          # a job that is never scheduled holds the whole run open until it
-          # times out. Xcode targets x86_64 from Apple Silicon without
-          # complaint, so nothing is lost by not asking for Intel hardware.
+            targets: ''
+            rust_targets: ''
+          # Apple Silicon and Intel, one after the other on one Mac runner.
           #
-          # The one part that does not cross-compile by itself is the Node
-          # sidecar, which `stage-web.mjs` would otherwise copy from the runner
-          # — an arm64 binary inside an app only Intel Macs will run. It
-          # downloads the matching build instead when VIRGO_TARGET_TRIPLE names
-          # a platform it is not running on.
-          - name: macos-x64
+          # Intel is cross-compiled on Apple Silicon rather than built on a
+          # `macos-13` runner: those are no longer handed out, and Xcode targets
+          # x86_64 from Apple Silicon without complaint. The one part that does
+          # not cross-compile by itself is the Node sidecar, which
+          # `stage-web.mjs` downloads for the target when VIRGO_TARGET_TRIPLE
+          # names a platform it is not running on.
+          #
+          # One runner rather than a leg per architecture: when GitHub is short
+          # of Mac runners, a second leg asking at the same moment is the one
+          # left waiting, and after 15 minutes unassigned it is cancelled. That
+          # took the Intel installer off v1.20.63 and v1.20.64, and off the
+          # desktop-only rebuild of v1.20.64 as well, while the other leg built.
+          - name: macos
             runner: macos-latest
-            target: x86_64-apple-darwin
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
 
     steps:
       # Through the environment, for the reason given in `build`.
@@ -295,15 +300,15 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # `targets` installs the cross-compilation target's standard library.
-      # Empty for Windows, which builds for the host. `toolchain` has to be
-      # named because the action is pinned by SHA: it otherwise reads the
-      # channel from the ref, and a SHA is not one.
+      # `targets` installs each target's standard library; the action wants
+      # them comma-separated. Empty for Windows, which builds for the host.
+      # `toolchain` has to be named because the action is pinned by SHA: it
+      # otherwise reads the channel from the ref, and a SHA is not one.
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets }}
 
       # Tauri pulls in several hundred crates. Without this every release
       # compiles them from scratch on three runners.
@@ -358,16 +363,30 @@ jobs:
       # This origin must be listed in the API's CORS_ORIGINS or every request
       # from the installed app fails at the preflight; the port is fixed in
       # desktop/src-tauri/src/lib.rs for that reason.
+      #
+      # On the Mac leg it runs once per architecture. The web bundle is the same
+      # for both, so only the first builds it (`--no-build` after that); each
+      # run stages that architecture's Node runtime under its own triple, where
+      # `cargo tauri build --target` looks for it.
       - name: Stage the web client
         working-directory: desktop
+        shell: bash
         env:
           VIRGO_API_URL: ${{ vars.PROD_API_URL || 'https://api.virgo.ph' }}
           NEXT_PUBLIC_SITE_ORIGIN: ${{ vars.PROD_SITE_ORIGIN || 'https://virgo.ph' }}
           NEXT_PUBLIC_APP_ORIGIN: ${{ vars.PROD_APP_ORIGIN || 'https://web.virgo.ph' }}
-          # Names the Node build to ship. Unset for Windows, where the runner's
-          # own runtime is the right one.
-          VIRGO_TARGET_TRIPLE: ${{ matrix.target }}
-        run: node scripts/stage-web.mjs
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          if [ -z "$TARGETS" ]; then
+            # Windows: the runner's own Node runtime is the right one.
+            node scripts/stage-web.mjs
+            exit 0
+          fi
+          FLAGS=
+          for TARGET in $TARGETS; do
+            VIRGO_TARGET_TRIPLE="$TARGET" node scripts/stage-web.mjs $FLAGS
+            FLAGS=--no-build
+          done
 
       # Both signing identities exist in this step's environment and nowhere
       # else in the job: the updater key that proves an update came from us,
@@ -408,6 +427,7 @@ jobs:
           APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
           APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          TARGETS: ${{ matrix.targets }}
         run: |
           if [ -n "$APPLE_CERTIFICATE" ]; then
             echo "Apple certificate present — the build will sign and notarise."
@@ -429,95 +449,117 @@ jobs:
           # Rust build is compiled by then, so each one repeats only bundling,
           # signing and a fresh submission. Anything else, Apple rejecting the
           # app included, fails at once.
-          for attempt in 1 2 3; do
-            if cargo tauri build ${{ matrix.target && format('--target {0}', matrix.target) || '' }} ${{ runner.os == 'macOS' && inputs.skip_stapling && '--skip-stapling' || '' }} 2>&1 | tee tauri-build.log; then
-              exit 0
-            fi
-            if [ "$attempt" = 3 ] || ! grep -qE 'failed to notarize.*(NSURLErrorDomain|HTTPError|timed out)' tauri-build.log; then
-              exit 1
-            fi
-            echo "::warning::Notarisation lost its connection to Apple on attempt $attempt; trying again."
-          done
+          #
+          # One build per target, in turn. Windows has none and builds for the
+          # host, which is the single empty entry below.
+          build() {
+            local args=()
+            [ -n "$1" ] && args+=(--target "$1")
+            ${{ runner.os == 'macOS' && inputs.skip_stapling && 'args+=(--skip-stapling)' || ':' }}
+            for attempt in 1 2 3; do
+              if cargo tauri build "${args[@]}" 2>&1 | tee tauri-build.log; then
+                return 0
+              fi
+              if [ "$attempt" = 3 ] || ! grep -qE 'failed to notarize.*(NSURLErrorDomain|HTTPError|timed out)' tauri-build.log; then
+                return 1
+              fi
+              echo "::warning::Notarisation lost its connection to Apple on attempt $attempt; trying again."
+            done
+          }
+          if [ -z "$TARGETS" ]; then
+            build "" || exit 1
+          else
+            for TARGET in $TARGETS; do
+              echo "::group::cargo tauri build --target $TARGET"
+              build "$TARGET" || exit 1
+              echo "::endgroup::"
+            done
+          fi
 
       # `nullglob` so the patterns for the other platform expand to nothing
       # rather than to themselves — without it a Windows run would try to
       # collect a file literally named '*.dmg'.
       - name: Collect the installers
         shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
         run: |
           shopt -s nullglob
-          # `--target` moves the output under a directory named for the triple.
-          # A build without one leaves it at target/release, so both are checked
-          # rather than assuming which shape this job produced.
-          BUNDLE=desktop/src-tauri/target/release/bundle
-          if [ -n "${{ matrix.target }}" ]; then
-            BUNDLE="desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
-          fi
-          # The .sig files are what the updater endpoint reads to prove a
-          # download is ours. Without them attached, the API has an installer it
-          # cannot vouch for and will not offer the update at all.
-          FILES=("$BUNDLE"/msi/*.msi "$BUNDLE"/nsis/*-setup.exe "$BUNDLE"/dmg/*.dmg
-                 "$BUNDLE"/nsis/*-setup.exe.sig "$BUNDLE"/msi/*.msi.sig)
-          if [ ${#FILES[@]} -eq 0 ]; then
-            echo "::error::The build reported success but produced no installers."
-            exit 1
-          fi
-          # Each Windows installer is now an update channel of its own: an MSI
-          # install is offered the MSI, and NSIS the NSIS. `nullglob` would let
-          # either signature go missing without a word, and its installs would
-          # simply stop being offered updates, so a missing one fails here, as
-          # it does for the macOS tarball below.
-          for INSTALLER in "$BUNDLE"/msi/*.msi "$BUNDLE"/nsis/*-setup.exe; do
-            if [ ! -f "$INSTALLER.sig" ]; then
-              echo "::error::$INSTALLER has no .sig; bundle.createUpdaterArtifacts must be on."
+          mkdir -p installers
+          # Each target's bundle in turn; Windows has the one host build.
+          for TARGET in ${TARGETS:-host}; do
+            [ "$TARGET" = host ] && TARGET=
+            # `--target` moves the output under a directory named for the triple.
+            # A build without one leaves it at target/release.
+            BUNDLE=desktop/src-tauri/target/release/bundle
+            if [ -n "$TARGET" ]; then
+              BUNDLE="desktop/src-tauri/target/$TARGET/release/bundle"
+            fi
+            # The .sig files are what the updater endpoint reads to prove a
+            # download is ours. Without them attached, the API has an installer it
+            # cannot vouch for and will not offer the update at all.
+            FILES=("$BUNDLE"/msi/*.msi "$BUNDLE"/nsis/*-setup.exe "$BUNDLE"/dmg/*.dmg
+                   "$BUNDLE"/nsis/*-setup.exe.sig "$BUNDLE"/msi/*.msi.sig)
+            if [ ${#FILES[@]} -eq 0 ]; then
+              echo "::error::The build for ${TARGET:-the host} reported success but produced no installers."
               exit 1
             fi
-          done
-          mkdir -p installers
-          cp "${FILES[@]}" installers/
-          printf 'collected %s\n' "${FILES[@]}"
-
-          # The macOS updater payload.
-          #
-          # A .dmg cannot carry an update. Tauri's updater replaces the running
-          # .app from a tarball, so the thing to sign and ship is
-          # `bundle/macos/<app>.app.tar.gz` — the .dmg stays what the download
-          # page serves for a first install. Both are produced by the same
-          # build; only the .dmg was ever collected, which is why no Mac has
-          # ever been offered an update.
-          #
-          # Tauri names the tarball after the app alone, so Apple Silicon and
-          # Intel both emit `Virgo.app.tar.gz`. `publish-desktop` merges every
-          # leg into one directory, where two files of the same name are one
-          # file — so they are renamed by architecture here, matching what the
-          # .dmg names already do. Minisign signs the bytes, not the filename,
-          # so a pair renamed together stays valid.
-          case "${{ matrix.target }}" in
-            aarch64-apple-darwin) MAC_ARCH=aarch64 ;;
-            x86_64-apple-darwin)  MAC_ARCH=x64 ;;
-            *)                    MAC_ARCH= ;;
-          esac
-          if [ -n "$MAC_ARCH" ]; then
-            FOUND=0
-            for TARBALL in "$BUNDLE"/macos/*.app.tar.gz; do
-              FOUND=1
-              BASE="$(basename "$TARBALL" .app.tar.gz)"
-              # No signature means the updater would download this and then
-              # refuse it, so a missing .sig fails the build rather than
-              # shipping a release that looks complete and cannot update.
-              if [ ! -f "$TARBALL.sig" ]; then
-                echo "::error::$TARBALL has no .sig; bundle.createUpdaterArtifacts must be on."
+            # Each Windows installer is now an update channel of its own: an MSI
+            # install is offered the MSI, and NSIS the NSIS. `nullglob` would let
+            # either signature go missing without a word, and its installs would
+            # simply stop being offered updates, so a missing one fails here, as
+            # it does for the macOS tarball below.
+            for INSTALLER in "$BUNDLE"/msi/*.msi "$BUNDLE"/nsis/*-setup.exe; do
+              if [ ! -f "$INSTALLER.sig" ]; then
+                echo "::error::$INSTALLER has no .sig; bundle.createUpdaterArtifacts must be on."
                 exit 1
               fi
-              cp "$TARBALL" "installers/${BASE}_${MAC_ARCH}.app.tar.gz"
-              cp "$TARBALL.sig" "installers/${BASE}_${MAC_ARCH}.app.tar.gz.sig"
-              echo "collected ${BASE}_${MAC_ARCH}.app.tar.gz (+ .sig)"
             done
-            if [ "$FOUND" -eq 0 ]; then
-              echo "::error::No .app.tar.gz in $BUNDLE/macos — the 'app' bundle target is required for updates."
-              exit 1
+            cp "${FILES[@]}" installers/
+            printf 'collected %s\n' "${FILES[@]}"
+
+            # The macOS updater payload.
+            #
+            # A .dmg cannot carry an update. Tauri's updater replaces the running
+            # .app from a tarball, so the thing to sign and ship is
+            # `bundle/macos/<app>.app.tar.gz` — the .dmg stays what the download
+            # page serves for a first install. Both are produced by the same
+            # build; only the .dmg was ever collected, which is why no Mac has
+            # ever been offered an update.
+            #
+            # Tauri names the tarball after the app alone, so Apple Silicon and
+            # Intel both emit `Virgo.app.tar.gz`. `publish-desktop` merges every
+            # leg into one directory, where two files of the same name are one
+            # file — so they are renamed by architecture here, matching what the
+            # .dmg names already do. Minisign signs the bytes, not the filename,
+            # so a pair renamed together stays valid.
+            case "$TARGET" in
+              aarch64-apple-darwin) MAC_ARCH=aarch64 ;;
+              x86_64-apple-darwin)  MAC_ARCH=x64 ;;
+              *)                    MAC_ARCH= ;;
+            esac
+            if [ -n "$MAC_ARCH" ]; then
+              FOUND=0
+              for TARBALL in "$BUNDLE"/macos/*.app.tar.gz; do
+                FOUND=1
+                BASE="$(basename "$TARBALL" .app.tar.gz)"
+                # No signature means the updater would download this and then
+                # refuse it, so a missing .sig fails the build rather than
+                # shipping a release that looks complete and cannot update.
+                if [ ! -f "$TARBALL.sig" ]; then
+                  echo "::error::$TARBALL has no .sig; bundle.createUpdaterArtifacts must be on."
+                  exit 1
+                fi
+                cp "$TARBALL" "installers/${BASE}_${MAC_ARCH}.app.tar.gz"
+                cp "$TARBALL.sig" "installers/${BASE}_${MAC_ARCH}.app.tar.gz.sig"
+                echo "collected ${BASE}_${MAC_ARCH}.app.tar.gz (+ .sig)"
+              done
+              if [ "$FOUND" -eq 0 ]; then
+                echo "::error::No .app.tar.gz in $BUNDLE/macos — the 'app' bundle target is required for updates."
+                exit 1
+              fi
             fi
-          fi
+          done
 
       - name: Hand the installers to publish-desktop
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
