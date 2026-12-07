@@ -253,7 +253,7 @@ export const portfolioApi = {
   },
 
   remove(id: string): Promise<{ data: PortfolioItem[] }> {
-    return api.delete(`/me/portfolio/${id}`);
+    return api.delete(`/me/portfolio/${encodeURIComponent(id)}`);
   },
 
   /** Ids in the order they should appear. */

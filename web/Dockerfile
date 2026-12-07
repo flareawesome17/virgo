@@ -44,6 +44,13 @@ ARG NEXT_PUBLIC_SITE_ORIGIN
 ENV NEXT_PUBLIC_SITE_ORIGIN=$NEXT_PUBLIC_SITE_ORIGIN
 ARG NEXT_PUBLIC_APP_ORIGIN
 ENV NEXT_PUBLIC_APP_ORIGIN=$NEXT_PUBLIC_APP_ORIGIN
+# The storage buckets next/image may load from (next.config.ts). Read by
+# `next build` alone, so ARG without ENV: the running image never needs them.
+# Not secret; each bucket's name is in every signed link to it. Left unset, the
+# build allows every bucket in the region, as builds before this did.
+ARG B2_ENDPOINT
+ARG B2_BUCKET_NAME
+ARG B2_MEDIA_BUCKET_NAME
 
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build

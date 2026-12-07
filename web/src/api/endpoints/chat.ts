@@ -1081,7 +1081,7 @@ export const chatApi = {
 
   /** One conversation, as its row in the list. */
   conversation(id: string): Promise<Conversation> {
-    return api.get(`/messages/${id}`);
+    return api.get(`/messages/${encodeURIComponent(id)}`);
   },
 
   unread(): Promise<{ count: number }> {
@@ -1110,7 +1110,7 @@ export const chatApi = {
     before?: string,
     after?: string,
   ): Promise<Thread> {
-    return api.get(`/messages/${id}/messages`, { query: { limit, before, after } });
+    return api.get(`/messages/${encodeURIComponent(id)}/messages`, { query: { limit, before, after } });
   },
 
   /**
@@ -1118,17 +1118,17 @@ export const chatApi = {
    * Twenty either side, newest first, with `hasNewer`.
    */
   messagesAround(id: string, messageId: string): Promise<Thread> {
-    return api.get(`/messages/${id}/messages`, { query: { around: messageId } });
+    return api.get(`/messages/${encodeURIComponent(id)}/messages`, { query: { around: messageId } });
   },
 
   /** Every message in this chat with these words in it, newest first. */
   search(id: string, q: string): Promise<{ matches: ChatSearchMatch[] }> {
-    return api.get(`/messages/${id}/search`, { query: { q } });
+    return api.get(`/messages/${encodeURIComponent(id)}/search`, { query: { q } });
   },
 
   /** The chat's pinned messages, newest pin first. */
   pins(id: string): Promise<{ data: ConversationMessage[]; total: number }> {
-    return api.get(`/messages/${id}/pins`);
+    return api.get(`/messages/${encodeURIComponent(id)}/pins`);
   },
 
   /**
@@ -1136,21 +1136,21 @@ export const chatApi = {
    * (isPinsFull) unless `replace` names the pin to take down for it.
    */
   pin(id: string, messageId: string, replace?: string): Promise<{ pins: ConversationMessage[] }> {
-    return api.post(`/messages/${id}/messages/${messageId}/pin`, { body: replace ? { replace } : {} });
+    return api.post(`/messages/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/pin`, { body: replace ? { replace } : {} });
   },
 
   unpin(id: string, messageId: string): Promise<{ pins: ConversationMessage[] }> {
-    return api.delete(`/messages/${id}/messages/${messageId}/pin`);
+    return api.delete(`/messages/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/pin`);
   },
 
   /** An admin takes somebody out of the group. */
   removeMember(id: string, userId: string): Promise<{ removed: boolean }> {
-    return api.delete(`/messages/${id}/members/${userId}`);
+    return api.delete(`/messages/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`);
   },
 
   /** An admin makes somebody an admin, or stops them being one. */
   setAdmin(id: string, userId: string, admin: boolean): Promise<{ isAdmin: boolean }> {
-    return api.post(`/messages/${id}/members/${userId}/admin`, { body: { admin } });
+    return api.post(`/messages/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}/admin`, { body: { admin } });
   },
 
   /** An admin changes the group's name, About, photo, or who can add people. */
@@ -1158,7 +1158,7 @@ export const chatApi = {
     id: string,
     patch: GroupPatch,
   ): Promise<{ id: string; title: string; about: string | null; photoUrl: string | null; addPolicy: GroupAddPolicy }> {
-    return api.patch(`/messages/${id}`, { body: patch });
+    return api.patch(`/messages/${encodeURIComponent(id)}`, { body: patch });
   },
 
   /** Starts the crew chat for one of your job posts, or opens the one it has. */
@@ -1172,12 +1172,12 @@ export const chatApi = {
    * once its bytes are up. STORAGE_FULL (isStorageFull) when it won't fit.
    */
   createUploads(id: string, files: NewChatFile[]): Promise<ChatUploadTicket[]> {
-    return api.post(`/messages/${id}/uploads`, { body: { files } });
+    return api.post(`/messages/${encodeURIComponent(id)}/uploads`, { body: { files } });
   },
 
   /** A fresh link for an upload still on its way, after a long drop. */
   resignUpload(id: string, attachmentId: string): Promise<ChatUploadTicket> {
-    return api.post(`/messages/${id}/uploads/${attachmentId}/url`);
+    return api.post(`/messages/${encodeURIComponent(id)}/uploads/${encodeURIComponent(attachmentId)}/url`);
   },
 
   /**
@@ -1186,17 +1186,17 @@ export const chatApi = {
    * while they are not there yet.
    */
   finishUpload(id: string, attachmentId: string): Promise<ChatAttachment> {
-    return api.post(`/messages/${id}/uploads/${attachmentId}/done`);
+    return api.post(`/messages/${encodeURIComponent(id)}/uploads/${encodeURIComponent(attachmentId)}/done`);
   },
 
   /** Sends the uploads as one message, before they finish: the words go first. */
   sendFiles(id: string, input: SendFilesInput): Promise<ConversationMessage> {
-    return api.post(`/messages/${id}/files`, { body: input });
+    return api.post(`/messages/${encodeURIComponent(id)}/files`, { body: input });
   },
 
   /** An hour's link that saves a photo or file under its own name. */
   attachmentLink(id: string, messageId: string, attachmentId: string): Promise<{ url: string }> {
-    return api.get(`/messages/${id}/messages/${messageId}/files/${attachmentId}/link`);
+    return api.get(`/messages/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/files/${encodeURIComponent(attachmentId)}/link`);
   },
 
   /** Files a copy of a chat photo or PDF into one of your albums, counted there. */
@@ -1206,7 +1206,7 @@ export const chatApi = {
     attachmentId: string,
     albumId: string,
   ): Promise<{ added: boolean }> {
-    return api.post(`/messages/${id}/messages/${messageId}/files/${attachmentId}/album`, {
+    return api.post(`/messages/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/files/${encodeURIComponent(attachmentId)}/album`, {
       body: { albumId },
     });
   },
@@ -1221,7 +1221,7 @@ export const chatApi = {
     conversationId: string,
     before?: string,
   ): Promise<{ data: ConversationMessage[]; total: number }> {
-    return api.get(`/messages/files/sent/${conversationId}`, before ? { query: { before } } : {});
+    return api.get(`/messages/files/sent/${encodeURIComponent(conversationId)}`, before ? { query: { before } } : {});
   },
 
   /** Unsends your own photo and file messages, from the storage screen, even in a chat you left. */
@@ -1230,21 +1230,21 @@ export const chatApi = {
   },
 
   participants(id: string): Promise<{ data: Participant[]; total: number }> {
-    return api.get(`/messages/${id}/participants`);
+    return api.get(`/messages/${encodeURIComponent(id)}/participants`);
   },
 
   send(id: string, input: SendMessageInput): Promise<ConversationMessage> {
-    return api.post(`/messages/${id}/messages`, { body: input });
+    return api.post(`/messages/${encodeURIComponent(id)}/messages`, { body: input });
   },
 
   /** Shares a Virgo thing as a card: album photos, a booking, a job post, a post, a package or a date. */
   sendCard(id: string, input: SendCardInput): Promise<ConversationMessage> {
-    return api.post(`/messages/${id}/cards`, { body: input });
+    return api.post(`/messages/${encodeURIComponent(id)}/cards`, { body: input });
   },
 
   /** Going, or can't go, to a date planned in the chat. Answers with the card as it now stands. */
   answerDate(id: string, messageId: string, going: boolean): Promise<ConversationMessage> {
-    return api.post(`/messages/${id}/messages/${messageId}/answer`, { body: { going } });
+    return api.post(`/messages/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/answer`, { body: { going } });
   },
 
   /** Sends one of your ways to pay as a card, optionally for one of your packages. */
@@ -1252,7 +1252,7 @@ export const chatApi = {
     id: string,
     input: { payMethodId: string; packageId?: string; clientId?: string },
   ): Promise<ConversationMessage> {
-    return api.post(`/messages/${id}/pay-card`, { body: input });
+    return api.post(`/messages/${encodeURIComponent(id)}/pay-card`, { body: input });
   },
 
   /**
@@ -1266,7 +1266,7 @@ export const chatApi = {
     messageId: string,
     scope: 'me' | 'everyone',
   ): Promise<{ deleted: boolean; scope: 'me' | 'everyone' }> {
-    return api.delete(`/messages/${id}/messages/${messageId}`, { query: { scope } });
+    return api.delete(`/messages/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`, { query: { scope } });
   },
 
   /** Changes the words of your own message, within EDIT_WINDOW_MINUTES of sending. */
@@ -1276,7 +1276,7 @@ export const chatApi = {
     body: string,
     mentionIds?: string[],
   ): Promise<ConversationMessage> {
-    return api.patch(`/messages/${id}/messages/${messageId}`, {
+    return api.patch(`/messages/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`, {
       body: { body, ...(mentionIds ? { mentionIds } : {}) },
     });
   },
@@ -1287,7 +1287,7 @@ export const chatApi = {
     messageId: string,
     reaction: ReactionKey | null,
   ): Promise<{ reactions: MessageReaction[] }> {
-    return api.post(`/messages/${id}/messages/${messageId}/reaction`, { body: { reaction } });
+    return api.post(`/messages/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/reaction`, { body: { reaction } });
   },
 
   /** Sends a message on to up to five other chats, marked Forwarded. */
@@ -1296,7 +1296,7 @@ export const chatApi = {
     messageId: string,
     conversationIds: string[],
   ): Promise<{ sent: number; skipped: number }> {
-    return api.post(`/messages/${id}/messages/${messageId}/forward`, {
+    return api.post(`/messages/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/forward`, {
       body: { conversationIds },
     });
   },
@@ -1306,29 +1306,29 @@ export const chatApi = {
     id: string,
     patch: ListStatePatch,
   ): Promise<{ pinned: boolean; archived: boolean; markedUnread: boolean }> {
-    return api.post(`/messages/${id}/list-state`, { body: patch });
+    return api.post(`/messages/${encodeURIComponent(id)}/list-state`, { body: patch });
   },
 
   markRead(id: string): Promise<{ read: boolean }> {
-    return api.post(`/messages/${id}/read`);
+    return api.post(`/messages/${encodeURIComponent(id)}/read`);
   },
 
   addMember(id: string, userId: string): Promise<{ added: boolean }> {
-    return api.post(`/messages/${id}/members`, { body: { userId } });
+    return api.post(`/messages/${encodeURIComponent(id)}/members`, { body: { userId } });
   },
 
   leave(id: string): Promise<{ left: boolean }> {
-    return api.delete(`/messages/${id}/members/me`);
+    return api.delete(`/messages/${encodeURIComponent(id)}/members/me`);
   },
 
   /** Silences push for this conversation. `minutes: 0` unmutes. */
   mute(id: string, minutes: number): Promise<{ muted: boolean; mutedUntil: string | null }> {
-    return api.post(`/messages/${id}/mute`, { body: { minutes } });
+    return api.post(`/messages/${encodeURIComponent(id)}/mute`, { body: { minutes } });
   },
 
   /** Groups only — a direct chat is titled from the other person. */
   rename(id: string, title: string): Promise<{ id: string; title: string }> {
-    return api.patch(`/messages/${id}`, { body: { title } });
+    return api.patch(`/messages/${encodeURIComponent(id)}`, { body: { title } });
   },
 
   /**
@@ -1336,7 +1336,7 @@ export const chatApi = {
    * chat stays open so the other person can still reach you.
    */
   remove(id: string): Promise<{ deleted: boolean; left: boolean }> {
-    return api.delete(`/messages/${id}`);
+    return api.delete(`/messages/${encodeURIComponent(id)}`);
   },
 };
 
@@ -1351,11 +1351,11 @@ export const savedRepliesApi = {
   },
 
   update(id: string, patch: { title?: string; body?: string }): Promise<SavedReply> {
-    return api.patch(`/saved-replies/${id}`, { body: patch });
+    return api.patch(`/saved-replies/${encodeURIComponent(id)}`, { body: patch });
   },
 
   remove(id: string): Promise<{ deleted: boolean }> {
-    return api.delete(`/saved-replies/${id}`);
+    return api.delete(`/saved-replies/${encodeURIComponent(id)}`);
   },
 };
 

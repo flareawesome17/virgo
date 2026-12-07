@@ -138,11 +138,11 @@ export const friendsApi = {
 
   /** Only an incoming request can be accepted; the server enforces that. */
   accept(id: string): Promise<Friend> {
-    return api.post<Friend>(`/friends/${id}/accept`);
+    return api.post<Friend>(`/friends/${encodeURIComponent(id)}/accept`);
   },
 
   decline(id: string): Promise<Friend> {
-    return api.post<Friend>(`/friends/${id}/decline`);
+    return api.post<Friend>(`/friends/${encodeURIComponent(id)}/decline`);
   },
 
   list(params: ListFriendsParams = {}): Promise<ListResponse<Friend>> {
@@ -150,7 +150,7 @@ export const friendsApi = {
   },
 
   get(id: string): Promise<Friend> {
-    return api.get<Friend>(`/friends/${id}`);
+    return api.get<Friend>(`/friends/${encodeURIComponent(id)}`);
   },
 
   create(input: CreateFriendInput): Promise<Friend> {
@@ -158,10 +158,10 @@ export const friendsApi = {
   },
 
   update(id: string, input: UpdateFriendInput): Promise<Friend> {
-    return api.patch<Friend>(`/friends/${id}`, { body: input });
+    return api.patch<Friend>(`/friends/${encodeURIComponent(id)}`, { body: input });
   },
 
   remove(id: string): Promise<void> {
-    return api.delete<void>(`/friends/${id}`);
+    return api.delete<void>(`/friends/${encodeURIComponent(id)}`);
   },
 };

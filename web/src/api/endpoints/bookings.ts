@@ -70,12 +70,12 @@ export const bookingsApi = {
   },
 
   byId(id: string): Promise<Booking> {
-    return api.get(`/bookings/${id}`);
+    return api.get(`/bookings/${encodeURIComponent(id)}`);
   },
 
   /** Either side, while it is not cancelled. Clears both confirmations. */
   update(id: string, patch: BookingPatch): Promise<Booking> {
-    return api.patch(`/bookings/${id}`, { body: patch });
+    return api.patch(`/bookings/${encodeURIComponent(id)}`, { body: patch });
   },
 
   confirm(id: string): Promise<Booking> {
@@ -83,7 +83,7 @@ export const bookingsApi = {
   },
 
   cancel(id: string, reason?: string): Promise<Booking> {
-    return api.post(`/bookings/${id}/cancel`, { body: { reason } });
+    return api.post(`/bookings/${encodeURIComponent(id)}/cancel`, { body: { reason } });
   },
 };
 

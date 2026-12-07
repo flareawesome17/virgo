@@ -30,7 +30,7 @@ export const remindersApi = {
   },
 
   get(id: string): Promise<Reminder> {
-    return api.get<Reminder>(`/reminders/${id}`);
+    return api.get<Reminder>(`/reminders/${encodeURIComponent(id)}`);
   },
 
   create(input: CreateReminderInput): Promise<Reminder> {
@@ -38,10 +38,10 @@ export const remindersApi = {
   },
 
   update(id: string, input: UpdateReminderInput): Promise<Reminder> {
-    return api.patch<Reminder>(`/reminders/${id}`, { body: input });
+    return api.patch<Reminder>(`/reminders/${encodeURIComponent(id)}`, { body: input });
   },
 
   remove(id: string): Promise<void> {
-    return api.delete<void>(`/reminders/${id}`);
+    return api.delete<void>(`/reminders/${encodeURIComponent(id)}`);
   },
 };

@@ -160,7 +160,7 @@ export const albumsApi = {
   },
 
   get(id: string): Promise<Album> {
-    return api.get<Album>(`/albums/${id}`);
+    return api.get<Album>(`/albums/${encodeURIComponent(id)}`);
   },
 
   create(input: CreateAlbumInput): Promise<Album> {
@@ -168,7 +168,7 @@ export const albumsApi = {
   },
 
   update(id: string, input: UpdateAlbumInput): Promise<Album> {
-    return api.patch<Album>(`/albums/${id}`, { body: input });
+    return api.patch<Album>(`/albums/${encodeURIComponent(id)}`, { body: input });
   },
 
   /**
@@ -177,7 +177,7 @@ export const albumsApi = {
    * from there, so a confirmation is the whole of it.
    */
   remove(id: string): Promise<void> {
-    return api.delete<void>(`/albums/${id}`);
+    return api.delete<void>(`/albums/${encodeURIComponent(id)}`);
   },
 
   /** The owner's Recently deleted albums, newest first. */
@@ -190,6 +190,6 @@ export const albumsApi = {
    * room for another album in its workspace, or for its files.
    */
   restore(id: string): Promise<Album> {
-    return api.post<Album>(`/albums/${id}/restore`);
+    return api.post<Album>(`/albums/${encodeURIComponent(id)}/restore`);
   },
 };

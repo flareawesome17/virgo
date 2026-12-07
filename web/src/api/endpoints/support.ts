@@ -104,11 +104,11 @@ export const supportApi = {
     ticket: SupportTicket;
     messages: SupportMessage[];
   }> {
-    return api.get(`/support/tickets/${id}`);
+    return api.get(`/support/tickets/${encodeURIComponent(id)}`);
   },
 
   reply(id: string, body: string, attachments?: string[]): Promise<{ ok: true }> {
-    return api.post(`/support/tickets/${id}/reply`, {
+    return api.post(`/support/tickets/${encodeURIComponent(id)}/reply`, {
       body: { body, ...(attachments?.length ? { attachments } : {}) },
     });
   },
@@ -132,7 +132,7 @@ export const supportApi = {
     rating: number,
     comment?: string,
   ): Promise<{ rating: number; comment: string | null }> {
-    return api.post(`/support/tickets/${id}/rating`, {
+    return api.post(`/support/tickets/${encodeURIComponent(id)}/rating`, {
       body: { rating, ...(comment?.trim() ? { comment: comment.trim() } : {}) },
     });
   },

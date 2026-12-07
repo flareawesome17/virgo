@@ -40,7 +40,7 @@ export interface PartShareLink {
  */
 export const albumShareApi = {
   get(albumId: string): Promise<ShareLink | null> {
-    return api.get<ShareLink | null>(`/albums/${albumId}/share`);
+    return api.get<ShareLink | null>(`/albums/${encodeURIComponent(albumId)}/share`);
   },
 
   /**
@@ -54,16 +54,16 @@ export const albumShareApi = {
     albumId: string,
     kinds: ShareMediaKind[] = ALL_SHARE_KINDS,
   ): Promise<ShareLink> {
-    return api.post<ShareLink>(`/albums/${albumId}/share`, { body: { kinds } });
+    return api.post<ShareLink>(`/albums/${encodeURIComponent(albumId)}/share`, { body: { kinds } });
   },
 
   revoke(albumId: string): Promise<{ revoked: boolean }> {
-    return api.delete<{ revoked: boolean }>(`/albums/${albumId}/share`);
+    return api.delete<{ revoked: boolean }>(`/albums/${encodeURIComponent(albumId)}/share`);
   },
 
   /** Live links to a section or a selection of the album, newest first. */
   parts(albumId: string): Promise<PartShareLink[]> {
-    return api.get<PartShareLink[]>(`/albums/${albumId}/share/parts`);
+    return api.get<PartShareLink[]>(`/albums/${encodeURIComponent(albumId)}/share/parts`);
   },
 
   /**
@@ -75,10 +75,10 @@ export const albumShareApi = {
     albumId: string,
     part: { sectionId: string } | { keys: string[] },
   ): Promise<PartShareLink> {
-    return api.post<PartShareLink>(`/albums/${albumId}/share/parts`, { body: part });
+    return api.post<PartShareLink>(`/albums/${encodeURIComponent(albumId)}/share/parts`, { body: part });
   },
 
   revokePart(albumId: string, linkId: string): Promise<{ revoked: boolean }> {
-    return api.delete<{ revoked: boolean }>(`/albums/${albumId}/share/parts/${linkId}`);
+    return api.delete<{ revoked: boolean }>(`/albums/${encodeURIComponent(albumId)}/share/parts/${encodeURIComponent(linkId)}`);
   },
 };

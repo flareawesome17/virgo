@@ -56,7 +56,7 @@ export const scheduleEventsApi = {
   },
 
   get(id: string): Promise<ScheduleEvent> {
-    return api.get<ScheduleEvent>(`/schedule-events/${id}`);
+    return api.get<ScheduleEvent>(`/schedule-events/${encodeURIComponent(id)}`);
   },
 
   create(input: CreateScheduleEventInput): Promise<ScheduleEvent> {
@@ -67,18 +67,18 @@ export const scheduleEventsApi = {
     id: string,
     input: UpdateScheduleEventInput,
   ): Promise<ScheduleEvent> {
-    return api.patch<ScheduleEvent>(`/schedule-events/${id}`, { body: input });
+    return api.patch<ScheduleEvent>(`/schedule-events/${encodeURIComponent(id)}`, { body: input });
   },
 
   remove(id: string): Promise<void> {
-    return api.delete<void>(`/schedule-events/${id}`);
+    return api.delete<void>(`/schedule-events/${encodeURIComponent(id)}`);
   },
 
   // ─── Invitations ───────────────────────────────────────────────────────────
 
   /** Invites people to an event. Organiser only, and friends only. */
   invite(eventId: string, userIds: string[]): Promise<{ invited: number }> {
-    return api.post<{ invited: number }>(`/schedule-events/${eventId}/invite`, {
+    return api.post<{ invited: number }>(`/schedule-events/${encodeURIComponent(eventId)}/invite`, {
       body: { user_ids: userIds },
     });
   },
@@ -86,14 +86,14 @@ export const scheduleEventsApi = {
   /** Who was invited and what they said. */
   attendees(eventId: string): Promise<ListResponse<EventAttendee>> {
     return api.get<ListResponse<EventAttendee>>(
-      `/schedule-events/${eventId}/attendees`,
+      `/schedule-events/${encodeURIComponent(eventId)}/attendees`,
     );
   },
 
   /** Withdraws an invitation. Organiser only. */
   uninvite(eventId: string, userId: string): Promise<{ removed: boolean }> {
     return api.delete<{ removed: boolean }>(
-      `/schedule-events/${eventId}/attendees/${userId}`,
+      `/schedule-events/${encodeURIComponent(eventId)}/attendees/${encodeURIComponent(userId)}`,
     );
   },
 
@@ -110,7 +110,7 @@ export const scheduleEventsApi = {
     accept: boolean,
   ): Promise<{ status: 'accepted' | 'declined' }> {
     return api.post<{ status: 'accepted' | 'declined' }>(
-      `/schedule-events/invitations/${eventId}/${accept ? 'accept' : 'decline'}`,
+      `/schedule-events/invitations/${encodeURIComponent(eventId)}/${accept ? 'accept' : 'decline'}`,
     );
   },
 };
