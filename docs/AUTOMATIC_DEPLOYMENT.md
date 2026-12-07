@@ -101,6 +101,13 @@ Each live tag digest must exactly match the digest recorded by the successful
 workflow. This prevents an older marker from authorizing mixed images after a
 later failed rebuild partially overwrites the same tag.
 
+The same digests are checked again after the pull. A tag can move between the
+check above and the pull, and Compose runs whatever the local tag holds, so
+each pulled `<image>:<tag>` must list the marker's digest in its
+`RepoDigests`. If one does not, the deployment stops before the migration,
+`IMAGE_TAG` is restored, the running containers are untouched, and the release
+is recorded as failed.
+
 If the Release exists while Actions is still building, the marker or a
 manifest is absent. If a rebuild is incomplete, a digest differs. In either
 case the poll exits successfully and checks again in five minutes. This state
@@ -189,7 +196,8 @@ For a new deployable release, the shared pipeline is:
 3. record the attempt in state;
 4. back up PostgreSQL;
 5. target-update only `IMAGE_TAG` in `.env`;
-6. pull `api`, `web`, and `dashboard`;
+6. pull `api`, `web`, and `dashboard`, and check each against the marker's
+   digest;
 7. run the explicit migration runner from the target API image;
 8. recreate API and wait for API/Postgres health and readiness;
 9. recreate web and dashboard;
@@ -278,7 +286,9 @@ starts, the worker:
 
 1. records the target release as failed;
 2. restores `IMAGE_TAG` to the previous successful tag;
-3. uses local previous images, pulling them only if absent;
+3. uses local previous images, pulling them only if absent — a pull is
+   checked against the previous release's own marker, and refused (state
+   `critical`) if that marker cannot be read or the digest differs;
 4. recreates only API, web, and dashboard;
 5. reruns health, readiness, and smoke checks; and
 6. records `rolled-back` if the previous release is healthy.

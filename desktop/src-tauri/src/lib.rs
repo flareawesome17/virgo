@@ -277,9 +277,12 @@ const APP_PORT: u16 = 41730;
 
 /// Whether `APP_PORT` can be bound right now.
 ///
-/// There is a race between this check and Node binding, which is unavoidable
-/// and harmless: losing it surfaces as a failed start with the message below,
-/// never as a connection to the wrong server.
+/// There is a race between this check and Node binding, which is unavoidable.
+/// What keeps it harmless is `wait_for_server`: the window goes to the port
+/// only once whatever answers there has shown the token this launch gave its
+/// own server. Something else that took the port in between — another user's
+/// process on a shared machine — would otherwise have been handed the app's
+/// origin, and the session stored under it.
 fn port_available(port: u16) -> bool {
     TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)).is_ok()
 }
@@ -306,20 +309,117 @@ fn node_binary() -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Blocks until something is listening on `port`, or the timeout expires.
+/// Where the server proves it is ours: `web/src/app/desktop-ready/route.ts`
+/// answers with the token it was started with, and nothing else.
+const READY_PATH: &str = "/desktop-ready";
+
+/// A fresh secret for each server this shell starts: 16 bytes from the
+/// operating system's generator, as hex.
 ///
-/// A TCP connect rather than an HTTP request: Next's startup banner has changed
-/// wording between majors and matching on it would break at the next upgrade,
-/// whereas "the socket accepts" is stable. The short settle afterwards covers
-/// the gap between `listen()` and the first route being able to render.
-fn wait_for_server(port: u16, timeout: Duration) -> bool {
+/// Fresh per start, not per launch, because the route hands it to anyone on
+/// the machine who asks. Learning one server's token is no help in
+/// impersonating the next.
+fn new_ready_token() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    fill_random(&mut bytes)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+#[cfg(windows)]
+fn fill_random(buffer: &mut [u8]) -> Result<(), String> {
+    use windows_sys::Win32::Security::Cryptography::{
+        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+    };
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr(),
+            buffer.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(format!("Could not get random bytes from the system (status {status:#x})"))
+    }
+}
+
+#[cfg(not(windows))]
+fn fill_random(buffer: &mut [u8]) -> Result<(), String> {
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(buffer))
+        .map_err(|e| format!("Could not read /dev/urandom: {e}"))
+}
+
+/// Whether the server this shell started is still running.
+///
+/// Checked last thing before the window is pointed at the port: if ours has
+/// died since it answered, the port is free for anyone to take again.
+fn server_still_running() -> bool {
+    SERVER
+        .lock()
+        .unwrap()
+        .as_mut()
+        .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+}
+
+/// Asks whatever is on `port` for the ready token and compares it to `token`.
+///
+/// Plain HTTP/1.0 over a socket, which is all this needs and keeps an HTTP
+/// client crate out of the shell: a 1.0 request gets a 1.0-shaped answer, with
+/// no chunking, and the connection closes when it is done.
+fn server_proves_itself(port: u16, token: &str) -> bool {
+    use std::io::Read;
+
     let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr.into(), Duration::from_millis(500)) else {
+        return false;
+    };
+    // The first request is also Next's first render of a route, which on a cold
+    // laptop can take a few seconds. A slow answer is retried, not refused.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+
+    let request = format!("GET {READY_PATH} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+
+    // Capped: the real answer is a few hundred bytes.
+    let mut response = Vec::new();
+    if stream.take(16 * 1024).read_to_end(&mut response).is_err() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&response);
+    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+        return false;
+    };
+    head.split(' ').nth(1) == Some("200") && body.trim() == token
+}
+
+/// Blocks until the server this shell started answers on `port`, or the
+/// timeout expires.
+///
+/// Not "the socket accepts", which anything holding the port would satisfy:
+/// the answer has to carry `token`, which only our own server was given. That
+/// it answers a route at all also covers the gap between `listen()` and the
+/// first page being able to render.
+///
+/// Gives up early if our server has exited, which is what losing the port to
+/// someone else looks like: Node fails to bind and quits, and whatever holds
+/// the port goes on answering with the wrong token.
+fn wait_for_server(port: u16, token: &str, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
 
     while Instant::now() < deadline {
-        if TcpStream::connect_timeout(&addr.into(), Duration::from_millis(500)).is_ok() {
-            thread::sleep(Duration::from_millis(250));
+        if server_proves_itself(port, token) {
             return true;
+        }
+        if !server_still_running() {
+            log("the server exited while starting up");
+            return false;
         }
         thread::sleep(Duration::from_millis(150));
     }
@@ -327,8 +427,9 @@ fn wait_for_server(port: u16, timeout: Duration) -> bool {
     false
 }
 
-/// Starts the Next server and hands back the port it was told to use.
-fn start_server(resources: PathBuf) -> Result<u16, String> {
+/// Starts the Next server and hands back the port it was told to use, and
+/// the token it will prove itself with.
+fn start_server(resources: PathBuf) -> Result<(u16, String), String> {
     let server_js = resources.join("server.js");
     if !server_js.is_file() {
         return Err(format!(
@@ -362,6 +463,7 @@ fn start_server(resources: PathBuf) -> Result<u16, String> {
     }
 
     let port = APP_PORT;
+    let token = new_ready_token()?;
 
     let mut command = Command::new(&node);
 
@@ -389,6 +491,8 @@ fn start_server(resources: PathBuf) -> Result<u16, String> {
         // signed-in session on the local network for as long as the app is open.
         .env("HOSTNAME", "127.0.0.1")
         .env("NEXT_TELEMETRY_DISABLED", "1")
+        // What the server shows `wait_for_server` to prove it is this one.
+        .env("VIRGO_DESKTOP_READY_TOKEN", &token)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -438,7 +542,7 @@ fn start_server(resources: PathBuf) -> Result<u16, String> {
     }
 
     *SERVER.lock().unwrap() = Some(child);
-    Ok(port)
+    Ok((port, token))
 }
 
 /// Stops the server. Safe to call more than once.
@@ -548,8 +652,10 @@ fn supervise(handle: tauri::AppHandle, resources: PathBuf, port: u16) {
             // the operating system not having caught up yet.
             thread::sleep(Duration::from_millis(500));
 
-            match start_server(resources.clone()).and_then(|restarted| {
-                if wait_for_server(restarted, READY_TIMEOUT) {
+            match start_server(resources.clone()).and_then(|(restarted, token)| {
+                // Proven, and still alive: between the two, nothing else can
+                // hold the port, because ours does.
+                if wait_for_server(restarted, &token, READY_TIMEOUT) && server_still_running() {
                     Ok(restarted)
                 } else {
                     Err(format!("the restarted server did not answer on port {restarted}"))
@@ -996,19 +1102,27 @@ pub fn run() {
 
                 // Cloned: the watchdog below needs the same path to restart
                 // from, and `start_server` takes it by value.
-                let port = match start_server(resources.clone()) {
-                    Ok(port) => {
-                        log(&format!("node spawned, waiting on port {port}"));
-                        port
+                let (port, token) = match start_server(resources.clone()) {
+                    Ok(started) => {
+                        log(&format!("node spawned, waiting on port {}", started.0));
+                        started
                     }
                     Err(message) => return fail(&handle, message),
                 };
 
-                if !wait_for_server(port, READY_TIMEOUT) {
+                if !wait_for_server(port, &token, READY_TIMEOUT) {
                     return fail(
                         &handle,
-                        format!("The server did not answer on port {port} within 45s."),
+                        format!(
+                            "The server did not come up on port {port}. If another program is \
+                             holding the port, close it and open Virgo again."
+                        ),
                     );
+                }
+                // It answered as ours; it must still be ours when the window
+                // goes there, or the port is free for anyone again.
+                if !server_still_running() {
+                    return fail(&handle, "The server stopped just after it started.".into());
                 }
 
                 log(&format!("ready — moving the webview to port {port}"));

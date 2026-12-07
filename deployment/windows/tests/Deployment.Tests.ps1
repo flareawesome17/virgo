@@ -69,11 +69,15 @@ function New-TestAdapter {
     [switch]$DigestMismatch,
     [switch]$BackupFailure,
     [switch]$MigrationFailure,
-    [switch]$TargetHealthFailure
+    [switch]$TargetHealthFailure,
+    [switch]$PreviousImagesGone,
+    # Tags whose dashboard image turns out, once pulled, not to be the marker's.
+    [string[]]$MovedTags = @()
   )
   $behavior = @{
     Root = $Root
     RunningTag = $CurrentTag
+    RunningTagAtStart = $CurrentTag
     TargetTag = $TargetTag
     MissingImage = [bool]$MissingImage
     MissingMarker = [bool]$MissingMarker
@@ -81,6 +85,14 @@ function New-TestAdapter {
     BackupFailure = [bool]$BackupFailure
     MigrationFailure = [bool]$MigrationFailure
     TargetHealthFailure = [bool]$TargetHealthFailure
+    PreviousImagesGone = [bool]$PreviousImagesGone
+    MovedTags = $MovedTags
+    PulledTags = New-Object System.Collections.ArrayList
+    # What each release's marker records, by tag and service.
+    Digests = @{
+      $TargetTag = @{ api = 'sha256:' + ('a' * 64); web = 'sha256:' + ('b' * 64); dashboard = 'sha256:' + ('c' * 64) }
+      $CurrentTag = @{ api = 'sha256:' + ('1' * 64); web = 'sha256:' + ('2' * 64); dashboard = 'sha256:' + ('3' * 64) }
+    }
     Trace = New-Object System.Collections.ArrayList
     Tick = 0
   }
@@ -130,10 +142,28 @@ function New-TestAdapter {
       return [pscustomobject]@{ ExitCode = 0; Output = @('containers recreated') }
     }
 
-    if ($joined -like 'compose * pull *') { return [pscustomobject]@{ ExitCode = 0; Output = @('images pulled') } }
+    if ($joined -like 'compose * pull *') {
+      # Compose pulls whatever IMAGE_TAG names, so record which tag that was.
+      $tagLine = Get-Content -LiteralPath (Join-Path $behavior.Root '.env') | Where-Object { $_ -match '^IMAGE_TAG=' }
+      [void]$behavior.PulledTags.Add(($tagLine -replace '^IMAGE_TAG=', ''))
+      return [pscustomobject]@{ ExitCode = 0; Output = @('images pulled') }
+    }
     if ($joined -like 'image ls *') { return [pscustomobject]@{ ExitCode = 0; Output = @('v1.0.2', 'v1.0.1', 'v1.0.0', 'v0.9.0', '<none>', 'latest') } }
     if ($joined -like 'image rm *v0.9.0') { return [pscustomobject]@{ ExitCode = 1; Output = @('image is being used') } }
-    if ($joined -like 'image inspect *') { return [pscustomobject]@{ ExitCode = 0; Output = @('{}') } }
+    if ($joined -like 'image inspect * --format *RepoDigests*') {
+      # The digests the local <repo>:<tag> image is known by. A "moved" tag is
+      # one that pointed somewhere else by the time it was pulled.
+      $image = $Arguments[2]
+      $repo, $tag = $image -split ':(?=[^:]+$)'
+      $service = $repo.Substring($repo.LastIndexOf('virgo-') + 'virgo-'.Length)
+      $digest = $behavior.Digests[$tag][$service]
+      if ($service -eq 'dashboard' -and $behavior.MovedTags -contains $tag) { $digest = 'sha256:' + ('e' * 64) }
+      return [pscustomobject]@{ ExitCode = 0; Output = @("$repo@$digest") }
+    }
+    if ($joined -like 'image inspect *') {
+      if ($behavior.PreviousImagesGone -and $joined -like "*:$($behavior.RunningTagAtStart)") { return [pscustomobject]@{ ExitCode = 1; Output = @('No such image') } }
+      return [pscustomobject]@{ ExitCode = 0; Output = @('{}') }
+    }
     if ($joined -like 'exec virgo-web node*' -or $joined -like 'exec virgo-dashboard node*') { return [pscustomobject]@{ ExitCode = 0; Output = @('200') } }
     return [pscustomobject]@{ ExitCode = 0; Output = @() }
   }.GetNewClosure()
@@ -141,17 +171,20 @@ function New-TestAdapter {
   $request = {
     param([string]$Uri, [hashtable]$Headers, [int]$TimeoutSeconds)
     if ($Uri -like 'https://api.github.com/*/releases/tags/*') {
-      $assets = if ($behavior.MissingMarker) { @() } else { @([ordered]@{ name = "virgo-deployable-$($behavior.TargetTag).json"; url = 'https://api.github.test/assets/deployable-marker' }) }
-      $body = [ordered]@{ tag_name = $behavior.TargetTag; draft = $false; prerelease = $false; published_at = '2026-08-13T00:00:00Z'; target_commitish = 'abc123'; assets = $assets } | ConvertTo-Json -Depth 5
+      $tag = [uri]::UnescapeDataString(($Uri -split '/')[-1])
+      $assets = if ($behavior.MissingMarker -and $tag -eq $behavior.TargetTag) { @() } else { @([ordered]@{ name = "virgo-deployable-$tag.json"; url = "https://api.github.test/assets/deployable-marker/$tag" }) }
+      $body = [ordered]@{ tag_name = $tag; draft = $false; prerelease = $false; published_at = '2026-08-13T00:00:00Z'; target_commitish = 'abc123'; assets = $assets } | ConvertTo-Json -Depth 5
       return [pscustomobject]@{ Success = $true; StatusCode = 200; Body = $body; Error = $null }
     }
-    if ($Uri -eq 'https://api.github.test/assets/deployable-marker') {
+    if ($Uri -like 'https://api.github.test/assets/deployable-marker/*') {
+      $tag = ($Uri -split '/')[-1]
+      $digests = $behavior.Digests[$tag]
       $body = [ordered]@{
-        tag = $behavior.TargetTag
+        tag = $tag
         images = [ordered]@{
-          api = 'sha256:' + ('a' * 64)
-          web = 'sha256:' + ('b' * 64)
-          dashboard = 'sha256:' + ('c' * 64)
+          api = $digests.api
+          web = $digests.web
+          dashboard = $digests.dashboard
         }
       } | ConvertTo-Json -Depth 5
       return [pscustomobject]@{ Success = $true; StatusCode = 200; Body = $body; Error = $null }
@@ -340,7 +373,7 @@ Invoke-Test 'backup failure aborts before pull migration and start' {
     $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter
     Assert-True ($result.Status -eq 'failed-before-start') 'backup failure must abort before start'
     $trace = $mock.Behavior.Trace -join "`n"
-    Assert-True ($trace -notlike '*compose * pull api web dashboard*') 'pull must not follow backup failure'
+    Assert-True ($trace -notlike '*pull*') 'pull must not follow backup failure'
     Assert-True ($trace -notlike '*migrate-cli.js*') 'migration must not follow backup failure'
     Assert-True ((Read-VirgoEnv (Join-Path $root '.env')).Values.IMAGE_TAG -eq 'v1.0.1') 'tag must remain previous'
   } finally { Remove-TestRoot $root }
@@ -433,7 +466,8 @@ Invoke-Test 'dry run makes no filesystem or production changes' {
     Assert-True (@(Get-ChildItem (Join-Path $root 'backups')).Count -eq 0) 'dry run created a backup'
     $trace = $mock.Behavior.Trace -join "`n"
     Assert-True ($trace -notlike '*pg_dump*') 'dry run touched the database'
-    Assert-True ($trace -notlike '*compose * pull*') 'dry run pulled images'
+    Assert-True ($trace -notlike '*pull*') 'dry run pulled images'
+    Assert-True ($trace -notlike '*docker tag*') 'dry run retagged images'
     Assert-True ($trace -notlike '*compose * up*') 'dry run changed containers'
   } finally { Remove-TestRoot $root }
 }
@@ -463,6 +497,82 @@ Invoke-Test 'rolled-back deployment removes no images' {
     $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter -HealthTimeoutSeconds 3 -HealthPollSeconds 1
     Assert-True ($result.Status -eq 'rolled-back') 'rollback expected'
     Assert-True (($mock.Behavior.Trace -join "`n") -notlike '*image rm*') 'no image may be removed after a failed deployment'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'pulled images are checked against the marker digests before migration' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter
+    Assert-True ($result.Status -eq 'healthy') 'deployment should finish healthy'
+    $lines = @($mock.Behavior.Trace)
+    Assert-True (@($mock.Behavior.PulledTags) -join ',' -eq 'v1.0.2') 'compose must pull the target tag once'
+    foreach ($name in @('virgo-api', 'virgo-web', 'virgo-dashboard')) {
+      Assert-True (@($lines | Where-Object { $_ -like "docker image inspect ghcr.io/flareawesome17/${name}:v1.0.2 --format *RepoDigests*" }).Count -eq 1) "$name must be checked against the marker"
+    }
+    $pull = [array]::FindIndex([object[]]$lines, [Predicate[object]] { param($l) $l -like '*compose * pull *' })
+    $lastCheck = [array]::FindLastIndex([object[]]$lines, [Predicate[object]] { param($l) $l -like '*RepoDigests*' })
+    $migration = [array]::FindIndex([object[]]$lines, [Predicate[object]] { param($l) $l -like '*migrate-cli.js*' })
+    Assert-True ($pull -ge 0 -and $pull -lt $lastCheck) 'the check must follow the pull'
+    Assert-True ($lastCheck -lt $migration) 'the check must finish before the migration starts'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'a pulled image that is not the marker digest aborts before migration and start' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root -MovedTags @('v1.0.2')
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter
+    Assert-True ($result.Status -eq 'failed-before-start') "mismatch must stop before start, got $($result.Status)"
+    Assert-True ($result.Reason -like '*do not match the release marker*virgo-dashboard:v1.0.2*') "reason must name the image: $($result.Reason)"
+    $trace = $mock.Behavior.Trace -join "`n"
+    Assert-True ($trace -notlike '*migrate-cli.js*') 'no migration may run on an unverified image'
+    Assert-True ($trace -notlike '*--force-recreate*') 'no container may be recreated'
+    Assert-True ((Read-VirgoEnv (Join-Path $root '.env')).Values.IMAGE_TAG -eq 'v1.0.1') 'IMAGE_TAG must be restored'
+    $state = Read-VirgoState (Join-Path $root 'deployment-state.json')
+    Assert-True ($state.current -eq 'v1.0.1' -and $state.status -eq 'healthy') 'the running release must stay current and healthy'
+    Assert-True (Test-VirgoFailedRelease $state 'v1.0.2') 'the release must be suppressed until reviewed'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'rollback re-pulls the previous release and checks it against its own marker' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root -TargetHealthFailure -PreviousImagesGone
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter -HealthTimeoutSeconds 3 -HealthPollSeconds 1
+    Assert-True ($result.Status -eq 'rolled-back') "rollback expected, got $($result.Status): $($result.Reason)"
+    Assert-True (@($mock.Behavior.PulledTags) -join ',' -eq 'v1.0.2,v1.0.1') 'rollback must pull with IMAGE_TAG already set back to v1.0.1'
+    $lines = @($mock.Behavior.Trace)
+    foreach ($name in @('virgo-api', 'virgo-web', 'virgo-dashboard')) {
+      Assert-True (@($lines | Where-Object { $_ -like "docker image inspect ghcr.io/flareawesome17/${name}:v1.0.1 --format *RepoDigests*" }).Count -ge 1) "$name v1.0.1 must be checked against its marker"
+    }
+    Assert-True ((Read-VirgoEnv (Join-Path $root '.env')).Values.IMAGE_TAG -eq 'v1.0.1') 'rollback must restore previous tag'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'rollback refuses a re-pulled previous release that is not its marker digest' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root -TargetHealthFailure -PreviousImagesGone -MovedTags @('v1.0.1')
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter -HealthTimeoutSeconds 3 -HealthPollSeconds 1
+    Assert-True ($result.Status -eq 'critical') "an unverifiable rollback must stop for review, got $($result.Status)"
+    $lines = @($mock.Behavior.Trace)
+    $pulls = [array]::FindLastIndex([object[]]$lines, [Predicate[object]] { param($l) $l -like '*compose * pull *' })
+    $ups = [array]::FindLastIndex([object[]]$lines, [Predicate[object]] { param($l) $l -like '*compose * up *' })
+    Assert-True ($ups -lt $pulls) 'nothing may be started from the unverified rollback images'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'rollback to images still on the host does not fail on a marker mismatch' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root -TargetHealthFailure -MovedTags @('v1.0.1')
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter -HealthTimeoutSeconds 3 -HealthPollSeconds 1
+    Assert-True ($result.Status -eq 'rolled-back') "the images that were running must still be restored, got $($result.Status)"
+    Assert-True (@($mock.Behavior.PulledTags) -join ',' -eq 'v1.0.2') 'local previous images must not be pulled again'
+    $log = Get-ChildItem (Join-Path $root 'logs') -Filter 'deploy-*.log' | Get-Content -Raw
+    Assert-True ($log -like '*differ from its release marker*') 'the mismatch must be logged for the operator'
   } finally { Remove-TestRoot $root }
 }
 

@@ -56,6 +56,49 @@ map $http_origin $media_cors_origin {
     "https://client.virgo.ph" $http_origin;
 }
 
+# ── how long a cache may keep a signed response ──────────────────────────────
+# Never past the link's own expiry. This used to say a year, and Cloudflare
+# keys its cache on the URL: once a signed URL had been fetched, the edge went
+# on serving it for a year after the signature lapsed, and after the file was
+# deleted. An expired link has to reach this server to be refused.
+#
+# nginx cannot subtract, so the lifetime is not computed from $expires. It
+# comes from the clock instead, and rests on how the API signs: every URL it
+# mints for this host lives 24 hours, and any link of 12 hours or more has its
+# expiry rounded to a 6-hour window (signingWindowFor in
+# api/src/storage/storage.config.ts). Unix time counts from midnight UTC, so
+# those expiries all fall on 00:00, 06:00, 12:00 or 18:00 UTC. A request that
+# passed secure_link therefore has at least until the next of those
+# boundaries, and this caps the lifetime there, and at an hour. (A shorter
+# link on the 5-minute window could be kept up to an hour past its expiry;
+# none is minted for this host today.)
+#
+#   hours not ending a 6-hour block   one hour
+#   the last hour of a block          what is left of it, in 10-minute steps,
+#                                     and nothing in its last 10 minutes
+#
+# An hour still lets the edge absorb a film's segments: a player fetches them
+# within minutes of each other, and an expired entry is revalidated with a
+# conditional request that costs a 304, not the bytes. A deleted file is gone
+# from the edge within the hour.
+#
+# The pattern insists on +00:00. The official image runs in UTC; if a TZ were
+# ever set on the container the boundaries would no longer line up, and the
+# default below then stops caches keeping anything rather than guessing.
+#
+# Brackets rather than \d and \+, which nginx's quoting would have to be
+# trusted to pass through untouched.
+map $time_iso8601 $media_cache_control {
+    default                                          "no-cache";
+    "~T(05|11|17|23):0[0-9]:[0-9][0-9][+]00:00$"     "public, max-age=3000, immutable";
+    "~T(05|11|17|23):1[0-9]:[0-9][0-9][+]00:00$"     "public, max-age=2400, immutable";
+    "~T(05|11|17|23):2[0-9]:[0-9][0-9][+]00:00$"     "public, max-age=1800, immutable";
+    "~T(05|11|17|23):3[0-9]:[0-9][0-9][+]00:00$"     "public, max-age=1200, immutable";
+    "~T(05|11|17|23):4[0-9]:[0-9][0-9][+]00:00$"     "public, max-age=600, immutable";
+    "~T(05|11|17|23):5[0-9]:[0-9][0-9][+]00:00$"     "no-cache";
+    "~T[0-9][0-9]:[0-9][0-9]:[0-9][0-9][+]00:00$"    "public, max-age=3600, immutable";
+}
+
 # The one type the bundled mime.types does not carry.
 #
 # A second `types` block at this level MERGES with the one `nginx.conf`
@@ -172,11 +215,12 @@ server {
         add_header Cross-Origin-Resource-Policy   cross-origin              always;
         add_header X-Content-Type-Options         nosniff                   always;
         add_header Referrer-Policy                no-referrer               always;
-        # Renditions are immutable: a new encode writes a new key. The URL
-        # changes when the signature window rolls, which is what keeps this
-        # honest. Behind the tunnel this also lets Cloudflare's edge absorb
-        # repeat fetches instead of the uplink carrying every one.
-        add_header Cache-Control                  "public, max-age=31536000, immutable" always;
+        # Renditions are immutable: a new encode writes a new key. Behind the
+        # tunnel caching lets Cloudflare's edge absorb repeat fetches instead
+        # of the uplink carrying every one — but only for as long as the
+        # signature is good, which is what $media_cache_control (above) works
+        # out.
+        add_header Cache-Control                  $media_cache_control      always;
 
         try_files /$key =404;
     }
@@ -236,8 +280,8 @@ server {
         add_header Referrer-Policy                no-referrer               always;
         # A ladder is written once and never rewritten — a re-encode writes a
         # new directory — so everything under it is immutable, playlists
-        # included.
-        add_header Cache-Control                  "public, max-age=31536000, immutable" always;
+        # included. Kept no longer than the signature, as above.
+        add_header Cache-Control                  $media_cache_control      always;
 
         try_files /$dir/$rest =404;
     }

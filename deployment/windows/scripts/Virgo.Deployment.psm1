@@ -415,7 +415,8 @@ function Test-VirgoReleaseReady {
     })
     return [pscustomobject]@{ Ready = $false; Pending = $true; Reason = "Required GHCR images are incomplete or inconsistent: $($details -join '; ')"; Images = $images }
   }
-  return [pscustomobject]@{ Ready = $true; Pending = $false; Reason = $null; Images = $images }
+  # The marker's digests travel on: they, not the tag, are what gets pulled.
+  return [pscustomobject]@{ Ready = $true; Pending = $false; Reason = $null; Images = $images; Digests = $marker.Digests }
 }
 
 function Get-VirgoContainerStatus {
@@ -685,9 +686,52 @@ function Test-VirgoSmoke {
   return $results
 }
 
+function Assert-VirgoLocalImages {
+  # The images Compose is about to run are the local <repo>:<tag> images, so
+  # those are what must carry the marker's digest. RepoDigests lists every
+  # digest the local image is known by in its repository.
+  param(
+    [Parameter(Mandatory = $true)]$Context,
+    [Parameter(Mandatory = $true)][string]$Tag,
+    [Parameter(Mandatory = $true)][System.Collections.IDictionary]$ExpectedDigests
+  )
+  $problems = @()
+  foreach ($entry in $script:ExpectedImages.GetEnumerator()) {
+    $image = "$($entry.Value):$Tag"
+    $expected = "$($entry.Value)@$([string]$ExpectedDigests[$entry.Key])"
+    $result = Invoke-VirgoCommand $Context 'docker' @('image', 'inspect', $image, '--format', '{{range .RepoDigests}}{{println .}}{{end}}') -AllowFailure
+    $known = @(@($result.Output) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+    if ($result.ExitCode -ne 0) {
+      $problems += "$image is not on this host"
+    } elseif (-not ($known -contains $expected)) {
+      $problems += "$image is $(if ($known.Count) { $known -join ', ' } else { 'unknown to the registry' }), not $expected"
+    }
+  }
+  if ($problems.Count -gt 0) { throw "Local images do not match the release marker: $($problems -join '; ')" }
+}
+
 function Invoke-VirgoTargetedPull {
-  param([Parameter(Mandatory = $true)]$Context)
+  # The readiness check proved what each tag pointed at when it looked. The
+  # pull fetches whatever the tag points at by the time it runs, so anyone able
+  # to push to GHCR in between would choose what production runs. So the
+  # pulled images are checked against the marker's digests before anything
+  # uses them, and a mismatch throws. Compose pulls only what is missing, so
+  # the migration and `up` that follow run exactly the images checked here.
+  #
+  # Pulled by tag and checked, rather than pulled by digest: an image pulled by
+  # digest keeps a digest-only name beside its tag, which the image retention
+  # below never removes in Docker's containerd image store.
+  param(
+    [Parameter(Mandatory = $true)]$Context,
+    [Parameter(Mandatory = $true)][string]$Tag,
+    [Parameter(Mandatory = $true)][System.Collections.IDictionary]$ExpectedDigests
+  )
+  # Compose resolves the tag from .env, so the two must agree or the check
+  # below would be of images nobody pulled.
+  $envTag = [string](Read-VirgoEnv $Context.EnvPath).Values['IMAGE_TAG']
+  if ($envTag -ne $Tag) { throw "Refusing to pull: .env IMAGE_TAG is '$envTag', expected '$Tag'." }
   Invoke-VirgoCommand $Context 'docker' @('compose', '-f', $Context.ComposePath, 'pull', 'api', 'web', 'dashboard') | Out-Null
+  Assert-VirgoLocalImages $Context $Tag $ExpectedDigests
 }
 
 function Invoke-VirgoMigration {
@@ -758,11 +802,46 @@ function Test-VirgoLocalImages {
 }
 
 function Invoke-VirgoRollback {
-  param([Parameter(Mandatory = $true)]$Context, [string]$FailedTag, [string]$PreviousTag, [int]$TimeoutSeconds, [int]$PollSeconds)
+  param(
+    [Parameter(Mandatory = $true)]$Context,
+    [string]$FailedTag,
+    [string]$PreviousTag,
+    [int]$TimeoutSeconds,
+    [int]$PollSeconds,
+    [string]$Repository = 'flareawesome17/virgo'
+  )
   Write-VirgoLog $Context "Rolling application containers back from $FailedTag to $PreviousTag. Database migrations are NOT reversed." 'WARN'
+
+  # The previous release's own marker says which digests it is. Needed to pull
+  # it again; only informative when its images are still here.
+  $previousDigests = $null
+  try {
+    $previousRelease = Get-VirgoReleaseByTag $Context $Repository $PreviousTag
+    $previousDigests = (Get-VirgoReleaseMarkerData $Context $previousRelease $PreviousTag).Digests
+  } catch {
+    Write-VirgoLog $Context "Could not read the $PreviousTag release marker: $($_.Exception.Message)" 'WARN'
+  }
+
+  $local = Test-VirgoLocalImages $Context $PreviousTag
+  # Checked before .env changes, so a refusal leaves .env naming the release
+  # that is actually running. With no marker there is nothing to check a pull
+  # against, and an unchecked pull is what this refuses.
+  if (-not $local -and $null -eq $previousDigests) { throw "The $PreviousTag images are not on this host and its release marker could not be read, so a pull could not be checked." }
+
   $currentEnv = (Read-VirgoEnv $Context.EnvPath).Values['IMAGE_TAG']
   if ($currentEnv -ne $PreviousTag) { Set-VirgoImageTag $Context.EnvPath $currentEnv $PreviousTag }
-  if (-not (Test-VirgoLocalImages $Context $PreviousTag)) { Invoke-VirgoTargetedPull $Context }
+
+  if (-not $local) {
+    # Pulled and checked exactly as a deployment is.
+    Invoke-VirgoTargetedPull $Context $PreviousTag $previousDigests
+  } elseif ($null -ne $previousDigests) {
+    # Already here: these are the images that were running minutes ago, so
+    # they are what rollback restores either way. A mismatch is reported for
+    # the operator rather than turned into a failed rollback, which would
+    # leave the failing release serving instead.
+    try { Assert-VirgoLocalImages $Context $PreviousTag $previousDigests }
+    catch { Write-VirgoLog $Context "Rolling back to the $PreviousTag images already on this host, which differ from its release marker: $($_.Exception.Message)" 'WARN' }
+  }
   return Invoke-VirgoApplicationStart $Context $TimeoutSeconds $PollSeconds
 }
 
@@ -840,7 +919,7 @@ function Invoke-VirgoDeployment {
       Write-VirgoLog $context "DRY RUN current=$current target=$Tag"
       Write-VirgoLog $context 'DRY RUN would back up virgo-postgres with pg_dump before changing IMAGE_TAG.'
       Write-VirgoLog $context "DRY RUN would update only IMAGE_TAG=$Tag in .env."
-      Write-VirgoLog $context 'DRY RUN would pull: api, web, dashboard.'
+      Write-VirgoLog $context 'DRY RUN would pull api, web and dashboard, then refuse to go on unless each pulled image carries the marker digest.'
       Write-VirgoLog $context 'DRY RUN would run: docker compose -f docker-compose.prod.yml run --rm --no-deps api node dist/database/migrate-cli.js'
       Write-VirgoLog $context 'DRY RUN would recreate: api, then web and dashboard; cloudflared/postgres/pgAdmin remain untouched.'
       Write-VirgoLog $context 'DRY RUN would check Docker health, local API readiness, local web/dashboard, public API/web/site, and cloudflared state.'
@@ -864,7 +943,9 @@ function Invoke-VirgoDeployment {
 
       Set-VirgoImageTag $context.EnvPath $current $Tag
       $tagChanged = $true
-      Invoke-VirgoTargetedPull $context
+      # Throws before the migration if any pulled image is not the marker's,
+      # which restores IMAGE_TAG and leaves the running containers alone.
+      Invoke-VirgoTargetedPull $context $Tag $readiness.Digests
       Invoke-VirgoMigration $context
 
       $applicationChanged = $true
@@ -913,7 +994,7 @@ function Invoke-VirgoDeployment {
       $state.lastAttemptStatus = 'rolling-back'
       Save-VirgoState $context.StatePath $state
       try {
-        $rollback = Invoke-VirgoRollback $context $Tag $current $HealthTimeoutSeconds $HealthPollSeconds
+        $rollback = Invoke-VirgoRollback $context $Tag $current $HealthTimeoutSeconds $HealthPollSeconds $Repository
         $state.current = $current
         $state.lastSuccessful = $current
         $state.status = 'healthy'

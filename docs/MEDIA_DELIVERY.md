@@ -112,8 +112,11 @@ question](#the-cdn-terms-question) below.**
 **What it saves:** no port forward, no static IP, no certbot, no DNS-01, no
 Cloudflare API token, no certificate to renew or notice expiring. The origin
 IP stays hidden and DDoS absorption comes back. Cloudflare's edge also caches
-the immutable renditions, so repeat fetches stop crossing the uplink at all —
-which the direct design could not do.
+the immutable renditions, so most repeat fetches stop crossing the uplink —
+which the direct design could not do. The edge keeps a signed response for at
+most an hour and never past the link's expiry, then revalidates it with a
+conditional request; see `$media_cache_control` in
+`deployment/media/nginx.conf.template`.
 
 **Latency barely moves.** Cloudflare has a Manila PoP, so a viewer reaches it
 in-country and the tunnel carries the last hop. Still nothing like the ~200 ms
