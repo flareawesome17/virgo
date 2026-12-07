@@ -85,7 +85,7 @@ export const bookingsApi = {
    */
   confirm(id: string, expectedUpdatedAt?: string): Promise<Booking> {
     return api.post(
-      `/bookings/${id}/confirm`,
+      `/bookings/${encodeURIComponent(id)}/confirm`,
       expectedUpdatedAt ? { body: { expectedUpdatedAt } } : undefined,
     );
   },
