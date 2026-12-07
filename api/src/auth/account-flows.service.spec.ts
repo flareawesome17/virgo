@@ -10,7 +10,7 @@ import type { MailConfig } from '../mail/mail.config';
 import type { MailService } from '../mail/mail.service';
 import type { PromosService } from '../promos/promos.service';
 import { AccountFlowsService } from './account-flows.service';
-import type { AuthTokensService } from './auth-tokens.service';
+import { RETIRE_ACCOUNT_LINKS_SQL, type AuthTokensService } from './auth-tokens.service';
 import type { UserRow, UsersRepository } from './users.repository';
 
 /**
@@ -56,6 +56,7 @@ function setup(options: { user?: UserRow; taken?: UserRow | null } = {}) {
   };
   const tokens = {
     issue: jest.fn(async () => ({ token: 'raw-token', expiresAt: new Date() })),
+    redeem: jest.fn(async (): Promise<string | null> => user.id),
     redeemEmailChange: jest.fn(
       async (): Promise<{ userId: string; newEmail: string } | null> => ({
         userId: user.id,
@@ -112,6 +113,27 @@ describe('changePassword', () => {
     expect(await bcrypt.compare('a brand new password', update?.params[1] as string)).toBe(true);
     expect(queries.some((q) => q.sql.includes('update refresh_tokens set revoked_at'))).toBe(true);
     expect(mail.send).toHaveBeenCalledWith('mika@example.com', expect.anything());
+  });
+
+  it('retires pending reset and email-change links with the sessions', async () => {
+    const { service, queries } = setup();
+    await service.changePassword('user-1', PASSWORD, 'a brand new password');
+    expect(queries).toContainEqual({ sql: RETIRE_ACCOUNT_LINKS_SQL, params: ['user-1'] });
+  });
+});
+
+describe('resetPassword', () => {
+  it('revokes every session and retires any pending email change', async () => {
+    const { service, queries, tokens } = setup();
+    await expect(service.resetPassword('raw-token', 'a brand new password')).resolves.toEqual({
+      reset: true,
+    });
+    expect(tokens.redeem).toHaveBeenCalledWith('raw-token', 'reset_password');
+    expect(queries.some((q) => q.sql.includes('update refresh_tokens set revoked_at'))).toBe(true);
+    // The attack this stops: a stranger with the password asks to move the
+    // account to their address, the owner resets, and the stranger's link —
+    // in their own inbox — still works.
+    expect(queries).toContainEqual({ sql: RETIRE_ACCOUNT_LINKS_SQL, params: ['user-1'] });
   });
 });
 
@@ -172,6 +194,15 @@ describe('confirmEmailChange', () => {
     const update = queries.find((q) => q.sql.includes('set email ='));
     expect(update?.params).toEqual(['user-1', 'new@example.com']);
     expect(mail.send).toHaveBeenCalledWith('mika@example.com', expect.anything());
+  });
+
+  it('retires reset links sent to the address it left', async () => {
+    const { service, queries } = setup();
+    await service.confirmEmailChange('raw-token');
+    const retire = queries.find(
+      (q) => q.sql.includes('update auth_tokens') && q.sql.includes("'reset_password'"),
+    );
+    expect(retire?.params).toEqual(['user-1']);
   });
 
   it('says so when the address was taken after the link was sent', async () => {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { RETIRE_ACCOUNT_LINKS_SQL } from './auth-tokens.service';
 import type { SessionClient } from './device-label';
 
 /** One signed-in device: a family of rotated refresh tokens. */
@@ -89,8 +90,14 @@ export class SessionsRepository {
     return rows.length;
   }
 
+  /** Retires pending reset and email-change links; see RETIRE_ACCOUNT_LINKS_SQL. */
+  async retireAccountLinks(userId: string): Promise<void> {
+    await this.db.query(RETIRE_ACCOUNT_LINKS_SQL, [userId]);
+  }
+
   /** Every live device but this one; how many devices that was. */
   async revokeAllExcept(userId: string, keepFamilyId: string): Promise<number> {
+    await this.retireAccountLinks(userId);
     const rows = await this.db.query<{ family: string }>(
       `update refresh_tokens set revoked_at = now()
         where user_id = $1 and coalesce(family_id, id) <> $2::uuid

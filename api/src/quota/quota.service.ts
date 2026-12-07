@@ -429,11 +429,18 @@ export class QuotaService {
      * send them to their own plan to fix something that is not on it.
      */
     whose: 'yours' | 'album-owner' = 'yours',
+    /**
+     * An upload whose own reservation is already being counted, and which is
+     * now being checked by its real size: leaving its reservation in as well
+     * would count the file twice.
+     */
+    exceptKey?: string,
   ): Promise<void> {
     const limits = await this.limits(userId);
     if (!Number.isFinite(limits.storageBytes)) return;
 
-    const used = await this.storageUsed(userId);
+    const used =
+      (await this.storageUsed(userId)) + (await this.reservedBytes(userId, exceptKey));
     if (used + additionalBytes > limits.storageBytes) {
       const gb = (limits.storageBytes / 1024 ** 3).toFixed(0);
       const remaining = Math.max(limits.storageBytes - used, 0);
@@ -451,6 +458,88 @@ export class QuotaService {
             : `The album's owner does not have room for that upload: ${formatBytes(remaining)} of their ${gb} GB remaining. Uploads here count toward their storage, not yours.`,
       });
     }
+  }
+
+  /**
+   * Bytes signed for upload but not yet confirmed, still held against this
+   * account's storage (see migration 124). Without them every URL in a burst
+   * was checked against the same usage, and nothing that was never confirmed
+   * counted at all.
+   */
+  async reservedBytes(userId: string, exceptKey?: string): Promise<number> {
+    const row = await this.db.queryOne<{ bytes: string | null }>(
+      `select coalesce(sum(size_bytes), 0)::text as bytes
+         from upload_reservations
+        where user_id = $1 and counts_until > now() and key <> coalesce($2, '')`,
+      [userId, exceptKey ?? null],
+    );
+    return Number(row?.bytes ?? 0);
+  }
+
+  /** Records a signed upload; see migration 124. */
+  async reserveUpload(reservation: {
+    key: string;
+    billedTo: string;
+    uploaderId: string;
+    sizeBytes: number;
+    countsForSeconds: number;
+    expiresInSeconds: number;
+    uploadId?: string;
+    partCount?: number;
+  }): Promise<void> {
+    await this.db.query(
+      `insert into upload_reservations
+         (key, user_id, uploader_id, size_bytes, upload_id, part_count, counts_until, expires_at)
+       values ($1, $2, $3, $4, $5, $6,
+               now() + make_interval(secs => $7), now() + make_interval(secs => $8))
+       on conflict (key) do nothing`,
+      [
+        reservation.key,
+        reservation.billedTo,
+        reservation.uploaderId,
+        reservation.sizeBytes,
+        reservation.uploadId ?? null,
+        reservation.partCount ?? null,
+        reservation.countsForSeconds,
+        reservation.expiresInSeconds,
+      ],
+    );
+  }
+
+  /**
+   * Renews a multipart upload's reservation as its parts are signed, and says
+   * what it was started as. Null when there is none: an upload started before
+   * reservations existed, or one already swept (whose upload was aborted, so
+   * its parts would be refused by B2 anyway).
+   */
+  async renewMultipartReservation(
+    uploaderId: string,
+    key: string,
+    seconds: number,
+  ): Promise<{ uploadId: string | null; partCount: number | null } | null> {
+    const row = await this.db.queryOne<{ upload_id: string | null; part_count: number | null }>(
+      `update upload_reservations
+          set counts_until = greatest(counts_until, now() + make_interval(secs => $3)),
+              expires_at = greatest(expires_at, now() + make_interval(secs => $3))
+        where key = $1 and uploader_id = $2
+        returning upload_id, part_count`,
+      [key, uploaderId, seconds],
+    );
+    return row ? { uploadId: row.upload_id, partCount: row.part_count } : null;
+  }
+
+  /** Drops a reservation: the file was confirmed, cancelled or deleted. */
+  async releaseUpload(key: string): Promise<void> {
+    await this.db.query('delete from upload_reservations where key = $1', [key]);
+  }
+
+  /** Whether a confirmed file is recorded under this key. */
+  async isRecorded(key: string): Promise<boolean> {
+    const row = await this.db.queryOne<{ found: boolean }>(
+      'select true as found from user_files where key = $1',
+      [key],
+    );
+    return !!row;
   }
 
   /**
@@ -501,7 +590,17 @@ export class QuotaService {
                then user_files.size_bytes else excluded.size_bytes end,
              content_type = case when user_files.converted_at is not null
                then user_files.content_type else excluded.content_type end,
-             album_id = coalesce(excluded.album_id, user_files.album_id),
+             -- A confirm files an upload; it never moves one. Only a row that is
+             -- still unfiled, and only into an album billed to the same account,
+             -- takes the album asked for. Otherwise anybody whose key prefix
+             -- matches (a collaborator, or one since removed) could re-confirm a
+             -- file out of the owner's album into their own, which makes them its
+             -- owner, and delete it. Moving between albums is attachToAlbum.
+             album_id = case
+               when user_files.album_id is null and user_files.user_id = excluded.user_id
+                 then excluded.album_id
+               else user_files.album_id
+             end,
              original_name = case when user_files.converted_at is not null
                then user_files.original_name
                else coalesce(excluded.original_name, user_files.original_name) end,

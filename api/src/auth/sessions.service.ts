@@ -205,6 +205,9 @@ export class SessionsService {
     const alert = await this.alertFor(token);
     if (await this.sessions.useAlert(alert.id)) {
       await this.sessions.revoke(alert.user_id, alert.family_id);
+      // An email change the stranger asked for may be waiting in their inbox.
+      // (The reset link below supersedes any older reset on its own.)
+      await this.sessions.retireAccountLinks(alert.user_id);
       const user = await this.users.findById(alert.user_id);
       if (user) await this.accountFlows.requestPasswordReset(user.email);
     }

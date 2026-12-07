@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { RETIRE_ACCOUNT_LINKS_SQL } from './auth-tokens.service';
 import type { AddressPlace } from '../discover/places';
 import type { SessionClient } from './device-label';
 
@@ -527,11 +528,14 @@ export class UsersRepository {
 
   /** Used on password change, "sign out everywhere", disable and delete. */
   async revokeAllForUser(userId: string): Promise<void> {
-    await this.db.query(
-      `update refresh_tokens set revoked_at = now()
-        where user_id = $1 and revoked_at is null`,
-      [userId],
-    );
+    await this.db.transaction(async (client) => {
+      await client.query(
+        `update refresh_tokens set revoked_at = now()
+          where user_id = $1 and revoked_at is null`,
+        [userId],
+      );
+      await client.query(RETIRE_ACCOUNT_LINKS_SQL, [userId]);
+    });
   }
 
   async enableTwoFactor(

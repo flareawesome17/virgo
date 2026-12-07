@@ -1,4 +1,5 @@
 import posthog from 'posthog-js';
+import { scrubUrl, scrubUrlProperties } from './scrub-url';
 
 /**
  * Product analytics, for the pre-release.
@@ -95,6 +96,19 @@ export function startAnalytics(): void {
      * job and is visible in this file.
      */
     capture_exceptions: false,
+    /*
+     * The last word on what leaves the browser. PostHog adds the page URL and
+     * referrer to every event on its own (pageleave included), and copies the
+     * first ones onto the person, so scrubbing only the calls in this file
+     * would leave a reset link's token in all of those. See scrub-url.ts.
+     */
+    before_send: (event) => {
+      if (!event) return event;
+      scrubUrlProperties(event.properties);
+      scrubUrlProperties(event.$set);
+      scrubUrlProperties(event.$set_once);
+      return event;
+    },
   });
 
   listenForErrors();
@@ -126,7 +140,7 @@ function listenForErrors(): void {
 /** A pageview. Called on every route change, including the first. */
 export function trackPageview(url: string): void {
   if (!started) return;
-  posthog.capture('$pageview', { $current_url: url });
+  posthog.capture('$pageview', { $current_url: scrubUrl(url) });
 }
 
 /**
@@ -210,7 +224,7 @@ export function captureError(error: unknown, where: string): void {
     $exception_message: e.message,
     $exception_type: e.name,
     $exception_stack_trace_raw: e.stack,
-    $exception_source: window.location.href,
+    $exception_source: scrubUrl(window.location.href),
     where,
   });
 }

@@ -15,6 +15,7 @@ import { SupportFilesService } from './support-files.service';
 import { ReceiptFilesService } from './receipt-files.service';
 import { ChatFilesService } from './chat-files.service';
 import { UploadHandoffService } from './upload-handoff.service';
+import { UploadReservationSweepService } from './upload-reservation-sweep.service';
 import { HeicConverter } from './heic/heic-converter.service';
 import { HeicSweepService } from './heic/heic-sweep.service';
 import { FilmShapeSweepService } from './film-shape-sweep.service';
@@ -23,6 +24,7 @@ import { FilmShapeSweepService } from './film-shape-sweep.service';
   controllers: [StorageController],
   providers: [
     UploadHandoffService,
+    UploadReservationSweepService,
     HeicConverter,
     HeicSweepService,
     StorageConfig,

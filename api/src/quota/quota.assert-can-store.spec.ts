@@ -13,13 +13,15 @@ import { QuotaService } from './quota.service';
 
 const GB = 1024 ** 3;
 
-/** A free account (15 GB), no promos, holding `usedBytes`. */
-function quotaHolding(usedBytes: number) {
+/** A free account (15 GB), no promos, holding `usedBytes` and `reservedBytes` in flight. */
+function quotaHolding(usedBytes: number, reservedBytes = 0) {
   const queryOne = jest.fn(async (sql: string) => {
     if (/select plan from users/.test(sql)) return { plan: 'free' };
     if (/from promo_grants/.test(sql)) {
       return { storage_bytes: '0', extra_workspaces: '0', extra_albums: '0' };
     }
+    // Signed and not yet confirmed (migration 124): none here.
+    if (/from upload_reservations/.test(sql)) return { bytes: String(reservedBytes) };
     // What counts: nothing in Recently deleted (NOT_IN_TRASH).
     if (/sum\(f\.size_bytes\)[\s\S]*deleted_at is not null/.test(sql)) {
       return { total: String(usedBytes) };
@@ -72,5 +74,14 @@ describe('QuotaService.assertCanStore', () => {
     const quota = quotaHolding(15 * GB - 1024);
 
     await expect(quota.assertCanStore('user-1', 1024)).resolves.toBeUndefined();
+  });
+
+  it('counts uploads signed but not yet confirmed', async () => {
+    // 14 GB recorded, 1 GB signed a moment ago and still on its way: a second
+    // URL for the same gigabyte used to be checked against 14 GB again.
+    const quota = quotaHolding(14 * GB, 1 * GB);
+
+    const refused = await refusalOf(quota.assertCanStore('user-1', 1024));
+    expect(refused.getResponse()).toMatchObject({ code: 'STORAGE_FULL' });
   });
 });

@@ -70,6 +70,25 @@ import {
 
 /** Long enough to click the link, short enough to be useless if it leaks. */
 const ZIP_TICKET_TTL_SECONDS = 10 * 60;
+
+/*
+ * Upload reservations (migration 124). How long a signed upload is held
+ * against the storage it will be billed to, and how long an unconfirmed one is
+ * kept before the sweep deletes it.
+ *
+ * A single PUT counts for its URL's lifetime and a little more: by then it has
+ * been confirmed or abandoned, and a retry asks for a new URL, which counts on
+ * its own. A multipart upload counts while its parts keep being signed.
+ *
+ * Deletion waits far longer than counting. A phone can finish a PUT, be killed
+ * before it confirms, and confirm on its next launch; a week covers that.
+ * Profile photos go to the public bucket, are confirmed straight away, and are
+ * readable by anybody with the URL, so an unconfirmed one does not get a week.
+ */
+const RESERVE_SINGLE_COUNTS_SECONDS = UPLOAD_URL_TTL_SECONDS + 15 * 60;
+const RESERVE_MULTIPART_SECONDS = 48 * 60 * 60;
+const UNCONFIRMED_KEEP_SECONDS = 7 * 24 * 60 * 60;
+const UNCONFIRMED_PUBLIC_KEEP_SECONDS = 2 * 60 * 60;
 /**
  * The most files one zip may hold. A ticket's keys are one row's array, read
  * back whole when the zip starts; ten thousand is a large wedding twice over.
@@ -439,7 +458,7 @@ export class StorageService {
       albumId?: string;
     },
     maxBytes: number,
-  ): Promise<void> {
+  ): Promise<string> {
     if (
       !(ALLOWED_CONTENT_TYPES as readonly string[]).includes(input.contentType)
     ) {
@@ -509,9 +528,10 @@ export class StorageService {
         input.contentLength,
         billedTo === userId ? 'yours' : 'album-owner',
       );
-    } else {
-      await this.quota.assertCanStore(userId, input.contentLength);
+      return billedTo;
     }
+    await this.quota.assertCanStore(userId, input.contentLength);
+    return userId;
   }
 
   async createUploadUrl(
@@ -525,9 +545,18 @@ export class StorageService {
     },
   ): Promise<UploadTicket> {
     const client = this.requireClient();
-    await this.authoriseUpload(userId, input, MAX_UPLOAD_BYTES);
+    const billedTo = await this.authoriseUpload(userId, input, MAX_UPLOAD_BYTES);
 
     const key = this.buildKey(userId, input.scope, input.contentType);
+    const isPublic = input.scope === 'avatars' || input.scope === 'covers';
+    await this.quota.reserveUpload({
+      key,
+      billedTo,
+      uploaderId: userId,
+      sizeBytes: input.contentLength,
+      countsForSeconds: RESERVE_SINGLE_COUNTS_SECONDS,
+      expiresInSeconds: isPublic ? UNCONFIRMED_PUBLIC_KEEP_SECONDS : UNCONFIRMED_KEEP_SECONDS,
+    });
 
     // ContentType and ContentLength are part of the signature, so the client
     // cannot upload a different type or a larger file than it declared — the
@@ -586,7 +615,7 @@ export class StorageService {
     if (input.scope === 'avatars' || input.scope === 'covers') {
       throw new BadRequestException('A profile photo is not sent in parts.');
     }
-    await this.authoriseUpload(userId, input, MULTIPART_MAX_BYTES);
+    const billedTo = await this.authoriseUpload(userId, input, MULTIPART_MAX_BYTES);
 
     const partCount = Math.ceil(input.contentLength / MULTIPART_PART_BYTES);
     if (partCount > MULTIPART_MAX_PARTS) {
@@ -610,6 +639,17 @@ export class StorageService {
     if (!uploadId) {
       throw new ServiceUnavailableException('Could not reach storage');
     }
+
+    await this.quota.reserveUpload({
+      key,
+      billedTo,
+      uploaderId: userId,
+      sizeBytes: input.contentLength,
+      uploadId,
+      partCount,
+      countsForSeconds: RESERVE_MULTIPART_SECONDS,
+      expiresInSeconds: Math.max(RESERVE_MULTIPART_SECONDS, UNCONFIRMED_KEEP_SECONDS),
+    });
 
     return { key, uploadId, partSize: MULTIPART_PART_BYTES, partCount };
   }
@@ -640,6 +680,23 @@ export class StorageService {
       input.contentLength > MULTIPART_PART_BYTES
     ) {
       throw new BadRequestException('Invalid part size');
+    }
+
+    // Held to what the upload was started as. Before this, one upload declared
+    // at a single byte could be sent ten thousand parts, about 160 GB, none of
+    // it counted. An upload with no reservation began before they existed.
+    const started = await this.quota.renewMultipartReservation(
+      userId,
+      input.key,
+      RESERVE_MULTIPART_SECONDS,
+    );
+    if (started) {
+      if (started.uploadId && started.uploadId !== input.uploadId) {
+        throw new BadRequestException('Invalid upload');
+      }
+      if (started.partCount && input.partNumber > started.partCount) {
+        throw new BadRequestException('Invalid part number');
+      }
     }
 
     const uploadUrl = await getSignedUrl(
@@ -759,6 +816,8 @@ export class StorageService {
         billedTo,
         size,
         billedTo === userId ? 'yours' : 'album-owner',
+        // Its reservation is this same file, now checked by its real size.
+        key,
       );
     } catch (err) {
       // Through deleteFromBuckets, so a store that refuses DeleteObjects
@@ -794,10 +853,12 @@ export class StorageService {
     } catch (err) {
       const status = (err as { $metadata?: { httpStatusCode?: number } }).$metadata
         ?.httpStatusCode;
-      if (status === 404) return;
-      this.logger.error(`AbortMultipartUpload failed for ${input.key}: ${String(err)}`);
-      throw new ServiceUnavailableException('Could not reach storage');
+      if (status !== 404) {
+        this.logger.error(`AbortMultipartUpload failed for ${input.key}: ${String(err)}`);
+        throw new ServiceUnavailableException('Could not reach storage');
+      }
     }
+    await this.quota.releaseUpload(input.key);
   }
 
   /**
@@ -1560,6 +1621,12 @@ export class StorageService {
     // 'download' rather than 'view': this hands over the original file, which
     // is exactly the line a client-role collaborator should not cross.
     await this.assertCanAccess(userId, key, 'download');
+    // Only for a confirmed file. An object nobody confirmed is counted nowhere
+    // and was signed for reading by the prefix alone, which made unconfirmed
+    // uploads free, unbilled storage. No app reads one back.
+    if (!(await this.quota.isRecorded(key))) {
+      throw new NotFoundException('That file is not in your library');
+    }
 
     return getSignedUrl(
       client,
@@ -1584,6 +1651,7 @@ export class StorageService {
     // Free the space against the quota. Done after the delete succeeds so a
     // failed delete does not silently hand back allowance.
     await this.quota.forgetFile(userId, key);
+    await this.quota.releaseUpload(key);
     // Renditions are not bucket objects, so the sweep above does not reach
     // them. Last, and never fatal: a rendition left behind is wasted disk on
     // one machine, and failing someone's delete over it would be a much worse
@@ -2121,6 +2189,11 @@ export class StorageService {
       if (albumId && arrived) {
         await this.feed.recordInAlbum(albumId, userId, 'upload');
       }
+      // Counted by its row now. Never fatal: a reservation left behind stops
+      // counting on its own, and the sweep keeps an object that has a row.
+      await this.quota.releaseUpload(key).catch((err: unknown) => {
+        this.logger.warn(`Could not release the reservation for ${key}: ${String(err)}`);
+      });
 
       return { exists: true, size, contentType: head.ContentType };
     } catch (err) {

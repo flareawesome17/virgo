@@ -172,6 +172,8 @@ interface Session {
   userId: string;
   /** Cleared once the socket authenticates. */
   authTimer?: NodeJS.Timeout;
+  /** An auth frame has been accepted; the socket takes no other. */
+  authenticating?: boolean;
   alive: boolean;
   /**
    * The signed-in device (refresh_tokens.family_id), from the token's `sid`.
@@ -219,8 +221,16 @@ function header(request: IncomingMessage | undefined, name: string): string | nu
  * `?token=…` — writes the access token into URLs, which land in proxy logs and
  * browser history. Sending it in the opening frame keeps it out of both.
  */
+/**
+ * ws defaults to 100 MiB, and every frame — before anyone has authenticated —
+ * is turned into a string and parsed on the main thread. The largest real frame
+ * is the auth one (a token and a few version strings), so 16 KiB leaves plenty
+ * of room; ws closes the socket with 1009 on anything bigger.
+ */
+const MAX_FRAME_BYTES = 16 * 1024;
+
 @Injectable()
-@WebSocketGateway({ path: '/ws' })
+@WebSocketGateway({ path: '/ws', maxPayload: MAX_FRAME_BYTES })
 export class RealtimeGateway implements OnModuleDestroy {
   private readonly logger = new Logger(RealtimeGateway.name);
 
@@ -274,7 +284,16 @@ export class RealtimeGateway implements OnModuleDestroy {
     };
     this.bySocket.set(socket, session);
 
-    socket.on('message', (raw: Buffer | string) => this.onMessage(session, raw));
+    // A listener that throws is an uncaught exception, which ends the process:
+    // every user's API, not just this socket. Nothing a client sends should be
+    // able to do that, so the whole handler is fenced.
+    socket.on('message', (raw: Buffer | string) => {
+      try {
+        this.onMessage(session, raw);
+      } catch (err) {
+        this.logger.warn(`Dropped a socket frame that failed: ${String(err)}`);
+      }
+    });
     socket.on('pong', () => {
       session.alive = true;
     });
@@ -295,6 +314,8 @@ export class RealtimeGateway implements OnModuleDestroy {
     } catch {
       return; // Not ours; ignore rather than dropping the connection.
     }
+    // `null`, a number, a string and an array all parse fine and are not ours.
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
 
     if (payload.type === 'ping') {
       this.send(session.socket, { type: 'ready', userId: session.userId });
@@ -313,7 +334,13 @@ export class RealtimeGateway implements OnModuleDestroy {
       return;
     }
 
-    if (payload.type !== 'auth' || !payload.token) return;
+    if (payload.type !== 'auth' || typeof payload.token !== 'string' || !payload.token) return;
+    // One identity per socket. The apps authenticate once, on open. A second
+    // auth frame (another account's token, or the same one in a loop) would
+    // re-register the socket under a new user without leaving the old one's
+    // set, and cost a database round trip each time.
+    if (session.userId || session.authenticating) return;
+    session.authenticating = true;
 
     let claims: JwtPayload;
     try {
