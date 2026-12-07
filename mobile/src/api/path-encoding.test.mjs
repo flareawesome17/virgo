@@ -73,12 +73,15 @@ function shape(parts) {
 }
 
 /**
- * Left as it was, for now: fix/medium-api-content rewrites this very line (an
- * optional expectedUpdatedAt on confirm), so changing it here as well would
- * stop the two branches merging cleanly. Its rewrite no longer matches this
- * text, so once both have landed this test fails until the id is encoded.
+ * Left as it was here: fix/medium-api-content rewrites the line this path is
+ * on (an optional expectedUpdatedAt on confirm), so changing it here as well
+ * would stop the two branches merging cleanly. fix/low-api-content encodes it
+ * on top of that rewrite. Matched by the path alone, not the whole line, so
+ * this test passes whichever of them lands first; once the id is encoded
+ * this no longer matches anything and can go.
  */
-const AWAITING_MERGE = new Set(['bookings.ts: return api.post(`/bookings/${id}/confirm`);']);
+const AWAITING_MERGE = ['bookings.ts', '`/bookings/${id}/confirm`'];
+const awaitingMerge = (file, source) => file === AWAITING_MERGE[0] && source.includes(AWAITING_MERGE[1]);
 
 const files = readdirSync(ENDPOINTS).filter((name) => name.endsWith('.ts'));
 const templates = files.flatMap(pathTemplates);
@@ -110,7 +113,7 @@ describe('API paths built by the endpoint modules', () => {
   it('encode every id they interpolate', () => {
     const raw = [];
     for (const { parts, file, line, source } of templates) {
-      if (AWAITING_MERGE.has(`${file}: ${source}`)) continue;
+      if (awaitingMerge(file, source)) continue;
       for (const part of parts) {
         if (!('expr' in part)) continue;
         if (ENCODED.test(part.expr) || LITERAL_CHOICE.test(part.expr) || QUERY.test(part.expr)) continue;
@@ -135,7 +138,7 @@ describe('API paths built by the endpoint modules', () => {
   it('keep a hostile id inside its own segment', () => {
     let checked = 0;
     for (const { parts, file, line, source } of templates) {
-      if (AWAITING_MERGE.has(`${file}: ${source}`)) continue;
+      if (awaitingMerge(file, source)) continue;
       const expected = shape(parts);
       if (!expected.includes(ID)) continue;
       const hasQuery = fill(parts, 'id').includes('?');
