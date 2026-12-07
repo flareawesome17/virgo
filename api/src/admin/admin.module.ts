@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module';
 import { MailModule } from '../mail/mail.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { StorageModule } from '../storage/storage.module';
+import { ShowcasesModule } from '../showcases/showcases.module';
 import { AdminAccountsService } from './admin-accounts.service';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminCustomersController } from './admin-customers.controller';
@@ -49,6 +50,9 @@ import { AdminAppsController } from '../apps/apps.controller';
     // deletes through the app's own path, rather than keeping copies.
     AuthModule,
     StorageModule,
+    // ShowcaseMediaService: hiding a post or suspending its author moves the
+    // post's copies out of the public bucket.
+    ShowcasesModule,
     MailModule,
     NotificationsModule,
     VisitsModule,

@@ -274,10 +274,14 @@ export class AccountService {
       // row, and these are objects nothing else can find.
       filesDeleted += await this.chatFiles.eraseFor(userId);
       // Their showcases' own copies, which have no file rows for the wipe
-      // above to find. The posts themselves go with the account's row.
-      const copies = await this.storage.deletePrefix(`users/${userId}/showcases/`);
-      if (copies.failed > 0) {
-        throw new Error(`${copies.failed} showcase copy object(s) could not be deleted`);
+      // above to find. The posts themselves go with the account's row. Both
+      // places: the public bucket, and the private one where the copies of a
+      // post not shown to everyone wait (ShowcaseMediaService heldBase).
+      for (const prefix of [`users/${userId}/showcases/`, `users/${userId}/showcase-held/`]) {
+        const copies = await this.storage.deletePrefix(prefix);
+        if (copies.failed > 0) {
+          throw new Error(`${copies.failed} showcase copy object(s) could not be deleted`);
+        }
       }
     } catch (err) {
       this.logger.error(`Delete aborted for ${userId}: ${String(err)}`);

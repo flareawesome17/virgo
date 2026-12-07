@@ -54,6 +54,6 @@ import { ShowcaseMediaService } from './showcase-media.service';
     ShowcaseReportsService,
     CommentsService,
   ],
-  exports: [ShowcasesService, ShelvesService, FeedService, LikesService, ShowcaseReportsService, CommentsService],
+  exports: [ShowcasesService, ShowcaseMediaService, ShelvesService, FeedService, LikesService, ShowcaseReportsService, CommentsService],
 })
 export class ShowcasesModule {}

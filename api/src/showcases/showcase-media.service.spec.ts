@@ -5,7 +5,10 @@ import type { StorageService } from '../storage/storage.service';
 import {
   copyEdges,
   filmScale,
+  heldBase,
+  isPublicCopy,
   pieceBase,
+  relocatedCopy,
   ShowcaseMediaService,
   showcasePrefix,
 } from './showcase-media.service';
@@ -50,7 +53,11 @@ describe('a film copy', () => {
 });
 
 describe('copying a photograph', () => {
-  async function world(width: number, height: number, opts: { unreadable?: boolean } = {}) {
+  async function world(
+    width: number,
+    height: number,
+    opts: { unreadable?: boolean; exposed?: boolean } = {},
+  ) {
     const original = opts.unreadable
       ? Buffer.from('not an image at all')
       : await sharp({
@@ -89,6 +96,7 @@ describe('copying a photograph', () => {
       duration_ms: null,
       thumb_key: `users/${ME}/albums/2026/10/a-thumb.webp`,
       poster_key: null,
+      exposed: opts.exposed ?? true,
     };
     const db = {
       transaction: jest.fn(async (fn: (c: unknown) => Promise<unknown>) =>
@@ -140,11 +148,109 @@ describe('copying a photograph', () => {
     expect(saved!.slice(6, 8)).toEqual([2000, 3000]);
   });
 
+  it('writes a draft or connections-only post’s copies to the private bucket', async () => {
+    const { service, written } = await world(3000, 2000, { exposed: false });
+    await service.copyShowcase(SHOWCASE);
+    const held = heldBase(ME, SHOWCASE, ITEM);
+    expect([...written.keys()].sort()).toEqual(
+      [`${held}-thumb.webp`, `${held}-1280.webp`, `${held}-2560.webp`].sort(),
+    );
+  });
+
   it('keeps the album thumbnail when the original cannot be read here', async () => {
     const { service, written, updates } = await world(3000, 2000, { unreadable: true });
     await service.copyShowcase(SHOWCASE);
     expect([...written.keys()]).toEqual([`${base}-thumb.webp`]);
     const saved = updates.find((params) => params[0] === ITEM && params[1] === 'image');
     expect(saved![5]).toEqual([]);
+  });
+});
+
+describe('a post not shown to everyone (M13)', () => {
+  const held = heldBase(ME, SHOWCASE, ITEM);
+  const pub = pieceBase(ME, SHOWCASE, ITEM);
+
+  it('keeps its copies out of the public bucket', () => {
+    expect(isPublicCopy(`${pub}-thumb.webp`)).toBe(true);
+    expect(isPublicCopy(`${held}-thumb.webp`)).toBe(false);
+    expect(relocatedCopy(`${pub}-1280.webp`, false)).toBe(`${held}-1280.webp`);
+    expect(relocatedCopy(`${held}.mp4`, true)).toBe(`${pub}.mp4`);
+  });
+
+  function placing(exposed: boolean, opts: { rowGone?: boolean } = {}) {
+    const from = exposed ? held : pub;
+    const row = {
+      id: ITEM,
+      showcase_id: SHOWCASE,
+      user_id: ME,
+      thumb_key: `${from}-thumb.webp`,
+      poster_key: null,
+      video_key: null,
+      display_widths: [1280, 2560],
+      exposed,
+    };
+    const copies: [string, string][] = [];
+    const deleted: string[][] = [];
+    const updates: unknown[][] = [];
+    const storage = {
+      copyObject: jest.fn(async (a: string, b: string) => {
+        copies.push([a, b]);
+      }),
+      deleteKeys: jest.fn(async (keys: string[]) => {
+        deleted.push(keys);
+        return new Set(keys);
+      }),
+    };
+    const db = {
+      query: jest.fn(async (sql: string, params: unknown[]) => {
+        if (sql.includes('from showcase_items i')) return [row];
+        updates.push(params);
+        return opts.rowGone ? [] : [{ id: ITEM }];
+      }),
+    };
+    const service = new ShowcaseMediaService(
+      db as unknown as DatabaseService,
+      storage as unknown as StorageService,
+    );
+    return { service, copies, deleted, updates, db };
+  }
+
+  it('moves a taken-down post’s copies to the private bucket, then deletes the public ones', async () => {
+    const { service, copies, deleted, updates } = placing(false);
+    await service.placeShowcase(SHOWCASE);
+    expect(copies).toEqual([
+      [`${pub}-thumb.webp`, `${held}-thumb.webp`],
+      [`${pub}-1280.webp`, `${held}-1280.webp`],
+      [`${pub}-2560.webp`, `${held}-2560.webp`],
+    ]);
+    // Guarded on the old still, so a piece changed meanwhile is not repointed.
+    expect(updates[0]).toEqual([ITEM, `${pub}-thumb.webp`, `${held}-thumb.webp`, null, null]);
+    expect(deleted).toEqual([[`${pub}-thumb.webp`, `${pub}-1280.webp`, `${pub}-2560.webp`]]);
+  });
+
+  it('brings them back when the post is public again', async () => {
+    const { service, copies, deleted } = placing(true);
+    await service.placeShowcase(SHOWCASE);
+    expect(copies.map(([, to]) => to)).toEqual([
+      `${pub}-thumb.webp`,
+      `${pub}-1280.webp`,
+      `${pub}-2560.webp`,
+    ]);
+    expect(deleted[0].every((key) => key.startsWith(held))).toBe(true);
+  });
+
+  it('tidies the new objects away, and keeps the old, when the piece went meanwhile', async () => {
+    const { service, deleted } = placing(false, { rowGone: true });
+    await service.placeShowcase(SHOWCASE);
+    expect(deleted).toEqual([[`${held}-thumb.webp`, `${held}-1280.webp`, `${held}-2560.webp`]]);
+  });
+
+  it('asks for every misplaced piece of one account when it is suspended', async () => {
+    const { service, db } = placing(false);
+    await service.placeAccount(ME);
+    const [sql, params] = db.query.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain("s.visibility = 'public'");
+    expect(sql).toContain('u.suspended_at is null');
+    expect(params.slice(1)).toEqual([null, ME]);
   });
 });

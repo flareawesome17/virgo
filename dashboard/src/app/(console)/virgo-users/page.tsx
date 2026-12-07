@@ -26,6 +26,7 @@ import {
 import { PageHeader, StatusDot, bytes, num, when } from '@/components/console/primitives';
 import { TagButton, TagChip, TagPicker } from '@/components/console/tags';
 import { isPaused, isSuspended } from '@/lib/account-state';
+import { csvCell } from '@/lib/csv';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -187,13 +188,10 @@ const COLUMNS: Column<AdminUserRow>[] = [
 /** Excel-friendly CSV of the rows picked, wherever they were picked from. */
 function exportRows(rows: AdminUserRow[]) {
   const visible = COLUMNS.filter((c) => c.csv);
-  const escape = (v: unknown) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  // csvCell keeps a name like "=1+1" from running as a formula in Excel.
   const text = `﻿${[
-    visible.map((c) => escape(c.header)).join(','),
-    ...rows.map((r) => visible.map((c) => escape(c.csv!(r))).join(',')),
+    visible.map((c) => csvCell(c.header)).join(','),
+    ...rows.map((r) => visible.map((c) => csvCell(c.csv!(r))).join(',')),
   ].join('\r\n')}`;
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');

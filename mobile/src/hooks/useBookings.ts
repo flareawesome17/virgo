@@ -62,8 +62,19 @@ export function useUpdateBooking(id: string) {
   );
 }
 
+/**
+ * Agree to the terms on screen. Pass the booking's updatedAt as the screen
+ * read it, so terms the poster changed meanwhile are refused instead of
+ * agreed to unseen. Read again either way, so a refusal shows the new terms.
+ */
 export function useConfirmBooking(id: string) {
-  return useBookingMutation(id, () => bookingsApi.confirm(id));
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (expectedUpdatedAt?: string) => bookingsApi.confirm(id, expectedUpdatedAt),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all });
+    },
+  });
 }
 
 /**

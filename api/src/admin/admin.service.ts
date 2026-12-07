@@ -7,6 +7,7 @@ import { refreshPlan } from '../billing/plan-resolution';
 import { audienceWhere, planStorageCase, storageThreshold, type AudienceFilters } from './audience';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { VisitsService } from '../visits/visits.service';
+import { ShowcaseMediaService } from '../showcases/showcase-media.service';
 
 /**
  * The columns the people list can be ordered by.
@@ -58,6 +59,9 @@ export class AdminService {
     private readonly visits: VisitsService,
     // Global (RealtimeModule), so no import here: suspending closes sockets.
     private readonly realtime: RealtimeGateway,
+    // A post hidden, or an account suspended, takes its showcase copies out
+    // of the public bucket; lifting either brings them back.
+    private readonly showcaseMedia: ShowcaseMediaService,
   ) {}
 
   // ---------------------------------------------------------------- overview
@@ -395,6 +399,10 @@ export class AdminService {
       );
       this.realtime.closeUser(id);
     }
+    // Their showcases' copies leave the public bucket, or come back. Every
+    // post they have can be a lot of moving, so not awaited; the minute's
+    // sweep finishes anything this does not.
+    void this.showcaseMedia.placeAccount(id);
 
     return {
       id: row.id,
@@ -517,7 +525,17 @@ export class AdminService {
       [showcaseId, hidden],
     );
     if (!row) throw new NotFoundException('Showcase not found');
+    await this.placeShowcaseCopies(showcaseId);
     return row;
+  }
+
+  /**
+   * Moves a showcase's copies to match who may see it now. Awaited by the
+   * console, so "hidden" means the public addresses already answer nothing
+   * (bar what a CDN still holds). Never throws.
+   */
+  async placeShowcaseCopies(showcaseId: string): Promise<void> {
+    await this.showcaseMedia.placeShowcase(showcaseId);
   }
 
   async setJobHidden(postId: string, hidden: boolean) {

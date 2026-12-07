@@ -284,6 +284,8 @@ export class ModerationService {
       await this.db.query(`update ${table} set hidden_at = coalesce(hidden_at, now()) where id = $1`, [
         targetId,
       ]);
+      // Its copies leave the public bucket too, not only the feeds.
+      if (kind !== 'job') await this.admin.placeShowcaseCopies(targetId);
     }
     let emailed = false;
     if (input.action === 'suspend') {

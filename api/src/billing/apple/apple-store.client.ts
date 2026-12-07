@@ -45,8 +45,9 @@ export interface AppleSubscriptionState {
  * Production and the sandbox both. App Review and TestFlight buy in the
  * sandbox and send those purchases to this same production server (Apple's
  * own instruction), so refusing them would fail review. APPLE_ALLOW_SANDBOX=0
- * turns that off; APPLE_SANDBOX_ACCOUNTS limits whose sandbox purchases count
- * (AppleBillingService).
+ * turns that off. Checking a sandbox purchase is not granting it: only the
+ * accounts in APPLE_SANDBOX_ACCOUNTS get a plan from one, and empty means
+ * nobody (sandbox-policy.ts, AppleBillingService).
  */
 @Injectable()
 export class AppleStoreClient {

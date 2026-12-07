@@ -35,8 +35,12 @@ export class AdminAccountsService {
               u.last_login_at, u.created_at, u.must_change_password,
               u.totp_enabled_at is not null as two_factor,
               r.requires_two_factor as role_requires_two_factor,
-              case when u.locked_until > now() then u.locked_until end as locked_until,
-              u.failed_logins,
+              -- Locked from some address (admin_login_failures): the latest
+              -- lock, and the most wrong tries in a row from any one address.
+              (select max(f.locked_until) from admin_login_failures f
+                where f.admin_id = u.id and f.locked_until > now()) as locked_until,
+              coalesce((select max(f.failures) from admin_login_failures f
+                         where f.admin_id = u.id), 0)::int as failed_logins,
               r.permissions as role_permissions, r.system as role_system,
               (select count(*) from admin_sessions s
                 where s.admin_id = u.id and s.revoked_at is null and s.expires_at > now())::int

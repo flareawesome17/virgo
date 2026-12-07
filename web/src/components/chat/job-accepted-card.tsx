@@ -82,7 +82,8 @@ export function JobAcceptedCard({ context }: { context: JobAcceptedContext }) {
                   size="sm"
                   disabled={confirm.isPending}
                   onClick={() =>
-                    confirm.mutate(undefined, {
+                    // The terms this card is showing (see the page).
+                    confirm.mutate(booking.updatedAt, {
                       onSuccess: () => {
                         track('booking_confirmed', { from: 'chat_card' });
                         toast.success('Agreed');

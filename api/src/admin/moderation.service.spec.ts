@@ -34,7 +34,7 @@ function harness() {
     }),
   };
   const support = { openFromStaff: jest.fn(async () => 'ticket-1') };
-  const admin = { setUserDisabled: jest.fn(async () => ({})) };
+  const admin = { setUserDisabled: jest.fn(async () => ({})), placeShowcaseCopies: jest.fn(async () => undefined) };
   const customers = { notifySuspension: jest.fn(async () => true) };
   const mail = { send: jest.fn(async () => true) };
   const service = new ModerationService(

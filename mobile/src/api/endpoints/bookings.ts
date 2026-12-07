@@ -78,8 +78,16 @@ export const bookingsApi = {
     return api.patch(`/bookings/${id}`, { body: patch });
   },
 
-  confirm(id: string): Promise<Booking> {
-    return api.post(`/bookings/${id}/confirm`);
+  /**
+   * Agree to the terms. `expectedUpdatedAt` is the booking's updatedAt as the
+   * screen showing them read it: terms changed since are refused with a 409,
+   * rather than agreed to unseen. An API too old to know it ignores it.
+   */
+  confirm(id: string, expectedUpdatedAt?: string): Promise<Booking> {
+    return api.post(
+      `/bookings/${id}/confirm`,
+      expectedUpdatedAt ? { body: { expectedUpdatedAt } } : undefined,
+    );
   },
 
   cancel(id: string, reason?: string): Promise<Booking> {

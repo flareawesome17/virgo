@@ -202,7 +202,9 @@ function View({ booking, onEdit }: { booking: Booking; onEdit: () => void }) {
             <Button
               disabled={confirm.isPending}
               onClick={() =>
-                confirm.mutate(undefined, {
+                // The terms this page is showing, so ones changed since
+                // are refused rather than agreed to unseen.
+                confirm.mutate(booking.updatedAt, {
                   onSuccess: () => {
                     track('booking_confirmed', { from: 'booking_page' });
                     toast.success('Agreed');

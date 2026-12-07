@@ -1280,6 +1280,47 @@ export class StorageService {
   }
 
   /**
+   * Copies an object the server made to another key, which may be in the
+   * other bucket: a showcase's copies moving between the public bucket and
+   * the private one (ShowcaseMediaService.move).
+   *
+   * Inside the store first. Should the store refuse a copy across buckets,
+   * the bytes come through this server instead — slower, but the move still
+   * happens, and a post that left the public bucket really leaves it.
+   */
+  async copyObject(fromKey: string, toKey: string): Promise<void> {
+    const client = this.requireClient();
+    this.assertSafeKey(fromKey);
+    this.assertSafeKey(toKey);
+    try {
+      await client.send(
+        new CopyObjectCommand({
+          Bucket: this.config.bucketForKey(toKey),
+          Key: toKey,
+          CopySource: `${this.config.bucketForKey(fromKey)}/${encodeURIComponent(fromKey)}`,
+        }),
+      );
+      return;
+    } catch (err) {
+      if (this.config.bucketForKey(fromKey) === this.config.bucketForKey(toKey)) throw err;
+      this.logger.warn(`Copy across buckets refused, streaming instead: ${String(err).slice(0, 160)}`);
+    }
+    const source = await client.send(
+      new GetObjectCommand({ Bucket: this.config.bucketForKey(fromKey), Key: fromKey }),
+    );
+    await client.send(
+      new PutObjectCommand({
+        Bucket: this.config.bucketForKey(toKey),
+        Key: toKey,
+        Body: source.Body as Readable,
+        ContentLength: source.ContentLength,
+        ContentType: source.ContentType,
+        CacheControl: IMMUTABLE_CACHE_CONTROL,
+      }),
+    );
+  }
+
+  /**
    * Files a copy of a server-minted object into an album, as if the caller
    * had uploaded it there: the same refusals as an upload ticket (they may
    * add to the album, and whoever it is billed to has room), then the same

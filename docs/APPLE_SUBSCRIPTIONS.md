@@ -127,11 +127,17 @@ comps, and closes the one-off PayMongo months that never expired.
 - **Sandbox.** Users and Access → Sandbox → add a test account. TestFlight
   builds buy in the sandbox with any Apple Account, free, and renewals come
   every few minutes.
-  - Sandbox purchases change real plans on the production server, because App
-    Review has to see them work.
-  - Once a build is approved, set `APPLE_SANDBOX_ACCOUNTS` in the production
-    `.env` to the staff emails and the review account. Testers' sandbox
-    purchases then stop counting.
+  - Sandbox purchases are free, so they change a real plan on the production
+    server only for the accounts in `APPLE_SANDBOX_ACCOUNTS` (comma-separated
+    emails). Empty means nobody: a tester's sandbox purchase is checked, then
+    refused with "Test purchases do not change the plan of this account."
+  - **Before submitting a build with subscriptions**, put the App Review demo
+    account (the sign-in given under App Review Information) and the staff
+    emails in `APPLE_SANDBOX_ACCOUNTS` in the production `.env`, then
+    recreate the API container. App Review has to see its purchase work.
+  - `APPLE_SANDBOX_ACCOUNTS=*` lets every account through and the server
+    logs a warning at boot. Use it only if the review account is unknown, and
+    put the list back as soon as review is over.
 - **Check the server.**
   - A purchase shows as a `subscriptions` row with `provider = 'apple'` and
     `environment = 'Sandbox'`.

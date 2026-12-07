@@ -99,6 +99,37 @@ const MAX_STORAGE_BYTES = 1024 ** 4; // 1 TB
 const MAX_EXTRA_WORKSPACES = 100;
 const MAX_EXTRA_ALBUMS = 100;
 
+/**
+ * How many people one account is rewarded for inviting, per referral promo.
+ *
+ * Every invitee is verified, but an address is free, so without a ceiling N
+ * throwaway accounts were N rewards of storage for the inviter. The person
+ * invited is still rewarded past it; only the inviter stops collecting.
+ */
+export const REFERRALS_PAID_PER_PROMO = 10;
+
+/**
+ * Pays a referral to both sides, the inviter only while under the ceiling.
+ *
+ * Run after the inviter's users row is locked (REFERRER_LOCK_SQL, same
+ * transaction), so two invitees verifying at once cannot both read nine and
+ * both make it eleven: the second waits, and its count sees the first's row.
+ * $1 promo, $2 [inviter, invitee], $3 expiry, $4 invitee, $5 ceiling.
+ */
+export const PAY_REFERRAL_SQL = `insert into promo_grants (promo_id, user_id, expires_at, referred_user_id)
+       select $1, u, $3, $4 from unnest($2::uuid[]) as u
+        where u = $4
+           or (select count(*) from promo_grants g
+                where g.promo_id = $1
+                  and g.user_id = u
+                  and g.referred_user_id is not null
+                  and g.referred_user_id <> g.user_id) < $5
+       on conflict do nothing
+       returning user_id`;
+
+/** Holds the inviter's row for the rest of the transaction. $1 inviter. */
+export const REFERRER_LOCK_SQL = 'select id from users where id = $1 for update';
+
 @Injectable()
 export class PromosService {
   private readonly logger = new Logger(PromosService.name);
@@ -679,15 +710,20 @@ export class PromosService {
      * where one side was paid and the other was not.
      *
      * `on conflict do nothing` against the (promo, user, referred) index makes
-     * this idempotent: a replay inserts nothing and returns nothing.
+     * this idempotent: a replay inserts nothing and returns nothing. The
+     * inviter's row is skipped once they have REFERRALS_PAID_PER_PROMO.
      */
-    const rows = await this.db.query<{ user_id: string }>(
-      `insert into promo_grants (promo_id, user_id, expires_at, referred_user_id)
-       select $1, u, $3, $4 from unnest($2::uuid[]) as u
-       on conflict do nothing
-       returning user_id`,
-      [promo.id, [referrer, referredUserId], expiresAt, referredUserId],
-    );
+    const rows = await this.db.transaction(async (client) => {
+      await client.query(REFERRER_LOCK_SQL, [referrer]);
+      const inserted = await client.query<{ user_id: string }>(PAY_REFERRAL_SQL, [
+        promo.id,
+        [referrer, referredUserId],
+        expiresAt,
+        referredUserId,
+        REFERRALS_PAID_PER_PROMO,
+      ]);
+      return inserted.rows;
+    });
     if (rows.length === 0) return false;
 
     const label = this.rewardLabel(this.present(promo));

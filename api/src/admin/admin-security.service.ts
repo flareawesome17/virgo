@@ -164,6 +164,9 @@ export class AdminSecurityService {
       [targetId],
     );
     if (!row) throw new NotFoundException('No such console account');
+    // The lockout is counted per address (admin_login_failures): every
+    // address's count goes.
+    await this.db.query('delete from admin_login_failures where admin_id = $1', [targetId]);
     return row;
   }
 
