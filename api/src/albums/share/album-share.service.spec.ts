@@ -80,7 +80,7 @@ function galleryOver(purpose: SharePurpose) {
     description: null,
     media_kinds: ['image'],
     purpose,
-    picks_sent_at: null,
+    picks_sent_at: null as Date | null,
   };
   const queryOne = jest.fn(async (sql: string) => {
     if (/from album_share_links l\s+join albums a/.test(sql)) return link;
@@ -134,7 +134,7 @@ function galleryOver(purpose: SharePurpose) {
     {} as unknown as WorkspaceActivityService,
     {} as unknown as QuotaService,
   );
-  return { service, signed };
+  return { service, signed, query, queryOne };
 }
 
 describe('AlbumShareService.resolve on a portfolio link', () => {
@@ -173,6 +173,45 @@ describe('AlbumShareService.resolve on a portfolio link', () => {
     expect(view.downloads).toBe(false);
     expect(view.totalBytes).toBe(0);
     expect(view.picks.enabled).toBe(false);
+  });
+
+  // A portfolio link is reached from a public profile; the client's picks
+  // are between them and the photographer.
+  it('says nothing about what the client picked', async () => {
+    const { service, query, queryOne } = galleryOver('portfolio');
+    queryOne.mockImplementation(async (sql: string) => {
+      if (/from album_share_links l\s+join albums a/.test(sql)) {
+        return {
+          id: 'link-1',
+          album_id: 'album-1',
+          user_id: OWNER,
+          name: 'Wedding',
+          description: null,
+          media_kinds: ['image'],
+          purpose: 'portfolio',
+          picks_sent_at: new Date('2026-12-01T00:00:00Z'),
+        };
+      }
+      if (/as total_bytes/.test(sql)) {
+        return {
+          total: '3',
+          total_bytes: '1',
+          image_count: '3',
+          video_count: '0',
+          audio_count: '0',
+          picked_count: '2',
+        };
+      }
+      return null;
+    });
+
+    const view = await service.resolve('token', { picked: true });
+
+    const listing = query.mock.calls.find(([sql]) => /with scoped as/.test(sql));
+    expect(listing?.[0]).not.toMatch(/and picked/);
+    const summary = queryOne.mock.calls.find(([sql]) => /as total_bytes/.test(sql));
+    expect(summary?.[0]).not.toMatch(/p\.file_key is not null/);
+    expect(view.picks).toEqual({ enabled: false, count: 0, sentAt: null });
   });
 });
 

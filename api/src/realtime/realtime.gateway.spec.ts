@@ -387,3 +387,47 @@ describe('RealtimeGateway devices', () => {
     expect(h.devices.connected).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * A socket sending frames in a loop: typing frames reach the database, so the
+ * excess is dropped, and a socket that keeps going is closed.
+ */
+describe('RealtimeGateway frame limit', () => {
+  let gateway: RealtimeGateway | undefined;
+  afterEach(() => gateway?.onModuleDestroy());
+
+  it('drops frames past the limit, then closes the socket', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+    const { socket, emit } = h.open('user-1');
+    await settle();
+
+    // The auth frame was the first of the window's 50, and answered with
+    // a ready of its own: 49 pings got through.
+    for (let i = 0; i < 60; i++) emit('message', JSON.stringify({ type: 'ping' }));
+    const replies = h.sent(socket).filter((f) => f.type === 'ready').length;
+    expect(replies).toBe(50);
+    expect(socket.close).not.toHaveBeenCalled();
+
+    for (let i = 0; i < 200; i++) emit('message', JSON.stringify({ type: 'ping' }));
+    expect(socket.close).toHaveBeenCalledTimes(1);
+    expect(socket.close).toHaveBeenCalledWith(1008, 'Too many messages');
+  });
+
+  it('lets a new window through', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    try {
+      const h = gatewayOver();
+      gateway = h.gateway;
+      const { socket, emit } = h.open('user-1');
+      await settle();
+      for (let i = 0; i < 60; i++) emit('message', JSON.stringify({ type: 'ping' }));
+      jest.advanceTimersByTime(10_000);
+      socket.send.mockClear();
+      emit('message', JSON.stringify({ type: 'ping' }));
+      expect(h.sent(socket).map((f) => f.type)).toContain('ready');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

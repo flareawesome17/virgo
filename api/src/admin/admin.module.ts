@@ -90,5 +90,7 @@ import { AdminAppsController } from '../apps/apps.controller';
     PresenceService,
     AdminCustomersService,
   ],
+  // For AdminGuard on routes outside this module (HealthController).
+  exports: [AdminAuthService],
 })
 export class AdminModule {}

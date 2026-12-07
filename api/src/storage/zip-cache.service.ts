@@ -14,6 +14,8 @@ export type ZipFile = { key: string; name: string; size?: number };
 
 export interface ZipEntry {
   id: string;
+  /** Whose album it is: whose zips a full cache drops first. */
+  owner: string;
   state: 'queued' | 'building' | 'ready' | 'failed';
   path: string;
   size: number;
@@ -72,6 +74,26 @@ const BUILDING_ABANDON_MS = 30 * 60_000;
 const STALL_MS = 3 * 60_000;
 /** After waiting this long a job goes ahead of smaller, newer ones. */
 const AGING_MS = 10 * 60_000;
+/**
+ * Zips one owner may have waiting to start, and all owners together. Every
+ * selection and part link is its own zip, so without a cap one link could
+ * queue builds without end, each held in memory and each a full read of the
+ * files from storage.
+ */
+const MAX_WAITING_PER_OWNER = 10;
+const MAX_WAITING = 200;
+/**
+ * Another owner's zip used this recently is not dropped to make room: it was
+ * just built, or is being downloaded in parts, and its client is coming back.
+ */
+const OTHERS_KEPT_MS = 30 * 60_000;
+
+/** Thrown by request when no more builds can wait; the client tries again later. */
+export class ZipQueueFullError extends Error {
+  constructor() {
+    super('Too many downloads are being prepared');
+  }
+}
 
 /**
  * Where in `order` the next build to start is. An owner who already has a
@@ -265,8 +287,16 @@ export class ZipCacheService implements OnModuleInit, OnModuleDestroy {
       if (job) job.lastPolled = now;
       return existing;
     }
+    const waiting = this.pending.filter((j) => j.entry.state === 'queued');
+    if (
+      waiting.length >= MAX_WAITING ||
+      waiting.filter((j) => j.owner === owner).length >= MAX_WAITING_PER_OWNER
+    ) {
+      throw new ZipQueueFullError();
+    }
     const entry: ZipEntry = {
       id,
+      owner,
       state: 'queued',
       path: join(this.dir, `${id}.zip`),
       size: 0,
@@ -404,11 +434,24 @@ export class ZipCacheService implements OnModuleInit, OnModuleDestroy {
     return total;
   }
 
-  /** Drops idle ready zips, least recently used first, until `need` fits. */
+  /**
+   * Drops idle ready zips until `need` fits: the same owner's first, least
+   * recently used first, then other owners' that nobody has used for a while.
+   * One photographer's big albums never push out a zip another photographer's
+   * client was just sent the link to.
+   */
   private async makeRoom(except: ZipEntry, need: number): Promise<boolean> {
+    const now = Date.now();
+    const own = (e: ZipEntry) => (e.owner === except.owner ? 0 : 1);
     const idle = [...this.entries.values()]
-      .filter((e) => e !== except && e.state === 'ready' && e.inUse === 0)
-      .sort((a, b) => a.lastUsed - b.lastUsed);
+      .filter(
+        (e) =>
+          e !== except &&
+          e.state === 'ready' &&
+          e.inUse === 0 &&
+          (e.owner === except.owner || now - e.lastUsed > OTHERS_KEPT_MS),
+      )
+      .sort((a, b) => own(a) - own(b) || a.lastUsed - b.lastUsed);
     let used = this.othersBytes(except);
     for (const e of idle) {
       if (used + need <= this.maxBytes) break;

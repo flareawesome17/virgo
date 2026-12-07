@@ -247,11 +247,16 @@ export class TwoFactorService {
     }
 
     const supplied = this.hashEmailCode(challengeToken, code.trim());
+    // A recovery code in place of the emailed one: only looked at here, and
+    // spent after the challenge is. Spending it first burned one of the ten
+    // whenever the challenge then turned out to be used already.
+    let recoveryHash: string | null = null;
     if (!safeCodeEqual(supplied, challenge.code_hash)) {
-      if (
-        purpose === 'setup' ||
-        !(await this.consumeRecoveryCode(await this.requireUser(challenge.user_id), code))
-      ) {
+      recoveryHash =
+        purpose === 'setup'
+          ? null
+          : this.heldRecoveryCode(await this.requireUser(challenge.user_id), code);
+      if (!recoveryHash) {
         // Already counted: the attempt was spent when the challenge was read.
         throw this.codeRefusal('That email or recovery code is not valid', 'WRONG_CODE', signedIn);
       }
@@ -260,7 +265,20 @@ export class TwoFactorService {
     if (!(await this.users.consumeTwoFactorChallenge(tokenHash))) {
       throw this.codeRefusal('This code has already been used', 'CODE_USED', signedIn);
     }
+    // Atomic on its own: two challenges racing one recovery code cannot both
+    // spend it.
+    if (recoveryHash && !(await this.users.consumeRecoveryCode(challenge.user_id, recoveryHash))) {
+      throw this.codeRefusal('That email or recovery code is not valid', 'WRONG_CODE', signedIn);
+    }
     return this.requireUser(challenge.user_id);
+  }
+
+  /** The stored hash of this recovery code, if the account holds it; spends nothing. */
+  private heldRecoveryCode(user: UserRow, rawCode: string): string | null {
+    const normalized = normalizeRecoveryCode(rawCode);
+    if (normalized.length < 10) return null;
+    const hash = this.hashRecoveryCode(normalized);
+    return (user.two_factor_recovery_codes ?? []).includes(hash) ? hash : null;
   }
 
   private async sendCode(
@@ -277,12 +295,6 @@ export class TwoFactorService {
         'We could not send the verification email. Please try again in a moment.',
       );
     }
-  }
-
-  private async consumeRecoveryCode(user: UserRow, rawCode: string): Promise<boolean> {
-    const normalized = normalizeRecoveryCode(rawCode);
-    if (normalized.length < 10) return false;
-    return this.users.consumeRecoveryCode(user.id, this.hashRecoveryCode(normalized));
   }
 
   private async requireUser(userId: string): Promise<UserRow> {

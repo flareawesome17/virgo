@@ -62,6 +62,7 @@ function routes(entry: Partial<ZipEntry>, progress: Partial<ZipProgress> = {}) {
   };
   const full: ZipEntry = {
     id: 'z',
+    owner: 'owner-1',
     state: 'building',
     path: '/srv/dlcache/_zips/z.zip',
     size: 0,

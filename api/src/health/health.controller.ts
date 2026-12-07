@@ -1,4 +1,5 @@
-import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { AdminGuard, RequirePermission } from '../admin/admin.guard';
 import { Public } from '../auth/public.decorator';
 import { BillingService } from '../billing/billing.service';
 import { DatabaseService } from '../database/database.service';
@@ -112,9 +113,14 @@ export class HealthController {
    * will be accepted: SMTP2GO rejects at send time if the From domain is not
    * on its verified-senders list.
    *
-   * Authenticated: the reply names the host and repeats the server's own error
-   * text, which is more than an anonymous caller needs.
+   * The console's, not any signed-in account's: the reply names the host and
+   * repeats the server's own error text, and each call opens an SMTP session
+   * on demand. A user token is refused; a console token needs 'system.read',
+   * the permission for the console's own health page.
    */
+  @Public()
+  @UseGuards(AdminGuard)
+  @RequirePermission('system.read')
   @Get('health/mail')
   async mailHealth() {
     const result = await this.mail.verifyConnection();
@@ -132,9 +138,12 @@ export class HealthController {
    * no way to tell from the keys alone — so this asks. Without it, the failure
    * mode is a customer reaching checkout and being told to contact support.
    *
-   * Authenticated: it reports the mode the keys are in and repeats PayMongo's
-   * error text, neither of which an anonymous caller needs.
+   * The console's, like health/mail: it reports the mode the keys are in and
+   * repeats PayMongo's error text, and each call is a request to PayMongo.
    */
+  @Public()
+  @UseGuards(AdminGuard)
+  @RequirePermission('system.read')
   @Get('health/billing')
   async billingHealth() {
     const result = await this.billing.capability();
