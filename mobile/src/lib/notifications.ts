@@ -50,6 +50,8 @@ type LocalApi = {
   // that is already in the drawer back out needs this one, which is what an
   // upload finishing has to do to its own progress line.
   dismissNotificationAsync: NotificationsModule['dismissNotificationAsync'];
+  // Optional, as below. Clears the drawer on signing out (forgetMessageActions).
+  dismissAllNotificationsAsync?: NotificationsModule['dismissAllNotificationsAsync'];
   addNotificationResponseReceivedListener: NotificationsModule['addNotificationResponseReceivedListener'];
   getLastNotificationResponseAsync: NotificationsModule['getLastNotificationResponseAsync'];
   // The buttons under a message's notification (chat phase 5).
@@ -85,6 +87,7 @@ function loadNotifications(): LocalApi | null {
     const getAll = require('expo-notifications/build/getAllScheduledNotificationsAsync');
     const cancel = require('expo-notifications/build/cancelScheduledNotificationAsync');
     const dismiss = require('expo-notifications/build/dismissNotificationAsync');
+    const dismissAll = require('expo-notifications/build/dismissAllNotificationsAsync');
     const handler = require('expo-notifications/build/NotificationsHandler');
     const types = require('expo-notifications/build/Notifications.types');
     const channelTypes = require('expo-notifications/build/NotificationChannelManager.types');
@@ -102,6 +105,7 @@ function loadNotifications(): LocalApi | null {
       getAllScheduledNotificationsAsync: getAll.default,
       cancelScheduledNotificationAsync: cancel.default,
       dismissNotificationAsync: dismiss.default,
+      dismissAllNotificationsAsync: dismissAll.default,
       addNotificationResponseReceivedListener:
         emitter.addNotificationResponseReceivedListener,
       getLastNotificationResponseAsync: emitter.getLastNotificationResponseAsync,
@@ -879,6 +883,25 @@ export async function dismissNotification(id: string | null): Promise<void> {
 /** A button pressed before anyone was listening (a cold start), waiting for them. */
 const pendingActions: MessageAction[] = [];
 let actionHandler: ((action: MessageAction) => void) | null = null;
+
+/**
+ * For signing out: the account's notifications leave the drawer, and a button
+ * pressed under one that is still waiting is dropped.
+ *
+ * Reply, Mark as read and Mute run as whoever is signed in when they are
+ * handled. Left in the drawer, a message to the last account could be replied
+ * to or muted as the next one. Never rejects.
+ */
+export function forgetMessageActions(): void {
+  pendingActions.length = 0;
+  const N = loadNotifications();
+  if (!N || Platform.OS === 'web') return;
+  try {
+    void N.dismissAllNotificationsAsync?.().catch(() => {});
+  } catch {
+    // Nothing to do about it on the way out.
+  }
+}
 
 /**
  * Calls back for each button pressed under a message's notification,

@@ -2,10 +2,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  afterFailedHandoff,
   fractionSent,
   handoffStanding,
+  isUnreadableFile,
   isWorthAnotherHandoff,
   itemsForTicket,
+  MAX_REFUSED_HANDOFFS,
   nextHandoffBatch,
   taskIdOf,
   withoutContentLength,
@@ -131,6 +134,48 @@ describe('isWorthAnotherHandoff', () => {
   it('is not a refusal of the file itself', () => {
     for (const status of [400, 404, 413]) {
       assert.equal(isWorthAnotherHandoff({ id: 'a', status }), false, String(status));
+    }
+  });
+});
+
+describe('isUnreadableFile', () => {
+  it('is status 0 with either module\'s wording for a file it could not read', () => {
+    assert.equal(isUnreadableFile({ id: 'a', status: 0, error: 'The file could not be read: no such file' }), true);
+    assert.equal(isUnreadableFile({ id: 'a', status: 0, error: 'That file is no longer on this device.' }), true);
+  });
+
+  it('is not a dropped connection, a cancel, or an answer', () => {
+    assert.equal(isUnreadableFile({ id: 'a', status: 0, error: 'The network connection was lost.' }), false);
+    assert.equal(isUnreadableFile({ id: 'a', status: 0, error: 'cancelled' }), false);
+    assert.equal(isUnreadableFile({ id: 'a', status: 0 }), false);
+    assert.equal(isUnreadableFile({ id: 'a', status: 403, error: 'could not be read' }), false);
+  });
+});
+
+describe('afterFailedHandoff', () => {
+  it('fails a file the system could not read, at once', () => {
+    const next = afterFailedHandoff({ id: 'a', status: 0, error: 'The file could not be read: gone' }, 0);
+    assert.equal(next.action, 'fail');
+    assert.match(next.error, /no longer on this device/);
+  });
+
+  it('hands over again after a first 403, and fails the second', () => {
+    const first = afterFailedHandoff({ id: 'a', status: 403 }, 0);
+    assert.deepEqual(first, { action: 'again', refused: 1 });
+    const second = afterFailedHandoff({ id: 'a', status: 403 }, first.refused);
+    assert.equal(second.action, 'fail');
+    assert.equal(MAX_REFUSED_HANDOFFS, 2);
+  });
+
+  it('keeps handing over a file that met no answer, a pause or a server fault, without counting it as refused', () => {
+    for (const status of [0, 408, 429, 500, 503]) {
+      assert.deepEqual(afterFailedHandoff({ id: 'a', status, error: 'timed out' }, 1), { action: 'again', refused: 1 }, String(status));
+    }
+  });
+
+  it('fails a refusal of the file itself', () => {
+    for (const status of [400, 404, 413]) {
+      assert.equal(afterFailedHandoff({ id: 'a', status }, 0).action, 'fail', String(status));
     }
   });
 });

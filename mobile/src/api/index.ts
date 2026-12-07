@@ -6,7 +6,7 @@
  * these with React Query; call these directly only outside a component.
  */
 
-export { api, request, setAuthFailureHandler } from './client';
+export { api, request, setAuthFailureHandler, settleRefresh } from './client';
 export {
   ApiError,
   chatRefusal,

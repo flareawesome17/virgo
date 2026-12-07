@@ -18,9 +18,9 @@ import { HANDOFF_MAX_FILES, MULTIPART_MIN_BYTES } from '@/src/api/endpoints/stor
 import { withConfirmRetry, withUploadRetry } from '@/src/api/confirm-retry';
 import { useAuth, usageQueryKey } from '@/src/hooks';
 import {
+  afterFailedHandoff,
   fractionSent,
   handoffStanding,
-  isWorthAnotherHandoff,
   itemsForTicket,
   nextHandoffBatch,
   taskIdOf,
@@ -77,6 +77,12 @@ export interface UploadTask {
   retryAt?: number;
   /** Connectivity failures in a row, for the growing wait between tries. */
   networkFailures?: number;
+  /**
+   * Handed-over sends refused with a 403, since the file was added or last
+   * tried again. Capped (handoff-plan.ts, afterFailedHandoff), and persisted
+   * so a relaunch does not reset the count.
+   */
+  refusedHandoffs?: number;
   /**
    * Set once the file is handed to the system to send (builds with the
    * native module; docs/BACKGROUND_UPLOADS.md): its key, and the items the
@@ -219,6 +225,19 @@ async function loadPersisted(userId: string): Promise<UploadTask[]> {
 
 /** Shown on a file that is waiting for the network to come back. */
 const WAITING_FOR_CONNECTION = 'Waiting for a connection';
+
+/**
+ * How long a handed-over file the system has lost track of may go on being
+ * 'waiting' on the server before it is sent again.
+ *
+ * 'waiting' is the answer for bytes still to arrive, and also for storage
+ * having a bad moment while the file is in fact there. Such a file used to be
+ * sent again at the first 'waiting', a whole film over again for a hiccup.
+ * Nothing is sending a lost file, though, so a few minutes of 'waiting' means
+ * it is not coming; the server would otherwise hold it until its URLs expire,
+ * a day later.
+ */
+const LOST_WAITING_MS = 3 * 60_000;
 
 /**
  * Releases the parts of an upload that will not be carried on.
@@ -399,8 +418,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const tasksRef = useRef<UploadTask[]>([]);
   tasksRef.current = tasks;
 
-  /** Set below; the launch path calls it once the saved list is in place. */
-  const reconcileRef = useRef<((list: UploadTask[]) => Promise<void>) | null>(null);
+  /** Set below; called once each account's saved list is in place. */
+  const reconcileRef = useRef<((list: UploadTask[], run: number) => Promise<void>) | null>(null);
 
   /**
    * How to stop the upload in flight, by task id.
@@ -567,7 +586,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         setTasks(checked);
         setOwner(userId);
         setHydrated(true);
-        if (NATIVE) void reconcileRef.current?.(checked);
+        // What the system did meanwhile is reconciled once this list is on
+        // screen, and so in tasksRef (the effect after the native section).
       }
     })();
 
@@ -704,6 +724,26 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const handing = useRef(false);
   /** Files marked 'uploading' since their first byte, so it is said once. */
   const markedUploading = useRef(new Set<string>());
+  /**
+   * Whether drain may take the module's results yet.
+   *
+   * takeResults empties the module as it reads. Before an account's saved
+   * list is in place every result belongs to no task drain knows of, and it
+   * used to throw them away: a file that finished while the app was starting
+   * up was then "lost" to reconcileHandoffs and sent again. Shut whenever the
+   * account changes; opened by reconcileHandoffs once it has taken the
+   * results itself.
+   */
+  const drainOpen = useRef(false);
+  /** Which reconcile is current: one for a list since replaced does nothing. */
+  const reconcileRun = useRef(0);
+  /**
+   * Handed-over files the system no longer held and had said nothing about,
+   * by task id, and when that was found. Asked of the server like any other
+   * (runFinish); see LOST_WAITING_MS for how long a 'waiting' answer is
+   * believed.
+   */
+  const lostSince = useRef(new Map<string, number>());
 
   /** Forgets what was heard about a file's items. */
   const forgetItems = useCallback((task: UploadTask) => {
@@ -712,6 +752,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       nativeDone.current.delete(item.id);
     }
     markedUploading.current.delete(task.id);
+    lostSince.current.delete(task.id);
   }, []);
 
   /**
@@ -788,10 +829,19 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           multipart: undefined,
           retryAt: undefined,
           networkFailures: 0,
+          refusedHandoffs: undefined,
           error: undefined,
         });
         refreshAlbumSoon(task.albumId);
       } else if (result.state === 'waiting') {
+        const lostAt = lostSince.current.get(task.id);
+        if (lostAt !== undefined && Date.now() - lostAt > LOST_WAITING_MS) {
+          // Nothing is sending it, and it still has not arrived: it never
+          // will. Handed over afresh, and the server lets the old one go.
+          dropHandoff(task);
+          patch(task.id, { status: 'queued', progress: 0, handoff: undefined, key: undefined });
+          continue;
+        }
         // Every byte is in but the store has not caught up: soon, then less
         // often. The server's own job files it regardless.
         finishing.current.set(task.id, asked + 1);
@@ -805,7 +855,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         patch(task.id, { status: 'queued', progress: 0, handoff: undefined, key: undefined });
       }
     }
-  }, [forgetItems, patch, refreshAlbumSoon]);
+  }, [dropHandoff, forgetItems, patch, refreshAlbumSoon]);
 
   finishSoon.current = (taskId: string, delayMs = 400) => {
     if (!finishing.current.has(taskId)) finishing.current.set(taskId, 0);
@@ -830,7 +880,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
    * Settles every handed-over file in `list` whose items have all reported:
    * all sent is filed with the server; one failed lets the rest of the file
    * go and either hands it over afresh (no answer, a dead URL, a server
-   * fault, the app swiped away) or marks it failed.
+   * fault, the app swiped away) or marks it failed: a file that could not be
+   * read, or a second 403 (handoff-plan.ts, afterFailedHandoff).
    */
   const settleHandoffs = useCallback(
     (list: readonly UploadTask[]) => {
@@ -846,8 +897,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           continue;
         }
         dropHandoff(task);
-        const failed = standing.result;
-        if (isWorthAnotherHandoff(failed)) {
+        const next = afterFailedHandoff(standing.result, task.refusedHandoffs ?? 0);
+        if (next.action === 'again') {
           const failures = (task.networkFailures ?? 0) + 1;
           patch(task.id, {
             status: 'queued',
@@ -856,6 +907,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             key: undefined,
             error: WAITING_FOR_CONNECTION,
             networkFailures: failures,
+            refusedHandoffs: next.refused,
             retryAt: Date.now() + connectivityRetryDelayMs(failures),
           });
         } else {
@@ -863,7 +915,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             status: 'failed',
             handoff: undefined,
             key: undefined,
-            error: 'Upload failed. Please try again.',
+            refusedHandoffs: undefined,
+            error: next.error,
           });
         }
       }
@@ -873,7 +926,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
 
   /** Collects what finished from the module, then settles what it can. */
   const drain = useCallback(async () => {
-    if (!nativeUploads) return;
+    // Not until this account's list is in place and reconcileHandoffs has
+    // had first pick (drainOpen): what is taken here and matches no task is
+    // gone for good.
+    if (!nativeUploads || !drainOpen.current) return;
     const results = await nativeUploads.takeResults().catch(() => []);
     // Only items of a file still with the system: a removed or re-sent
     // file's items report "cancelled", and there is nothing to do about it.
@@ -887,21 +943,28 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, [settleHandoffs]);
 
   /**
-   * On launch: what ended while the app was gone is collected; a file the
-   * system still holds stays with it; a file the system lost (the app was
-   * swiped away, or reinstalled) is asked of the server by its key, and
-   * handed over afresh only if the server has nothing.
+   * Once per account, when its saved list is in place: what ended while the
+   * app was gone is collected; a file the system still holds stays with it; a
+   * file the system lost (the app was swiped away, or reinstalled) is asked of
+   * the server by its key, and handed over afresh only if the server has
+   * nothing, or still nothing after LOST_WAITING_MS.
    */
   const reconcileHandoffs = useCallback(
-    async (list: UploadTask[]) => {
+    async (list: UploadTask[], run: number) => {
       if (!nativeUploads) return;
-      const [results, active] = await Promise.all([
-        nativeUploads.takeResults().catch(() => []),
-        nativeUploads.active().catch(() => null),
-      ]);
+      // What the system holds first, then what it finished. The other way
+      // round, or both at once, an item that finished in between is in
+      // neither, and is taken for lost.
+      const active = await nativeUploads.active().catch(() => null);
+      const results = await nativeUploads.takeResults().catch(() => []);
+      // Kept whatever happens next: they are out of the module now, and a
+      // later reconcile, for whoever is signed in, reads them here.
       for (const result of results) nativeDone.current.set(result.id, result);
-      if (!mounted.current) return;
+      if (!mounted.current || run !== reconcileRun.current) return;
+      drainOpen.current = true;
       settleHandoffs(list);
+      // Anything that finished while this was asking.
+      void drain();
       if (!active) return;
 
       const held = new Set(active);
@@ -914,31 +977,20 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           (item) => !held.has(item.id) && !nativeDone.current.has(item.id),
         );
       });
-      if (lost.length === 0) return;
 
-      let results2: Awaited<ReturnType<typeof storageApi.finishHandoffs>>['results'] = [];
-      try {
-        ({ results: results2 } = await storageApi.finishHandoffs(
-          lost.slice(0, HANDOFF_MAX_FILES).map((task) => task.handoff?.key ?? ''),
-        ));
-      } catch {
-        // Asked again on the next launch; meanwhile they wait as they are.
-        return;
-      }
+      // Asked through runFinish, like a file seen to land. It used to be one
+      // request here for the first fifty: past fifty, a lost file was never
+      // asked about and sat in the list for good; and a 'waiting' answer
+      // (storage slow, or a film's parts still being counted) sent the file
+      // again from the start. runFinish asks fifty at a time until every one
+      // has an answer, and asks a 'waiting' one again.
+      const now = Date.now();
       for (const task of lost) {
-        const result = results2.find((each) => each.key === task.handoff?.key);
-        if (result?.state === 'filed') {
-          discardCopy(task.uri);
-          forgetItems(task);
-          patch(task.id, { status: 'done', progress: 1, handoff: undefined });
-        } else if (result) {
-          dropHandoff(task);
-          patch(task.id, { status: 'queued', progress: 0, handoff: undefined, key: undefined });
-        }
+        lostSince.current.set(task.id, now);
+        finishSoon.current(task.id);
       }
-      if (mounted.current) setTasks((prev) => [...prev]);
     },
-    [dropHandoff, forgetItems, patch, settleHandoffs],
+    [drain, settleHandoffs],
   );
   reconcileRef.current = reconcileHandoffs;
 
@@ -1085,6 +1137,17 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     };
   }, [drain, patch, reportProgress]);
 
+  // Each account's handed-over files are reconciled once its saved list is on
+  // screen: after the render, not from the hydration effect, because drain
+  // and runFinish read tasksRef, which holds the list only from this render.
+  // Until then drain is shut, and a change of account shuts it again.
+  useEffect(() => {
+    drainOpen.current = false;
+    reconcileRun.current += 1;
+    if (!NATIVE || !hydrated || !owner || owner !== userId) return;
+    void reconcileRef.current?.(tasksRef.current, reconcileRun.current);
+  }, [hydrated, owner, userId]);
+
   const enqueue = useCallback((items: NewUpload[]) => {
     if (items.length === 0) return;
     setTasks((prev) => [
@@ -1114,6 +1177,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         error: undefined,
         retryAt: undefined,
         networkFailures: 0,
+        refusedHandoffs: undefined,
       }),
     [patch],
   );
