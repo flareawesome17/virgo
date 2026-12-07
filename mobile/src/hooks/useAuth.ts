@@ -15,6 +15,7 @@ import {
 } from '@/src/lib/notifications';
 import { forgetPersistedCache } from '@/src/lib/queryClient';
 import { forgetUploadQueue } from '@/src/lib/upload-queue-storage';
+import { stopNativeUploads } from '@/src/lib/native-uploads';
 import { readLastAccount } from '@/src/lib/last-account';
 import { useEffect, useMemo } from 'react';
 import { setAppleFinishing, setGoogleFinishing, type AppleProof } from '@/src/lib/apple-sign-in';
@@ -146,6 +147,10 @@ function forgetSession(queryClient: QueryClient) {
   void clearReminderNotifications();
   // And its unread count off the home-screen icon, for the same reason.
   void setAppBadgeCount(0);
+  // Its files handed to the system stop sending, and Android's "Uploading"
+  // notification goes with them. They wait in its saved queue for its next
+  // sign-in here (native-uploads.ts).
+  void stopNativeUploads();
 }
 
 /**

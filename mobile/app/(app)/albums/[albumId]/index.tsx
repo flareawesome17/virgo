@@ -37,6 +37,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
 import { downloadOriginal } from '@/src/lib/download-original';
+import { safeFileName } from '@/src/lib/safe-file-name';
 import { markSavedToDevice } from '@/src/lib/saved-to-device';
 import * as WebBrowser from 'expo-web-browser';
 import {
@@ -562,7 +563,9 @@ export default function AlbumScreen() {
     setSaving({ done: 0, total: targets.length, percent: 0 });
     for (const file of targets) {
       if (stopSaving.current) break;
-      const name = file.originalName.replace(/[^a-z0-9._-]/gi, '_');
+      // Never `.` or `..`: after the cache folder those are the folder itself
+      // (or the one above), and the delete below would take all of it.
+      const name = safeFileName(file.originalName, file.contentType);
       // Photos names the picture after this file, so it is the camera's name;
       // a timestamp in front of it ended up in the phone's gallery. One file
       // at a time, each removed before the next, so two of a name never meet.

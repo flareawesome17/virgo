@@ -21,6 +21,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
 import { downloadOriginal } from '@/src/lib/download-original';
+import { safeFileName } from '@/src/lib/safe-file-name';
 import { markSavedToDevice, useSavedToDevice } from '@/src/lib/saved-to-device';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -634,7 +635,7 @@ export default function PhotoViewerScreen() {
     if (!source || sharing || saving || !canShare || !photo) return;
     setSharing(true);
     setFetched(0);
-    const local = `${FileSystem.cacheDirectory}share-${Date.now()}-${photo.originalName.replace(/[^a-z0-9._-]/gi, '_')}`;
+    const local = `${FileSystem.cacheDirectory}share-${Date.now()}-${safeFileName(photo.originalName, photo.contentType)}`;
     try {
       await downloadOriginal(source, local, {
         sizeBytes: photo.sizeBytes,
@@ -669,7 +670,9 @@ export default function PhotoViewerScreen() {
     // A folder of its own, under the file's own name (Photos names the picture
     // after it): the album grid saves to the cache as well, and two saves of
     // one photo shared a file and deleted it from under each other.
-    const safeName = photo.originalName.replace(/[^a-z0-9._-]/gi, '_');
+    // Never `..`: after the folder that is the cache itself, which a failed
+    // download deletes (safe-file-name.ts).
+    const safeName = safeFileName(photo.originalName, photo.contentType);
     const folder = `${FileSystem.cacheDirectory}save-${Date.now()}/`;
     const target = `${folder}${safeName}`;
     try {

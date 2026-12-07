@@ -187,6 +187,11 @@ describe('isDisposableCopy', () => {
   it('is never the cache itself, or a path that climbs out of it', () => {
     assert.equal(isDisposableCopy(cache, cache), false);
     assert.equal(isDisposableCopy(`${cache}../Documents/a.jpg`, cache), false);
+    // The cache, or a folder in it, spelled another way.
+    assert.equal(isDisposableCopy(`${cache}.`, cache), false);
+    assert.equal(isDisposableCopy(`${cache}ImagePicker/.`, cache), false);
+    assert.equal(isDisposableCopy(`${cache}/`, cache), false);
+    assert.equal(isDisposableCopy(`${cache}ImagePicker/`, cache), false);
   });
 
   it('is nothing without a cache directory (web)', () => {

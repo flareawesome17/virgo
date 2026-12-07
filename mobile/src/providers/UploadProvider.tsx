@@ -14,6 +14,7 @@ import NetInfo from '@react-native-community/netinfo';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useQueryClient } from '@tanstack/react-query';
 import { storageApi } from '@/src/api';
+import { getTokenGeneration } from '@/src/api/tokens';
 import { HANDOFF_MAX_FILES, MULTIPART_MIN_BYTES } from '@/src/api/endpoints/storage';
 import { withConfirmRetry, withUploadRetry } from '@/src/api/confirm-retry';
 import { useAuth, usageQueryKey } from '@/src/hooks';
@@ -28,7 +29,7 @@ import {
   type ItemResult,
 } from '@/src/lib/handoff-plan';
 import { MAX_RESUME_AGE_MS, type MultipartSession } from '@/src/lib/multipart-resume';
-import { nativeUploads } from '@/src/lib/native-uploads';
+import { nativeUploads, sweepOrphanedParts } from '@/src/lib/native-uploads';
 import {
   connectivityRetryDelayMs,
   FOREGROUND_CONCURRENCY,
@@ -480,7 +481,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   // Signing out empties the list and loads nothing. An upload already in
   // flight finishes or fails on its own; its row stays in its own account's
   // saved queue, and that account picks it up — by its key, like any upload
-  // cut off by the process ending — the next time it signs in here.
+  // cut off by the process ending — the next time it signs in here. Files
+  // handed to the system are stopped as the session ends (stopNativeUploads,
+  // from useAuth) and handed over afresh then too.
   useEffect(() => {
     let cancelled = false;
     setHydrated(false);
@@ -965,6 +968,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       settleHandoffs(list);
       // Anything that finished while this was asking.
       void drain();
+      // Part files on iOS that a failed cut left behind (native-uploads.ts).
+      void sweepOrphanedParts();
       if (!active) return;
 
       const held = new Set(active);
@@ -1001,6 +1006,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const handOver = useCallback(
     async (batch: UploadTask[]) => {
       if (!nativeUploads) return;
+      // The session these files are handed over for. Signing out stops what
+      // the system holds (stopNativeUploads), but not what reaches it after.
+      const session = getTokenGeneration();
       // A picker can report a size of 0; the server signs the real one.
       const sized = await Promise.all(
         batch.map(async (task) => {
@@ -1054,6 +1062,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         ticket: tickets[at],
         items: itemsForTicket(task.id, task.uri, tickets[at]),
       }));
+      // Signed out while the server was asked: nothing is handed over.
+      if (session !== getTokenGeneration()) return;
       // Recorded before the system has them: an app that ends now leaves the
       // keys for the next launch to ask about.
       for (const { task, ticket, items } of entries) {
@@ -1083,6 +1093,16 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             error: 'Could not hand this file to the phone to send.',
           });
         }
+        return;
+      }
+      // Signed out (or someone else in) while this was on its way: the
+      // system stops them again. Nothing else: the files are still in that
+      // account's saved queue, copies and all, for its next sign-in, and the
+      // server lets the tickets lapse.
+      if (session !== getTokenGeneration()) {
+        void nativeUploads
+          .cancel(entries.flatMap((entry) => entry.items.map((item) => item.id)))
+          .catch(() => undefined);
         return;
       }
       // Removed while this was on its way: let those go again.

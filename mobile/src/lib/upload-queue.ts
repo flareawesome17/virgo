@@ -138,8 +138,10 @@ export function isDisposableCopy(uri: string, cacheDirectory: string | null | un
   const root = cacheDirectory.endsWith('/') ? cacheDirectory : `${cacheDirectory}/`;
   if (!uri.startsWith(root)) return false;
   const rest = uri.slice(root.length);
-  // Something in the cache, never the cache itself or a walk out of it.
-  return rest.length > 0 && !rest.split('/').includes('..');
+  // Something in the cache, never the cache itself or a walk out of it. `.`
+  // and an empty segment (`//`) are the folder they sit in: a copy ending in
+  // one would have the delete take that whole folder.
+  return rest.length > 0 && !rest.split('/').some((part) => part === '' || part === '.' || part === '..');
 }
 
 /**
