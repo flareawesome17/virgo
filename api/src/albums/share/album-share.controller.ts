@@ -357,8 +357,9 @@ export class PublicAlbumController {
     zipName: string,
     files: ZipFile[],
   ): Promise<void> {
-    // A resume of a download already under way is never refused.
-    if (!isResumedRange(req.headers.range) && !(await this.allowance.allows(ownerId))) {
+    // A resume of a download already under way is never refused; the zip's
+    // first file going out is what marks one as under way.
+    if (!(await this.allowance.mayDownload(ownerId, req.headers.range, files[0]?.key))) {
       this.downloadsPaused(res);
       return;
     }
@@ -445,11 +446,8 @@ export class PublicAlbumController {
     try {
       const target = await this.share.downloadTarget(token, fileId);
       // A resume of a download already under way is never refused; see
-      // isResumedRange. It is still metered below.
-      if (
-        !isResumedRange(req.headers.range) &&
-        !(await this.allowance.allows(target.ownerId))
-      ) {
+      // mayDownload. It is still metered below.
+      if (!(await this.allowance.mayDownload(target.ownerId, req.headers.range, target.key))) {
         this.downloadsPaused(res);
         return;
       }

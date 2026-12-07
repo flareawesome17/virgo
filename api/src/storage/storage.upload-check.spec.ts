@@ -8,7 +8,7 @@ import type { WorkspaceActivityService } from '../workspaces/workspace-activity.
 import { CheckUploadsDto, ConfirmUploadDto } from './dto/storage.dto';
 import type { MediaLinkService } from './media-link.service';
 import { StorageConfig } from './storage.config';
-import { StorageService } from './storage.service';
+import { StorageService, viewingCopy } from './storage.service';
 
 /**
  * Re-uploading a batch skips what already arrived.
@@ -25,9 +25,12 @@ const AT = Date.UTC(2026, 9, 18, 14, 30, 0);
 function setup({
   access = 'owner',
   rows = [],
+  recorded = true,
 }: {
   access?: string | null;
   rows?: { idx: number; source_modified_ms: string | null }[];
+  /** Whether the file being confirmed is counted already. */
+  recorded?: boolean;
 } = {}) {
   const values: Record<string, string> = {
     B2_BUCKET_NAME: 'virgo-public',
@@ -46,7 +49,8 @@ function setup({
     reserveUpload: jest.fn(async () => undefined),
     releaseUpload: jest.fn(async () => undefined),
     renewMultipartReservation: jest.fn(async (): Promise<{ uploadId: string | null; partCount: number | null } | null> => null),
-    isRecorded: jest.fn(async () => true),
+    isRecorded: jest.fn(async () => recorded),
+    assertCanStore: jest.fn(async (..._args: unknown[]): Promise<void> => undefined),
     findUploadMatches: jest.fn(async () => rows),
     recordFile: jest.fn(async () => true),
   };
@@ -242,5 +246,101 @@ describe('upload check and confirm validation', () => {
     expect(await errors(ConfirmUploadDto, { key, lastModified: 'today' })).toEqual([
       'lastModified',
     ]);
+  });
+});
+
+
+describe('StorageService.statObject holds a new file to the storage it is billed to', () => {
+  const KEY = `users/${ME}/albums/2026/10/55555555-5555-4555-8555-555555555555.jpg`;
+  let sent: unknown[];
+
+  beforeEach(() => {
+    sent = [];
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(S3Client.prototype, 'send').mockImplementation((async (command: unknown) => {
+      sent.push(command);
+      if (command instanceof HeadObjectCommand) {
+        return { ContentLength: 4_000_000, ContentType: 'image/jpeg', ETag: '"9b2cf535f27731c9"' };
+      }
+      return { Deleted: [{ Key: KEY }] };
+    }) as never);
+  });
+
+  it("checks a collaborator's file against the album owner, by its real size", async () => {
+    const { storage, quota } = setup({ access: 'upload', recorded: false });
+
+    await storage.statObject(ME, KEY, ALBUM, 'IMG_0001.JPG');
+
+    expect(quota.assertCanStore).toHaveBeenCalledWith('owner-9', 4_000_000, 'album-owner', KEY);
+    expect(quota.recordFile).toHaveBeenCalledWith('owner-9', expect.anything());
+  });
+
+  it('checks the uploader when the confirm names no album, whatever the ticket named', async () => {
+    const { storage, quota } = setup({ recorded: false });
+
+    await storage.statObject(ME, KEY);
+
+    expect(quota.assertCanStore).toHaveBeenCalledWith(ME, 4_000_000, 'yours', KEY);
+  });
+
+  it('deletes and refuses a file there is no room for, rather than counting it', async () => {
+    const { storage, quota } = setup({ access: 'upload', recorded: false });
+    const full = new ForbiddenException('That album owner is out of storage');
+    quota.assertCanStore.mockRejectedValueOnce(full);
+
+    // The refusal itself, not "could not reach storage".
+    await expect(storage.statObject(ME, KEY, ALBUM)).rejects.toBe(full);
+    expect(quota.recordFile).not.toHaveBeenCalled();
+    expect(sent.some((command) => !(command instanceof HeadObjectCommand))).toBe(true);
+  });
+
+  it('does not check a file already counted: confirming twice is not a second file', async () => {
+    const { storage, quota } = setup({ recorded: true });
+
+    await storage.statObject(ME, KEY, ALBUM);
+
+    expect(quota.assertCanStore).not.toHaveBeenCalled();
+    expect(quota.recordFile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an upload ticket signs the type', () => {
+  it('so the bucket refuses a PUT that says it is anything else', async () => {
+    jest.spyOn(S3Client.prototype, 'send').mockImplementation((async () => ({})) as never);
+    const { storage } = setup();
+
+    const ticket = await storage.createUploadUrl(ME, {
+      contentType: 'image/jpeg',
+      scope: 'albums',
+      contentLength: 1000,
+    });
+
+    const signed = new URL(ticket.uploadUrl).searchParams.get('X-Amz-SignedHeaders');
+    expect(signed?.split(';')).toEqual(expect.arrayContaining(['content-type', 'host']));
+    expect(ticket.requiredHeaders['Content-Type']).toBe('image/jpeg');
+  });
+});
+
+describe('viewingCopy', () => {
+  const sources = [
+    { width: 640, url: 'https://media.test/640' },
+    { width: 2048, url: 'https://media.test/2048' },
+  ];
+
+  it('is the widest copy made for viewing', () => {
+    expect(viewingCopy('https://b2.test/original', sources, 'https://media.test/proxy')).toBe(
+      'https://media.test/2048',
+    );
+  });
+
+  it("is a film's web copy when there are no photo copies", () => {
+    expect(viewingCopy('https://b2.test/original', [], 'https://media.test/proxy')).toBe(
+      'https://media.test/proxy',
+    );
+  });
+
+  it('is the file only when nothing else exists', () => {
+    expect(viewingCopy('https://b2.test/original', [], null)).toBe('https://b2.test/original');
   });
 });

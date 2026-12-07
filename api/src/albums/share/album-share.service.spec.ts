@@ -177,20 +177,23 @@ describe('AlbumShareService.resolve on a portfolio link', () => {
 });
 
 describe('AlbumShareService.resolve on a client link', () => {
-  it('hands over the files as it always has', async () => {
+  it('hands over the files, with names and sizes, but no signed original', async () => {
     const { service, signed } = galleryOver('client');
 
     const view = await service.resolve('token');
 
     expect(view.files).toHaveLength(3);
     const [ceremony] = view.files;
-    expect(ceremony.url).toBe(`https://b2.test/${STEM}/ceremony.jpg`);
-    expect(ceremony.downloadUrl).toBe(`https://b2.test/${STEM}/ceremony.jpg?download=Wedding - 001.jpg`);
+    // What is shown is the copy made for viewing.
+    expect(ceremony.displaySources.length).toBeGreaterThan(0);
+    expect(ceremony.url).toBe(ceremony.displaySources.at(-1)?.url);
+    // A download goes through the metered address, which signs at click time.
+    expect(ceremony.downloadUrl).toBe(`/s/token/files/${ceremony.id}/download`);
     expect(ceremony.originalName).toBe('IMG_SECRET_1.JPG');
     expect(ceremony.sizeBytes).toBe(6_000_000);
     expect(view.downloads).toBe(true);
     expect(view.totalBytes).toBe(18_000_000);
-    expect(signed.some((s) => s.download)).toBe(true);
+    expect(signed.some((s) => s.download)).toBe(false);
   });
 });
 

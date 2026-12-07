@@ -296,6 +296,36 @@ export class DownloadAllowanceService {
   }
 
   /**
+   * Whether a download may go ahead: a new one by `allows`, and a Range that
+   * starts past byte 0 without asking only when it continues a download that
+   * was let through — which recorded its file as delivered this month.
+   *
+   * Taking every `bytes=1-` on trust made the pause a header away: one byte
+   * short of the whole file, sent on any file at all.
+   */
+  async mayDownload(
+    ownerId: string,
+    range: string | undefined,
+    fileKey: string | undefined,
+    now = new Date(),
+  ): Promise<boolean> {
+    if (!isResumedRange(range) || !fileKey) return this.allows(ownerId, now);
+    try {
+      const row = await this.db.queryOne<{ found: boolean }>(
+        `select true as found from download_deliveries
+          where user_id = $1 and month = $2::date and file_key = $3`,
+        [ownerId, monthKey(now), fileKey],
+      );
+      if (row) return true;
+    } catch (err) {
+      // As allows: an error is not a refusal.
+      this.logger.warn(`Download resume unchecked, allowing: ${String(err)}`);
+      return true;
+    }
+    return this.allows(ownerId, now);
+  }
+
+  /**
    * Adds `bytes` sent to the owner's month — the fair-use count. Never throws.
    *
    * An upsert, so concurrent downloads add to the same row rather than each

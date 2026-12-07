@@ -13,7 +13,7 @@ import {
 } from '../../storage/storage.config';
 import { HlsService } from '../../storage/hls.service';
 import { MediaLinkService } from '../../storage/media-link.service';
-import { StorageService } from '../../storage/storage.service';
+import { StorageService, viewingCopy } from '../../storage/storage.service';
 import type { ZipFile } from '../../storage/zip-cache.service';
 import { NotifyService } from '../../notifications/notify.service';
 import {
@@ -980,7 +980,15 @@ export class AlbumShareService {
     const names = shown.map((f) =>
       deliveryName(link.name, Number(f.position) - 1, f.key, f.content_type),
     );
-    const [urls, thumbUrls, posterUrls, downloadUrls] = await Promise.all([
+    // No signed original leaves here. One was good for a day and went
+    // straight to storage, so nothing counted it against the owner's
+    // allowance and a paused month did not stop it. A download is the
+    // permanent address instead (downloadOne), which signs, meters and can
+    // refuse at click time; what the gallery shows is the copy made for
+    // viewing (viewingCopy).
+    const downloadPath = (id: string) =>
+      `/s/${encodeURIComponent(token)}/files/${encodeURIComponent(id)}/download`;
+    const [urls, thumbUrls, posterUrls] = await Promise.all([
       this.storage.mediaUrls(
         shown.map((f) => (portfolio ? null : f.key)),
         PUBLISHED_URL_TTL_SECONDS,
@@ -993,13 +1001,6 @@ export class AlbumShareService {
         shown.map((f) => f.poster_key),
         PUBLISHED_URL_TTL_SECONDS,
       ),
-      portfolio
-        ? Promise.resolve(shown.map(() => null))
-        : this.storage.mediaUrls(
-            shown.map((f) => f.key),
-            PUBLISHED_URL_TTL_SECONDS,
-            names,
-          ),
     ]);
 
     return {
@@ -1035,17 +1036,20 @@ export class AlbumShareService {
           f.display_widths,
           PUBLISHED_URL_TTL_SECONDS,
         );
+        const proxyUrl = this.mediaLink.url(f.proxy_key, PUBLISHED_URL_TTL_SECONDS);
         return {
           id: f.id,
           // On a portfolio link the widest rendition there is, never the file.
-          url: portfolio ? (displaySources.at(-1)?.url ?? thumbUrls[i] ?? null) : urls[i],
+          url: portfolio
+            ? (displaySources.at(-1)?.url ?? thumbUrls[i] ?? null)
+            : viewingCopy(urls[i], displaySources, proxyUrl),
           thumbUrl: thumbUrls[i],
           posterUrl: posterUrls[i],
-          proxyUrl: this.mediaLink.url(f.proxy_key, PUBLISHED_URL_TTL_SECONDS),
+          proxyUrl,
           displaySources,
           hlsUrl: this.mediaLink.hlsUrl(f.hls_prefix, PUBLISHED_URL_TTL_SECONDS),
           blurDataUrl: f.blur_data_url,
-          downloadUrl: downloadUrls[i],
+          downloadUrl: portfolio ? null : downloadPath(f.id),
           downloadName: names[i],
           takenAt: f.taken_at,
           createdAt: f.created_at.toISOString(),

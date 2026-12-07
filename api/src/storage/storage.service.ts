@@ -7,6 +7,7 @@ import { NodeHttpHandler } from '@smithy/node-http-handler';
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -87,6 +88,31 @@ const ZIP_TICKET_TTL_SECONDS = 10 * 60;
  */
 const RESERVE_SINGLE_COUNTS_SECONDS = UPLOAD_URL_TTL_SECONDS + 15 * 60;
 const RESERVE_MULTIPART_SECONDS = 48 * 60 * 60;
+
+/**
+ * Headers a presigned PUT signs besides the host. Without content-type in the
+ * signature the bucket stored whatever type the uploader sent, so a ticket
+ * for image/jpeg could put text/html on the CDN under our domain. Every
+ * client sends the ticket's requiredHeaders as they are, so it matches.
+ */
+const SIGNED_PUT_HEADERS = new Set(['content-type']);
+
+/**
+ * What `url` is for someone who may view an album but not download from it:
+ * the widest copy made for viewing, else the web copy of a film, and the
+ * file itself only when nothing else exists (an audio file, a photo small
+ * enough to need no copy, a film still encoding, a deployment with no media
+ * host). Handing view-only members the original put the full-resolution file
+ * one right-click away, which is the thing 'view' is meant to withhold.
+ */
+export function viewingCopy(
+  original: string | null,
+  displaySources: readonly { width: number; url: string }[],
+  proxyUrl: string | null,
+): string | null {
+  const widest = displaySources[displaySources.length - 1];
+  return widest?.url ?? proxyUrl ?? original;
+}
 const UNCONFIRMED_KEEP_SECONDS = 7 * 24 * 60 * 60;
 const UNCONFIRMED_PUBLIC_KEEP_SECONDS = 2 * 60 * 60;
 /**
@@ -558,10 +584,10 @@ export class StorageService {
       expiresInSeconds: isPublic ? UNCONFIRMED_PUBLIC_KEEP_SECONDS : UNCONFIRMED_KEEP_SECONDS,
     });
 
-    // ContentType and ContentLength are part of the signature, so the client
-    // cannot upload a different type or a larger file than it declared — the
-    // signature simply will not match. This is the only real size enforcement
-    // available for a presigned PUT.
+    // The type is signed (SIGNED_PUT_HEADERS), so the bucket refuses a PUT
+    // that says anything else: an account can't upload "a photo" as
+    // text/html and serve it from our CDN. The size is checked after the
+    // fact, in statObject, against the reservation.
     const command = new PutObjectCommand({
       Bucket: this.config.bucketForScope(input.scope),
       Key: key,
@@ -571,6 +597,7 @@ export class StorageService {
 
     const uploadUrl = await getSignedUrl(client, command, {
       expiresIn: UPLOAD_URL_TTL_SECONDS,
+      signableHeaders: SIGNED_PUT_HEADERS,
     });
 
     return {
@@ -831,6 +858,35 @@ export class StorageService {
   }
 
   /**
+   * The storage check for a single-PUT upload at confirm, against the account
+   * statObject is about to bill. A refused file is deleted, as holdAssembled
+   * deletes a refused multipart one: kept, it would be bytes in the bucket
+   * that no account counts.
+   */
+  private async holdConfirmed(
+    userId: string,
+    billedTo: string,
+    key: string,
+    size: number,
+  ): Promise<void> {
+    try {
+      await this.quota.assertCanStore(
+        billedTo,
+        size,
+        billedTo === userId ? 'yours' : 'album-owner',
+        // Its reservation is this same file, now checked by its real size.
+        key,
+      );
+    } catch (err) {
+      const gone = await this.deleteFromBuckets([key], 'confirm refusal');
+      if (!gone.has(key)) {
+        this.logger.error('Could not remove a refused upload');
+      }
+      throw err;
+    }
+  }
+
+  /**
    * Gives up on a multipart upload and releases its parts.
    *
    * B2 bills for the parts of an unfinished upload until something removes
@@ -906,6 +962,8 @@ export class StorageService {
     const bucket = this.config.bucketForScope('albums');
     const expiresAt = new Date(Date.now() + HANDOFF_URL_TTL_SECONDS * 1000).toISOString();
     const sign = { expiresIn: HANDOFF_URL_TTL_SECONDS };
+    // A whole-file PUT carries the type; a part has none to sign.
+    const signPut = { ...sign, signableHeaders: SIGNED_PUT_HEADERS };
     const tickets: HandoffTicket[] = [];
     try {
       for (const file of files) {
@@ -920,7 +978,7 @@ export class StorageService {
               ContentType: file.contentType,
               ContentLength: file.contentLength,
             }),
-            sign,
+            signPut,
           );
           tickets.push({
             ...base,
@@ -1171,7 +1229,7 @@ export class StorageService {
         ContentType: contentType,
         ContentLength: contentLength,
       }),
-      { expiresIn: UPLOAD_URL_TTL_SECONDS },
+      { expiresIn: UPLOAD_URL_TTL_SECONDS, signableHeaders: SIGNED_PUT_HEADERS },
     );
     return {
       uploadUrl,
@@ -2045,6 +2103,10 @@ export class StorageService {
           )
         : Promise.resolve(page.rows.map(() => null)),
     ]);
+    const displaySources = page.rows.map((row) =>
+      this.mediaLink.displaySources(row.key, row.display_widths),
+    );
+    const proxyUrls = page.rows.map((row) => this.mediaLink.url(row.proxy_key));
     return {
       data: page.rows.map((row, i) => ({
         key: row.key,
@@ -2058,18 +2120,18 @@ export class StorageService {
         sectionId: row.section_id,
         picked: row.picked,
         originalName: names[i],
-        url: urls[i],
+        url: mayDownload ? urls[i] : viewingCopy(urls[i], displaySources[i], proxyUrls[i]),
         thumbnailUrl: thumbnailUrls[i],
         posterUrl: posterUrls[i],
         // The web-playable copy on the media host, or null when there is not
         // one yet — a film still encoding, an audio file, or a deployment
         // with no media host configured. Players treat null as "use `url`",
         // which is what they did before this existed.
-        proxyUrl: this.mediaLink.url(row.proxy_key),
+        proxyUrl: proxyUrls[i],
         // Intermediate copies for viewing, narrowest first. Empty for videos,
         // for images small enough not to need one, and for a deployment with
         // no media host — in every case the client falls back to `url`.
-        displaySources: this.mediaLink.displaySources(row.key, row.display_widths),
+        displaySources: displaySources[i],
         // The adaptive ladder, built when the album was shared. Null until
         // then — and for a film too small to be worth rungs — so players fall
         // through to `proxyUrl` and then to `url`.
@@ -2168,6 +2230,15 @@ export class StorageService {
       );
       const size = head.ContentLength ?? 0;
 
+      // Held to the storage it is billed to, by its real size. The ticket was
+      // checked against whoever the album it named belonged to, but a confirm
+      // can name another album, or none, and then the bill lands on someone
+      // nobody checked. Not for a file already counted: confirming twice is
+      // not a second file.
+      if (!(await this.quota.isRecorded(key))) {
+        await this.holdConfirmed(userId, attributeTo, key, size);
+      }
+
       // Record against the storage quota using the size B2 actually reports,
       // not a number the client supplied. Idempotent on the key.
       const arrived = await this.quota.recordFile(attributeTo, {
@@ -2197,6 +2268,8 @@ export class StorageService {
 
       return { exists: true, size, contentType: head.ContentType };
     } catch (err) {
+      // A refusal of ours, not storage failing.
+      if (err instanceof HttpException) throw err;
       const status = (err as { $metadata?: { httpStatusCode?: number } })
         .$metadata?.httpStatusCode;
       if (status === 404) return { exists: false, size: 0 };
