@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -102,6 +103,32 @@ export interface BookingPatch {
   rateMinor?: number | null;
   notes?: string | null;
 }
+
+/** Said when a booking was cancelled before a write reached it. */
+const CANCELLED = 'This booking was cancelled';
+
+/** Said when the creative confirms terms that changed since their screen read them. */
+export const TERMS_CHANGED =
+  'The terms changed since you opened them. Look them over, then confirm again.';
+
+/**
+ * The creative's confirmation, only of the terms they were shown.
+ *
+ * The same moment under two names: creative_confirmed_at is what happened,
+ * locked_at is what it means. They moved apart only while agreement needed
+ * two people. $3 is the updatedAt the app showed, or null from an older app;
+ * within a millisecond, because the app has it to the millisecond and
+ * Postgres keeps microseconds.
+ */
+export const CONFIRM_SQL = `update job_bookings
+          set creative_confirmed_at = now(),
+              locked_at             = now()
+        where id = $1 and creative_id = $2
+          and cancelled_at is null
+          and creative_confirmed_at is null
+          and ($3::timestamptz is null
+               or abs(extract(epoch from (updated_at - $3::timestamptz))) < 0.001)
+        returning id`;
 
 @Injectable()
 export class BookingsService {
@@ -282,7 +309,7 @@ export class BookingsService {
     );
     if (!row) throw new NotFoundException('Booking not found');
     if (row.cancelled_at) {
-      throw new BadRequestException('This booking was cancelled');
+      throw new BadRequestException(CANCELLED);
     }
     return row;
   }
@@ -350,7 +377,7 @@ export class BookingsService {
       throw new BadRequestException('A rate can be at most ₱500,000');
     }
 
-    await this.db.query(
+    const saved = await this.db.query(
       `update job_bookings
           set role       = case when $3::boolean then $4::text else role end,
               event_date = case when $5::boolean then $6::date else event_date end,
@@ -361,7 +388,11 @@ export class BookingsService {
               poster_confirmed_at   = null,
               creative_confirmed_at = null,
               locked_at             = null
-        where id = $1 and poster_id = $2`,
+        where id = $1 and poster_id = $2
+          -- Cancelled since the read above: a cancelled booking's terms stay
+          -- as they were when it ended.
+          and cancelled_at is null
+        returning id`,
       [
         id,
         userId,
@@ -377,6 +408,7 @@ export class BookingsService {
         patch.notes ?? null,
       ],
     );
+    if (saved.length === 0) throw new BadRequestException(CANCELLED);
 
     // Always the creative: the guard above is what makes that true.
     await this.notifier.notify([row.creative_id], {
@@ -402,8 +434,14 @@ export class BookingsService {
    *
    * Confirming twice is a no-op rather than an error — a double tap should
    * not be a failure.
+   *
+   * `expectedUpdatedAt` is the booking's updatedAt as the screen showing the
+   * terms read it. When it is sent and the terms have changed since — the
+   * poster cut the rate while the creative's screen still showed the old one
+   * — it is refused with a 409 rather than agreeing to terms they never saw.
+   * Optional, so an app too old to send it confirms as it always did.
    */
-  async confirm(userId: string, id: string): Promise<Booking> {
+  async confirm(userId: string, id: string, expectedUpdatedAt?: string): Promise<Booking> {
     const row = await this.requireOpen(userId, id);
 
     if (row.creative_id !== userId) {
@@ -413,16 +451,14 @@ export class BookingsService {
     }
     if (row.creative_confirmed_at) return this.byId(userId, id);
 
-    await this.db.query(
-      `update job_bookings
-          -- The same moment under two names: creative_confirmed_at is what
-          -- happened, locked_at is what it means. They moved apart only while
-          -- agreement needed two people.
-          set creative_confirmed_at = now(),
-              locked_at             = now()
-        where id = $1 and creative_id = $2`,
-      [id, userId],
-    );
+    const confirmed = await this.db.query(CONFIRM_SQL, [id, userId, expectedUpdatedAt ?? null]);
+    if (confirmed.length === 0) {
+      // Why not: cancelled meanwhile (requireOpen says so), confirmed by a
+      // second tap a moment ago (a no-op, as above), or the terms changed.
+      const now = await this.requireOpen(userId, id);
+      if (now.creative_confirmed_at) return this.byId(userId, id);
+      throw new ConflictException(TERMS_CHANGED);
+    }
 
     await this.notifier.notify([row.poster_id], {
       topic: 'booking',
@@ -445,12 +481,16 @@ export class BookingsService {
   async cancel(userId: string, id: string, reason?: string): Promise<Booking> {
     const row = await this.requireOpen(userId, id);
 
-    await this.db.query(
+    const cancelled = await this.db.query(
       `update job_bookings
           set cancelled_at = now(), cancelled_by = $2, cancel_reason = $3
-        where id = $1 and (poster_id = $2 or creative_id = $2)`,
+        where id = $1 and (poster_id = $2 or creative_id = $2)
+          -- Once: a second cancel would restamp who cancelled it and why.
+          and cancelled_at is null
+        returning id`,
       [id, userId, reason?.trim().slice(0, 500) ?? null],
     );
+    if (cancelled.length === 0) throw new BadRequestException(CANCELLED);
 
     const other = row.poster_id === userId ? row.creative_id : row.poster_id;
     await this.notifier.notify([other], {

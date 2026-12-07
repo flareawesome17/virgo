@@ -193,7 +193,9 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
               accessibilityRole="button"
               accessibilityState={{ disabled: confirm.isPending, busy: confirm.isPending }}
               onPress={() =>
-                confirm.mutate(undefined, {
+                // The terms this screen is showing, so ones changed since
+                // are refused rather than agreed to unseen.
+                confirm.mutate(booking.updatedAt, {
                   onError: (e: Error) => Alert.alert("Couldn't confirm them", e.message),
                 })
               }

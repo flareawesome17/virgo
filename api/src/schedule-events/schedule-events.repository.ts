@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { assertIdentifier, OwnedRepository } from '../common/owned.repository';
 import { DatabaseService } from '../database/database.service';
+import { blockedBetween } from '../safety/block-sql';
 
 export type EventType =
   | 'event'
@@ -208,6 +209,22 @@ export class ScheduleEventsRepository extends OwnedRepository<ScheduleEventRow> 
   }
 
   /**
+   * Whether this guest and the event's organiser have blocked each other,
+   * either way. A block declines pending invitations but leaves an accepted
+   * one standing, so a guest blocked by the organiser could otherwise keep
+   * editing the event — and every edit pushes and emails the organiser.
+   */
+  async blockedWithOrganiser(userId: string, id: string): Promise<boolean> {
+    const row = await this.db.queryOne<{ blocked: boolean }>(
+      `select ${blockedBetween('$1', 'e.user_id')} as blocked
+         from schedule_events e
+        where e.id = $2 and e.user_id <> $1`,
+      [userId, id],
+    );
+    return row?.blocked ?? false;
+  }
+
+  /**
    * An edit by somebody who is on the event but does not own it.
    *
    * The base class cannot express this. Every statement it builds ends in
@@ -251,6 +268,9 @@ export class ScheduleEventsRepository extends OwnedRepository<ScheduleEventRow> 
           set ${assignments.join(', ')}
         where e.id = $${params.length}
           and ${ScheduleEventsRepository.VISIBLE_TO_$1}
+          -- Never across a block with the organiser (blockedWithOrganiser),
+          -- here too so a block made mid-request still holds.
+          and not ${blockedBetween('$1', 'e.user_id')}
         returning e.*, (e.user_id = $1) as is_owner`,
       params,
     );

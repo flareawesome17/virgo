@@ -3,6 +3,7 @@ import type { MailService } from '../mail/mail.service';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { StorageService } from '../storage/storage.service';
 import type { VisitsService } from '../visits/visits.service';
+import type { ShowcaseMediaService } from '../showcases/showcase-media.service';
 import { AdminService, userOrder } from './admin.service';
 
 /**
@@ -45,6 +46,7 @@ function serviceOver() {
     {} as unknown as MailService,
     {} as unknown as VisitsService,
     {} as unknown as RealtimeGateway,
+    { placeShowcase: jest.fn(async () => undefined), placeAccount: jest.fn(async () => undefined) } as unknown as ShowcaseMediaService,
   );
 
   /** The one list query that reads albums. */
@@ -104,6 +106,7 @@ function suspensionHarness() {
     {} as unknown as MailService,
     visits as unknown as VisitsService,
     realtime as unknown as RealtimeGateway,
+    { placeShowcase: jest.fn(async () => undefined), placeAccount: jest.fn(async () => undefined) } as unknown as ShowcaseMediaService,
   );
   return { service, query, queryOne, realtime };
 }

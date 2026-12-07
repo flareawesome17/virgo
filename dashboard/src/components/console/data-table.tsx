@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { csvCell } from '@/lib/csv';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -91,13 +92,11 @@ function loadHidden<T>(id: string, columns: Column<T>[]): Set<string> {
 }
 
 function toCsv<T>(columns: Column<T>[], rows: T[]): string {
-  const escape = (v: Plain) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  // csvCell, not a local escape: a cell is also kept from running as a
+  // spreadsheet formula (a User-Agent beginning "=HYPERLINK(" is anyone's).
   const lines = [
-    columns.map((c) => escape(c.header)).join(','),
-    ...rows.map((row) => columns.map((c) => escape(c.csv!(row))).join(',')),
+    columns.map((c) => csvCell(c.header)).join(','),
+    ...rows.map((row) => columns.map((c) => csvCell(c.csv!(row))).join(',')),
   ];
   // The byte-order mark is what makes Excel read the file as UTF-8, so names
   // with ñ or an emoji survive the trip.

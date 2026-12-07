@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import {
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   MaxLength,
@@ -65,6 +66,17 @@ class UpdateBookingDto {
   notes?: string | null;
 }
 
+/**
+ * Confirming. Empty from an app too old to know about the field, which
+ * confirms as it always did.
+ */
+class ConfirmBookingDto {
+  /** The booking's updatedAt as the screen showing the terms read it. */
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt?: string;
+}
+
 class CancelBookingDto {
   @IsOptional()
   @IsString()
@@ -106,8 +118,12 @@ export class BookingsController {
 
   @HttpCode(200)
   @Post(':id/confirm')
-  confirm(@CurrentUser('id') userId: string, @Param('id') id: string) {
-    return this.bookings.confirm(userId, id);
+  confirm(
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+    @Body() dto: ConfirmBookingDto,
+  ) {
+    return this.bookings.confirm(userId, id, dto?.expectedUpdatedAt);
   }
 
   @HttpCode(200)

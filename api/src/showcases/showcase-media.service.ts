@@ -88,10 +88,92 @@ export function showcasePrefix(userId: string, showcaseId: string): string {
   return `users/${userId}/showcases/${showcaseId}/`;
 }
 
+/**
+ * Where one piece's copies wait while its post is not shown to everyone.
+ *
+ * The public bucket serves anything in it at a permanent, unsigned address,
+ * so a post taken down, made connections-only, hidden by the console, or by a
+ * suspended or paused account must not keep its copies there. They move here
+ * instead — the private bucket (storage.config PUBLIC_KEY does not match it),
+ * read through signed links — and move back when the post is public again.
+ * Moved rather than deleted: the copies are what keeps a post alive after its
+ * album file is gone, so deleting them would lose the post.
+ */
+export function heldBase(userId: string, showcaseId: string, itemId: string): string {
+  return `users/${userId}/showcase-held/${showcaseId}/${itemId}`;
+}
+
+/** Where every held copy of one showcase lives. */
+export function heldPrefix(userId: string, showcaseId: string): string {
+  return `users/${userId}/showcase-held/${showcaseId}/`;
+}
+
+/** Every held copy of one account, for deleting the account. */
+export function heldAccountPrefix(userId: string): string {
+  return `users/${userId}/showcase-held/`;
+}
+
+const PUBLIC_COPY = /^(users\/[^/]+\/)showcases\//;
+const HELD_COPY = /^(users\/[^/]+\/)showcase-held\//;
+
+/** Whether a copy's key is in the public bucket. */
+export function isPublicCopy(key: string): boolean {
+  return PUBLIC_COPY.test(key);
+}
+
+/**
+ * The same copy's key on the other side: public → held, or held → public.
+ * Only the folder after the account changes, so the names stay as written.
+ */
+export function relocatedCopy(key: string, toPublic: boolean): string {
+  return toPublic
+    ? key.replace(HELD_COPY, '$1showcases/')
+    : key.replace(PUBLIC_COPY, '$1showcase-held/');
+}
+
+/** Every object one copied piece is made of: still, poster, film, web copies. */
+export function pieceCopyKeys(piece: {
+  thumb_key: string | null;
+  poster_key: string | null;
+  video_key: string | null;
+  display_widths: number[] | null;
+}): string[] {
+  const thumb = piece.thumb_key;
+  return [
+    thumb,
+    piece.poster_key,
+    piece.video_key,
+    // The web copies sit beside the thumbnail, named by width.
+    ...(thumb
+      ? (piece.display_widths ?? []).map((width) =>
+          thumb.replace(/-thumb\.webp$/, `-${width}.webp`),
+        )
+      : []),
+  ].filter((key): key is string => !!key);
+}
+
+/**
+ * SQL: whether showcase `s` by user `u` is shown to everyone — the gates
+ * publicOne asks. Only such a post keeps its copies in the public bucket.
+ */
+export const SHOWN_TO_EVERYONE = `(
+  s.visibility = 'public'
+  and s.published_at is not null
+  and s.unpublished_at is null
+  and s.hidden_at is null
+  and u.suspended_at is null
+  and (u.disabled_until is null or u.disabled_until <= now())
+)`;
+
+/** Pieces moved per minute by the sweep. */
+const MOVE_BATCH = 20;
+
 interface Pending {
   id: string;
   showcase_id: string;
   user_id: string;
+  /** Whether the post is public now: where its copies are written. */
+  exposed: boolean;
   file_key: string;
   copy_attempts: number;
   content_type: string | null;
@@ -101,6 +183,18 @@ interface Pending {
   duration_ms: string | number | null;
   thumb_key: string | null;
   poster_key: string | null;
+}
+
+/** A copied piece, and whether its copies are where its post says. */
+interface Placed {
+  id: string;
+  showcase_id: string;
+  user_id: string;
+  thumb_key: string;
+  poster_key: string | null;
+  video_key: string | null;
+  display_widths: number[] | null;
+  exposed: boolean;
 }
 
 interface Copied {
@@ -134,6 +228,9 @@ interface Copied {
 export class ShowcaseMediaService {
   private readonly logger = new Logger(ShowcaseMediaService.name);
   private running = false;
+  private placing = false;
+  /** Pieces being moved now, so a sweep and a direct call never move one twice. */
+  private readonly moving = new Set<string>();
 
   constructor(
     private readonly db: DatabaseService,
@@ -170,12 +267,43 @@ export class ShowcaseMediaService {
 
   /** Deletes every copy of one showcase. After the post is gone; never throws. */
   async eraseShowcase(userId: string, showcaseId: string): Promise<void> {
-    try {
-      const { failed } = await this.storage.deletePrefix(showcasePrefix(userId, showcaseId));
-      if (failed > 0) this.logger.warn(`${failed} showcase copy object(s) could not be deleted`);
-    } catch (err) {
-      this.logger.warn(`Showcase copies were not deleted: ${errorText(err)}`);
+    for (const prefix of [showcasePrefix(userId, showcaseId), heldPrefix(userId, showcaseId)]) {
+      try {
+        const { failed } = await this.storage.deletePrefix(prefix);
+        if (failed > 0) this.logger.warn(`${failed} showcase copy object(s) could not be deleted`);
+      } catch (err) {
+        this.logger.warn(`Showcase copies were not deleted: ${errorText(err)}`);
+      }
     }
+  }
+
+  /**
+   * Every minute, moves the copies of posts whose audience changed without a
+   * direct call — a pause that ran out, a failed move — to where they belong.
+   */
+  @Cron(CronExpression.EVERY_MINUTE)
+  async placeAll(): Promise<void> {
+    if (this.placing) return;
+    this.placing = true;
+    try {
+      await this.place({ showcaseId: null, userId: null });
+    } finally {
+      this.placing = false;
+    }
+  }
+
+  /**
+   * Moves one showcase's copies to match who may see it now: public bucket
+   * for a post shown to everyone, private otherwise. Called after it is
+   * posted, taken down, edited or hidden by the console. Never throws.
+   */
+  async placeShowcase(showcaseId: string): Promise<void> {
+    await this.place({ showcaseId, userId: null });
+  }
+
+  /** The same for every showcase of one account: suspended or let back. */
+  async placeAccount(userId: string): Promise<void> {
+    await this.place({ showcaseId: null, userId });
   }
 
   /** Deletes the copies of pieces taken out of a showcase. Never throws. */
@@ -186,14 +314,82 @@ export class ShowcaseMediaService {
 
   // ── internals ──────────────────────────────────────────────────────────────
 
+  private async place(scope: { showcaseId: string | null; userId: string | null }): Promise<void> {
+    try {
+      const misplaced = await this.db.query<Placed>(
+        `select i.id, i.showcase_id, i.user_id, i.thumb_key, i.poster_key, i.video_key,
+                i.display_widths, ${SHOWN_TO_EVERYONE} as exposed
+           from showcase_items i
+           join showcases s on s.id = i.showcase_id
+           join users u on u.id = s.user_id
+          where i.copied_at is not null
+            and i.thumb_key is not null
+            and ($2::uuid is null or i.showcase_id = $2::uuid)
+            and ($3::uuid is null or s.user_id = $3::uuid)
+            and case when ${SHOWN_TO_EVERYONE}
+                     then i.thumb_key like 'users/%/showcase-held/%'
+                     else i.thumb_key like 'users/%/showcases/%' end
+          order by i.copied_at
+          limit $1`,
+        // A post or an account is moved whole; the sweep a few at a time.
+        [scope.showcaseId || scope.userId ? 1000 : MOVE_BATCH, scope.showcaseId, scope.userId],
+      );
+      for (const piece of misplaced) await this.move(piece);
+    } catch (err) {
+      this.logger.warn(`Showcase copies were not moved: ${errorText(err)}`);
+    }
+  }
+
+  /**
+   * Moves one piece's copies across: copy each object, point the row at the
+   * new keys, then delete the old ones. A piece taken out or moved meanwhile
+   * keeps its row, and the new objects are tidied away.
+   */
+  private async move(piece: Placed): Promise<void> {
+    if (this.moving.has(piece.id)) return;
+    this.moving.add(piece.id);
+    const from = pieceCopyKeys(piece);
+    const to = from.map((key) => relocatedCopy(key, piece.exposed));
+    const target = (key: string | null) => (key ? relocatedCopy(key, piece.exposed) : null);
+    const written: string[] = [];
+    try {
+      for (const [i, key] of from.entries()) {
+        await this.storage.copyObject(key, to[i]);
+        written.push(to[i]);
+      }
+      const saved = await this.db.query(
+        `update showcase_items
+            set thumb_key = $3, poster_key = $4, video_key = $5
+          where id = $1 and thumb_key = $2
+          returning id`,
+        [piece.id, piece.thumb_key, target(piece.thumb_key), target(piece.poster_key), target(piece.video_key)],
+      );
+      if (saved.length === 0) {
+        await this.storage.deleteKeys(written, 'showcase piece gone while moving');
+        return;
+      }
+      const gone = await this.storage.deleteKeys(from, 'showcase piece moved');
+      if (gone.size < from.length) {
+        this.logger.warn(`Showcase piece ${piece.id}: ${from.length - gone.size} old copy object(s) left behind`);
+      }
+    } catch (err) {
+      if (written.length > 0) await this.storage.deleteKeys(written, 'showcase move failed');
+      this.logger.warn(`Showcase piece ${piece.id} was not moved: ${errorText(err).slice(0, 160)}`);
+    } finally {
+      this.moving.delete(piece.id);
+    }
+  }
+
   private claim(showcaseId: string | null): Promise<Pending[]> {
     return this.db.transaction(async (client) => {
       const selected = await client.query<Pending>(
         `select i.id, i.showcase_id, i.user_id, i.file_key, i.copy_attempts,
                 f.content_type, f.size_bytes, f.width_px, f.height_px, f.duration_ms,
-                f.thumb_key, f.poster_key
+                f.thumb_key, f.poster_key, ${SHOWN_TO_EVERYONE} as exposed
            from showcase_items i
            join user_files f on f.key = i.file_key and f.user_id = i.user_id
+           join showcases s on s.id = i.showcase_id
+           join users u on u.id = s.user_id
           where i.copied_at is null
             and i.copy_attempts < $2
             and coalesce(i.next_copy_at, i.created_at) <= now()
@@ -222,7 +418,12 @@ export class ShowcaseMediaService {
   }
 
   private async copyOne(piece: Pending): Promise<void> {
-    const base = pieceBase(piece.user_id, piece.showcase_id, piece.id);
+    // Written straight to where the post's audience says. A draft's or a
+    // connections-only post's copies never touch the public bucket; one whose
+    // audience changes mid-copy is moved by the next sweep.
+    const base = piece.exposed
+      ? pieceBase(piece.user_id, piece.showcase_id, piece.id)
+      : heldBase(piece.user_id, piece.showcase_id, piece.id);
     let copied: Copied | null = null;
     try {
       copied = isFilm(piece) ? await this.copyFilm(piece, base) : await this.copyPhoto(piece, base);

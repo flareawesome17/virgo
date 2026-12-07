@@ -111,6 +111,7 @@ function make(files: FileRow[], opts: { showcaseCount?: number; stored?: StoredR
   const copyShowcase = jest.fn(async () => undefined);
   const eraseShowcase = jest.fn(async () => undefined);
   const erasePieces = jest.fn(async () => undefined);
+  const placeShowcase = jest.fn(async () => undefined);
   const ensurePoster = jest.fn(async (key: string): Promise<string | null> => `${key}-poster.webp`);
   const service = new ShowcasesService(
     db,
@@ -118,11 +119,21 @@ function make(files: FileRow[], opts: { showcaseCount?: number; stored?: StoredR
     { displaySources: jest.fn(() => []) } as unknown as MediaLinkService,
     { generate } as unknown as ThumbnailsService,
     { enqueueKeys } as unknown as HlsService,
-    { copyShowcase, eraseShowcase, erasePieces } as unknown as ShowcaseMediaService,
+    { copyShowcase, eraseShowcase, erasePieces, placeShowcase } as unknown as ShowcaseMediaService,
     { ensure: ensurePoster } as unknown as FilmPosterService,
   );
 
-  return { service, db, inserts, generate, enqueueKeys, copyShowcase, eraseShowcase, ensurePoster };
+  return {
+    service,
+    db,
+    inserts,
+    generate,
+    enqueueKeys,
+    copyShowcase,
+    eraseShowcase,
+    ensurePoster,
+    placeShowcase,
+  };
 }
 
 const film = (key: string, over: Partial<FileRow> = {}): FileRow => ({
@@ -497,5 +508,23 @@ describe('cards: twenty photographs, or one film on its own', () => {
     });
     await service.update(ME, 'sc-1', { fileKeys: ['clip.mp4'] });
     expect(inserts.some((i) => i.sql.includes('insert into showcase_items'))).toBe(true);
+  });
+});
+
+describe('who can reach the copies (M13)', () => {
+  it('moves the copies when a post is taken down, and again when it is put back', async () => {
+    const { service, placeShowcase } = make([]);
+    await service.setPublished(ME, 'sc-1', false);
+    expect(placeShowcase).toHaveBeenCalledWith('sc-1');
+    await service.setPublished(ME, 'sc-1', true);
+    expect(placeShowcase).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves them when the audience changes, and not on an edit that leaves it alone', async () => {
+    const { service, placeShowcase } = make([]);
+    await service.update(ME, 'sc-1', { caption: 'new words' });
+    expect(placeShowcase).not.toHaveBeenCalled();
+    await service.update(ME, 'sc-1', { visibility: 'connections' });
+    expect(placeShowcase).toHaveBeenCalledWith('sc-1');
   });
 });

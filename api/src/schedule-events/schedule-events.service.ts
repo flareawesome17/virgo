@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -147,12 +148,28 @@ export class ScheduleEventsService extends OwnedResourceService<ScheduleEventRow
         userId,
         data.workspace_id as string | undefined,
       );
-    } else if (data.workspace_id !== undefined) {
-      // Refused rather than quietly dropped. A silent no-op would leave the
-      // client showing a workspace the event is not in.
-      throw new BadRequestException(
-        'Only the organiser can move this event to another workspace',
-      );
+    } else {
+      if (data.workspace_id !== undefined) {
+        // Refused rather than quietly dropped. A silent no-op would leave the
+        // client showing a workspace the event is not in.
+        throw new BadRequestException(
+          'Only the organiser can move this event to another workspace',
+        );
+      }
+      // A guest blocked by the organiser, or who blocked them, keeps the
+      // event on their calendar but may not change it: each edit would push
+      // and email the person who blocked them.
+      if (await this.events.blockedWithOrganiser(userId, id)) {
+        throw new ForbiddenException('Only the organiser can edit this event now');
+      }
+      // The nightly cleanup deletes events some weeks past, for everyone. A
+      // guest moving the date far back would delete the organiser's event, so
+      // only the organiser may move it into the past. A day of slack, so a
+      // guest a timezone behind the server can still say "today".
+      const date = typeof data.event_date === 'string' ? data.event_date.slice(0, 10) : null;
+      if (date && date !== before.event_date && date < earliestGuestDate()) {
+        throw new BadRequestException('Only the organiser can move this event into the past');
+      }
     }
 
     const payload = this.resolveLocation(this.resolveEventType(data, before));
@@ -288,4 +305,9 @@ export class ScheduleEventsService extends OwnedResourceService<ScheduleEventRow
     if (!row) throw new NotFoundException('Schedule event not found');
     return row;
   }
+}
+
+/** The earliest date a guest may move an event to: yesterday, by UTC. */
+export function earliestGuestDate(now: Date = new Date()): string {
+  return new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
 }

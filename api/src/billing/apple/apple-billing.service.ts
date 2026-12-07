@@ -12,6 +12,12 @@ import { APPLE_PRODUCTS, planInfo, planRank } from '../../quota/quota.config';
 import { BillingService, type SubscriptionRow } from '../billing.service';
 import type { PlanChange } from '../plan-resolution';
 import { AppleStoreClient, type StoreEnvironment } from './apple-store.client';
+import {
+  sandboxAllows,
+  sandboxPolicy,
+  sandboxPolicyNotice,
+  type SandboxPolicy,
+} from './sandbox-policy';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -63,12 +69,11 @@ export class AppleBillingService {
   private readonly logger = new Logger(AppleBillingService.name);
 
   /**
-   * Who may get a plan from a sandbox purchase, by email. Empty means
-   * everybody: App Review buys in the sandbox and must see the plan work. Once
-   * a build is approved, listing staff and the review account here stops
-   * TestFlight testers giving themselves plans for nothing.
+   * Who may get a plan from a sandbox purchase (sandbox-policy.ts). Empty
+   * means nobody, so a missing setting cannot hand TestFlight testers plans
+   * for nothing; App Review works by listing its demo account.
    */
-  private readonly sandboxAccounts: Set<string>;
+  private readonly sandboxAccounts: SandboxPolicy;
 
   constructor(
     private readonly db: DatabaseService,
@@ -76,12 +81,10 @@ export class AppleBillingService {
     private readonly billing: BillingService,
     config: ConfigService,
   ) {
-    this.sandboxAccounts = new Set(
-      (config.get<string>('APPLE_SANDBOX_ACCOUNTS') ?? '')
-        .split(',')
-        .map((email) => email.trim().toLowerCase())
-        .filter(Boolean),
-    );
+    this.sandboxAccounts = sandboxPolicy(config.get<string>('APPLE_SANDBOX_ACCOUNTS'));
+    const notice = sandboxPolicyNotice(this.sandboxAccounts, store.allowSandbox);
+    if (notice?.level === 'warn') this.logger.warn(notice.message);
+    else if (notice) this.logger.log(notice.message);
   }
 
   /**
@@ -415,12 +418,13 @@ export class AppleBillingService {
 
   /** Whether a sandbox purchase may change this account's plan. */
   private async sandboxAllowed(userId: string): Promise<boolean> {
-    if (this.sandboxAccounts.size === 0) return true;
+    if (this.sandboxAccounts.everyone) return true;
+    if (this.sandboxAccounts.emails.size === 0) return false;
     const user = await this.db.queryOne<{ email: string }>(
       'select email from users where id = $1',
       [userId],
     );
-    return !!user && this.sandboxAccounts.has(user.email.trim().toLowerCase());
+    return sandboxAllows(this.sandboxAccounts, user?.email);
   }
 
   /** A push for a plan that started, went up, or ended. */

@@ -1,8 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   BadRequestException,
-  HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -36,12 +34,50 @@ export const RESET_TTL_MINUTES = 5;
 
 /**
  * Wrong passwords or codes in a row before an account is locked, and for how
- * long. Time-limited rather than until an owner steps in: anyone who knows a
- * staff email could otherwise lock that person out indefinitely. An owner can
- * unlock early from the console.
+ * long. Time-limited rather than until an owner steps in, and counted per
+ * account *and address* (admin_login_failures, migration 126): a stranger who
+ * knows a staff email locks only their own address out, never the owner at
+ * theirs. An owner can unlock early from the console.
  */
 export const LOCK_AFTER_FAILURES = 5;
 export const LOCK_MINUTES = 15;
+
+/**
+ * Said for every refused sign-in: unknown email, wrong password, disabled,
+ * and an address locked out. One answer, so none of them tells a stranger
+ * which console emails are real or that an account is locked; it names the
+ * wait so a real person who mistyped knows what to do.
+ */
+export const LOGIN_REFUSED =
+  'Email or password is incorrect. After several wrong tries, wait 15 minutes or ask an owner to unlock the account.';
+
+/** Until when this account is locked for this address, if it is. $1 admin, $2 ip. */
+export const LOCKED_FROM_SQL = `select locked_until from admin_login_failures
+  where admin_id = $1 and ip = $2 and locked_until > now()`;
+
+/**
+ * Counts one wrong password or code from an address, and locks the pair on
+ * the LOCK_AFTER_FAILURES-th in a row. One statement, so two wrong guesses at
+ * once cannot both read the old count. $1 admin, $2 ip, $3 limit, $4 minutes.
+ */
+export const COUNT_FAILURE_SQL = `insert into admin_login_failures as f
+    (admin_id, ip, failures, locked_until, updated_at)
+  values ($1, $2,
+          case when 1 >= $3 then 0 else 1 end,
+          case when 1 >= $3 then now() + make_interval(mins => $4) end,
+          now())
+  on conflict (admin_id, ip) do update
+    set locked_until = case when f.failures + 1 >= $3
+                            then now() + make_interval(mins => $4)
+                            else f.locked_until end,
+        failures = case when f.failures + 1 >= $3 then 0 else f.failures + 1 end,
+        updated_at = now()
+  returning locked_until`;
+
+/** The address a request came from, as the lockout keys it. */
+function addressOf(ctx: { ip?: string | null }): string {
+  return ctx.ip?.slice(0, 60) ?? '';
+}
 
 /**
  * The audience claims.
@@ -301,23 +337,18 @@ export class AdminAuthService {
     }
   }
 
-  private lockedMessage(until: Date): HttpException {
-    const minutes = Math.max(1, Math.ceil((until.getTime() - Date.now()) / 60_000));
-    // An object, not a string: DatabaseExceptionFilter sends getResponse() as
-    // it is, and a bare string body has no `message` for the console to show.
-    return new HttpException(
-      {
-        statusCode: HttpStatus.TOO_MANY_REQUESTS,
-        message: `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, or ask an owner to unlock the account.`,
-      },
-      HttpStatus.TOO_MANY_REQUESTS,
-    );
+  /** Whether this account is locked for the address this request came from. */
+  private async lockedFrom(row: AdminRow, ctx: RequestContext): Promise<boolean> {
+    const lock = await this.db.queryOne<{ locked_until: Date }>(LOCKED_FROM_SQL, [
+      row.id,
+      addressOf(ctx),
+    ]);
+    return !!lock;
   }
 
   /**
-   * Counts a wrong password or code, and locks the account on the fifth in a
-   * row. One statement, so two wrong guesses at once cannot both read the old
-   * count and leave the account unlocked.
+   * Counts a wrong password or code from this address, and locks the account
+   * for this address on the fifth in a row (COUNT_FAILURE_SQL).
    */
   private async fail(
     row: AdminRow,
@@ -325,19 +356,15 @@ export class AdminAuthService {
     outcome: 'bad_password' | 'bad_code',
     ctx: RequestContext,
   ): Promise<void> {
-    const after = await this.db.queryOne<{ locked_until: Date | null }>(
-      `update admin_users
-          set locked_until = case when failed_logins + 1 >= $2
-                                  then now() + make_interval(mins => $3)
-                                  else locked_until end,
-              failed_logins = case when failed_logins + 1 >= $2 then 0 else failed_logins + 1 end
-        where id = $1
-        returning locked_until`,
-      [row.id, LOCK_AFTER_FAILURES, LOCK_MINUTES],
-    );
+    const after = await this.db.queryOne<{ locked_until: Date | null }>(COUNT_FAILURE_SQL, [
+      row.id,
+      addressOf(ctx),
+      LOCK_AFTER_FAILURES,
+      LOCK_MINUTES,
+    ]);
     await this.record(row.id, email, outcome, ctx);
     if (after?.locked_until && after.locked_until > new Date()) {
-      this.logger.warn(`Console account ${row.email} locked after repeated failures`);
+      this.logger.warn(`Console account ${row.email} locked for one address after repeated failures`);
     }
   }
 
@@ -348,6 +375,9 @@ export class AdminAuthService {
         where id = $1`,
       [row.id],
     );
+    // A correct password and code: the guesses before it, from anywhere, no
+    // longer count.
+    await this.db.query('delete from admin_login_failures where admin_id = $1', [row.id]);
     await this.record(row.id, email, 'success', ctx);
     return this.issue(row, ctx);
   }
@@ -358,19 +388,23 @@ export class AdminAuthService {
       [email],
     );
 
-    if (row?.locked_until && row.locked_until > new Date()) {
-      await this.record(row.id, email, 'locked', ctx);
-      throw this.lockedMessage(row.locked_until);
-    }
-
     // One message and one timing profile for every failure. Distinguishing
     // "no such account" from "wrong password" tells an attacker which console
-    // emails are real, and this is the one login worth that effort.
+    // emails are real, and this is the one login worth that effort. A lock is
+    // one of those failures too: it used to be a 429 that only a real account
+    // could produce, checked before the password.
     const hash = row?.password_hash ?? '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinva';
     const ok = await bcrypt.compare(password, hash);
-    const refused = new UnauthorizedException('Email or password is incorrect');
+    const refused = new UnauthorizedException(LOGIN_REFUSED);
     if (!row) {
       await this.record(null, email, 'unknown', ctx);
+      throw refused;
+    }
+    // Locked for this address: refused whatever the password, so a locked
+    // address learns nothing — not even that the password it tried was
+    // right. Guesses from elsewhere never lock this address.
+    if (await this.lockedFrom(row, ctx)) {
+      await this.record(row.id, email, 'locked', ctx);
       throw refused;
     }
     if (!ok) {
@@ -416,9 +450,11 @@ export class AdminAuthService {
     if (!row || row.disabled_at || !row.totp_enabled_at || !row.totp_secret) {
       throw new UnauthorizedException('Start the sign-in again.');
     }
-    if (row.locked_until && row.locked_until > new Date()) {
+    if (await this.lockedFrom(row, ctx)) {
       await this.record(row.id, row.email, 'locked', ctx);
-      throw this.lockedMessage(row.locked_until);
+      throw new UnauthorizedException(
+        'Too many wrong codes. Wait 15 minutes or ask an owner to unlock the account, then sign in again.',
+      );
     }
 
     const secret = openSecret(row.totp_secret, this.secret());
@@ -657,6 +693,7 @@ export class AdminAuthService {
         returning id, email`,
       [found.admin_id, await this.hashPassword(newPassword)],
     );
+    await this.db.query('delete from admin_login_failures where admin_id = $1', [found.admin_id]);
     // Whoever was signed in before is signed out. If the reason for the reset
     // was a compromise, leaving their session alive would defeat it.
     await this.revokeAllFor(found.admin_id);

@@ -12,7 +12,7 @@ import { PUBLISHED_URL_TTL_SECONDS } from '../storage/storage.config';
 import { StorageService } from '../storage/storage.service';
 import { MAX_SOURCE_BYTES, ThumbnailsService } from '../storage/thumbnails.service';
 import { NOT_IN_TRASH } from '../workspaces/live-workspace';
-import { pieceBase, ShowcaseMediaService } from './showcase-media.service';
+import { pieceCopyKeys, ShowcaseMediaService } from './showcase-media.service';
 import type {
   CreateShowcaseDto,
   ShowcaseVisibility,
@@ -618,6 +618,9 @@ export class ShowcasesService {
       this.queueCopies(id);
       if (dropped.length > 0) void this.media.erasePieces(dropped.flatMap(copiesOf));
     }
+    // Made connections-only, or public again: its copies follow. Not awaited,
+    // like the copies themselves; the minute's sweep catches a failed move.
+    if (dto.visibility !== undefined) void this.media.placeShowcase(id);
     return this.byIdForOwner(userId, id);
   }
 
@@ -642,6 +645,8 @@ export class ShowcasesService {
             where id = $1 and user_id = $2`,
       [id, userId],
     );
+    // Taken down: its copies leave the public bucket. Put back: they return.
+    void this.media.placeShowcase(id);
     return this.byIdForOwner(userId, id);
   }
 
@@ -1030,7 +1035,10 @@ export class ShowcasesService {
       };
     }
 
-    const base = pieceBase(row.user_id, row.showcase_id, row.item_id);
+    // Beside the still, wherever the post's audience has put it: the public
+    // bucket, or the private one while it is not shown to everyone (a signed
+    // link then, from mediaUrl).
+    const base = (row.own_thumb_key ?? '').replace(/-thumb\.webp$/, '');
     const widths = row.own_widths ?? [];
     const urls = await Promise.all(
       widths.map((width) =>
@@ -1074,19 +1082,9 @@ export function decodeShowcaseCursor(
 }
 
 /** Every object a stored piece's copies were written as, for deleting them. */
-function copiesOf(piece: StoredPiece): (string | null)[] {
-  const thumb = piece.thumb_key;
-  return [
-    thumb,
-    piece.poster_key,
-    piece.video_key,
-    // The web copies sit beside the thumbnail, named by width.
-    ...(thumb
-      ? (piece.display_widths ?? []).map((width) =>
-          thumb.replace(/-thumb\.webp$/, `-${width}.webp`),
-        )
-      : []),
-  ];
+function copiesOf(piece: StoredPiece): string[] {
+  // Held or public alike: the names are the same, only the folder differs.
+  return pieceCopyKeys(piece);
 }
 
 /** Trimmed, empties dropped, duplicates dropped, order kept. */

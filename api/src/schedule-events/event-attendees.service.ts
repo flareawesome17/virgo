@@ -414,13 +414,21 @@ export class EventAttendeesService {
     changed: readonly string[],
   ): Promise<void> {
     try {
+      // Nobody blocked with the editor, either way: a block has to stop the
+      // pushes and emails, not only the chat. $3 is the organiser, asked in
+      // the same statement.
       const rows = await this.db.query<{ user_id: string }>(
-        `select user_id from event_attendees
-          where event_id = $1 and status = 'accepted' and user_id <> $2`,
-        [event.id, editorId],
+        `select a.user_id from event_attendees a
+          where a.event_id = $1 and a.status = 'accepted' and a.user_id <> $2
+            and not ${blockedBetween('$2', 'a.user_id')}
+         union all
+         select $3::uuid where $3::uuid <> $2 and not ${blockedBetween('$2', '$3::uuid')}`,
+        [event.id, editorId, event.user_id],
       );
-      const attendeeIds = rows.map((r) => r.user_id);
-      const tellOrganiser = event.user_id !== editorId;
+      const attendeeIds = rows
+        .map((r) => r.user_id)
+        .filter((id) => id !== event.user_id);
+      const tellOrganiser = rows.some((r) => r.user_id === event.user_id);
       if (attendeeIds.length === 0 && !tellOrganiser) return;
 
       const editor = await this.db.queryOne<{ name: string }>(
