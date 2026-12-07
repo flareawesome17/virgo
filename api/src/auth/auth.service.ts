@@ -81,6 +81,74 @@ const REFRESH_REUSE_GRACE_SECONDS = 60;
 /** The address domains Apple itself is the mail provider for. */
 const APPLE_MAIL = /@(privaterelay\.appleid\.com|icloud\.com|me\.com|mac\.com)$/;
 
+/**
+ * Wrong passwords, counted per account as well as per address.
+ *
+ * The route's limit is per IP, so a guesser spreading over many addresses
+ * had no ceiling on one account. Two windows of 15 minutes: 10 wrong
+ * passwords for an account from one address, and 30 for it from anywhere.
+ * The second is high enough that the owner, trying from their own phone
+ * while someone else guesses, is rarely the one stopped, and lifts on its
+ * own. A right password clears that address's count; the account-wide one
+ * runs out, so a guesser cannot reset it by signing in to their own account.
+ *
+ * In memory: one API process, and a restart only forgets a quarter hour.
+ */
+export class PasswordGuessLimit {
+  static readonly WINDOW_MS = 15 * 60_000;
+  static readonly PER_ADDRESS = 10;
+  static readonly PER_ACCOUNT = 30;
+  private readonly failures = new Map<string, number[]>();
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  assertAllowed(email: string, ip: string | undefined): void {
+    if (
+      this.count(`a:${email}`) >= PasswordGuessLimit.PER_ACCOUNT ||
+      (ip && this.count(`i:${email}|${ip}`) >= PasswordGuessLimit.PER_ADDRESS)
+    ) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          message: 'Too many sign-in attempts. Try again in a few minutes, or reset your password.',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
+  recordFailure(email: string, ip: string | undefined): void {
+    this.prune();
+    this.push(`a:${email}`);
+    if (ip) this.push(`i:${email}|${ip}`);
+  }
+
+  clear(email: string, ip: string | undefined): void {
+    if (ip) this.failures.delete(`i:${email}|${ip}`);
+  }
+
+  private count(key: string): number {
+    const since = this.now() - PasswordGuessLimit.WINDOW_MS;
+    return (this.failures.get(key) ?? []).filter((t) => t > since).length;
+  }
+
+  private push(key: string): void {
+    const since = this.now() - PasswordGuessLimit.WINDOW_MS;
+    const recent = (this.failures.get(key) ?? []).filter((t) => t > since);
+    recent.push(this.now());
+    this.failures.set(key, recent);
+  }
+
+  /** Forgets windows that have run out, once the map is worth sweeping. */
+  private prune(): void {
+    if (this.failures.size < 10_000) return;
+    const since = this.now() - PasswordGuessLimit.WINDOW_MS;
+    for (const [key, times] of this.failures) {
+      if (!times.some((t) => t > since)) this.failures.delete(key);
+    }
+  }
+}
+
 export interface JwtPayload {
   sub: string;
   email: string;
@@ -332,6 +400,9 @@ export class AuthService {
     options: { unpause?: boolean } & SignInContext = {},
   ): Promise<AuthResult | TwoFactorLoginRequired> {
     const normalized = this.normalizeEmail(email);
+    // Before anything is looked up, and the same for an address with no
+    // account: the refusal says nothing about whether one exists.
+    this.passwordGuesses.assertAllowed(normalized, options.ip);
     let user = await this.users.findByEmail(normalized);
 
     // Compare against a dummy hash when the user is absent so that a missing
@@ -341,9 +412,11 @@ export class AuthService {
     const valid = await bcrypt.compare(password, hash);
 
     if (!user || !valid) {
+      this.passwordGuesses.recordFailure(normalized, options.ip);
       this.auditLogin('bad-password', normalized, options);
       throw new UnauthorizedException('Invalid email or password');
     }
+    this.passwordGuesses.clear(normalized, options.ip);
 
     // After the password check, never before: answering "verify your email"
     // or "this account is paused" to a wrong password would confirm the
@@ -360,25 +433,20 @@ export class AuthService {
      * days locked out of your own account, with no undo. With the password in
      * hand and the choice made, the pause is lifted here. Only a pause: a
      * suspension is the console's, and is refused below as before.
+     *
+     * With two-step sign-in on, not until the code: see liftPauseOrDefer.
      */
-    if (
-      options.unpause &&
-      !user.suspended_at &&
-      user.disabled_until &&
-      new Date(user.disabled_until).getTime() > Date.now()
-    ) {
-      user = (await this.users.enable(user.id)) ?? user;
-    }
-    this.assertNotDisabled(user);
+    const { user: lifted, deferred } = await this.liftPauseOrDefer(user, options.unpause);
+    user = lifted;
+    if (!deferred) this.assertNotDisabled(user);
 
     if (user.two_factor_enabled_at) {
       // Password was right: a code is about to be emailed. Record who asked.
       this.auditLogin('password-ok-code-sent', normalized, options);
       this.limitLoginCodes(user.id);
-      return {
-        twoFactorRequired: true,
-        ...(await this.twoFactor.createLoginChallenge(user)),
-      };
+      const challenge = await this.twoFactor.createLoginChallenge(user);
+      if (deferred) this.rememberUnpause(challenge.challengeToken);
+      return { twoFactorRequired: true, ...challenge };
     }
 
     return { user: toPublicUser(user), ...(await this.signIn(user, options)) };
@@ -590,27 +658,67 @@ export class AuthService {
     context: SignInContext & { unpause?: boolean },
     spend?: () => Promise<void>,
   ): Promise<(AuthResult & { isNew: boolean }) | TwoFactorLoginRequired> {
-    if (
-      context.unpause &&
-      !user.suspended_at &&
-      user.disabled_until &&
-      new Date(user.disabled_until).getTime() > Date.now()
-    ) {
-      user = (await this.users.enable(user.id)) ?? user;
-    }
-    this.assertNotDisabled(user);
+    const { user: lifted, deferred } = await this.liftPauseOrDefer(user, context.unpause);
+    user = lifted;
+    if (!deferred) this.assertNotDisabled(user);
     await spend?.();
 
     if (user.two_factor_enabled_at) {
       this.auditLogin(`${provider}-ok-code-sent`, user.email, context);
       this.limitLoginCodes(user.id);
-      return {
-        twoFactorRequired: true,
-        ...(await this.twoFactor.createLoginChallenge(user)),
-      };
+      const challenge = await this.twoFactor.createLoginChallenge(user);
+      if (deferred) this.rememberUnpause(challenge.challengeToken);
+      return { twoFactorRequired: true, ...challenge };
     }
 
     return { user: toPublicUser(user), ...(await this.signIn(user, context)), isNew };
+  }
+
+  /**
+   * Lifts a pause the person asked to end, or, with two-step sign-in on,
+   * puts it off until the code: lifting it on the first step alone let
+   * anyone with the password undo a pause the owner had chosen, code or no
+   * code. `deferred` means the pause still stands and the code finishes it.
+   */
+  private async liftPauseOrDefer(
+    user: UserRow,
+    unpause: boolean | undefined,
+  ): Promise<{ user: UserRow; deferred: boolean }> {
+    const paused =
+      !!unpause &&
+      !user.suspended_at &&
+      !!user.disabled_until &&
+      new Date(user.disabled_until).getTime() > Date.now();
+    if (!paused) return { user, deferred: false };
+    if (user.two_factor_enabled_at) return { user, deferred: true };
+    return { user: (await this.users.enable(user.id)) ?? user, deferred: false };
+  }
+
+  /**
+   * Login challenges whose code, when it checks out, also ends a pause. In
+   * memory, keyed by the challenge's hash, for as long as a code lives: lost
+   * on a restart, which costs the person one more try, never a pause lifted
+   * without its code.
+   */
+  private readonly unpauseOnCode = new Map<string, number>();
+
+  private rememberUnpause(challengeToken: string): void {
+    const now = Date.now();
+    for (const [key, until] of this.unpauseOnCode) {
+      if (until <= now) this.unpauseOnCode.delete(key);
+    }
+    this.unpauseOnCode.set(this.hashChallenge(challengeToken), now + 10 * 60_000);
+  }
+
+  private takeUnpause(challengeToken: string): boolean {
+    const key = this.hashChallenge(challengeToken);
+    const until = this.unpauseOnCode.get(key);
+    this.unpauseOnCode.delete(key);
+    return until !== undefined && until > Date.now();
+  }
+
+  private hashChallenge(challengeToken: string): string {
+    return createHash('sha256').update(challengeToken).digest('hex');
   }
 
   /** A bcrypt hash of a password nobody is ever told. */
@@ -618,6 +726,8 @@ export class AuthService {
     const rounds = Number(this.config.get('BCRYPT_ROUNDS', '12'));
     return bcrypt.hash(randomBytes(32).toString('hex'), rounds);
   }
+
+  private readonly passwordGuesses = new PasswordGuessLimit();
 
   private readonly loginCodeAsks = new Map<string, number[]>();
 
@@ -658,6 +768,11 @@ export class AuthService {
     } catch (err) {
       this.auditLogin('code-rejected', '-', context);
       throw err;
+    }
+    // The pause the first step was asked to end, now that the code says it
+    // was the owner asking (liftPauseOrDefer).
+    if (this.takeUnpause(challengeToken)) {
+      user = (await this.users.enable(user.id)) ?? user;
     }
     this.auditLogin('signed-in', user.email, context);
     return { user: toPublicUser(user), ...(await this.signIn(user, context)) };

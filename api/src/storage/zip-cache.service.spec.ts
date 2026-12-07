@@ -32,7 +32,7 @@ jest.mock('archiver', () => {
   return { ZipArchive };
 });
 
-import { ZipCacheService } from './zip-cache.service';
+import { ZipCacheService, ZipQueueFullError } from './zip-cache.service';
 
 const files = [
   { key: 'a', name: 'a.jpg' },
@@ -318,6 +318,69 @@ describe('ZipCacheService', () => {
     await waitFor(e, 'failed');
     await new Promise((r) => setTimeout(r, 20));
     expect(svc.concurrency).toBe(1);
+    svc.onModuleDestroy();
+  });
+});
+
+describe('ZipCacheService limits', () => {
+  let dir: string;
+  const make = (over: Record<string, string> = {}) => {
+    const cfg: Record<string, string> = {
+      DOWNLOAD_CACHE_DIR: dir,
+      DOWNLOAD_ZIP_MIN_FREE_GB: '0',
+      DOWNLOAD_ZIP_RETRY_DELAY_MS: '0',
+      ...over,
+    };
+    return new ZipCacheService({
+      get: (k: string, d?: string) => cfg[k] ?? d,
+    } as unknown as ConfigService);
+  };
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'zipcache-'));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  // Every selection and part link is its own zip: one link must not be able
+  // to queue builds without end.
+  it('refuses an owner an eleventh waiting zip, and lets another owner in', async () => {
+    const svc = make({ DOWNLOAD_ZIP_BUILDS_MIN: '1', DOWNLOAD_ZIP_BUILDS_MAX: '1' });
+    await svc.onModuleInit();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const open = async (k: string) => {
+      await gate;
+      return Readable.from([Buffer.from(k)]);
+    };
+    const one = (i: number) => [{ key: `k${i}`, name: `k${i}` }];
+    const running = svc.request('o1', 'r.zip', one(0), open);
+    await waitFor(running, 'building');
+    const waiting = Array.from({ length: 10 }, (_, i) => svc.request('o1', `${i + 1}.zip`, one(i + 1), open));
+    expect(() => svc.request('o1', '11.zip', one(11), open)).toThrow(ZipQueueFullError);
+    // Asking again for one already waiting is not a new zip.
+    expect(() => svc.request('o1', '3.zip', one(3), open)).not.toThrow();
+    const theirs = svc.request('o2', 'x.zip', one(99), open);
+    release();
+    for (const e of [running, ...waiting, theirs]) await waitFor(e, 'ready');
+    svc.onModuleDestroy();
+  });
+
+  it('makes room from the same owner first, never another owner’s fresh zip', async () => {
+    // Room for two of these zips, not three.
+    const svc = make({ DOWNLOAD_ZIP_MAX_GB: String(2600 / 1024 ** 3) });
+    await svc.onModuleInit();
+    const open = async (k: string) => Readable.from([Buffer.from(k.repeat(1000))]);
+    const others = svc.request('o2', 'theirs.zip', [{ key: 'q', name: 'q' }], open);
+    await waitFor(others, 'ready');
+    const older = svc.request('o1', 'a.zip', [{ key: 'a', name: 'a' }], open);
+    await waitFor(older, 'ready');
+    const newer = svc.request('o1', 'b.zip', [{ key: 'b', name: 'b' }], open);
+    await waitFor(newer, 'ready');
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await readdir(join(dir, '_zips'))).sort()).toEqual(
+      [`${others.id}.zip`, `${newer.id}.zip`].sort(),
+    );
     svc.onModuleDestroy();
   });
 });

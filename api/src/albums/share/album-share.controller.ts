@@ -43,7 +43,12 @@ import {
 } from './album-share.service';
 import { streamZip } from '../../storage/zip';
 import { DownloadCacheService } from '../../storage/download-cache.service';
-import { ZipCacheService, type ZipFile } from '../../storage/zip-cache.service';
+import {
+  ZipCacheService,
+  ZipQueueFullError,
+  type ZipEntry,
+  type ZipFile,
+} from '../../storage/zip-cache.service';
 import { contentDisposition } from '../../storage/download-names';
 import { VisitsService } from '../../visits/visits.service';
 import {
@@ -373,19 +378,34 @@ export class PublicAlbumController {
       return;
     }
 
-    const entry = this.zips.request(ownerId, zipName, files, open, reopen);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
 
     const query = (req.query ?? {}) as Record<string, unknown>;
     const fromWaitingPage = query.wait !== undefined;
     const tries = Math.min(9, Math.max(0, Math.floor(Number(query.try)) || 0));
+    const wantsPage = String(req.headers.accept ?? '').includes('text/html');
+    const inApp = isInAppBrowser(req.headers['user-agent']);
+
+    let entry: ZipEntry;
+    try {
+      entry = this.zips.request(ownerId, zipName, files, open, reopen);
+    } catch (err) {
+      if (!(err instanceof ZipQueueFullError)) throw err;
+      // Too many zips already waiting: the same answer as a failed build,
+      // which the waiting page already retries on its own after a while.
+      res.status(503).setHeader('Retry-After', '300');
+      if (wantsPage) {
+        res.type('html').send(renderZipFailed(tries, inApp));
+      } else {
+        res.type('text/plain').send('Too many downloads are being prepared. Try again in a few minutes.');
+      }
+      return;
+    }
     // How far the last waiting page's ring had filled, so this one fills on
     // from there. Anything that is not 0–100 is ignored.
     const p = Math.floor(Number(query.p));
     const shown = Number.isFinite(p) && p >= 0 && p <= 100 ? p : undefined;
-    const wantsPage = String(req.headers.accept ?? '').includes('text/html');
-    const inApp = isInAppBrowser(req.headers['user-agent']);
 
     if (entry.state === 'ready' && wantsPage && fromWaitingPage) {
       res.status(200).type('html').send(renderZipReady(entry.size, inApp, shown));

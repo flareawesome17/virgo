@@ -3,7 +3,8 @@ import type { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import type { PromosService } from '../promos/promos.service';
 import type { StorageService } from '../storage/storage.service';
-import { AuthService } from './auth.service';
+import { UnauthorizedException } from '@nestjs/common';
+import { AuthService, PasswordGuessLimit } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import type { SessionsService } from './sessions.service';
 import type { TwoFactorService } from './two-factor.service';
@@ -484,5 +485,93 @@ describe('AuthService.finishAppleSignIn', () => {
     expect(spend).toHaveBeenCalledTimes(1);
     expect(twoFactor.createLoginChallenge).toHaveBeenCalled();
     expect(jwt.signAsync).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Password guessing is limited per account and per account-and-address, the
+ * same for an address with no account, so the refusal names no one.
+ */
+describe('PasswordGuessLimit', () => {
+  const tooMany = expect.objectContaining({ status: 429 });
+
+  it('refuses one address after 10 misses, and lets another address in', () => {
+    let t = 0;
+    const limit = new PasswordGuessLimit(() => t);
+    for (let i = 0; i < 10; i++) limit.recordFailure('mika@example.com', '1.1.1.1');
+    expect(() => limit.assertAllowed('mika@example.com', '1.1.1.1')).toThrow(
+      expect.objectContaining({ status: 429 }) as unknown as Error,
+    );
+    expect(() => limit.assertAllowed('mika@example.com', '2.2.2.2')).not.toThrow();
+    t += PasswordGuessLimit.WINDOW_MS + 1;
+    expect(() => limit.assertAllowed('mika@example.com', '1.1.1.1')).not.toThrow();
+  });
+
+  it('refuses the account after 30 misses from anywhere', () => {
+    const limit = new PasswordGuessLimit(() => 0);
+    for (let i = 0; i < 30; i++) limit.recordFailure('mika@example.com', `10.0.0.${i}`);
+    let caught: unknown;
+    try {
+      limit.assertAllowed('mika@example.com', '9.9.9.9');
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toEqual(tooMany);
+    expect(() => limit.assertAllowed('other@example.com', '9.9.9.9')).not.toThrow();
+  });
+
+  it('forgets an address once it signs in', () => {
+    const limit = new PasswordGuessLimit(() => 0);
+    for (let i = 0; i < 10; i++) limit.recordFailure('mika@example.com', '1.1.1.1');
+    limit.clear('mika@example.com', '1.1.1.1');
+    expect(() => limit.assertAllowed('mika@example.com', '1.1.1.1')).not.toThrow();
+  });
+
+  it('stops login before the password is checked', async () => {
+    const { service, users } = serviceFor(userWith());
+    for (let i = 0; i < 10; i++) {
+      await expect(
+        service.login('mika@example.com', 'wrong', { ip: '1.1.1.1' }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    }
+    users.findByEmail.mockClear();
+    await expect(
+      service.login('mika@example.com', PASSWORD, { ip: '1.1.1.1' }),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(users.findByEmail).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Coming back early from a pause with two-step sign-in on: the password alone
+ * must not lift it — only the code that follows.
+ */
+describe('AuthService unpause with two-step sign-in', () => {
+  const PAUSED = { disabled_until: new Date(Date.now() + 30 * 86_400_000) };
+  const TWO_FACTOR = { two_factor_enabled_at: new Date('2026-02-01T00:00:00Z') };
+
+  it('waits for the code before lifting the pause', async () => {
+    const { service, users } = serviceFor(userWith({ ...PAUSED, ...TWO_FACTOR }));
+    const first = await service.login('mika@example.com', PASSWORD, { unpause: true });
+    expect(first).toMatchObject({ twoFactorRequired: true });
+    expect(users.enable).not.toHaveBeenCalled();
+
+    await service.completeTwoFactorLogin('challenge', '123456');
+    expect(users.enable).toHaveBeenCalledWith('user-1');
+  });
+
+  it('lifts nothing when the first step did not ask to', async () => {
+    const { service, users } = serviceFor(userWith(TWO_FACTOR));
+    await service.login('mika@example.com', PASSWORD);
+    await service.completeTwoFactorLogin('challenge', '123456');
+    expect(users.enable).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a paused account that did not ask to come back', async () => {
+    const { service, twoFactor } = serviceFor(userWith({ ...PAUSED, ...TWO_FACTOR }));
+    await expect(service.login('mika@example.com', PASSWORD)).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'ACCOUNT_DISABLED' }),
+    });
+    expect(twoFactor.createLoginChallenge).not.toHaveBeenCalled();
   });
 });

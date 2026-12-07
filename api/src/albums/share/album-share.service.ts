@@ -818,6 +818,13 @@ export class AlbumShareService {
       throw new ForbiddenException('This media is not included in the link');
     }
 
+    // A client's picks are between them and the photographer. A portfolio
+    // link is reached from a public profile, so it neither filters by them
+    // nor says how many there are or when they were sent: `?picked=1` on one
+    // showed anyone exactly which photographs the client chose.
+    const picksShown = link.purpose === 'client';
+    if (!picksShown) filter = { ...filter, picked: undefined };
+
     // Opening a gallery is the other thing that pays for a ladder, and it is
     // what closes the loop the sweep opens: an evicted ladder comes back the
     // next time somebody actually watches, rather than degrading to the proxy
@@ -1014,9 +1021,9 @@ export class AlbumShareService {
       kinds: link.media_kinds,
       sections: sections.map((s) => ({ id: s.id, name: s.name, count: Number(s.count) })),
       picks: {
-        enabled: link.purpose === 'client',
-        count: Number(summary?.picked_count ?? 0),
-        sentAt: link.picks_sent_at ? link.picks_sent_at.toISOString() : null,
+        enabled: picksShown,
+        count: picksShown ? Number(summary?.picked_count ?? 0) : 0,
+        sentAt: picksShown && link.picks_sent_at ? link.picks_sent_at.toISOString() : null,
       },
       downloads: link.purpose === 'client',
       totalBytes: portfolio ? 0 : Number(summary?.total_bytes ?? 0),

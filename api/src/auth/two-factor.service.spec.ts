@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { MailService } from '../mail/mail.service';
 import { TwoFactorService } from './two-factor.service';
@@ -165,6 +166,51 @@ describe('TwoFactorService email challenges', () => {
         statusCode: 429,
         message: 'Wait one minute before requesting another code.',
       },
+    });
+  });
+
+  describe('a recovery code in place of the emailed one', () => {
+    const RECOVERY = 'ABCDE-FGHIJ';
+    const held = createHash('sha256').update('ABCDEFGHIJ').digest('hex');
+    const withCode = { ...user, two_factor_recovery_codes: [held] } as unknown as UserRow;
+
+    it('signs in, spending the challenge first and the code after', async () => {
+      const { service, users } = createSubject();
+      users.findById.mockResolvedValue(withCode);
+      users.consumeRecoveryCode.mockResolvedValue(true);
+      const challenge = await service.createLoginChallenge(withCode);
+
+      await expect(service.completeLoginChallenge(challenge.challengeToken, RECOVERY)).resolves.toBe(
+        withCode,
+      );
+      expect(users.consumeRecoveryCode).toHaveBeenCalledWith(user.id, held);
+      expect(users.consumeTwoFactorChallenge.mock.invocationCallOrder[0]).toBeLessThan(
+        users.consumeRecoveryCode.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('is not spent when the challenge turns out to be used already', async () => {
+      const { service, users } = createSubject();
+      users.findById.mockResolvedValue(withCode);
+      users.consumeTwoFactorChallenge.mockResolvedValue(false);
+      const challenge = await service.createLoginChallenge(withCode);
+
+      await expect(
+        service.completeLoginChallenge(challenge.challengeToken, RECOVERY),
+      ).rejects.toThrow('This code has already been used');
+      expect(users.consumeRecoveryCode).not.toHaveBeenCalled();
+    });
+
+    it('refuses a code the account does not hold, spending nothing', async () => {
+      const { service, users } = createSubject();
+      users.findById.mockResolvedValue(withCode);
+      const challenge = await service.createLoginChallenge(withCode);
+
+      await expect(
+        service.completeLoginChallenge(challenge.challengeToken, 'ZZZZZ-ZZZZZ'),
+      ).rejects.toThrow('That email or recovery code is not valid');
+      expect(users.consumeTwoFactorChallenge).not.toHaveBeenCalled();
+      expect(users.consumeRecoveryCode).not.toHaveBeenCalled();
     });
   });
 

@@ -188,6 +188,9 @@ interface Session {
   /** The handshake's User-Agent, kept only until the socket authenticates. */
   userAgent?: string;
   connectedAt: number;
+  /** Frames in the current FRAME_WINDOW_MS, and when that window began. */
+  frames: number;
+  framesSince: number;
 }
 
 /** One open app, as the console's Apps page lists it. */
@@ -254,6 +257,11 @@ export class RealtimeGateway implements OnModuleDestroy {
    * a password reset or a pause, for as long as the connection held.
    */
   private static readonly SIGN_IN_CHECK_MS = 60_000;
+  /** Frames a socket may send per window before the rest are dropped… */
+  private static readonly FRAME_WINDOW_MS = 10_000;
+  private static readonly FRAME_LIMIT = 50;
+  /** …and how many in one window before it is closed. */
+  private static readonly FRAME_CLOSE_AT = 200;
 
   constructor(
     private readonly jwt: JwtService,
@@ -284,6 +292,8 @@ export class RealtimeGateway implements OnModuleDestroy {
       build: null,
       userAgent: userAgent ?? undefined,
       connectedAt: Date.now(),
+      frames: 0,
+      framesSince: Date.now(),
       authTimer: setTimeout(() => {
         // Never authenticated. 4001 rather than a plain close so the client
         // can tell this apart from a network drop and not retry blindly.
@@ -296,6 +306,7 @@ export class RealtimeGateway implements OnModuleDestroy {
     // every user's API, not just this socket. Nothing a client sends should be
     // able to do that, so the whole handler is fenced.
     socket.on('message', (raw: Buffer | string) => {
+      if (!this.admitFrame(session)) return;
       try {
         this.onMessage(session, raw);
       } catch (err) {
@@ -307,6 +318,30 @@ export class RealtimeGateway implements OnModuleDestroy {
     });
     socket.on('close', () => this.forget(session));
     socket.on('error', () => this.forget(session));
+  }
+
+  /**
+   * A socket's frames are counted in short windows. Typing frames reach the
+   * database, so a client sending them in a loop could keep it busy for
+   * everyone; past FRAME_LIMIT a window's frames are dropped, and a socket
+   * that keeps going is closed (1008, which sends a client round its backoff).
+   * The apps send a typing frame every few seconds and a ping now and then,
+   * nowhere near either line.
+   */
+  private admitFrame(session: Session): boolean {
+    const now = Date.now();
+    if (now - session.framesSince >= RealtimeGateway.FRAME_WINDOW_MS) {
+      session.framesSince = now;
+      session.frames = 0;
+    }
+    session.frames += 1;
+    if (session.frames > RealtimeGateway.FRAME_CLOSE_AT) {
+      if (session.frames === RealtimeGateway.FRAME_CLOSE_AT + 1) {
+        this.close(session.socket, 1008, 'Too many messages');
+      }
+      return false;
+    }
+    return session.frames <= RealtimeGateway.FRAME_LIMIT;
   }
 
   private onMessage(session: Session, raw: Buffer | string): void {

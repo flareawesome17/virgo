@@ -2,6 +2,9 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { DatabaseService } from '../database/database.service';
 import { SORT_AT_SQL } from '../storage/capture-time';
 import { LIVE_ALBUM, NOT_IN_TRASH } from '../workspaces/live-workspace';
+
+/** A thumbnail's or poster's key (thumbKeyFor, posterKeyFor). */
+const RENDITION_NAME = /-(thumb|poster)\.webp$/;
 import { limitsFor, toJsonLimit, type PlanLimits } from './quota.config';
 
 export interface StoredFile {
@@ -168,12 +171,33 @@ export class QuotaService {
       user_id: string;
       album_id: string | null;
     }>('select user_id, album_id from user_files where key = $1', [key]);
+    if (row) return this.accessForRow(userId, row);
+
+    // A thumbnail or poster has no row of its own, and sits under the
+    // uploader's prefix — a collaborator's, for their uploads into someone
+    // else's album. Answered by the file it belongs to, so a collaborator who
+    // was removed cannot delete them. Only these names: an upload key is a
+    // UUID with its own extension, never one of them.
+    if (RENDITION_NAME.test(key)) {
+      const parent = await this.db.queryOne<{ user_id: string; album_id: string | null }>(
+        `select user_id, album_id from user_files
+          where thumb_key = $1 or poster_key = $1
+          limit 1`,
+        [key],
+      );
+      if (parent) return this.accessForRow(userId, parent);
+    }
 
     // Unknown key: nothing to authorise against, so fall back to the prefix.
     // An upload in flight has no row yet, and its key was minted for this
     // caller, so this is the only case where the prefix is the whole answer.
-    if (!row) return key.startsWith(`users/${userId}/`) ? 'owner' : null;
+    return key.startsWith(`users/${userId}/`) ? 'owner' : null;
+  }
 
+  private async accessForRow(
+    userId: string,
+    row: { user_id: string; album_id: string | null },
+  ): Promise<ResolvedAccess> {
     if (row.user_id === userId) return 'owner';
     if (!row.album_id) return null;
     return this.accessForAlbum(userId, row.album_id);
@@ -840,6 +864,10 @@ export class QuotaService {
    * the request: an album id is a guessable string, so accepting it as given
    * would let a caller file their objects into someone else's album.
    *
+   * Files in Recently deleted stay there. Their bytes are off the meter
+   * until the album comes back, and restoring it checks there is room for
+   * them; moving them out one by one here skipped that check.
+   *
    * Returns the number of rows actually moved.
    */
   async attachToAlbum(
@@ -861,6 +889,7 @@ export class QuotaService {
       `update user_files
           set album_id = $3
         where user_id = $1 and key = any($2::text[])
+          and ${NOT_IN_TRASH('user_files')}
         returning key`,
       [userId, keys, albumId],
     );
