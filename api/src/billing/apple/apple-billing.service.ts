@@ -19,6 +19,23 @@ import {
   type SandboxPolicy,
 } from './sandbox-policy';
 
+/**
+ * The notificationUUID a signed notification says it carries, read without
+ * checking the signature, or null. Only ever used to skip work for an id
+ * already handled; never to act on.
+ */
+export function unverifiedNotificationId(signedPayload: string): string | null {
+  try {
+    const payload = JSON.parse(
+      Buffer.from(signedPayload.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as { notificationUUID?: unknown };
+    const id = payload.notificationUUID;
+    return typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** What Apple calls an auto-renewing subscription in a transaction's `type`. */
@@ -145,6 +162,23 @@ export class AppleBillingService {
    * than the event being marked done with the work lost.
    */
   async notify(signedPayload: string): Promise<void> {
+    // One already handled is answered before the signature is checked, which
+    // is the expensive part. Read unverified, and safe to: a forged body
+    // naming a handled id only gets the answer Apple would, and changes
+    // nothing. Anything new is verified in full below, and its id taken from
+    // the verified copy.
+    const claimed = unverifiedNotificationId(signedPayload);
+    if (claimed) {
+      const handled = await this.db.queryOne<{ id: string }>(
+        'select id from billing_events where id = $1',
+        [`apple:${claimed}`],
+      );
+      if (handled) {
+        this.logger.log(`Ignoring replayed Apple notification (${claimed})`);
+        return;
+      }
+    }
+
     const verified = await this.store.notification(signedPayload);
     const { notification, transaction, renewal, environment } = verified;
 

@@ -19,6 +19,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { FitsBcrypt } from '../../common/validators/password-bytes';
 import { CUSTOM_ROLES_MAX, CUSTOM_ROLE_MAX, CUSTOM_ROLE_MIN, USER_ROLES } from '../roles';
 
 export class RegisterDto {
@@ -31,7 +32,7 @@ export class RegisterDto {
   // sense of strength.
   @IsString()
   @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(72, { message: 'Password must be at most 72 characters' })
+  @FitsBcrypt()
   password!: string;
 
   @IsOptional()
@@ -519,7 +520,7 @@ export class ResetPasswordDto {
   // The same floor and 72-byte bcrypt ceiling as registration.
   @IsString()
   @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(72)
+  @FitsBcrypt()
   password!: string;
 }
 
@@ -538,7 +539,7 @@ export class ChangePasswordDto {
   // The same floor and 72-byte bcrypt ceiling as registration.
   @IsString()
   @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(72, { message: 'Password must be at most 72 characters' })
+  @FitsBcrypt()
   newPassword!: string;
 }
 

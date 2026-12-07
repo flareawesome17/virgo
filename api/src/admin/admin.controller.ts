@@ -24,6 +24,7 @@ import {
 } from 'class-validator';
 import type { Request } from 'express';
 import { Public } from '../auth/public.decorator';
+import { FitsBcrypt } from '../common/validators/password-bytes';
 import {
   AdminAuthService,
   RESET_TTL_MINUTES,
@@ -85,12 +86,12 @@ class ForgotPasswordDto {
 }
 class ResetPasswordDto {
   @IsString() @MinLength(1) token!: string;
-  @IsString() @MinLength(12) newPassword!: string;
+  @IsString() @MinLength(12) @FitsBcrypt() newPassword!: string;
 }
 class CreateAdminDto {
   @IsEmail() email!: string;
   @IsString() @MinLength(1) @MaxLength(120) name!: string;
-  @IsString() @MinLength(12) password!: string;
+  @IsString() @MinLength(12) @FitsBcrypt() password!: string;
   @Matches(ROLE_NAME) role!: string;
 }
 class RoleDto {
@@ -103,11 +104,11 @@ class DisabledDto {
   @IsOptional() @IsBoolean() notify?: boolean;
 }
 class PasswordDto {
-  @IsString() @MinLength(12) password!: string;
+  @IsString() @MinLength(12) @FitsBcrypt() password!: string;
 }
 class ChangePasswordDto {
   @IsString() @MinLength(1) currentPassword!: string;
-  @IsString() @MinLength(12) newPassword!: string;
+  @IsString() @MinLength(12) @FitsBcrypt() newPassword!: string;
 }
 class PlanDto {
   @IsString() plan!: string;

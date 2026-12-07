@@ -110,16 +110,30 @@ describe('GoogleIdentityService.verify', () => {
     await expect(service.verify('nonsense', NONCE, CLIENT)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('asks again for a key id it has not seen, once', async () => {
-    const service = new GoogleIdentityService(jwt);
-    await service.verify(sign(), NONCE, CLIENT);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await service.verify(sign(), NONCE, CLIENT);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await expect(service.verify(sign({}, { kid: 'unknown' }), NONCE, CLIENT)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+  // Anyone can make up a key id, so an unknown one sends for the set at
+  // most once a minute: never a fetch from Google per forged token.
+  it('asks again for a key id it has not seen, at most once a minute', async () => {
+    let now = Date.parse('2026-12-08T00:00:00Z');
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const service = new GoogleIdentityService(jwt);
+      await service.verify(sign(), NONCE, CLIENT);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await service.verify(sign(), NONCE, CLIENT);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      const unknown = () => service.verify(sign({}, { kid: 'unknown' }), NONCE, CLIENT);
+      await expect(unknown()).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      now += 61_000;
+      await expect(unknown()).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      for (let i = 0; i < 5; i++) await expect(unknown()).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('says so when Google cannot be asked for its keys', async () => {
