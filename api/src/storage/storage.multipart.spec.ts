@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -52,6 +53,10 @@ function setup() {
     assertCanStore: jest.fn(async () => undefined),
     accessForAlbum: jest.fn(async () => 'owner'),
     albumOwner: jest.fn(async () => null),
+    reserveUpload: jest.fn(async () => undefined),
+    releaseUpload: jest.fn(async () => undefined),
+    renewMultipartReservation: jest.fn(async (): Promise<{ uploadId: string | null; partCount: number | null } | null> => null),
+    isRecorded: jest.fn(async () => true),
   };
   const storage = new StorageService(
     config,
@@ -87,9 +92,22 @@ describe('multipart upload', () => {
   describe('start', () => {
     it('opens an upload in the media bucket and splits the file into 16 MB parts', async () => {
       respond = (c) => (c instanceof CreateMultipartUploadCommand ? { UploadId: 'up-1' } : {});
-      const { storage } = setup();
+      const { storage, quota } = setup();
 
       const start = await storage.startMultipart(ME, input());
+
+      // Counted against the storage until it is confirmed (migration 124), and
+      // remembered as the upload and part count it was started with.
+      expect(quota.reserveUpload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          key: start.key,
+          billedTo: ME,
+          uploaderId: ME,
+          sizeBytes: 4 * GB,
+          uploadId: 'up-1',
+          partCount: 256,
+        }),
+      );
 
       expect(start.uploadId).toBe('up-1');
       expect(start.partSize).toBe(MULTIPART_PART_BYTES);
@@ -184,6 +202,24 @@ describe('multipart upload', () => {
       expect(ticket.requiredHeaders['Content-Length']).toBe(String(MULTIPART_PART_BYTES));
     });
 
+    it('holds parts to the upload the key was started as, and to its part count', async () => {
+      const { storage, quota } = setup();
+      quota.renewMultipartReservation.mockResolvedValue({ uploadId: 'up-1', partCount: 3 });
+      const base = { key, contentLength: MB };
+
+      await expect(
+        storage.createPartUrl(ME, { ...base, uploadId: 'up-1', partNumber: 3 }),
+      ).resolves.toBeDefined();
+      // Declared as three parts: a fourth is the 160 GB-for-free trick.
+      await expect(
+        storage.createPartUrl(ME, { ...base, uploadId: 'up-1', partNumber: 4 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        storage.createPartUrl(ME, { ...base, uploadId: 'someone-else', partNumber: 1 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(quota.renewMultipartReservation).toHaveBeenCalledWith(ME, key, expect.any(Number));
+    });
+
     it("will not sign into another account's prefix or a traversal", async () => {
       const { storage } = setup();
       const base = { uploadId: 'up-1', partNumber: 1, contentLength: MB };
@@ -236,7 +272,8 @@ describe('multipart upload', () => {
         { PartNumber: 1, ETag: '"a"' },
         { PartNumber: 2, ETag: '"b"' },
       ]);
-      expect(quota.assertCanStore).toHaveBeenCalledWith(ME, 20 * MB, 'yours');
+      // Its reservation is the same file, so it is left out of the sum.
+      expect(quota.assertCanStore).toHaveBeenCalledWith(ME, 20 * MB, 'yours', key);
     });
 
     it.each([

@@ -166,6 +166,49 @@ describe('RealtimeGateway auth', () => {
     expect(h.gateway.isOnline('user-1')).toBe(false);
     expect(h.presence.touch).not.toHaveBeenCalled();
   });
+
+  it('ignores frames that parse to something other than an object, before or after auth', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+    const anonymous = fakeSocket();
+    h.gateway.handleConnection(
+      anonymous.socket as unknown as WebSocket,
+      { headers: {} } as unknown as IncomingMessage,
+    );
+
+    // `null` used to reach `payload.type` and throw out of the ws listener,
+    // which ends the process.
+    for (const frame of ['null', '42', '"auth"', '[]', 'true']) {
+      expect(() => anonymous.emit('message', frame)).not.toThrow();
+    }
+    const { socket, emit } = h.open('user-1');
+    await settle();
+    expect(() => emit('message', 'null')).not.toThrow();
+
+    expect(h.sent(socket)).toEqual([{ type: 'ready', userId: 'user-1' }]);
+    expect(socket.close).not.toHaveBeenCalled();
+  });
+
+  it('keeps a socket on its first account: a second auth frame is ignored', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+
+    const { emit } = h.open('user-1');
+    await settle();
+    emit('message', JSON.stringify({ type: 'auth', token: 'user-2' }));
+    await settle();
+
+    expect(h.presence.mayConnect).toHaveBeenCalledTimes(1);
+    expect(h.gateway.isOnline('user-1')).toBe(true);
+    expect(h.gateway.isOnline('user-2')).toBe(false);
+  });
+
+  it('caps frame size well below the ws default of 100 MiB', () => {
+    const options = Reflect.getMetadata('websockets:gateway_options', RealtimeGateway) as {
+      maxPayload?: number;
+    };
+    expect(options.maxPayload).toBeLessThanOrEqual(64 * 1024);
+  });
 });
 
 describe('RealtimeGateway.closeUser', () => {

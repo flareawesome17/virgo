@@ -16,6 +16,23 @@ export const TOKEN_TTL_MS: Record<TokenPurpose, number> = {
   change_email: 24 * 60 * 60 * 1000,
 };
 
+/**
+ * Retires every outstanding link that can change who controls the account: a
+ * password reset and an email change. $1 is the user.
+ *
+ * Run wherever sessions are ended to lock somebody out: a reset, a password
+ * change, "sign out everywhere", "This wasn't me", a pause, a 2FA change.
+ * Otherwise an email change a stranger asked for while they were in, still
+ * waiting in their own inbox, outlives the session it came from and hands them
+ * the account back the moment the owner thinks it is safe.
+ *
+ * Verification links are left alone: they only confirm the address already on
+ * the account.
+ */
+export const RETIRE_ACCOUNT_LINKS_SQL = `update auth_tokens set used_at = now()
+  where user_id = $1 and used_at is null
+    and purpose in ('reset_password', 'change_email')`;
+
 export interface IssuedToken {
   /** The raw value, which only ever exists in the email. */
   token: string;

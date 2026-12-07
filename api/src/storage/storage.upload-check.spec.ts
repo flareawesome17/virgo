@@ -43,6 +43,10 @@ function setup({
   const quota = {
     accessForAlbum: jest.fn(async () => access),
     albumOwner: jest.fn(async () => 'owner-9'),
+    reserveUpload: jest.fn(async () => undefined),
+    releaseUpload: jest.fn(async () => undefined),
+    renewMultipartReservation: jest.fn(async (): Promise<{ uploadId: string | null; partCount: number | null } | null> => null),
+    isRecorded: jest.fn(async () => true),
     findUploadMatches: jest.fn(async () => rows),
     recordFile: jest.fn(async () => true),
   };

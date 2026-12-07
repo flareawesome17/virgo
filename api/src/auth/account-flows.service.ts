@@ -19,7 +19,11 @@ import {
   verifyEmail,
 } from '../mail/mail.templates';
 import { PromosService } from '../promos/promos.service';
-import { AuthTokensService, TOKEN_TTL_MS } from './auth-tokens.service';
+import {
+  AuthTokensService,
+  RETIRE_ACCOUNT_LINKS_SQL,
+  TOKEN_TTL_MS,
+} from './auth-tokens.service';
 import { UsersRepository, type UserRow } from './users.repository';
 
 /** Postgres unique_violation. */
@@ -218,6 +222,8 @@ export class AccountFlowsService {
           where user_id = $1 and revoked_at is null`,
         [userId],
       );
+      // And any link that would undo that: see RETIRE_ACCOUNT_LINKS_SQL.
+      await client.query(RETIRE_ACCOUNT_LINKS_SQL, [userId]);
       // Reaching a reset link proves control of the inbox, which is the same
       // thing verification proves.
       await client.query(
@@ -292,6 +298,8 @@ export class AccountFlowsService {
           where user_id = $1 and revoked_at is null`,
         [userId],
       );
+      // And any link that would undo that: see RETIRE_ACCOUNT_LINKS_SQL.
+      await client.query(RETIRE_ACCOUNT_LINKS_SQL, [userId]);
     });
 
     // Best-effort: the password has changed whether or not the notice lands.
@@ -377,6 +385,14 @@ export class AccountFlowsService {
       }
       throw err;
     }
+
+    // A reset link sent to the old address would still sign whoever reads
+    // that inbox into an account that has left it.
+    await this.db.query(
+      `update auth_tokens set used_at = now()
+        where user_id = $1 and used_at is null and purpose = 'reset_password'`,
+      [redeemed.userId],
+    );
 
     void this.mail.send(
       before.email,

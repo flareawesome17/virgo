@@ -46,6 +46,10 @@ function setup() {
     assertCanStore: jest.fn(async () => undefined),
     accessForAlbum: jest.fn(async () => 'owner'),
     albumOwner: jest.fn(async () => null),
+    reserveUpload: jest.fn(async () => undefined),
+    releaseUpload: jest.fn(async () => undefined),
+    renewMultipartReservation: jest.fn(async (): Promise<{ uploadId: string | null; partCount: number | null } | null> => null),
+    isRecorded: jest.fn(async () => true),
     recordFile: jest.fn(async () => true),
   };
   const feed = { recordInAlbum: jest.fn(async () => undefined) };
@@ -248,7 +252,7 @@ describe('background-upload handoffs', () => {
       ) as CompleteMultipartUploadCommand;
       expect(complete.input.UploadId).toBe('up-1');
       expect(complete.input.MultipartUpload?.Parts?.map((p) => p.ETag)).toEqual(['"a"', '"b"', '"c"']);
-      expect(quota.assertCanStore).toHaveBeenCalledWith(ME, 40 * MB, 'yours');
+      expect(quota.assertCanStore).toHaveBeenCalledWith(ME, 40 * MB, 'yours', expect.any(String));
       expect(quota.recordFile).toHaveBeenCalled();
     });
 

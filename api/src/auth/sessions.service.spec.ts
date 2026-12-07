@@ -44,6 +44,7 @@ function setup() {
     hasOtherSessions: jest.fn(async () => true),
     revoke: jest.fn(async () => 1),
     revokeAllExcept: jest.fn(async () => 2),
+    retireAccountLinks: jest.fn(async () => undefined),
     findSession: jest.fn(async () => IPHONE as SessionRow | null),
     isLive: jest.fn(async () => true),
     createAlert: jest.fn(async () => undefined),
@@ -193,6 +194,15 @@ describe('SessionsService and the "This wasn\'t me" link', () => {
     await expect(service.reportAlert('token')).resolves.toMatchObject({ signedOut: true });
     expect(sessions.revoke).toHaveBeenCalledWith('user-1', 'family-phone');
     expect(accountFlows.requestPasswordReset).toHaveBeenCalledWith('mika@example.com');
+  });
+
+  it("retires an email change the stranger asked for before sending the reset", async () => {
+    const { service, sessions, accountFlows } = setup();
+    await service.reportAlert('token');
+    expect(sessions.retireAccountLinks).toHaveBeenCalledWith('user-1');
+    expect(sessions.retireAccountLinks.mock.invocationCallOrder[0]).toBeLessThan(
+      accountFlows.requestPasswordReset.mock.invocationCallOrder[0],
+    );
   });
 
   it('does it once, however many times the button is pressed', async () => {

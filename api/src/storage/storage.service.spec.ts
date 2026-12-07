@@ -1,4 +1,4 @@
-import { Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 import * as bcrypt from 'bcryptjs';
@@ -595,6 +595,11 @@ describe('StorageService.createUploadUrl', () => {
       assertCanStore: jest.fn(async () => undefined),
       accessForAlbum: jest.fn(async () => 'owner'),
       albumOwner: jest.fn(async () => null),
+      accessForKey: jest.fn(async () => 'owner'),
+      reserveUpload: jest.fn(async () => undefined),
+      releaseUpload: jest.fn(async () => undefined),
+      renewMultipartReservation: jest.fn(async (): Promise<{ uploadId: string | null; partCount: number | null } | null> => null),
+      isRecorded: jest.fn(async () => true),
     };
     const storage = new StorageService(
       config,
@@ -692,5 +697,45 @@ describe('StorageService.createUploadUrl', () => {
     expect(bucketOf(ticket.uploadUrl)).toBe('virgo-media');
     expect(quota.accessForAlbum).toHaveBeenCalledWith(ME, 'album-1');
     expect(quota.assertCanStore).toHaveBeenCalledWith(ME, 400 * MB, 'yours');
+  });
+
+  it('reserves what it signed, so the next ticket is checked against it too', async () => {
+    const { storage, quota } = ticketsFor();
+
+    const ticket = await storage.createUploadUrl(ME, {
+      contentType: 'image/jpeg',
+      scope: 'albums',
+      contentLength: 8 * MB,
+      albumId: 'album-1',
+    });
+
+    expect(quota.reserveUpload).toHaveBeenCalledWith(
+      expect.objectContaining({ key: ticket.key, billedTo: ME, uploaderId: ME, sizeBytes: 8 * MB }),
+    );
+  });
+
+  it('will not sign a read of an upload nobody confirmed', async () => {
+    const { storage, quota } = ticketsFor();
+    const key = `users/${ME}/albums/2026/12/abc.jpg`;
+
+    // Its prefix is the caller's, which used to be enough: unconfirmed bytes
+    // were then free storage that could be read back at will.
+    quota.isRecorded.mockResolvedValueOnce(false);
+    await expect(storage.createDownloadUrl(ME, key)).rejects.toBeInstanceOf(NotFoundException);
+
+    await expect(storage.createDownloadUrl(ME, key)).resolves.toMatch(/^https:/);
+  });
+
+  it('gives an unconfirmed profile photo hours, not a week, before it is swept', async () => {
+    const { storage, quota } = ticketsFor();
+
+    await storage.createUploadUrl(ME, { contentType: 'image/jpeg', scope: 'avatars', contentLength: MB });
+    await storage.createUploadUrl(ME, { contentType: 'image/jpeg', scope: 'albums', contentLength: MB });
+
+    const [avatar, album] = quota.reserveUpload.mock.calls.map(
+      (call) => ((call as unknown[])[0] as { expiresInSeconds: number }).expiresInSeconds,
+    );
+    expect(avatar).toBeLessThanOrEqual(6 * 60 * 60);
+    expect(album).toBeGreaterThanOrEqual(3 * 24 * 60 * 60);
   });
 });

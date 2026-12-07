@@ -72,6 +72,10 @@ function world(bulk: 'refuse' | 'partly' | 'works', files = 3) {
     forgetFile: jest.fn(async (_userId: string, key: string) => {
       rows.delete(key);
     }),
+    reserveUpload: jest.fn(async () => undefined),
+    releaseUpload: jest.fn(async () => undefined),
+    renewMultipartReservation: jest.fn(async (): Promise<{ uploadId: string | null; partCount: number | null } | null> => null),
+    isRecorded: jest.fn(async () => true),
   };
   const storage = new StorageService(
     storageConfig(),
