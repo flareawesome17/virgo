@@ -13,7 +13,7 @@ import {
   readReportedClient,
   type ClientPlatform,
 } from './device-activity.service';
-import { PresenceService } from './presence.service';
+import { PresenceService, sessionKey } from './presence.service';
 
 /**
  * What a notification is about.
@@ -241,11 +241,19 @@ export class RealtimeGateway implements OnModuleDestroy {
   private readonly sessions = new Map<string, Set<Session>>();
   private readonly bySocket = new WeakMap<WebSocket, Session>();
   private heartbeat?: NodeJS.Timeout;
+  private signInCheck?: NodeJS.Timeout;
 
   /** An unauthenticated socket gets this long before it is dropped. */
   private static readonly AUTH_GRACE_MS = 10_000;
   /** Ping interval. Cloudflare closes idle tunnelled sockets around 100s. */
   private static readonly PING_MS = 30_000;
+  /**
+   * How often open sockets are checked against their sign-in. A socket only
+   * proves who it is once, on open, so without this one stayed connected —
+   * receiving messages and showing the person online — after a sign-out,
+   * a password reset or a pause, for as long as the connection held.
+   */
+  private static readonly SIGN_IN_CHECK_MS = 60_000;
 
   constructor(
     private readonly jwt: JwtService,
@@ -384,7 +392,7 @@ export class RealtimeGateway implements OnModuleDestroy {
   private async register(session: Session, userId: string): Promise<void> {
     let allowed: boolean;
     try {
-      allowed = await this.presence.mayConnect(userId);
+      allowed = await this.presence.mayConnect(userId, session.familyId);
     } catch (err) {
       // Not a refusal. 1011 sends the client round its usual backoff; 4001
       // would stop it until the app next came to the foreground.
@@ -619,6 +627,9 @@ export class RealtimeGateway implements OnModuleDestroy {
    */
   private startHeartbeat(): void {
     if (this.heartbeat) return;
+    this.signInCheck = setInterval(() => {
+      void this.closeSignedOut();
+    }, RealtimeGateway.SIGN_IN_CHECK_MS);
     this.heartbeat = setInterval(() => {
       for (const set of this.sessions.values()) {
         for (const session of set) {
@@ -638,8 +649,38 @@ export class RealtimeGateway implements OnModuleDestroy {
     }, RealtimeGateway.PING_MS);
   }
 
+  /**
+   * Closes every socket whose sign-in has ended since it connected, by any
+   * path: see PresenceService.stillSignedIn. 4001, like closeUser, so the
+   * client stops rather than retrying on a timer; its next reconnect is
+   * refused in register for the same reason.
+   */
+  async closeSignedOut(): Promise<number> {
+    const open: Session[] = [];
+    for (const set of this.sessions.values()) open.push(...set);
+    if (open.length === 0) return 0;
+    let live: Set<string>;
+    try {
+      live = await this.presence.stillSignedIn(
+        open.map((s) => ({ userId: s.userId, familyId: s.familyId })),
+      );
+    } catch (err) {
+      // A database blip is not a sign-out. The next round tries again.
+      this.logger.warn(`Could not check open sockets' sign-ins: ${String(err)}`);
+      return 0;
+    }
+    let closed = 0;
+    for (const session of open) {
+      if (live.has(sessionKey(session.userId, session.familyId))) continue;
+      this.close(session.socket, 4001, 'Session ended');
+      closed += 1;
+    }
+    return closed;
+  }
+
   onModuleDestroy(): void {
     if (this.heartbeat) clearInterval(this.heartbeat);
+    if (this.signInCheck) clearInterval(this.signInCheck);
     for (const set of this.sessions.values()) {
       for (const session of set) this.close(session.socket, 1001, 'Server shutting down');
     }

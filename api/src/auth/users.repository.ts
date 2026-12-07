@@ -501,6 +501,68 @@ export class UsersRepository {
     );
   }
 
+  /**
+   * Redeems a refresh token: revokes it and returns it, in one statement, only
+   * if it was still live. Two requests racing the same token cannot both get
+   * a row, so a stolen token is good for one rotation at most, not for a
+   * parallel chain alongside the owner's.
+   */
+  async claimRefreshToken(tokenHash: string): Promise<{
+    id: string;
+    user_id: string;
+    family_id: string | null;
+    user_agent: string | null;
+    client: SessionClient | null;
+  } | null> {
+    return this.db.queryOne(
+      `update refresh_tokens set revoked_at = now()
+        where token_hash = $1
+          and revoked_at is null
+          and expires_at > now()
+        returning id, user_id, family_id, user_agent, client`,
+      [tokenHash],
+    );
+  }
+
+  /**
+   * A refresh token that was already spent, and how long ago, for reuse
+   * detection. Null for one that never existed or has expired.
+   */
+  async findSpentRefreshToken(tokenHash: string): Promise<{
+    id: string;
+    user_id: string;
+    family_id: string | null;
+    spent_seconds_ago: number;
+  } | null> {
+    const row = await this.db.queryOne<{
+      id: string;
+      user_id: string;
+      family_id: string | null;
+      spent_seconds_ago: string;
+    }>(
+      `select id, user_id, family_id,
+              extract(epoch from now() - revoked_at)::text as spent_seconds_ago
+         from refresh_tokens
+        where token_hash = $1
+          and revoked_at is not null
+          and expires_at > now()`,
+      [tokenHash],
+    );
+    return row ? { ...row, spent_seconds_ago: Number(row.spent_seconds_ago) } : null;
+  }
+
+  /** Ends one signed-in device: every live token in its family. */
+  async revokeRefreshFamily(userId: string, familyId: string): Promise<number> {
+    const rows = await this.db.query<{ id: string }>(
+      `update refresh_tokens set revoked_at = now()
+        where user_id = $1 and coalesce(family_id, id) = $2::uuid
+          and revoked_at is null
+        returning id`,
+      [userId, familyId],
+    );
+    return rows.length;
+  }
+
   async revokeRefreshToken(tokenHash: string): Promise<void> {
     await this.db.query(
       `update refresh_tokens set revoked_at = now()
@@ -638,6 +700,34 @@ export class UsersRepository {
     );
   }
 
+  /**
+   * Spends one of a challenge's five attempts and returns it, in one
+   * statement, or null when none are left (or it is used or expired).
+   *
+   * Counting first is what makes the limit hold: checking `attempts < 5` and
+   * adding one afterwards let a burst of parallel guesses all read the same
+   * count and all be compared. A correct code spends an attempt too, which
+   * costs nobody anything.
+   */
+  async claimTwoFactorAttempt(tokenHash: string): Promise<{
+    user_id: string;
+    code_hash: string;
+    purpose: TwoFactorPurpose;
+    attempts: number;
+    last_sent_at: Date;
+  } | null> {
+    return this.db.queryOne(
+      `update two_factor_challenges
+          set attempts = attempts + 1
+        where token_hash = $1
+          and used_at is null
+          and expires_at > now()
+          and attempts < 5
+        returning user_id, code_hash, purpose, attempts, last_sent_at`,
+      [tokenHash],
+    );
+  }
+
   async recordTwoFactorFailure(tokenHash: string): Promise<void> {
     await this.db.query(
       `update two_factor_challenges
@@ -656,10 +746,10 @@ export class UsersRepository {
       `update two_factor_challenges
           set code_hash = $2,
               expires_at = $3,
-              attempts = 0,
               last_sent_at = now()
         where token_hash = $1
           and used_at is null
+          and attempts < 5
           and last_sent_at <= now() - interval '60 seconds'
         returning user_id, purpose`,
       [tokenHash, codeHash, expiresAt],

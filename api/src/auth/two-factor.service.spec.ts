@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { MailService } from '../mail/mail.service';
 import { TwoFactorService } from './two-factor.service';
-import { UsersRepository, type UserRow } from './users.repository';
+import { UsersRepository, type TwoFactorPurpose, type UserRow } from './users.repository';
 
 describe('TwoFactorService email challenges', () => {
   const user = {
@@ -34,6 +34,21 @@ describe('TwoFactorService email challenges', () => {
         attempts: 0,
         last_sent_at: new Date(),
       })),
+      claimTwoFactorAttempt: jest.fn(
+        async (): Promise<{
+          user_id: string;
+          code_hash: string;
+          purpose: TwoFactorPurpose;
+          attempts: number;
+          last_sent_at: Date;
+        } | null> => ({
+          user_id: user.id,
+          code_hash: storedCodeHash,
+          purpose: storedPurpose,
+          attempts: 1,
+          last_sent_at: new Date(),
+        }),
+      ),
       consumeTwoFactorChallenge: jest.fn(async () => true),
       recordTwoFactorFailure: jest.fn(async () => undefined),
       consumeRecoveryCode: jest.fn(async () => false),
@@ -91,7 +106,21 @@ describe('TwoFactorService email challenges', () => {
     await expect(
       service.completeLoginChallenge(challenge.challengeToken, invalidCode),
     ).rejects.toThrow('That email or recovery code is not valid');
-    expect(users.recordTwoFactorFailure).toHaveBeenCalledTimes(1);
+    // Counted before the comparison, by the claim; nothing is added after.
+    expect(users.claimTwoFactorAttempt).toHaveBeenCalledTimes(1);
+    expect(users.recordTwoFactorFailure).not.toHaveBeenCalled();
+    expect(users.consumeTwoFactorChallenge).not.toHaveBeenCalled();
+  });
+
+  it('refuses even the right code once the attempts are spent', async () => {
+    const { service, users, mail } = createSubject();
+    const challenge = await service.createLoginChallenge(user);
+    const code = mail.send.mock.calls[0][1].subject.slice(0, 6);
+    users.claimTwoFactorAttempt.mockResolvedValueOnce(null);
+
+    await expect(
+      service.completeLoginChallenge(challenge.challengeToken, code),
+    ).rejects.toThrow('This code request expired. Start again.');
     expect(users.consumeTwoFactorChallenge).not.toHaveBeenCalled();
   });
 

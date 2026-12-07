@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Logger, Patch, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './current-user.decorator';
@@ -31,6 +31,8 @@ import { Public } from './public.decorator';
 
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
     private readonly auth: AuthService,
     private readonly accounts: AccountFlowsService,
@@ -88,7 +90,11 @@ export class AuthController {
     );
     // Not awaited: a slow SMTP handshake must not hold up the signup response,
     // and a failed send is logged rather than failing an account that exists.
-    void this.accounts.sendVerificationEmail(result.user.id);
+    // Caught here: a rejection nobody handles (a database error on the way to
+    // the mailer, say) is an unhandled rejection, which ends the process.
+    this.accounts.sendVerificationEmail(result.user.id).catch((err: unknown) => {
+      this.logger.error(`Could not send the sign-up verification email: ${String(err)}`);
+    });
     return result;
   }
 

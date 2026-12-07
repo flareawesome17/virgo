@@ -240,7 +240,8 @@ export class TwoFactorService {
   ): Promise<UserRow> {
     const signedIn = expectedUserId !== undefined;
     const tokenHash = this.hashToken(challengeToken);
-    const challenge = await this.users.findActiveTwoFactorChallenge(tokenHash);
+    // Spends an attempt before anything is compared; see claimTwoFactorAttempt.
+    const challenge = await this.users.claimTwoFactorAttempt(tokenHash);
     if (!challenge || challenge.purpose !== purpose || (expectedUserId && challenge.user_id !== expectedUserId)) {
       throw this.codeRefusal('This code request expired. Start again.', 'CODE_EXPIRED', signedIn);
     }
@@ -251,7 +252,7 @@ export class TwoFactorService {
         purpose === 'setup' ||
         !(await this.consumeRecoveryCode(await this.requireUser(challenge.user_id), code))
       ) {
-        await this.users.recordTwoFactorFailure(tokenHash);
+        // Already counted: the attempt was spent when the challenge was read.
         throw this.codeRefusal('That email or recovery code is not valid', 'WRONG_CODE', signedIn);
       }
     }

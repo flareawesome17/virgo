@@ -3,6 +3,11 @@ import { DatabaseService } from '../database/database.service';
 import { MIRRORED_ACCEPTED_JOIN } from '../friends/friend-sql';
 import { blockedBetween } from '../safety/block-sql';
 
+/** How stillSignedIn names one socket's sign-in. */
+export function sessionKey(userId: string, familyId?: string): string {
+  return familyId ? `${userId}:${familyId}` : userId;
+}
+
 /**
  * Who is online, and who is allowed to know.
  *
@@ -59,12 +64,57 @@ export class PresenceService {
    * so the gateway can tell "no" from "could not ask" and refuse only the
    * first for good.
    */
-  async mayConnect(userId: string): Promise<boolean> {
-    const row = await this.db.queryOne<{ suspended_at: Date | null }>(
-      'select suspended_at from users where id = $1',
-      [userId],
-    );
-    return !!row && row.suspended_at === null;
+  async mayConnect(userId: string, familyId?: string): Promise<boolean> {
+    const live = await this.stillSignedIn([{ userId, familyId }]);
+    return live.has(sessionKey(userId, familyId));
+  }
+
+  /**
+   * Which of these sockets' sign-ins still stand: the account is neither
+   * suspended nor paused, and the device (its refresh-token family) still has
+   * a live token. Signing out, signing out everywhere, ending one device, a
+   * password reset and a console suspension all end the family's tokens, by
+   * whichever path; checking the outcome covers every one of them.
+   *
+   * A socket from before tokens carried a device has no family to check and
+   * is judged by its account alone.
+   */
+  async stillSignedIn(
+    sockets: { userId: string; familyId?: string }[],
+  ): Promise<Set<string>> {
+    if (sockets.length === 0) return new Set();
+    const userIds = [...new Set(sockets.map((s) => s.userId))];
+    const familyIds = [
+      ...new Set(sockets.map((s) => s.familyId).filter((f): f is string => !!f)),
+    ];
+    const [users, families] = await Promise.all([
+      this.db.query<{ id: string }>(
+        `select id from users
+          where id = any($1::uuid[])
+            and suspended_at is null
+            and (disabled_until is null or disabled_until <= now())`,
+        [userIds],
+      ),
+      familyIds.length === 0
+        ? Promise.resolve([] as { family: string }[])
+        : this.db.query<{ family: string }>(
+            `select distinct coalesce(family_id, id)::text as family
+               from refresh_tokens
+              where coalesce(family_id, id) = any($1::uuid[])
+                and revoked_at is null
+                and expires_at > now()`,
+            [familyIds],
+          ),
+    ]);
+    const okUsers = new Set(users.map((u) => u.id));
+    const okFamilies = new Set(families.map((f) => f.family));
+    const live = new Set<string>();
+    for (const { userId, familyId } of sockets) {
+      if (okUsers.has(userId) && (!familyId || okFamilies.has(familyId))) {
+        live.add(sessionKey(userId, familyId));
+      }
+    }
+    return live;
   }
 
   /**
