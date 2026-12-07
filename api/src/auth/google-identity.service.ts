@@ -51,6 +51,8 @@ const GOOGLE_KEYS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 /** Google rotates its keys every few days and publishes the next well before. */
 const KEYS_TTL_MS = 60 * 60_000;
+/** The soonest an unknown key id may send for the set again. */
+const KEYS_REFETCH_MIN_MS = 60_000;
 /** The address domains Google itself is the mail provider for. */
 const GMAIL = /@(gmail|googlemail)\.com$/;
 
@@ -125,8 +127,12 @@ export class GoogleIdentityService {
 
   /** Google's signing keys as PEM, by key id. `fresh` skips the cache. */
   private async loadKeys(fresh = false): Promise<Map<string, string>> {
-    if (!fresh && this.keys && Date.now() - this.keys.at < KEYS_TTL_MS) {
-      return this.keys.byId;
+    // `fresh` is asked for by a token whose key id is not in the set, and
+    // anyone can make one up: without a floor, every such token was a fetch
+    // from Google. Once a minute is plenty for a key Google has just begun using.
+    const age = this.keys ? Date.now() - this.keys.at : Infinity;
+    if (age < (fresh ? KEYS_REFETCH_MIN_MS : KEYS_TTL_MS)) {
+      return this.keys!.byId;
     }
     let body: { keys?: GoogleKey[] };
     try {

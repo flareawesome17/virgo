@@ -96,9 +96,19 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
           OWNER: ${{ github.repository_owner }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
         run: |
           if [ -z "$TAG" ]; then
             echo "::error::No release tag to build."
+            exit 1
+          fi
+          # A rebuild by hand runs this workflow as the branch it was started
+          # from says, and `verify` packs the production worker from that
+          # commit. Only main's: a run started from any other branch could
+          # otherwise publish a deploy marker for code nobody reviewed.
+          if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != refs/heads/main ]; then
+            echo "::error::Start a rebuild from main; this run is on '$REF'."
             exit 1
           fi
           if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
@@ -274,9 +284,19 @@ jobs:
         shell: bash
         env:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
         run: |
           if [ -z "$TAG" ]; then
             echo "::error::No release tag to build."
+            exit 1
+          fi
+          # A rebuild by hand runs this workflow as the branch it was started
+          # from says, and `verify` packs the production worker from that
+          # commit. Only main's: a run started from any other branch could
+          # otherwise publish a deploy marker for code nobody reviewed.
+          if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != refs/heads/main ]; then
+            echo "::error::Start a rebuild from main; this run is on '$REF'."
             exit 1
           fi
           if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
@@ -622,7 +642,18 @@ jobs:
     steps:
       - name: Check the build results
         shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
         run: |
+          # A rebuild by hand runs this workflow as the branch it was started
+          # from says, and `verify` packs the production worker from that
+          # commit. Only main's: a run started from any other branch could
+          # otherwise publish a deploy marker for code nobody reviewed.
+          if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != refs/heads/main ]; then
+            echo "::error::Start a rebuild from main; this run is on '$REF'."
+            exit 1
+          fi
           if [ "${{ needs.build.result }}" != "success" ]; then
             echo "::error::One or more images failed to build. This release is NOT deployable."
             exit 1

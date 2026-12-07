@@ -60,6 +60,23 @@ export function validateEnv(
   }
 
   /*
+   * The console's signing key is its own. Its tokens are refused by the app
+   * (they carry an audience; see JwtStrategy), but the separation was a
+   * convention: nothing stopped the same value being pasted into both, and
+   * then each side's tokens verified on the other's. Checked whenever the
+   * console is configured; unset, the console is off.
+   */
+  if (config.ADMIN_JWT_SECRET) {
+    const adminSecret = String(config.ADMIN_JWT_SECRET);
+    const shared = (
+      ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'TWO_FACTOR_ENCRYPTION_KEY'] as const
+    ).filter((key) => config[key] && String(config[key]) === adminSecret);
+    if (shared.length > 0) {
+      throw new Error(`ADMIN_JWT_SECRET must be different from ${shared.join(' and ')}.`);
+    }
+  }
+
+  /*
    * Production must name its allowed origins.
    *
    * Unset, CORS falls back to reflecting whatever origin asked — fine on a

@@ -103,19 +103,35 @@ export function resetsOn(now: Date): string {
   });
 }
 
-/** `2026-10-01` for any instant in October 2026, UTC. */
+/**
+ * The Philippines is UTC+8 all year, with no daylight saving. Months are its
+ * months: counted in UTC they turned over at 8 in the morning on the 1st, so
+ * a gallery paused on the 31st was still paused when its owner woke up on the
+ * day they had been told it would start again.
+ */
+const MANILA_OFFSET_MS = 8 * 3_600_000;
+
+/** `now` as Manila's wall clock, read through the UTC getters. */
+function manila(now: Date): Date {
+  return new Date(now.getTime() + MANILA_OFFSET_MS);
+}
+
+/** `2026-10-01` for any instant in October 2026, Manila. */
 export function monthKey(now: Date): string {
-  return monthStart(now).toISOString().slice(0, 10);
+  const local = manila(now);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1)).toISOString().slice(0, 10);
 }
 
-/** Midnight on the first of `now`'s month, UTC. */
+/** Midnight in Manila on the first of `now`'s month there. */
 export function monthStart(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const local = manila(now);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - MANILA_OFFSET_MS);
 }
 
-/** Midnight on the first of the following month, UTC. Date.UTC rolls December over. */
+/** Midnight in Manila on the first of the following month. Date.UTC rolls December over. */
 export function nextMonthStart(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const local = manila(now);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + 1, 1) - MANILA_OFFSET_MS);
 }
 
 /**

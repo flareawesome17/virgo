@@ -33,6 +33,8 @@ const APPLE_ISSUER = 'https://appleid.apple.com';
 const APPLE_KEYS_URL = 'https://appleid.apple.com/auth/keys';
 /** Apple rotates its keys rarely; an hour keeps one sign-in from costing a fetch. */
 const KEYS_TTL_MS = 60 * 60_000;
+/** The soonest an unknown key id may send for the set again. */
+const KEYS_REFETCH_MIN_MS = 60_000;
 /** The app's own bundle id, which is who an identity token must be made out to. */
 const DEFAULT_AUDIENCE = 'com.virgo.app';
 
@@ -70,8 +72,12 @@ export class AppleIdentityService {
 
   /** Apple's signing keys as PEM, by key id. `fresh` skips the cache. */
   private async loadKeys(fresh = false): Promise<Map<string, string>> {
-    if (!fresh && this.keys && Date.now() - this.keys.at < KEYS_TTL_MS) {
-      return this.keys.byId;
+    // `fresh` is asked for by a token whose key id is not in the set, and
+    // anyone can make one up: without a floor, every such token was a fetch
+    // from Apple. Once a minute is plenty for a key Apple has just begun using.
+    const age = this.keys ? Date.now() - this.keys.at : Infinity;
+    if (age < (fresh ? KEYS_REFETCH_MIN_MS : KEYS_TTL_MS)) {
+      return this.keys!.byId;
     }
     let body: { keys?: AppleKey[] };
     try {

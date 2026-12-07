@@ -11,6 +11,7 @@ import {
   formatGb,
   isResumedRange,
   monthKey,
+  monthStart,
   nextMonthStart,
   rangeStart,
   resetsOn,
@@ -129,17 +130,35 @@ describe('plan download allowances', () => {
 });
 
 describe('the download month', () => {
-  it('is keyed by its first day, UTC', () => {
+  // Manila's months, which is where the owners are: counted in UTC it turned
+  // over at 8 in the morning on the 1st.
+  it('is keyed by its first day, in Manila', () => {
     expect(monthKey(NOW)).toBe('2026-10-01');
-    // Already November in Manila, still October in UTC.
-    expect(monthKey(new Date('2026-10-31T23:59:59Z'))).toBe('2026-10-01');
+    // 07:59 on November 1 in Manila: November there, still October in UTC.
+    expect(monthKey(new Date('2026-10-31T23:59:59Z'))).toBe('2026-11-01');
+    // A minute before midnight on October 31 in Manila.
+    expect(monthKey(new Date('2026-10-31T15:59:00Z'))).toBe('2026-10-01');
+    expect(monthKey(new Date('2026-10-31T16:00:00Z'))).toBe('2026-11-01');
   });
 
-  it('resets at the start of next month, including over the year end', () => {
-    expect(nextMonthStart(NOW).toISOString()).toBe('2026-11-01T00:00:00.000Z');
+  it('starts at midnight in Manila', () => {
+    expect(monthStart(NOW).toISOString()).toBe('2026-09-30T16:00:00.000Z');
+  });
+
+  it('resets at midnight in Manila on the 1st, including over the year end', () => {
+    expect(nextMonthStart(NOW).toISOString()).toBe('2026-10-31T16:00:00.000Z');
     expect(nextMonthStart(new Date('2026-12-31T12:00:00Z')).toISOString()).toBe(
-      '2027-01-01T00:00:00.000Z',
+      '2026-12-31T16:00:00.000Z',
     );
+    // Already January in Manila: the next reset is February 1 there.
+    expect(nextMonthStart(new Date('2026-12-31T20:00:00Z')).toISOString()).toBe(
+      '2027-01-31T16:00:00.000Z',
+    );
+  });
+
+  it('names the day it starts again as Manila sees it', () => {
+    expect(resetsOn(NOW)).toBe('November 1');
+    expect(resetsOn(new Date('2026-12-31T20:00:00Z'))).toBe('February 1');
   });
 });
 
@@ -150,7 +169,8 @@ describe('DownloadAllowanceService.usage', () => {
     await expect(service.usage(OWNER, NOW)).resolves.toEqual({
       usedBytes: 1234,
       limitBytes: 300 * GB,
-      resetsAt: '2026-11-01T00:00:00.000Z',
+      // Midnight on November 1 in Manila.
+      resetsAt: '2026-10-31T16:00:00.000Z',
       paused: false,
       extraBytes: 0,
     });
@@ -429,9 +449,9 @@ describe('sizes and the reset day', () => {
     expect(formatGb(30 * GB)).toBe('30 GB');
     expect(formatGb(24.4 * GB)).toBe('24 GB');
     expect(formatGb(7.46 * GB)).toBe('7.5 GB');
-    // 04:00 on November 1 in Manila is still October in UTC, so the count
-    // starts again later that same morning.
-    expect(resetsOn(new Date('2026-10-31T20:00:00Z'))).toBe('November 1');
+    // 04:00 on November 1 in Manila: November has begun there, so the next
+    // reset is December 1. Counted in UTC it was still October.
+    expect(resetsOn(new Date('2026-10-31T20:00:00Z'))).toBe('December 1');
     expect(resetsOn(new Date('2026-12-15T00:00:00Z'))).toBe('January 1');
   });
 });

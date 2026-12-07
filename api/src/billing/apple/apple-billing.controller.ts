@@ -6,7 +6,7 @@ import {
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
-import { SkipThrottle, Throttle } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { VerificationException, VerificationStatus } from '@apple/app-store-server-library';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsString, MaxLength } from 'class-validator';
 import { CurrentUser } from '../../auth/current-user.decorator';
@@ -59,9 +59,14 @@ export class AppleBillingController {
    * Public: Apple has no session. Its signature is the authentication, and
    * nothing happens before it is checked. A bad one is a 401 and stays one; a
    * failure on this side is a 5xx, which Apple retries for days.
+   *
+   * Throttled, generously. Checking a signature means walking a certificate
+   * chain, and unthrottled anyone could make the server do that as fast as
+   * they could send bodies. Apple sends one notification per subscription
+   * event and retries slowly, nowhere near this.
    */
   @Public()
-  @SkipThrottle()
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
   @HttpCode(200)
   @Post('notifications')
   async notify(@Body() dto: AppleNotificationDto): Promise<{ received: true }> {

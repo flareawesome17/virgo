@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
@@ -28,7 +28,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
    * trade-off is that a deleted user's access token stays valid until it
    * expires — bounded by JWT_ACCESS_TTL, 15 minutes by default.
    */
-  validate(payload: JwtPayload): AuthenticatedUser {
+  validate(payload: JwtPayload & { aud?: unknown }): AuthenticatedUser {
+    // The app signs its access tokens with no audience, and every token the
+    // console signs names one. A secret shared between the two by mistake
+    // (validateEnv refuses that at boot) still could not make a console token
+    // a session here.
+    if (payload.aud !== undefined) throw new UnauthorizedException();
     return { id: payload.sub, email: payload.email, sessionId: payload.sid };
   }
 }
