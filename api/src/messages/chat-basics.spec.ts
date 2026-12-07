@@ -275,7 +275,7 @@ describe('link previews', () => {
 
   it('previews only Virgo pages, and never fetches what it is given', async () => {
     const db = { queryOne: jest.fn() } as unknown as DatabaseService;
-    const service = new LinkPreviewsService(db, config, shares as never, {} as never);
+    const service = new LinkPreviewsService(db, config, shares as never, {} as never, {} as never);
     await expect(service.preview(ME, 'https://example.com/u/mika')).rejects.toThrow(NotFoundException);
     await expect(service.preview(ME, 'not a url at all ::')).rejects.toThrow(NotFoundException);
     expect(await service.preview(ME, 'https://client.virgo.ph/s/statement/abcdefghijklmnopqrst')).toEqual({
@@ -287,7 +287,7 @@ describe('link previews', () => {
   });
 
   it('hands a client link to the share service', async () => {
-    const service = new LinkPreviewsService({} as never, config, shares as never, {} as never);
+    const service = new LinkPreviewsService({} as never, config, shares as never, {} as never, {} as never);
     const preview = await service.preview(ME, 'virgo.ph/s/abcdefghijklmnopqrstuv');
     expect(shares.preview).toHaveBeenCalledWith('abcdefghijklmnopqrstuv');
     expect(preview).toMatchObject({ kind: 'album', title: 'Santos Wedding', total: 3 });

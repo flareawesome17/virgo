@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { assertIdentifier, OwnedRepository } from '../common/owned.repository';
 import { DatabaseService } from '../database/database.service';
 import { blockedBetween } from '../safety/block-sql';
+import { shownNameSql } from '../common/display-name';
 
 export type EventType =
   | 'event'
@@ -95,7 +96,7 @@ export class ScheduleEventsRepository extends OwnedRepository<ScheduleEventRow> 
    * Who organised it, for a guest: they could see who else was going but not
    * whose event it was.
    */
-  private static readonly ORGANISER = `(select coalesce(o.display_name, split_part(o.email, '@', 1))
+  private static readonly ORGANISER = `(select ${shownNameSql('o')}
                  from users o where o.id = e.user_id) as organiser_name,
               (select o.avatar_url from users o where o.id = e.user_id) as organiser_avatar_url`;
 

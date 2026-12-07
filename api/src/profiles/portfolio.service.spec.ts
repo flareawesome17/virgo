@@ -403,6 +403,20 @@ describe('PortfolioService photographs', () => {
     expect(sql).toContain('($2::boolean or f.thumb_key is not null)');
   });
 
+  it('leaves out a photograph whose album or workspace is in Recently deleted', async () => {
+    const { service, query, queryOne } = profileOf({ images: [photo(null, 'portrait')] });
+
+    await service.list(OWNER);
+    await service.hiddenCount(OWNER);
+
+    // The trash rule rides on the photograph's own join, so a trashed album
+    // takes its single photographs off the page along with its card.
+    const [listSql] = query.mock.calls[0];
+    expect(listSql).toContain('where ta.id = f.album_id');
+    const [countSql] = queryOne.mock.calls[0];
+    expect(countSql).toContain('where ta.id = f.album_id');
+  });
+
   it('leaves out a photograph whose thumbnail cannot be signed, rather than send an empty url', async () => {
     const solo = photo(null, 'portrait');
     const other = photo(null, 'other');

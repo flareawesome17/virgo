@@ -112,14 +112,29 @@ export class ChatCardsService implements CardFiller, OnModuleInit {
   // ─── Sending ───────────────────────────────────────────────────────────────
 
   async send(userId: string, conversationId: string, input: SendCardInput): Promise<MessageRow> {
+    // A retry of a card that got through answers with what it stored, before
+    // anything is made again. The message's own client id stopped a second
+    // message, but not a second calendar entry and a second round of
+    // invitations, which are made first.
+    if (input.clientId) {
+      const earlier = await this.messages.sentWithClientId(userId, conversationId, input.clientId);
+      if (earlier) return earlier;
+    }
     // A client link or a calendar entry is made before the message; neither
     // should exist for a chat that would refuse it.
     await this.messages.assertCanSend(userId, conversationId);
     const { body, context } = await this.prepare(userId, conversationId, input);
-    return this.messages.send(userId, conversationId, body, {
+    const sent = await this.messages.send(userId, conversationId, body, {
       clientId: input.clientId,
       card: { kind: input.kind, context },
     });
+    // Two attempts at once both got past the check above, and the other one's
+    // message is the one stored. Its date stands; this one's goes.
+    const made = typeof context.eventId === 'string' ? context.eventId : null;
+    if (made && sent.context?.eventId !== made) {
+      await this.db.query('delete from schedule_events where id = $1 and user_id = $2', [made, userId]);
+    }
+    return sent;
   }
 
   private async prepare(

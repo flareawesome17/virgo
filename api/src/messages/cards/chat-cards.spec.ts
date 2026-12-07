@@ -33,7 +33,7 @@ const URL = 'https://client.virgo.ph/s/AbCdEfGhIjKlMnOpQrStUvWx';
 
 type Row = Record<string, unknown>;
 
-function harness(options: { frozen?: boolean; friends?: string[]; inviteFails?: boolean; dbRows?: Record<string, Row[]> } = {}) {
+function harness(options: { frozen?: boolean; friends?: string[]; inviteFails?: boolean; dbRows?: Record<string, Row[]>; earlier?: Row; storedEventId?: string } = {}) {
   const order: string[] = [];
   const db = {
     query: jest.fn(async (sql: string) => {
@@ -54,11 +54,14 @@ function harness(options: { frozen?: boolean; friends?: string[]; inviteFails?: 
       order.push('assertCanSend');
       if (options.frozen) throw new ForbiddenException("You can't reply to this conversation.");
     }),
-    send: jest.fn(async (_u: string, _c: string, body: string, opts: Row) => ({
-      id: MSG,
-      body,
-      ...(opts.card as Row),
-    })),
+    send: jest.fn(async (_u: string, _c: string, body: string, opts: Row) => {
+      const card = opts.card as Row;
+      // A concurrent attempt's message, stored first, is what comes back.
+      return options.storedEventId
+        ? { id: MSG, body, kind: card.kind, context: { eventId: options.storedEventId } }
+        : { id: MSG, body, ...card };
+    }),
+    sentWithClientId: jest.fn(async () => options.earlier ?? null),
     visibleMessage: jest.fn(),
     announceChanged: jest.fn(async () => ({ id: MSG, kind: 'date-plan' })),
   };
@@ -186,6 +189,32 @@ describe('ChatCardsService.send', () => {
     ).rejects.toThrow(ForbiddenException);
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('delete from schedule_events'), ['ev1', ME]);
     expect(messages.send).not.toHaveBeenCalled();
+  });
+
+  const CLIENT_ID = '88888888-8888-4888-8888-888888888888';
+  const plan = { kind: 'date-plan' as const, type: 'event' as const, title: 'Ocular', date: '2026-12-06', inviteEveryone: true, clientId: CLIENT_ID };
+
+  it('answers a retry with the card it stored, making no second date or invitations', async () => {
+    const stored = { id: MSG, kind: 'date-plan', context: { eventId: 'ev0' } };
+    const { service, messages, events, attendees } = harness({ earlier: stored });
+    await expect(service.send(ME, CONVO, plan)).resolves.toBe(stored);
+    expect(messages.sentWithClientId).toHaveBeenCalledWith(ME, CONVO, CLIENT_ID);
+    expect(events.create).not.toHaveBeenCalled();
+    expect(attendees.invite).not.toHaveBeenCalled();
+    expect(messages.send).not.toHaveBeenCalled();
+  });
+
+  it('takes back its own date when a simultaneous attempt’s card was the one stored', async () => {
+    const { service, db } = harness({ storedEventId: 'ev0' });
+    const row = await service.send(ME, CONVO, plan);
+    expect(row.context).toEqual({ eventId: 'ev0' });
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('delete from schedule_events'), ['ev1', ME]);
+  });
+
+  it('keeps the date it made when its card is the one stored', async () => {
+    const { service, db } = harness();
+    await service.send(ME, CONVO, plan);
+    expect(db.query).not.toHaveBeenCalledWith(expect.stringContaining('delete from schedule_events'), expect.anything());
   });
 });
 

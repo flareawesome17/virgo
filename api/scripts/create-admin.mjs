@@ -20,6 +20,15 @@ import pg from 'pg';
 
 const ROLES = ['owner', 'admin', 'support', 'viewer'];
 
+/** $1 account, $2 hash, $3 name, $4 whether the password was generated here. */
+const RESET_SQL = `update admin_users
+    set password_hash = $2,
+        name = $3,
+        must_change_password = must_change_password or $4::boolean,
+        sessions_valid_from = now(),
+        updated_at = now()
+  where id = $1`;
+
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 ? undefined : process.argv[i + 1];
@@ -65,11 +74,18 @@ if (existing.rowCount && !reset) {
 }
 
 if (existing.rowCount) {
+  // Any session opened with the old password is no longer trustworthy, and
+  // that includes access tokens already handed out: sessions_valid_from is
+  // what the API checks them against, so without it a stolen token kept
+  // working for up to 30 minutes after this reset. The same three things
+  // AdminAuthService.revokeAllFor does. A generated password is known to
+  // whoever ran this, so its owner replaces it at their next sign-in.
+  await db.query(RESET_SQL, [existing.rows[0].id, hash, name, !arg('password')]);
   await db.query(
-    'update admin_users set password_hash = $2, name = $3, updated_at = now() where id = $1',
-    [existing.rows[0].id, hash, name],
+    `update admin_sessions set revoked_at = now()
+      where admin_id = $1 and revoked_at is null`,
+    [existing.rows[0].id],
   );
-  // Any session opened with the old password is no longer trustworthy.
   await db.query(
     `update admin_refresh_tokens set revoked_at = now()
       where admin_id = $1 and revoked_at is null`,

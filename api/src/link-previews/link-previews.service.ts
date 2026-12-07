@@ -4,6 +4,7 @@ import { AlbumShareService } from '../albums/share/album-share.service';
 import { DatabaseService } from '../database/database.service';
 import { blockedBetween } from '../safety/block-sql';
 import { ShowcasesService } from '../showcases/showcases.service';
+import { HiringService } from '../hiring/hiring.service';
 
 /**
  * What a chat draws under a Virgo link.
@@ -67,6 +68,7 @@ export class LinkPreviewsService {
     private readonly config: ConfigService,
     private readonly shares: AlbumShareService,
     private readonly showcases: ShowcasesService,
+    private readonly hiring: HiringService,
   ) {}
 
   private hosts(): Set<string> {
@@ -92,7 +94,14 @@ export class LinkPreviewsService {
     }
     if (!this.hosts().has(url.host.toLowerCase())) throw new NotFoundException('Not a Virgo link');
 
-    const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    // A malformed escape (`/u/%E0%A4%A`) throws URIError, which reached the
+    // client as a 500. It is just not one of our pages.
+    let parts: string[];
+    try {
+      parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    } catch {
+      throw new NotFoundException('Not a Virgo link');
+    }
     const href = url.toString();
 
     if (parts[0] === 's' && parts[1] === 'statement' && parts[2] && TOKEN.test(parts[2])) {
@@ -134,7 +143,11 @@ export class LinkPreviewsService {
 
     if (parts[0] === 'p' && parts[1] && UUID.test(parts[1]) && parts.length === 2) {
       const post = await this.showcases.publicOne(parts[1]).catch(() => null);
-      if (!post) throw new NotFoundException('Post not found');
+      // publicOne is the stranger's view and asks no block: the post page in
+      // the app does, so the card must not show what the page would refuse.
+      if (!post || (await this.blockedWithMaker(viewerId, parts[1]))) {
+        throw new NotFoundException('Post not found');
+      }
       return {
         kind: 'post',
         url: href,
@@ -145,35 +158,33 @@ export class LinkPreviewsService {
     }
 
     if (parts[0] === 'jobs' && parts[1] && parts.length === 2) {
-      const row = await this.db.queryOne<{
-        title: string;
-        event_date: string | null;
-        location: string | null;
-        roles_wanted: string[];
-      }>(
-        `select p.title, to_char(p.event_date, 'YYYY-MM-DD') as event_date,
-                p.location, p.roles_wanted
-           from hiring_posts p
-           join users u on u.id = p.user_id
-          where p.slug = $1
-            and p.hidden_at is null
-            and u.suspended_at is null
-            and not ${blockedBetween('$2', 'p.user_id')}`,
-        [parts[1], viewerId],
-      );
-      if (!row) throw new NotFoundException('Job not found');
-      const subtitle = [row.location, row.roles_wanted.join(', ')]
+      // The job page's own read, so the card and the page cannot disagree.
+      // This used to be a separate query that skipped the expiry and date
+      // rules, and drew a card for a job the link then said was gone.
+      const job = await this.hiring.bySlug(viewerId, parts[1]).catch(() => null);
+      if (!job) throw new NotFoundException('Job not found');
+      const subtitle = [job.location, job.rolesWanted.join(', ')]
         .filter((s) => s && s.trim())
         .join(' · ');
       return {
         kind: 'job',
         url: href,
-        title: row.title,
+        title: job.title,
         subtitle: subtitle || null,
-        date: row.event_date,
+        date: job.eventDate,
       };
     }
 
     throw new NotFoundException('Not a Virgo link');
+  }
+
+  private async blockedWithMaker(viewerId: string, showcaseId: string): Promise<boolean> {
+    const row = await this.db.queryOne<{ blocked: boolean }>(
+      `select ${blockedBetween('$1', 's.user_id')} as blocked
+         from showcases s
+        where s.id = $2`,
+      [viewerId, showcaseId],
+    );
+    return row?.blocked ?? true;
   }
 }

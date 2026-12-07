@@ -194,10 +194,13 @@ export class AdminSupportController {
     );
   }
 
+  /** A customer's own words, and often their account details: every look is written down. */
   @RequirePermission('support.read')
   @Get('tickets/:id')
-  thread(@Param('id', ParseUUIDPipe) id: string) {
-    return this.support.thread(id);
+  async thread(@Param('id', ParseUUIDPipe) id: string, @CurrentAdmin() admin: AdminIdentity) {
+    const result = await this.support.thread(id);
+    await this.audit.recordView(admin, 'ticket', id);
+    return result;
   }
 
   @RequirePermission('support.reply')

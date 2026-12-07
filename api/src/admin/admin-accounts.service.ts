@@ -4,10 +4,22 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database/database.service';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminRolesService } from './admin-roles.service';
 import { permissionsFor } from './rbac';
+
+/**
+ * Held for the rest of a transaction that might remove an owner, so two of
+ * them cannot both count the other as still there. A constant key: owner
+ * changes are rare and quick, and serialising all of them is the point.
+ */
+export const OWNERS_LOCK_SQL = `select pg_advisory_xact_lock(hashtextextended('virgo.admin-owners', 0))`;
+
+/** Active owners other than $1. */
+export const OTHER_OWNERS_SQL = `select count(*)::text as count from admin_users
+        where role = 'owner' and disabled_at is null and id <> $1`;
 
 /**
  * The console's own accounts.
@@ -58,33 +70,37 @@ export class AdminAccountsService {
     if (!(await this.roles.exists(role))) throw new BadRequestException('Unknown role');
   }
 
-  private async ownerCount(excludingId?: string): Promise<number> {
-    const row = await this.db.queryOne<{ count: string }>(
-      `select count(*)::text as count from admin_users
-        where role = 'owner' and disabled_at is null
-          and ($1::uuid is null or id <> $1)`,
-      [excludingId ?? null],
-    );
-    return Number(row?.count ?? 0);
-  }
-
   /**
-   * Refuses any change that would leave the console with no owner.
+   * Runs `write` only if it cannot leave the console with no owner.
    *
    * The failure mode this prevents is unrecoverable without database access:
    * demote the last owner and nobody can ever grant the role back.
+   *
+   * The count and the write share one transaction under one lock. Counted
+   * first and written after, two owners demoting, disabling or deleting each
+   * other at the same moment each saw the other still there, and both went
+   * through.
    */
-  private async assertNotLastOwner(id: string): Promise<void> {
-    const target = await this.db.queryOne<{ role: string }>(
-      'select role from admin_users where id = $1',
-      [id],
-    );
-    if (target?.role !== 'owner') return;
-    if ((await this.ownerCount(id)) === 0) {
-      throw new BadRequestException(
-        'This is the only owner. Promote someone else first.',
+  private async unlessLastOwner<T>(
+    id: string,
+    write: (tx: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    return this.db.transaction(async (tx) => {
+      await tx.query(OWNERS_LOCK_SQL);
+      const target = await tx.query<{ role: string }>(
+        'select role from admin_users where id = $1',
+        [id],
       );
-    }
+      if (target.rows[0]?.role === 'owner') {
+        const others = await tx.query<{ count: string }>(OTHER_OWNERS_SQL, [id]);
+        if (Number(others.rows[0]?.count ?? 0) === 0) {
+          throw new BadRequestException(
+            'This is the only owner. Promote someone else first.',
+          );
+        }
+      }
+      return write(tx);
+    });
   }
 
   async create(input: {
@@ -127,13 +143,14 @@ export class AdminAccountsService {
     if (id === actingAdminId) {
       throw new BadRequestException('You cannot change your own role');
     }
-    await this.assertNotLastOwner(id);
-
-    const row = await this.db.queryOne(
-      `update admin_users set role = $2, updated_at = now()
-        where id = $1 returning id, email, name, role`,
-      [id, role],
-    );
+    const row = await this.unlessLastOwner(id, async (tx) => {
+      const updated = await tx.query(
+        `update admin_users set role = $2, updated_at = now()
+          where id = $1 returning id, email, name, role`,
+        [id, role],
+      );
+      return updated.rows[0] ?? null;
+    });
     if (!row) throw new NotFoundException('No such console account');
 
     // A demotion has to take effect now, not when their access token expires.
@@ -145,21 +162,30 @@ export class AdminAccountsService {
     if (id === actingAdminId) {
       throw new BadRequestException('You cannot disable your own account');
     }
-    if (disabled) await this.assertNotLastOwner(id);
-
-    const row = await this.db.queryOne(
-      `update admin_users
+    const update = async (tx?: PoolClient) => {
+      const sql = `update admin_users
           set disabled_at = case when $2 then now() else null end,
               updated_at = now()
-        where id = $1 returning id, email, name, role, disabled_at`,
-      [id, disabled],
-    );
+        where id = $1 returning id, email, name, role, disabled_at`;
+      if (tx) return (await tx.query(sql, [id, disabled])).rows[0] ?? null;
+      return this.db.queryOne(sql, [id, disabled]);
+    };
+    // Enabling never removes an owner, so only disabling waits for the lock.
+    const row = disabled ? await this.unlessLastOwner(id, update) : await update();
     if (!row) throw new NotFoundException('No such console account');
     if (disabled) await this.auth.revokeAllFor(id);
     return row;
   }
 
   async setPassword(id: string, password: string, actingAdminId: string) {
+    // Your own goes through changeOwnPassword, which asks for the current
+    // one. Here it did not, so a session left open (or a stolen token) could
+    // replace an owner's password and keep the account.
+    if (id === actingAdminId) {
+      throw new BadRequestException(
+        'Change your own password from your account page, with your current one.',
+      );
+    }
     if (password.length < 12) {
       throw new BadRequestException(
         'Console passwords must be at least 12 characters',
@@ -167,14 +193,14 @@ export class AdminAccountsService {
     }
     const hash = await this.auth.hashPassword(password);
     // A password set for somebody else is known to two people, so its owner
-    // replaces it at their next sign-in. Setting your own is just a change.
+    // replaces it at their next sign-in.
     const row = await this.db.queryOne(
       `update admin_users
           set password_hash = $2,
-              must_change_password = (id <> $3::uuid),
+              must_change_password = true,
               updated_at = now()
         where id = $1 returning id, email`,
-      [id, hash, actingAdminId],
+      [id, hash],
     );
     if (!row) throw new NotFoundException('No such console account');
     // Changing a password ends every other session, which is the whole point
@@ -187,11 +213,13 @@ export class AdminAccountsService {
     if (id === actingAdminId) {
       throw new BadRequestException('You cannot delete your own account');
     }
-    await this.assertNotLastOwner(id);
-    const row = await this.db.queryOne(
-      'delete from admin_users where id = $1 returning id, email',
-      [id],
-    );
+    const row = await this.unlessLastOwner(id, async (tx) => {
+      const deleted = await tx.query(
+        'delete from admin_users where id = $1 returning id, email',
+        [id],
+      );
+      return deleted.rows[0] ?? null;
+    });
     if (!row) throw new NotFoundException('No such console account');
     return row;
   }

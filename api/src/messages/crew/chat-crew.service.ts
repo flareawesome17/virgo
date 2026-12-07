@@ -3,6 +3,7 @@ import { DatabaseService } from '../../database/database.service';
 import { HOLDS_ROLE } from '../../hiring/holds-role';
 import { MailConfig } from '../../mail/mail.config';
 import { MessagesService } from '../messages.service';
+import { shownNameSql } from '../../common/display-name';
 
 /** Hired people a job needs before its poster can start a crew chat. */
 export const MIN_CREW = 2;
@@ -269,7 +270,7 @@ export class ChatCrewService {
 
   private async nameOf(userId: string): Promise<string> {
     const row = await this.db.queryOne<{ name: string }>(
-      `select coalesce(display_name, split_part(email, '@', 1)) as name from users where id = $1`,
+      `select ${shownNameSql('users')} as name from users where id = $1`,
       [userId],
     );
     return row?.name ?? 'Someone';

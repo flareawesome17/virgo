@@ -74,10 +74,18 @@ export class AdminModerationController {
     });
   }
 
+  /** The reports against someone and who made them: every look is written down. */
   @RequirePermission('content.read')
   @Get('cases/:kind/:targetId')
-  case(@Param('kind') kind: string, @Param('targetId', ParseUUIDPipe) targetId: string) {
-    return this.moderation.case(kindOf(kind), targetId);
+  async case(
+    @Param('kind') kind: string,
+    @Param('targetId', ParseUUIDPipe) targetId: string,
+    @CurrentAdmin() admin: AdminIdentity,
+  ) {
+    const checked = kindOf(kind);
+    const result = await this.moderation.case(checked, targetId);
+    await this.audit.recordView(admin, `${checked}Case`, targetId);
+    return result;
   }
 
   /** Private messages, so every look is written down. */
@@ -117,6 +125,17 @@ export class AdminModerationController {
         ...(dto.action === 'suspend' ? { emailed: result.emailed } : {}),
       },
     });
+    // A suspension over a post or a job is still a suspension of a person.
+    // The entry above names the post, and the customer's timeline lists only
+    // entries that name them, so it never showed there.
+    if (dto.action === 'suspend' && checked !== 'user' && result.subjectId) {
+      await this.audit.record(admin, {
+        action: 'moderation.suspend',
+        targetType: 'user',
+        targetId: result.subjectId,
+        detail: { over: checked, caseTarget: targetId },
+      });
+    }
     return result;
   }
 

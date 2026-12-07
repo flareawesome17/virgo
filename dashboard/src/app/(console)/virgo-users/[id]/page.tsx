@@ -163,7 +163,9 @@ export default function CustomerPage() {
                   {can('billing.read') && <TabsTrigger value="billing">Billing</TabsTrigger>}
                   <TabsTrigger value="marketplace">Marketplace</TabsTrigger>
                   {can('content.read') && <TabsTrigger value="safety">Safety</TabsTrigger>}
-                  <TabsTrigger value="devices">Devices</TabsTrigger>
+                  {/* Where and on what they are signed in: the same permission
+                      that signs those devices out. */}
+                  {can('users.security') && <TabsTrigger value="devices">Devices</TabsTrigger>}
                 </TabsList>
               </div>
               <TabsContent value="overview" className="mt-4">
@@ -194,9 +196,11 @@ export default function CustomerPage() {
                   <SafetyTab id={id} />
                 </TabsContent>
               )}
-              <TabsContent value="devices" className="mt-4">
-                <DevicesTab id={id} />
-              </TabsContent>
+              {can('users.security') && (
+                <TabsContent value="devices" className="mt-4">
+                  <DevicesTab id={id} />
+                </TabsContent>
+              )}
             </Tabs>
           </div>
         )}

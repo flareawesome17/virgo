@@ -7,6 +7,7 @@ import type { PoolClient, QueryResultRow } from 'pg';
 import { DatabaseService } from '../database/database.service';
 import { normalizeHandle } from '../profiles/handles';
 import { PAIR_LOCK_SQL, UUID_SHAPE } from './block-sql';
+import { shownNameSql } from '../common/display-name';
 
 /**
  * How a block or report names the person it is about. Exactly one key.
@@ -268,7 +269,7 @@ export class BlocksService {
            (blocker_id, blocked_id, blocked_name, blocked_handle, blocked_avatar_url)
          select $1::uuid, u.id,
                 case when t.blocked_me then 'Virgo member'
-                     else coalesce(nullif(btrim(u.display_name), ''), split_part(u.email, '@', 1))
+                     else ${shownNameSql('u')}
                 end,
                 case when not t.blocked_me
                       and u.public_profile

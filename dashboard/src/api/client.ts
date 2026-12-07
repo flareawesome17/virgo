@@ -245,6 +245,21 @@ export async function completeSignIn(challenge: string, code: string): Promise<v
   if ('accessToken' in result) tokens.set(result.accessToken, result.refreshToken);
 }
 
+/**
+ * Signs out and leaves for the sign-in page, taking the cached data with it.
+ *
+ * `clearCache` is the QueryClient's clear(), passed in because this module
+ * has no React. The full navigation then drops the client itself, the same
+ * way the 401 path above does: a soft router.replace kept the cache, so the
+ * next admin to sign in in that tab saw the last one's role, users and audit
+ * log until each query refetched.
+ */
+export async function signOutAndLeave(clearCache: () => void): Promise<void> {
+  await signOut();
+  clearCache();
+  if (typeof window !== 'undefined') window.location.href = '/sign-in';
+}
+
 export async function signOut() {
   const refresh = tokens.refresh();
   // Best effort: the local tokens go regardless, so a network failure here

@@ -14,6 +14,7 @@ import { MessagesService } from '../messages/messages.service';
 import { NotifyService } from '../notifications/notify.service';
 import { blockedBetween, PAIR_LOCK_SQL } from '../safety/block-sql';
 import { BlocksService } from '../safety/blocks.service';
+import { shownName } from '../common/display-name';
 
 export interface HireEnquiry {
   id: string;
@@ -371,7 +372,7 @@ export class HireService {
     return {
       id: row.id,
       direction: row.from_user_id === viewerId ? 'sent' : 'received',
-      personName: row.person_name?.trim() || row.person_email?.split('@')[0] || 'Someone',
+      personName: shownName(row.person_name),
       personAvatarUrl: row.person_avatar_url ?? null,
       personHandle: row.person_handle ?? null,
       roleWanted: row.role_wanted,
@@ -405,6 +406,6 @@ export class HireService {
   }
 
   private nameFor(account: { email: string; display_name: string | null }): string {
-    return account.display_name?.trim() || account.email.split('@')[0];
+    return shownName(account.display_name);
   }
 }

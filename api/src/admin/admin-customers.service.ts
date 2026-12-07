@@ -25,6 +25,11 @@ const CONSOLE_ACTION: Record<string, string> = {
   'user.tags': 'Tags changed',
   'user.downloadExtra': 'Extra client downloads set by staff',
   'promo.grant': 'Offered a promo',
+  'note.edit': 'A staff note was changed',
+  'note.delete': 'A staff note was deleted',
+  'moderation.suspend': 'Suspended over a report',
+  'moderation.warn': 'Warned over a report',
+  'moderation.hide': 'Content hidden over a report',
 };
 
 export const TAG_COLORS = ['neutral', 'terracotta', 'green', 'amber', 'red', 'blue', 'violet'] as const;
@@ -107,6 +112,8 @@ export class AdminCustomersService {
          select l.created_at, 'console', l.action, l.detail::text, coalesce(a.name, l.admin_email), null
            from admin_audit_log l left join admin_users a on a.id = l.admin_id
           where l.target_type = 'user' and l.target_id = $1::text and l.action not like '%.view'
+            -- The note itself is on the timeline already, below.
+            and l.action <> 'note.add'
          union all
          select n.created_at, 'note', 'Staff note', left(n.body, 280), n.admin_name, null
            from customer_notes n where n.user_id = $1

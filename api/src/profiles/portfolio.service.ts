@@ -9,7 +9,7 @@ import { PUBLISHED_URL_TTL_SECONDS } from '../storage/storage.config';
 import { StorageService } from '../storage/storage.service';
 import { MAX_SOURCE_BYTES, ThumbnailsService } from '../storage/thumbnails.service';
 import { AlbumShareService } from '../albums/share/album-share.service';
-import { LIVE_ALBUM } from '../workspaces/live-workspace';
+import { LIVE_ALBUM, NOT_IN_TRASH } from '../workspaces/live-workspace';
 
 /**
  * How much work a profile can show.
@@ -189,6 +189,10 @@ export class PortfolioService {
                and f.key = p.file_key
                and f.user_id = p.user_id
                and f.content_type like 'image/%'
+               -- Off the page while its album or workspace is in Recently
+               -- deleted, as an album card is: a single photograph used to
+               -- stay public from an album its owner had thrown away.
+               and ${NOT_IN_TRASH('f')}
          left join albums a
                 on p.kind = 'album'
                and a.id = p.album_id
@@ -237,6 +241,7 @@ export class PortfolioService {
            on f.key = p.file_key
           and f.user_id = p.user_id
           and f.content_type like 'image/%'
+          and ${NOT_IN_TRASH('f')}
         where p.user_id = $1
           and p.kind = 'image'
           and f.thumb_key is null`,

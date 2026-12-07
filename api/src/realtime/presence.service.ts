@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { MIRRORED_ACCEPTED_JOIN } from '../friends/friend-sql';
 import { blockedBetween } from '../safety/block-sql';
+import { shownNameSql } from '../common/display-name';
 
 /** How stillSignedIn names one socket's sign-in. */
 export function sessionKey(userId: string, familyId?: string): string {
@@ -190,7 +191,7 @@ export class PresenceService {
         blocked: boolean;
       }>(
         `select p.user_id,
-                coalesce(u.display_name, split_part(u.email, '@', 1)) as name,
+                ${shownNameSql('u')} as name,
                 ${blockedBetween('$2', 'p.user_id')} as blocked
            from conversation_participants p
            join users u on u.id = p.user_id

@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { NotifyService, type Delivery } from '../notifications/notify.service';
 import { MEDIA_LOCAL_ZONE } from '../storage/capture-time';
+import { shownNameSql } from '../common/display-name';
 
 /** How long after a shoot it is still worth asking about. */
 const ASK_WITHIN_DAYS = 7;
@@ -69,7 +70,7 @@ export class MoneyNudgesService {
           `with due as (
              select b.id as booking_id, b.creative_id as user_id, p.title as post_title,
                     b.rate_minor,
-                    coalesce(nullif(trim(o.display_name), ''), split_part(o.email, '@', 1)) as poster_name
+                    ${shownNameSql('o')} as poster_name
                from job_bookings b
                join hiring_posts p on p.id = b.post_id
                join users o on o.id = b.poster_id

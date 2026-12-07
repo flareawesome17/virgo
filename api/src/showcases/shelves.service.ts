@@ -251,9 +251,20 @@ export class ShelvesService {
    * rather than swept up later.
    */
   async entries(viewerId: string, shelfId: string): Promise<ShelfEntry[]> {
+    // Somebody else's public shelf is behind the same gates as the profile it
+    // hangs on (publicByHandle): a suspended, paused or private account, or
+    // one blocked either way, has no shelves to open. Asking only is_public
+    // let anyone who had the id read it regardless.
     const shelf = await this.db.queryOne<{ user_id: string }>(
-      `select user_id from shelves
-        where id = $1 and (user_id = $2 or is_public)`,
+      `select sh.user_id from shelves sh
+         join users o on o.id = sh.user_id
+        where sh.id = $1
+          and (sh.user_id = $2
+               or (sh.is_public
+                   and o.suspended_at is null
+                   and (o.disabled_until is null or o.disabled_until <= now())
+                   and o.public_profile = true
+                   and not ${blockedBetween('$2', 'sh.user_id')}))`,
       [shelfId, viewerId],
     );
     if (!shelf) throw new NotFoundException('Shelf not found');

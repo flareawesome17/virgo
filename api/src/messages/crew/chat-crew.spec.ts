@@ -80,7 +80,7 @@ function harness(options: { group?: Group; answer?: Answer; frozen?: boolean; me
     if (/^select user_id from conversation_participants where conversation_id = \$1$/.test(sql)) {
       return [{ user_id: ME }, { user_id: THEM }, { user_id: OTHER }];
     }
-    if (/select coalesce\(display_name, split_part\(email, '@', 1\)\) as name from users/.test(sql)) {
+    if (/as name from users where id = \$1/.test(sql)) {
       return [{ name: params[0] === ME ? 'Mika' : params[0] === THEM ? 'Ana' : 'Jo' }];
     }
     if (/insert into messages/.test(sql)) return [{ id: 'notice-1' }];

@@ -26,6 +26,7 @@ import {
   FriendStatus,
   RequestedBy,
 } from './friends.repository';
+import { shownName, shownNameSql } from '../common/display-name';
 
 interface AccountRow {
   id: string;
@@ -193,7 +194,7 @@ export class FriendsService extends OwnedResourceService<FriendRow> {
   }
 
   private nameFor(account: AccountRow): string {
-    return account.display_name?.trim() || account.email.split('@')[0];
+    return shownName(account.display_name);
   }
 
   /**
@@ -235,7 +236,7 @@ export class FriendsService extends OwnedResourceService<FriendRow> {
       relationship: Relationship;
     }>(
       `select u.id,
-              coalesce(nullif(btrim(u.display_name), ''), split_part(u.email, '@', 1)) as name,
+              ${shownNameSql('u')} as name,
               case when lower(u.email) = lower($3) then u.email end as email,
               u.avatar_url,
               case when u.public_profile then u.handle end as handle,

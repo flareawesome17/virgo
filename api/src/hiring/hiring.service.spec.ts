@@ -12,7 +12,7 @@ import type { MessagesService } from '../messages/messages.service';
 import type { NotifyService } from '../notifications/notify.service';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { BlocksService } from '../safety/blocks.service';
-import { HiringService, HOLDS_ROLE } from './hiring.service';
+import { HiringService, HOLDS_ROLE, RESPOND_SQL } from './hiring.service';
 
 /**
  * The job board and applications across a block.
@@ -391,7 +391,7 @@ describe('HiringService.respond', () => {
     expect(first.sql).toMatch(/pg_advisory_xact_lock/);
     expect(first.params).toEqual([ME, THEM]);
     expect(h.blocks.unavailable).toHaveBeenCalledWith(ME, THEM, h.client);
-    const [update] = h.ran(/update hiring_applications set status = \$2/);
+    const [update] = h.ran(/update hiring_applications a\s+set status = \$2/);
     expect(update.on).toBe('client');
     expect(update.sql).toMatch(/status <> 'accepted'/);
   });
@@ -413,7 +413,12 @@ describe('HiringService.respond', () => {
 
   it('refuses when somebody accepted it since it was read', async () => {
     const h = harness({
-      client: (sql) => (/update hiring_applications/.test(sql) ? [] : undefined),
+      client: (sql) =>
+        /update hiring_applications/.test(sql)
+          ? []
+          : /select status from hiring_applications/.test(sql)
+            ? [{ status: 'accepted' }]
+            : undefined,
     });
 
     await expect(h.service.respond(ME, APPLICATION, 'accepted')).rejects.toThrow(
@@ -421,6 +426,35 @@ describe('HiringService.respond', () => {
     );
     expect(h.friends.connect).not.toHaveBeenCalled();
     expect(h.bookings.createForAcceptance).not.toHaveBeenCalled();
+  });
+
+  it('accepts only a waiting application on a post still open (F23)', async () => {
+    const h = harness();
+    await h.service.respond(ME, APPLICATION, 'accepted');
+
+    const [update] = h.ran(/update hiring_applications a\s+set status = \$2/);
+    expect(update.sql).toBe(RESPOND_SQL);
+    expect(update.sql).toContain("a.status in ('new', 'shortlisted')");
+    expect(update.sql).toContain('p.hidden_at is null');
+    expect(update.sql).toMatch(/= 'open'\)\)\)/);
+  });
+
+  it('refuses to accept a declined or dead application, connecting and booking nothing (F23)', async () => {
+    const h = harness({
+      client: (sql) =>
+        /update hiring_applications/.test(sql)
+          ? []
+          : /select status from hiring_applications/.test(sql)
+            ? [{ status: 'declined' }]
+            : undefined,
+    });
+
+    await expect(h.service.respond(ME, APPLICATION, 'accepted')).rejects.toThrow(
+      new BadRequestException('This application can no longer be accepted'),
+    );
+    expect(h.friends.connect).not.toHaveBeenCalled();
+    expect(h.bookings.createForAcceptance).not.toHaveBeenCalled();
+    expect(h.messages.openDirect).not.toHaveBeenCalled();
   });
 
   it('connects them and books on the locked client when accepting', async () => {
@@ -540,5 +574,16 @@ describe('HiringService.withdraw', () => {
     );
     const [lookup] = ran(/select status from hiring_applications/);
     expect(lookup.params).toEqual([APPLICATION, ME]);
+  });
+});
+
+describe('HiringService my applications on a post', () => {
+  it('leaves out one released by a cancelled booking, so the role can be applied for again', async () => {
+    const h = harness({
+      pool: (sql) => (/from hiring_posts p\s+join users u on u\.id = p\.user_id\s+where p\.slug = \$1/.test(sql) ? [postRow] : undefined),
+    });
+    await h.service.bySlug(THEM, 'wedding-in-cebu');
+    const [read] = h.ran(/as my_applications/);
+    expect(read.sql).toMatch(/where a\.post_id = p\.id and a\.user_id = \$2[\s\S]*and a\.released_at is null\) as my_applications/);
   });
 });
