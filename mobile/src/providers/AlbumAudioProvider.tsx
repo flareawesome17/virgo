@@ -138,7 +138,6 @@ export function AlbumAudioProvider({ children }: { children: ReactNode }) {
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>("off");
   const [rate, setRateState] = useState(1);
-  const finishing = useRef(false);
   const current = currentIndex >= 0 ? (queue[currentIndex] ?? null) : null;
   const [unplayableKey, setUnplayableKey] = useState<string | null>(null);
   const unplayable = current !== null && unplayableKey === current.key;
@@ -295,18 +294,28 @@ export function AlbumAudioProvider({ children }: { children: ReactNode }) {
     activate(queue[index], index);
   }, [activate, currentIndex, player, queue, status.currentTime]);
 
-  useEffect(() => {
-    if (!status.didJustFinish || finishing.current) return;
-    finishing.current = true;
+  /*
+   * The end of a track, once: the effect hangs on `didJustFinish` alone, so it
+   * acts as that turns true and not again until it has been false — however
+   * many status updates repeat it. What to do then is read from refs.
+   *
+   * It used to guard with a flag cleared by a 300 ms timer, and also depend on
+   * `next` and `repeat`. Advancing changes `next` (it closes over the index),
+   * so the effect ran again at once and its cleanup cancelled the timer; the
+   * flag stayed set for good and every later end was ignored. A queue played
+   * the first track, moved to the second, and stopped at its end — and
+   * Repeat one repeated once.
+   */
+  const onFinish = useRef<() => void>(() => undefined);
+  onFinish.current = () => {
     if (repeat === "one") {
       player.seekTo(0);
       player.play();
     } else next();
-    const timer = setTimeout(() => {
-      finishing.current = false;
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [next, player, repeat, status.didJustFinish]);
+  };
+  useEffect(() => {
+    if (status.didJustFinish) onFinish.current();
+  }, [status.didJustFinish]);
 
   const setRate = useCallback(
     (value: number) => {
