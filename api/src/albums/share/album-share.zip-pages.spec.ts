@@ -77,7 +77,12 @@ function routes(entry: Partial<ZipEntry>, progress: Partial<ZipProgress> = {}) {
     hold: jest.fn(() => () => undefined),
     progress: jest.fn(() => ({ done: 0, total: 1, bytes: 0, position: 0, ...progress })),
   };
-  const allowance = { allows: jest.fn(async () => true), meter: jest.fn(), record: jest.fn() };
+  const allowance = {
+    allows: jest.fn(async () => true),
+    mayDownload: jest.fn(async () => true),
+    meter: jest.fn(),
+    record: jest.fn(),
+  };
   const controller = new PublicAlbumController(
     share as unknown as AlbumShareService,
     {} as unknown as VisitsService,

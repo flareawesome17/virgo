@@ -32,7 +32,9 @@ function fakeSocket() {
 /** Lets the auth frame's account lookup, and whatever follows it, settle. */
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function gatewayOver(mayConnect: (userId: string) => Promise<boolean> = async () => true) {
+function gatewayOver(
+  mayConnect: (userId: string, familyId?: string) => Promise<boolean> = async () => true,
+) {
   const jwt = {
     // The token is the account id, which is all these tests need of it.
     // A token may name its session after a colon: 'user-1:<family uuid>'.
@@ -50,6 +52,10 @@ function gatewayOver(mayConnect: (userId: string) => Promise<boolean> = async ()
     touch: jest.fn(async () => undefined),
     audienceFor: jest.fn(async () => [] as string[]),
     mayConnect: jest.fn(mayConnect),
+    stillSignedIn: jest.fn(
+      async (sockets: { userId: string; familyId?: string }[]) =>
+        new Set(sockets.map((s) => (s.familyId ? `${s.userId}:${s.familyId}` : s.userId))),
+    ),
   };
   const gateway = new RealtimeGateway(
     jwt as unknown as JwtService,
@@ -81,6 +87,42 @@ function gatewayOver(mayConnect: (userId: string) => Promise<boolean> = async ()
   return { gateway, presence, devices, open, connect, sent };
 }
 
+describe('RealtimeGateway and sign-ins that end', () => {
+  let gateway: RealtimeGateway | undefined;
+  afterEach(() => gateway?.onModuleDestroy());
+  const DEVICE = '6f1c1a0e-1d4b-4c8a-9a52-2f0d8c1b7e11';
+  const OTHER = '0b8f3c55-8a1e-4d3e-b7a4-6c0d2e9f1a22';
+
+  it('asks about the device, not only the account, when a socket opens', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+    await h.connect(`user-1:${DEVICE}`);
+    expect(h.presence.mayConnect).toHaveBeenCalledWith('user-1', DEVICE);
+  });
+
+  it('closes the sockets of a device that signed out, and keeps the rest', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+    const signedOut = await h.connect(`user-1:${DEVICE}`);
+    const stillIn = await h.connect(`user-1:${OTHER}`);
+    h.presence.stillSignedIn.mockResolvedValueOnce(new Set([`user-1:${OTHER}`]));
+
+    await expect(h.gateway.closeSignedOut()).resolves.toBe(1);
+    expect(signedOut.close).toHaveBeenCalledWith(4001, 'Session ended');
+    expect(stillIn.close).not.toHaveBeenCalled();
+  });
+
+  it('closes nothing when the database cannot answer', async () => {
+    const h = gatewayOver();
+    gateway = h.gateway;
+    const socket = await h.connect(`user-1:${DEVICE}`);
+    h.presence.stillSignedIn.mockRejectedValueOnce(new Error('connection reset'));
+
+    await expect(h.gateway.closeSignedOut()).resolves.toBe(0);
+    expect(socket.close).not.toHaveBeenCalled();
+  });
+});
+
 describe('RealtimeGateway auth', () => {
   let gateway: RealtimeGateway | undefined;
 
@@ -93,7 +135,7 @@ describe('RealtimeGateway auth', () => {
 
     const socket = await h.connect('user-1');
 
-    expect(h.presence.mayConnect).toHaveBeenCalledWith('user-1');
+    expect(h.presence.mayConnect).toHaveBeenCalledWith('user-1', undefined);
     expect(h.sent(socket)).toEqual([{ type: 'ready', userId: 'user-1' }]);
     expect(socket.close).not.toHaveBeenCalled();
     expect(h.gateway.isOnline('user-1')).toBe(true);

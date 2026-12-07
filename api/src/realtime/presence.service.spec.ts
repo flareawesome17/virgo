@@ -83,28 +83,54 @@ describe('PresenceService.othersInConversation', () => {
   });
 });
 
-describe('PresenceService.mayConnect', () => {
-  const over = (row: Record<string, unknown> | null | Error) => {
-    const queryOne = jest.fn(async (_sql: string, _params?: unknown[]) => {
-      if (row instanceof Error) throw row;
-      return row;
+describe('PresenceService.mayConnect and stillSignedIn', () => {
+  const FAMILY = '6f1c1a0e-1d4b-4c8a-9a52-2f0d8c1b7e11';
+  /**
+   * users answers which accounts may connect; families which devices still
+   * hold a live refresh token.
+   */
+  const over = (users: string[] | Error, families: string[] = []) => {
+    const query = jest.fn(async (sql: string, _params?: unknown[]) => {
+      if (users instanceof Error) throw users;
+      if (/from users/.test(sql)) return users.map((id) => ({ id }));
+      if (/from refresh_tokens/.test(sql)) return families.map((family) => ({ family }));
+      throw new Error('unexpected sql');
     });
-    const service = new PresenceService({ queryOne } as unknown as DatabaseService);
-    return { service, queryOne };
+    const service = new PresenceService({ query } as unknown as DatabaseService);
+    return { service, query };
   };
 
-  it('admits an account that exists and is not suspended', async () => {
-    const { service, queryOne } = over({ suspended_at: null });
+  it('admits an account that exists, is not suspended and is not paused', async () => {
+    const { service, query } = over([ME]);
 
     await expect(service.mayConnect(ME)).resolves.toBe(true);
-    const [sql, params] = queryOne.mock.calls[0];
-    expect(sql).toMatch(/select suspended_at from users where id = \$1/);
-    expect(params).toEqual([ME]);
+    const [sql, params] = query.mock.calls[0];
+    expect(sql).toMatch(/suspended_at is null/);
+    expect(sql).toMatch(/disabled_until is null or disabled_until <= now\(\)/);
+    expect(params).toEqual([[ME]]);
+    // A socket from before tokens named a device has no family to check.
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a suspended account, and one that no longer exists', async () => {
-    await expect(over({ suspended_at: new Date() }).service.mayConnect(ME)).resolves.toBe(false);
-    await expect(over(null).service.mayConnect(ME)).resolves.toBe(false);
+  it('refuses a suspended, paused or missing account', async () => {
+    await expect(over([]).service.mayConnect(ME)).resolves.toBe(false);
+  });
+
+  it('refuses a device whose sign-in has ended, though the account is fine', async () => {
+    await expect(over([ME], []).service.mayConnect(ME, FAMILY)).resolves.toBe(false);
+    await expect(over([ME], [FAMILY]).service.mayConnect(ME, FAMILY)).resolves.toBe(true);
+  });
+
+  it('answers for many sockets in two queries', async () => {
+    const OTHER = '0b8f3c55-8a1e-4d3e-b7a4-6c0d2e9f1a22';
+    const { service, query } = over([ME], [FAMILY]);
+    const live = await service.stillSignedIn([
+      { userId: ME, familyId: FAMILY },
+      { userId: ME, familyId: OTHER },
+      { userId: 'gone', familyId: FAMILY },
+    ]);
+    expect([...live]).toEqual([`${ME}:${FAMILY}`]);
+    expect(query).toHaveBeenCalledTimes(2);
   });
 
   it('throws rather than guessing when the database cannot answer', async () => {

@@ -1,5 +1,8 @@
 import type { Request, Response } from 'express';
-import type { DownloadAllowanceService } from '../../quota/download-allowance.service';
+import {
+  isResumedRange,
+  type DownloadAllowanceService,
+} from '../../quota/download-allowance.service';
 import type { DownloadCacheService } from '../../storage/download-cache.service';
 import type { ZipCacheService } from '../../storage/zip-cache.service';
 import { streamZip } from '../../storage/zip';
@@ -54,7 +57,15 @@ function response() {
   };
 }
 
-function routes({ allowed = true, cacheEnabled = true } = {}) {
+/**
+ * `delivered`: the files the owner's month has already sent, which is what
+ * lets a resume through a pause (DownloadAllowanceService.mayDownload).
+ */
+function routes({
+  allowed = true,
+  cacheEnabled = true,
+  delivered = [] as string[],
+} = {}) {
   const share = {
     filesForDownload: jest.fn(async () => ({ albumName: 'Wedding', files: FILES, ownerId: OWNER })),
     picksForDownload: jest.fn(async () => ({
@@ -78,8 +89,14 @@ function routes({ allowed = true, cacheEnabled = true } = {}) {
   // Off here: these tests are about metering and the allowance check, which
   // are the same on the live-stream path. Building is covered by its own spec.
   const zips = { enabled: false };
+  const allows = jest.fn(async (_owner: string) => allowed);
   const allowance = {
-    allows: jest.fn(async () => allowed),
+    allows,
+    // The real rule, over the two answers above: a resume of a file already
+    // going out is let through, anything else asks `allows`.
+    mayDownload: jest.fn(async (owner: string, range: string | undefined, key?: string) =>
+      isResumedRange(range) && key && delivered.includes(key) ? true : allows(owner),
+    ),
     meter: jest.fn(),
     recordSent: jest.fn(async () => undefined),
     recordDelivered: jest.fn(async () => undefined),
@@ -169,7 +186,7 @@ describe('a single file', () => {
   });
 
   it('still resumes a download that was already under way', async () => {
-    const { controller, allowance } = routes({ allowed: false });
+    const { controller, allowance } = routes({ allowed: false, delivered: [FILES[0].key] });
     const res = response();
 
     await controller.downloadOne('token', 'file-id', request({ range: 'bytes=3000000-' }), res);
@@ -177,6 +194,15 @@ describe('a single file', () => {
     expect(res.statusCode).toBe(200);
     expect(res.sendFile).toHaveBeenCalledTimes(1);
     expect(allowance.meter).toHaveBeenCalledWith(OWNER, res, expect.any(Function));
+  });
+
+  it('does not take a ranged request for a file never sent as a resume', async () => {
+    const { controller } = routes({ allowed: false });
+    const res = response();
+
+    await controller.downloadOne('token', 'file-id', request({ range: 'bytes=1-' }), res);
+
+    expectPaused(res);
   });
 
   it('does not treat a fresh ranged request as a resume', async () => {

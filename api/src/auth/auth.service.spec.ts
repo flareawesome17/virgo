@@ -41,7 +41,16 @@ function serviceFor(user: UserRow) {
   const users = {
     findByEmail: jest.fn(async () => user),
     findById: jest.fn(async () => user),
-    findActiveRefreshToken: jest.fn(async () => ({ id: 't1', user_id: user.id })),
+    claimRefreshToken: jest.fn(async () => ({ id: 't1', user_id: user.id })),
+    findSpentRefreshToken: jest.fn(
+      async (): Promise<{
+        id: string;
+        user_id: string;
+        family_id: string | null;
+        spent_seconds_ago: number;
+      } | null> => null,
+    ),
+    revokeRefreshFamily: jest.fn(async () => 0),
     revokeRefreshToken: jest.fn(async () => undefined),
     storeRefreshToken: jest.fn(async () => undefined),
     forgetPushToken: jest.fn(async () => undefined),
@@ -96,7 +105,7 @@ describe('AuthService and a suspended account', () => {
     const { service, users, jwt } = serviceFor(userWith(SUSPENDED));
 
     await expect(service.refresh('refresh-token')).rejects.toEqual(suspendedRefusal);
-    expect(users.revokeRefreshToken).toHaveBeenCalledTimes(1);
+    expect(users.claimRefreshToken).toHaveBeenCalledTimes(1);
     expect(jwt.signAsync).not.toHaveBeenCalled();
     expect(users.storeRefreshToken).not.toHaveBeenCalled();
   });
@@ -132,6 +141,69 @@ describe('AuthService and a suspended account', () => {
       expect.objectContaining({ accessToken: 'access-token' }),
     );
     expect(users.storeRefreshToken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AuthService.refresh and a token presented twice', () => {
+  it('rotates a live token once: the claim is what both reads and revokes it', async () => {
+    const { service, users } = serviceFor(userWith());
+
+    await expect(service.refresh('refresh-token')).resolves.toEqual(
+      expect.objectContaining({ accessToken: 'access-token' }),
+    );
+    expect(users.claimRefreshToken).toHaveBeenCalledTimes(1);
+    expect(users.findSpentRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('ends the whole device when a token spent minutes ago comes back', async () => {
+    const { service, users, jwt } = serviceFor(userWith());
+    users.claimRefreshToken.mockResolvedValueOnce(null as never);
+    users.findSpentRefreshToken.mockResolvedValueOnce({
+      id: 't1',
+      user_id: 'user-1',
+      family_id: 'family-1',
+      spent_seconds_ago: 600,
+    });
+
+    await expect(service.refresh('refresh-token')).rejects.toThrow('Invalid refresh token');
+    expect(users.revokeRefreshFamily).toHaveBeenCalledWith('user-1', 'family-1');
+    expect(jwt.signAsync).not.toHaveBeenCalled();
+  });
+
+  it('a token from before families is its own family', async () => {
+    const { service, users } = serviceFor(userWith());
+    users.claimRefreshToken.mockResolvedValueOnce(null as never);
+    users.findSpentRefreshToken.mockResolvedValueOnce({
+      id: 't9',
+      user_id: 'user-1',
+      family_id: null,
+      spent_seconds_ago: 600,
+    });
+
+    await expect(service.refresh('refresh-token')).rejects.toThrow('Invalid refresh token');
+    expect(users.revokeRefreshFamily).toHaveBeenCalledWith('user-1', 't9');
+  });
+
+  it('leaves the device alone for two tabs racing the same token', async () => {
+    const { service, users } = serviceFor(userWith());
+    users.claimRefreshToken.mockResolvedValueOnce(null as never);
+    users.findSpentRefreshToken.mockResolvedValueOnce({
+      id: 't1',
+      user_id: 'user-1',
+      family_id: 'family-1',
+      spent_seconds_ago: 2,
+    });
+
+    await expect(service.refresh('refresh-token')).rejects.toThrow('Invalid refresh token');
+    expect(users.revokeRefreshFamily).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown or expired token without ending anything', async () => {
+    const { service, users } = serviceFor(userWith());
+    users.claimRefreshToken.mockResolvedValueOnce(null as never);
+
+    await expect(service.refresh('refresh-token')).rejects.toThrow('Invalid refresh token');
+    expect(users.revokeRefreshFamily).not.toHaveBeenCalled();
   });
 });
 
@@ -209,7 +281,7 @@ describe('AuthService and the device a session belongs to', () => {
     );
 
     // And it stays the same device across a refresh.
-    users.findActiveRefreshToken.mockResolvedValueOnce({
+    users.claimRefreshToken.mockResolvedValueOnce({
       id: 't1',
       user_id: 'user-1',
       family_id: 'family-1',
@@ -237,7 +309,7 @@ describe('AuthService and the device a session belongs to', () => {
 
   it('keeps the device across a refresh', async () => {
     const { service, users } = serviceFor(userWith());
-    users.findActiveRefreshToken.mockResolvedValueOnce({
+    users.claimRefreshToken.mockResolvedValueOnce({
       id: 't1',
       user_id: 'user-1',
       family_id: 'family-1',
@@ -265,7 +337,7 @@ describe('AuthService and the device a session belongs to', () => {
 
   it('keeps the client a session recorded, whatever the next request says', async () => {
     const { service, users } = serviceFor(userWith());
-    users.findActiveRefreshToken.mockResolvedValueOnce({
+    users.claimRefreshToken.mockResolvedValueOnce({
       id: 't1',
       user_id: 'user-1',
       family_id: 'family-1',

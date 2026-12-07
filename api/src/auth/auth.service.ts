@@ -72,6 +72,15 @@ export class GoogleEmailInUseException extends ConflictException {
   }
 }
 
+/**
+ * How long after a refresh token is spent that presenting it again is taken
+ * for an honest race (two tabs, a retried request) rather than a copy.
+ */
+const REFRESH_REUSE_GRACE_SECONDS = 60;
+
+/** The address domains Apple itself is the mail provider for. */
+const APPLE_MAIL = /@(privaterelay\.appleid\.com|icloud\.com|me\.com|mac\.com)$/;
+
 export interface JwtPayload {
   sub: string;
   email: string;
@@ -419,6 +428,17 @@ export class AuthService {
     if (!user && identity.email && identity.emailVerified) {
       const byEmail = await this.users.findByEmail(identity.email);
       if (byEmail) {
+        // Apple's word on an address is only as good as Apple's hold on it.
+        // For its own mail (iCloud, the private relay) Apple is the provider;
+        // for a Gmail or a company address it checked the address once, when
+        // the Apple ID was made, and a lapsed domain or a recycled mailbox
+        // since then would open somebody else's account. Same rule as Google.
+        if (!APPLE_MAIL.test(identity.email.toLowerCase())) {
+          this.auditLogin('apple-email-in-use', identity.email, context);
+          throw new ConflictException(
+            'That email already has a Virgo account. Sign in with your email and password instead.',
+          );
+        }
         // An account whose address was never proven could have been made by
         // anybody who typed it, password and all. Apple has now proven who
         // holds the address, so that password is not theirs to keep using.
@@ -734,15 +754,17 @@ export class AuthService {
     origin?: string,
   ): Promise<AuthResult> {
     const tokenHash = this.hashRefreshToken(refreshToken);
-    const stored = await this.users.findActiveRefreshToken(tokenHash);
-    if (!stored) throw new UnauthorizedException('Invalid refresh token');
+    // Claimed and revoked in one statement, so two requests racing the same
+    // token cannot both rotate it, and a refused refresh still consumes it.
+    // issueTokens is what refuses one.
+    const stored = await this.users.claimRefreshToken(tokenHash);
+    if (!stored) {
+      await this.detectRefreshReuse(tokenHash);
+      throw new UnauthorizedException('Invalid refresh token');
+    }
 
     const user = await this.users.findById(stored.user_id);
     if (!user) throw new UnauthorizedException('Invalid refresh token');
-
-    // Revoke first, so a refused refresh still consumes the token rather than
-    // leaving it replayable. issueTokens is what refuses it.
-    await this.users.revokeRefreshToken(tokenHash);
 
     // The same device: its family carries over. A token from before devices
     // were tracked starts a family of its own here.
@@ -757,6 +779,25 @@ export class AuthService {
         client: stored.client ?? sessionClient(userAgent ?? stored.user_agent, origin),
       })),
     };
+  }
+
+  /**
+   * A refresh token spent once already and presented again means two holders:
+   * the owner and whoever copied it. Which one is which cannot be told, so the
+   * whole device is signed out and the owner signs in again; the copy is dead.
+   *
+   * Not within the first minute: two tabs refreshing at once, or a retry after
+   * a dropped response, present the same token honestly.
+   */
+  private async detectRefreshReuse(tokenHash: string): Promise<void> {
+    const spent = await this.users.findSpentRefreshToken(tokenHash);
+    if (!spent || spent.spent_seconds_ago < REFRESH_REUSE_GRACE_SECONDS) return;
+    const ended = await this.users.revokeRefreshFamily(spent.user_id, spent.family_id ?? spent.id);
+    if (ended > 0) {
+      this.logger.warn(
+        `Refresh token reused ${Math.round(spent.spent_seconds_ago)}s after it was spent; ended its device for user ${spent.user_id}`,
+      );
+    }
   }
 
   /**
