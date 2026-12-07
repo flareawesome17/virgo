@@ -78,6 +78,9 @@ export class PresenceService {
    *
    * A socket from before tokens carried a device has no family to check and
    * is judged by its account alone.
+   *
+   * So a signed-out device's sockets close within about three minutes: the
+   * two minutes a just-spent token is given, then the next round.
    */
   async stillSignedIn(
     sockets: { userId: string; familyId?: string }[],
@@ -98,10 +101,15 @@ export class PresenceService {
       familyIds.length === 0
         ? Promise.resolve([] as { family: string }[])
         : this.db.query<{ family: string }>(
+            // A token spent in the last two minutes still counts. A refresh
+            // revokes the old token before it stores the new one, and a
+            // check landing between the two would end a socket whose device
+            // is signed in. A real sign-out closes its sockets on the next
+            // round after that instead.
             `select distinct coalesce(family_id, id)::text as family
                from refresh_tokens
               where coalesce(family_id, id) = any($1::uuid[])
-                and revoked_at is null
+                and (revoked_at is null or revoked_at > now() - interval '2 minutes')
                 and expires_at > now()`,
             [familyIds],
           ),
