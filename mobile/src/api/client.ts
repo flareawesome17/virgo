@@ -5,8 +5,9 @@ import {
   clearTokens,
   getAccessToken,
   getRefreshToken,
+  getTokenGeneration,
   hydrateTokens,
-  setTokens,
+  setRefreshedTokens,
 } from './tokens';
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -60,8 +61,13 @@ export function sessionEnded(refusedRefreshToken: string | null): void {
  * and since refresh tokens rotate, the first would consume the token and the
  * rest would fail with "invalid refresh token", logging the user out despite a
  * perfectly good session.
+ *
+ * Shared only within one session (tokens.ts, getTokenGeneration): a request
+ * from a session signed in after this refresh began must not wait on it, as
+ * its answer belongs to the session before.
  */
 let refreshPromise: Promise<RefreshOutcome> | null = null;
+let refreshGeneration = -1;
 
 function buildUrl(path: string, query?: object): string {
   const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
@@ -145,15 +151,34 @@ async function rawFetch(
  *               login, a proxy's error). Nothing is known to be wrong with the
  *               tokens, so they are kept.
  *
+ * 'superseded'  the session it was for ended, or another began, while it was
+ *               out. Its answer is dropped unseen: nothing is stored and
+ *               nothing is cleared, as both would land on the wrong session.
+ *
  * Every failure used to count as 'rejected' and cleared the tokens. With a
  * 15-minute access token a refresh runs on almost every resume, so a flaky
  * connection or a deploy at the wrong moment signed people out.
  */
-type RefreshOutcome = 'ok' | 'rejected' | 'unreachable';
+type RefreshOutcome = 'ok' | 'rejected' | 'unreachable' | 'superseded';
 
-async function refreshSession(): Promise<RefreshOutcome> {
+/**
+ * Ends a session the server refused to refresh: once, here, rather than once
+ * for each request that was waiting on the refresh, and only if it is still
+ * the session in hand.
+ */
+async function endRefusedSession(
+  generation: number,
+  refused: string | null,
+): Promise<RefreshOutcome> {
+  if (generation !== getTokenGeneration()) return 'superseded';
+  await clearTokens();
+  onAuthFailure?.(refused);
+  return 'rejected';
+}
+
+async function refreshSession(generation: number): Promise<RefreshOutcome> {
   const refreshToken = getRefreshToken();
-  if (!refreshToken) return 'rejected';
+  if (!refreshToken) return endRefusedSession(generation, null);
 
   let response: Response;
   try {
@@ -167,7 +192,7 @@ async function refreshSession(): Promise<RefreshOutcome> {
     return 'unreachable';
   }
   if (response.status === 400 || response.status === 401 || response.status === 403) {
-    return 'rejected';
+    return endRefusedSession(generation, refreshToken);
   }
   if (!response.ok) return 'unreachable';
 
@@ -178,15 +203,43 @@ async function refreshSession(): Promise<RefreshOutcome> {
     return 'unreachable';
   }
   if (!body?.accessToken || !body?.refreshToken) return 'unreachable';
-  await setTokens(body.accessToken, body.refreshToken);
-  return 'ok';
+  const stored = await setRefreshedTokens(body.accessToken, body.refreshToken, generation);
+  return stored ? 'ok' : 'superseded';
 }
 
 function refreshOnce(): Promise<RefreshOutcome> {
-  refreshPromise ??= refreshSession().finally(() => {
-    refreshPromise = null;
+  const generation = getTokenGeneration();
+  if (refreshPromise && refreshGeneration === generation) return refreshPromise;
+  const started = refreshSession(generation).finally(() => {
+    // Only if no refresh for a later session has taken the slot since.
+    if (refreshPromise === started) refreshPromise = null;
   });
-  return refreshPromise;
+  refreshPromise = started;
+  refreshGeneration = generation;
+  return started;
+}
+
+/**
+ * Waits, up to `timeoutMs`, for a refresh that is out to come back.
+ *
+ * For signing out. A refresh rotates the refresh token, so signing out while
+ * one was out sent the server the token it was just replacing, and the new
+ * one, which the refresh was about to be handed, stayed alive on the server.
+ * After this, the token signing out sends is the newest there is. Never
+ * rejects; on timeout the refresh's answer is dropped when it comes
+ * (tokens.ts, setRefreshedTokens), as signing out has moved the session on.
+ */
+export async function settleRefresh(timeoutMs: number): Promise<void> {
+  const pending = refreshPromise;
+  if (!pending) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    pending.catch(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 
 /**
@@ -227,23 +280,35 @@ export async function request<T>(
   // idempotent and resolves immediately after the first call.
   if (!options.anonymous) await hydrateTokens();
 
-  let response = await send(
-    method,
-    path,
-    options,
-    options.anonymous ? null : getAccessToken(),
-  );
+  // The session this request is sent for, and the token it went with. Its 401
+  // is only that session's to refresh (tokens.ts, getTokenGeneration).
+  const sentUnder = getTokenGeneration();
+  const sentToken = options.anonymous ? null : getAccessToken();
+  let response = await send(method, path, options, sentToken);
 
   // One transparent refresh-and-retry on an expired access token.
   if (response.status === 401 && !options.anonymous && getRefreshToken()) {
-    const refreshed = await refreshOnce();
+    let refreshed: RefreshOutcome;
+    if (sentUnder !== getTokenGeneration()) {
+      // Sent for a session that has since ended, and someone is signed in
+      // now. Refreshing would rotate their token for a request that is not
+      // theirs. A read is asked again as them: the cache it fills was
+      // emptied with the old session and is theirs now. Anything else is not
+      // sent again on somebody else's behalf.
+      refreshed = method === 'GET' ? 'ok' : 'superseded';
+    } else if (sentToken !== getAccessToken()) {
+      // Another request refreshed while this one was out: the new token is
+      // already here, and a second refresh would only rotate it again.
+      refreshed = 'ok';
+    } else {
+      refreshed = await refreshOnce();
+    }
 
     if (refreshed === 'ok') {
       response = await send(method, path, options, getAccessToken());
-    } else if (refreshed === 'rejected') {
-      const refused = getRefreshToken();
-      await clearTokens();
-      onAuthFailure?.(refused);
+    } else if (refreshed === 'rejected' || refreshed === 'superseded') {
+      // Rejected: the session was ended in refreshSession. Superseded: it had
+      // already ended. Either way this request's session is over.
       throw new ApiError(401, 'Your session has expired. Please sign in again.');
     } else {
       // Still signed in; just not reachable. Status 0 is what every caller

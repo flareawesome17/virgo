@@ -7,7 +7,13 @@
  * consuming it did not need to change.
  */
 
-import { clearReminderNotifications, knownPushToken, setAppBadgeCount } from '@/src/lib/notifications';
+import {
+  clearReminderNotifications,
+  forgetMessageActions,
+  knownPushToken,
+  setAppBadgeCount,
+} from '@/src/lib/notifications';
+import { forgetPersistedCache } from '@/src/lib/queryClient';
 import { forgetUploadQueue } from '@/src/lib/upload-queue-storage';
 import { readLastAccount } from '@/src/lib/last-account';
 import { useEffect, useMemo } from 'react';
@@ -29,6 +35,7 @@ import {
   hydrateTokens,
   queryKeys,
   setAuthFailureHandler,
+  settleRefresh,
   type AuthUser,
   type Credentials,
   type GoogleSignInClaim,
@@ -129,6 +136,11 @@ function forgetSession(queryClient: QueryClient) {
     predicate: (q) =>
       !(q.queryKey[0] === 'auth' && ['session', 'user', 'roles'].includes(String(q.queryKey[1]))),
   });
+  // And the copy saved on the phone, now, not at the next throttled write:
+  // an app closed before then opened on this account's screens (queryClient).
+  forgetPersistedCache();
+  // Its notifications' Reply and Mute would otherwise run as the next account.
+  forgetMessageActions();
   // Otherwise this account's alarms keep firing on the device after it is
   // gone, including for whoever signs in next.
   void clearReminderNotifications();
@@ -443,6 +455,10 @@ export function useAuth() {
 
   const signOut = useMutation({
     mutationFn: async () => {
+      // A refresh that is out is about to replace the refresh token. Revoking
+      // the one it replaces would leave the new one alive on the server, so
+      // its answer is waited for, briefly (client.ts, settleRefresh).
+      await settleRefresh(3000);
       // First: it needs the refresh token, which logout revokes and clears.
       await forgetThisDevice(getRefreshToken());
       await authApi.logout();

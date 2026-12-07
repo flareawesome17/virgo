@@ -153,3 +153,52 @@ export function nextHandoffBatch<T extends { albumId: string }>(waiting: readonl
 export function isWorthAnotherHandoff(result: ItemResult): boolean {
   return result.status === 0 || result.status === 403 || result.status === 408 || result.status === 429 || result.status >= 500;
 }
+
+/**
+ * Whether the system could not read the file to send it: status 0 with the
+ * modules' own wording for it (VirgoUploadSession.swift, UploadWorker.kt).
+ * The picker's copy was cleared, or never written. No new URL changes that.
+ */
+export function isUnreadableFile(result: ItemResult): boolean {
+  return (
+    result.status === 0 &&
+    /could not be read|no longer on this device/i.test(result.error ?? '')
+  );
+}
+
+/**
+ * How many 403s a file may meet before it is failed instead of handed over
+ * again. The second one fails it, as on the JavaScript path (storage.ts): an
+ * expired signature and one that never matched both answer 403, so one fresh
+ * handoff tells them apart.
+ */
+export const MAX_REFUSED_HANDOFFS = 2;
+
+/**
+ * What to do about a file one of whose items failed: hand it over afresh, or
+ * fail it with a reason someone can act on.
+ *
+ * Every failure worth another handoff used to get one, for ever. A 403 that
+ * was the signature, not its age, and a file the system could not read failed
+ * again each time, and a film was sent whole again every few minutes, on
+ * mobile data too. `refusedSoFar` is the file's 403s before this one.
+ */
+export function afterFailedHandoff(
+  result: ItemResult,
+  refusedSoFar: number,
+): { action: 'again'; refused: number } | { action: 'fail'; error: string } {
+  if (isUnreadableFile(result)) {
+    return { action: 'fail', error: 'That file is no longer on this device.' };
+  }
+  if (!isWorthAnotherHandoff(result)) {
+    return { action: 'fail', error: 'Upload failed. Please try again.' };
+  }
+  if (result.status === 403) {
+    const refused = refusedSoFar + 1;
+    if (refused >= MAX_REFUSED_HANDOFFS) {
+      return { action: 'fail', error: 'Upload failed. Please try again.' };
+    }
+    return { action: 'again', refused };
+  }
+  return { action: 'again', refused: refusedSoFar };
+}

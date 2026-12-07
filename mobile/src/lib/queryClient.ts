@@ -151,6 +151,21 @@ export const asyncStoragePersister = createAsyncStoragePersister({
   deserialize: (data) => JSON.parse(data),
 })
 
+/**
+ * Deletes the cache saved on the phone. For every way out of a session, right
+ * after the cache in memory is emptied.
+ *
+ * Emptying it in memory alone left the saved copy as it was until the next
+ * write, which the throttle above holds back for up to five seconds. An app
+ * closed in that window opened next time on the last account's albums and
+ * chats, for whoever signed in. The saved cache has no owner to check, so it
+ * has to go with the session. The next write, if one is still to come, saves
+ * what is in memory now, which no longer holds any of it.
+ */
+export function forgetPersistedCache(): void {
+  void Promise.resolve(asyncStoragePersister.removeClient()).catch(() => {})
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Persist Options
 // ─────────────────────────────────────────────────────────────────────────────
