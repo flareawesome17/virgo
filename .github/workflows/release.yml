@@ -388,18 +388,23 @@ jobs:
             FLAGS=--no-build
           done
 
-      # Both signing identities exist in this step's environment and nowhere
-      # else in the job: the updater key that proves an update came from us,
-      # and, on the macOS legs only, the Developer ID credentials that sign and
-      # notarise the app.
+      # On the macOS legs only, the Developer ID credentials that sign and
+      # notarise the app exist in this step's environment and nowhere else in
+      # the job. They have to: codesign and notarisation happen inside the
+      # bundler.
       #
-      # The updater key is required, not optional like the Apple credentials:
-      # `createUpdaterArtifacts` is on in tauri.conf.json, so a build without it
-      # fails rather than quietly producing installers nobody can update from.
-      # That is the behaviour we want — an unsigned release would be invisible
-      # to every installed copy. It is a minisign keypair, not Authenticode; the
-      # public half is embedded in the app and checked before an update is ever
-      # run.
+      # The updater key does NOT. It is the minisign keypair whose public half
+      # every installed copy checks before it runs an update, so anyone holding
+      # it can ship code to all of them, and this step compiles hundreds of
+      # third-party crates and runs their build scripts. Tauri signs the update
+      # payloads at the very end of `cargo tauri build`, and with
+      # `createUpdaterArtifacts` on it fails without a key — the only switch
+      # that skips it, `--no-sign`, skips Apple and Authenticode signing too.
+      # So the build gets a throwaway key generated here, which lets it finish
+      # and produce the payloads, and the next step replaces those signatures
+      # with real ones made from the secret, in a step that runs nothing else.
+      # Minisign signs the bytes, so signing afterwards gives exactly the .sig
+      # the build would have written.
       #
       # Tauri signs with Apple whenever APPLE_CERTIFICATE is *set*, even to an
       # empty string, and a secret that has never been configured expands to
@@ -419,8 +424,6 @@ jobs:
         working-directory: desktop
         shell: bash
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
@@ -438,6 +441,15 @@ jobs:
               echo "::notice::macOS build is unsigned; Gatekeeper will quarantine it."
             fi
           fi
+
+          # The throwaway updater key described above. No password: it guards
+          # nothing, and is deleted when the build ends. Tauri warns that it
+          # does not match the app's public key; that warning is expected here.
+          THROWAWAY_KEY="$RUNNER_TEMP/throwaway-updater.key"
+          cargo tauri signer generate --ci --force --write-keys "$THROWAWAY_KEY" > /dev/null
+          trap 'rm -f "$THROWAWAY_KEY" "$THROWAWAY_KEY.pub"' EXIT
+          export TAURI_SIGNING_PRIVATE_KEY="$THROWAWAY_KEY"
+          export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=
 
           # Notarisation keeps a connection open to Apple for as long as Apple
           # takes, and the first signed release lost it partway through:
@@ -476,15 +488,90 @@ jobs:
             done
           fi
 
+      # The only step in the job that sees the updater key, and it runs nothing
+      # but the Tauri CLI installed above. Every update payload is the same set
+      # the build signed: the MSI and NSIS installers on Windows, the
+      # .app.tar.gz on macOS. The throwaway signatures are removed first, so a
+      # payload this step misses has no .sig at all and "Collect the
+      # installers" fails on it, rather than shipping one no install accepts.
+      #
+      # The password is passed as an empty argument when the secret is empty,
+      # which is what the build itself did in CI. Left unset, the CLI would
+      # stop and ask for one.
+      - name: Sign the update payloads
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          shopt -s nullglob
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set; installed copies could not verify this release."
+            exit 1
+          fi
+          PASSWORD_ARGS=()
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
+            PASSWORD_ARGS=(--password "")
+          fi
+          SIGNED=0
+          for TARGET in ${TARGETS:-host}; do
+            [ "$TARGET" = host ] && TARGET=
+            BUNDLE=desktop/src-tauri/target/release/bundle
+            if [ -n "$TARGET" ]; then
+              BUNDLE="desktop/src-tauri/target/$TARGET/release/bundle"
+            fi
+            rm -f "$BUNDLE"/msi/*.sig "$BUNDLE"/nsis/*.sig "$BUNDLE"/macos/*.sig
+            for PAYLOAD in "$BUNDLE"/msi/*.msi "$BUNDLE"/nsis/*-setup.exe "$BUNDLE"/macos/*.app.tar.gz; do
+              cargo tauri signer sign "${PASSWORD_ARGS[@]}" "$PAYLOAD" > /dev/null
+              echo "signed $PAYLOAD"
+              SIGNED=$((SIGNED + 1))
+            done
+          done
+          if [ "$SIGNED" -eq 0 ]; then
+            echo "::error::The build produced no update payloads to sign."
+            exit 1
+          fi
+
+      # Tauri only warns when a signature's key is not the one the app trusts,
+      # so a throwaway signature that slipped through would make a release
+      # that looks complete and that no install will accept. This makes it a
+      # failure instead. No key in this step's environment.
+      - name: Check the update signatures
+        shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          shopt -s nullglob
+          SIGS=()
+          for TARGET in ${TARGETS:-host}; do
+            [ "$TARGET" = host ] && TARGET=
+            BUNDLE=desktop/src-tauri/target/release/bundle
+            if [ -n "$TARGET" ]; then
+              BUNDLE="desktop/src-tauri/target/$TARGET/release/bundle"
+            fi
+            SIGS+=("$BUNDLE"/msi/*.sig "$BUNDLE"/nsis/*.sig "$BUNDLE"/macos/*.sig)
+          done
+          if [ ${#SIGS[@]} -eq 0 ]; then
+            echo "::error::No update signatures to check."
+            exit 1
+          fi
+          node desktop/scripts/check-updater-sigs.mjs desktop/src-tauri/tauri.conf.json "${SIGS[@]}"
+
       # `nullglob` so the patterns for the other platform expand to nothing
       # rather than to themselves — without it a Windows run would try to
       # collect a file literally named '*.dmg'.
+      #
+      # `installers/` is emptied first: the build ran third-party code that
+      # could have left files there, and only what this step copies may reach
+      # the release.
       - name: Collect the installers
         shell: bash
         env:
           TARGETS: ${{ matrix.targets }}
         run: |
           shopt -s nullglob
+          rm -rf installers
           mkdir -p installers
           # Each target's bundle in turn; Windows has the one host build.
           for TARGET in ${TARGETS:-host}; do
@@ -600,12 +687,37 @@ jobs:
             echo "::error::Release tag must be vMAJOR.MINOR.PATCH; received '$TAG'."
             exit 1
           fi
-          shopt -s nullglob
+          shopt -s nullglob dotglob
           FILES=(installers/*)
           if [ ${#FILES[@]} -eq 0 ]; then
             echo "::error::No desktop build produced installers to attach."
             exit 1
           fi
+          # These files come from the desktop job, which runs third-party npm
+          # and crate code, and this job can write any asset on the release
+          # with --clobber. So only installer and updater names go up. The
+          # deploy marker and the production worker belong to `verify`, which
+          # runs at the same time; anything else here fails the upload.
+          for FILE in "${FILES[@]}"; do
+            NAME="${FILE#installers/}"
+            if [ ! -f "$FILE" ] || [ -L "$FILE" ]; then
+              echo "::error::'$NAME' is not a regular file; refusing to attach anything."
+              exit 1
+            fi
+            case "$NAME" in
+              virgo-deployable-*|virgo-production-worker-*)
+                echo "::error::'$NAME' is a name only the verify job publishes; refusing to attach anything."
+                exit 1
+                ;;
+              *.msi|*.msi.sig|*-setup.exe|*-setup.exe.sig|*.dmg|\
+              *_aarch64.app.tar.gz|*_aarch64.app.tar.gz.sig|*_x64.app.tar.gz|*_x64.app.tar.gz.sig)
+                ;;
+              *)
+                echo "::error::'$NAME' is not an installer or update file; refusing to attach anything."
+                exit 1
+                ;;
+            esac
+          done
           printf 'uploading %s\n' "${FILES[@]}"
           gh release upload "$TAG" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
 
@@ -690,4 +802,21 @@ jobs:
           }
           EOF
 
-          gh release upload "$TAG" "$MARKER" "$PACKAGE" "$CHECKSUM" --clobber --repo "$GITHUB_REPOSITORY"
+          # The marker is what tells production this release may be deployed,
+          # and it names the worker package by hash, so it goes up last and on
+          # its own. `gh release upload` sends several files at once, in no
+          # fixed order, so one call could publish the marker before the files
+          # it vouches for.
+          #
+          # A re-run builds a new package (zip records checkout times, so its
+          # hash changes), so an old marker is taken down before the package is
+          # replaced: until the new one is up, production sees no marker and
+          # waits, rather than a marker whose hash no longer matches. The new
+          # marker is uploaded without --clobber, so if anything else put a
+          # marker back in the meantime this fails instead of racing it.
+          ASSETS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          if grep -qxF "$MARKER" <<< "$ASSETS"; then
+            gh release delete-asset "$TAG" "$MARKER" --yes --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release upload "$TAG" "$PACKAGE" "$CHECKSUM" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" "$MARKER" --repo "$GITHUB_REPOSITORY"

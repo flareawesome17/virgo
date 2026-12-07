@@ -10,6 +10,7 @@
     "dev:web": "npm --prefix ../web run dev -- -p 4123",
     "dev": "cargo tauri dev",
     "build": "npm run stage && cargo tauri build",
-    "icons": "cargo tauri icon ../web/public/icon.png"
+    "icons": "cargo tauri icon ../web/public/icon.png",
+    "test": "node --test scripts/node-checksum.test.mjs scripts/check-updater-sigs.test.mjs"
   }
 }
