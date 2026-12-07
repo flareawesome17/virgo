@@ -4,11 +4,46 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
-import { ArrowLeft, ArrowRight, Download, Forward, ImagePlus, Reply, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Forward, ImagePlus, Reply, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { filesCaption, type ChatAttachment, type ConversationMessage } from '@/api';
 import { useLocalUpload } from '@/components/chat/files/send-queue';
-import { saveAttachment, stableLink } from '@/components/chat/files/files-message';
+import { stableLink, type TileModel } from '@/components/chat/files/files-message';
+import { SaveState, useDeviceSave } from '@/components/media/save-button';
+import { attachmentLink } from '@/hooks/useChatFiles';
+
+/**
+ * Save, for a chat photo: Saving…, then Saved, and Saved from then on for a
+ * photo this device has. It handed the link over and said nothing, and a
+ * second press while the first was still coming started a second download.
+ */
+function ChatPhotoSave({ className, disabled, conversationId, messageId, photo }: {
+  className: string;
+  disabled: boolean;
+  conversationId: string;
+  messageId: string;
+  photo: TileModel;
+}) {
+  const { phase, saved, run } = useDeviceSave(`chat:${photo.id}`);
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={disabled}
+      aria-busy={phase.name === 'saving'}
+      onClick={() =>
+        void run(
+          async () => (await attachmentLink(conversationId, messageId, photo.id)).url,
+          photo.name,
+          photo.sizeBytes ?? 0,
+          'the photo',
+        )
+      }
+    >
+      <SaveState phase={phase} saved={saved} name={photo.name} iconClassName="size-5" />
+    </button>
+  );
+}
 
 /** "Today, 1:40 PM", "Yesterday, 9:05 AM", "Nov 12, 1:40 PM". */
 export function dayAndTime(iso: string): string {
@@ -252,15 +287,7 @@ export function PhotoViewer({
                     Forward
                   </button>
                 )}
-                <button
-                  type="button"
-                  className={action}
-                  disabled={!ready}
-                  onClick={() => void saveAttachment(conversationId, message.id, photo)}
-                >
-                  <Download className="size-5" aria-hidden />
-                  Save
-                </button>
+                <ChatPhotoSave className={action} disabled={!ready} conversationId={conversationId} messageId={message.id} photo={photo} />
                 <button
                   type="button"
                   className={action}

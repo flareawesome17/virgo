@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
-import { Download, Heart, Music, Play, Shuffle } from 'lucide-react';
+import { Heart, Music, Play, Shuffle } from 'lucide-react';
 import { type StoredFile } from '@/api';
 import { AudioDock } from '@/components/media/audio-dock';
 import {
@@ -12,7 +12,7 @@ import {
 import { clock, recordedLabel, shortDayTitle } from '@/components/media/media-labels';
 import { CARD } from '@/components/kit';
 import { Button } from '@/components/ui/button';
-import { downloadHref } from '@/lib/desktop';
+import { SaveButton } from '@/components/media/save-button';
 import { groupByDay } from '@/lib/media-days';
 import { cn } from '@/lib/utils';
 
@@ -260,14 +260,11 @@ function Row({
         </span>
       </button>
       {file.capabilities.download && file.downloadUrl ? (
-        <a
-          // Marked, or the desktop app sends it to the browser.
-          href={downloadHref(file.downloadUrl)}
-          aria-label={`Download ${name}`}
+        <SaveButton
+          file={file}
+          compact
           className="grid size-8 shrink-0 place-items-center rounded-[10px] text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <Download size={16} />
-        </a>
+        />
       ) : (
         // Its place is kept, so the lengths stay in one column down the card.
         <span aria-hidden className="size-8 shrink-0" />

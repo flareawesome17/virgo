@@ -17,8 +17,10 @@ import { Image } from 'expo-image';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import * as WebBrowser from 'expo-web-browser';
+import { markSavedToDevice, useSavedToDevice } from '@/src/lib/saved-to-device';
 import {
   AlertCircleIcon,
+  CheckIcon,
   ClockIcon,
   DownloadIcon,
   ForwardIcon,
@@ -52,7 +54,7 @@ import { forgetChatPhoto, shownChatPhoto } from '@/components/chat/files/viewer-
 import { requestInThread } from '@/components/chat/thread-requests';
 import { dayLabel, timeLabel } from '@/components/chat/ThreadRows';
 
-for (const Icon of [AlertCircleIcon, ClockIcon, DownloadIcon, ForwardIcon, ImagesIcon, ReplyIcon, XIcon]) {
+for (const Icon of [AlertCircleIcon, CheckIcon, ClockIcon, DownloadIcon, ForwardIcon, ImagesIcon, ReplyIcon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -135,6 +137,8 @@ function ChatPhotoViewer({
   }, [message?.deleted_at]);
 
   const current = photos[Math.min(page, photos.length - 1)] ?? null;
+  /** Saved to this phone before, by this app — see saved-to-device.ts. */
+  const savedHere = useSavedToDevice(current ? `chat:${current.id}` : null);
   const mine = message?.sender_id === user?.id;
   const isGroup = conversation?.isGroup ?? participants.length > 2;
   const other = participants.find((p) => p.id !== user?.id);
@@ -185,6 +189,7 @@ function ChatPhotoViewer({
       local = result.uri;
       if (result.status < 200 || result.status >= 300) throw new Error('not downloaded');
       await MediaLibrary.saveToLibraryAsync(result.uri);
+      markSavedToDevice([`chat:${current.id}`]);
       toast.show('Saved to your Photos');
     } catch (err) {
       // Gone (unsent meanwhile) says so; anything else is the connection.
@@ -329,8 +334,9 @@ function ChatPhotoViewer({
         <BarButton Icon={ReplyIcon} label="Reply" onPress={reply} disabled={gone} />
         <BarButton Icon={ForwardIcon} label="Forward" onPress={() => setForwarding(true)} disabled={gone || !allIn} />
         <BarButton
-          Icon={DownloadIcon}
-          label="Save"
+          // Saving…, then Saved from then on for a photo this phone has.
+          Icon={savedHere && !saving ? CheckIcon : DownloadIcon}
+          label={saving ? 'Saving…' : savedHere ? 'Saved' : 'Save'}
           onPress={() => void save()}
           disabled={gone || current?.status !== 'ready'}
           busy={saving}

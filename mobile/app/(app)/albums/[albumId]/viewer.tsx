@@ -21,6 +21,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
 import { downloadOriginal } from '@/src/lib/download-original';
+import { markSavedToDevice, useSavedToDevice } from '@/src/lib/saved-to-device';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   interpolate,
@@ -30,9 +31,11 @@ import Animated, {
   useSharedValue,
   withSpring,
   withTiming,
+  ZoomIn,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import {
+  CheckIcon,
   DownloadIcon,
   HeartIcon,
   InfoIcon,
@@ -53,11 +56,13 @@ import {
   type StoredFile,
 } from '@/src/api';
 
-for (const Icon of [DownloadIcon, HeartIcon, InfoIcon, Share2Icon, Trash2Icon, XIcon]) {
+for (const Icon of [CheckIcon, DownloadIcon, HeartIcon, InfoIcon, Share2Icon, Trash2Icon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
 const SPRING = { damping: 22, stiffness: 220 };
+/** The tick on Save once a photo is on this phone; green-400, read on black. */
+const SAVED = '#4ade80';
 const MAX_SCALE = 4;
 
 /**
@@ -488,6 +493,17 @@ export default function PhotoViewerScreen() {
   const [showInfo, setShowInfo] = useState(false);
   const [holding, setHolding] = useState(false);
   const [saving, setSaving] = useState(false);
+  /**
+   * Which photo the save is for, and which has just been saved. The busy
+   * state was the screen's, so swiping on mid-save moved the spinner and the
+   * percentage onto whatever photo came next.
+   */
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [justSavedKey, setJustSavedKey] = useState<string | null>(null);
+  const justSavedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (justSavedTimer.current) clearTimeout(justSavedTimer.current);
+  }, []);
   const [sharing, setSharing] = useState(false);
   /** How far the original has come, for Save or Share, while one is fetching. */
   const [fetched, setFetched] = useState<number | null>(null);
@@ -498,6 +514,8 @@ export default function PhotoViewerScreen() {
   const [chromeShown, setChromeShown] = useState(true);
 
   const photo = photos[currentIndex] ?? photos[0];
+  /** Saved to this phone before, by this app — see saved-to-device.ts. */
+  const photoSaved = useSavedToDevice(photo?.key);
 
   /**
    * When a finger last came down on one of the bars. On Android the photo
@@ -641,11 +659,22 @@ export default function PhotoViewerScreen() {
   const savePhoto = async () => {
     const source = photo?.downloadUrl ?? photo?.url;
     if (!source || saving || sharing || !photo?.capabilities.download) return;
+    const key = photo.key;
     setSaving(true);
+    setSavingKey(key);
+    // Saved from the press-and-hold sheet with the bars hidden, the progress
+    // was on a bar nobody could see.
+    chrome.value = withTiming(1, { duration: 180 });
+    setChromeShown(true);
+    // A folder of its own, under the file's own name (Photos names the picture
+    // after it): the album grid saves to the cache as well, and two saves of
+    // one photo shared a file and deleted it from under each other.
+    const safeName = photo.originalName.replace(/[^a-z0-9._-]/gi, '_');
+    const folder = `${FileSystem.cacheDirectory}save-${Date.now()}/`;
+    const target = `${folder}${safeName}`;
     try {
       if (!(await canSaveToPhotos('this photo'))) return;
-      const safeName = photo.originalName.replace(/[^a-z0-9._-]/gi, '_');
-      const target = `${FileSystem.cacheDirectory}${safeName}`;
+      await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
       setFetched(0);
       await downloadOriginal(source, target, {
         sizeBytes: photo.sizeBytes,
@@ -654,16 +683,22 @@ export default function PhotoViewerScreen() {
       });
       setFetched(null);
       await MediaLibrary.saveToLibraryAsync(target);
-      await FileSystem.deleteAsync(target, { idempotent: true });
-      Alert.alert('Saved', 'The photo is in your library.');
-    } catch (error) {
-      Alert.alert(
-        'Could not save',
-        error instanceof Error ? error.message : 'Please try again.',
-      );
+      // The button says it now, and keeps saying it: Saved, with a tick, for
+      // this photo from here on. It was an alert that had to be dismissed,
+      // after which the button looked as if nothing had happened.
+      markSavedToDevice([key]);
+      setJustSavedKey(key);
+      if (justSavedTimer.current) clearTimeout(justSavedTimer.current);
+      justSavedTimer.current = setTimeout(() => setJustSavedKey(null), 2400);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {
+      // Not the native message, which names the media library's internals.
+      Alert.alert('Could not save', 'Check your connection and try again.');
     } finally {
+      await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
       setFetched(null);
       setSaving(false);
+      setSavingKey(null);
     }
   };
 
@@ -725,7 +760,7 @@ export default function PhotoViewerScreen() {
 
   const holdActions = [
     ...(canShare ? [{ label: 'Share this photo', onPress: () => void sharePhoto() }] : []),
-    ...(photo?.capabilities.download ? [{ label: 'Save it to this phone', onPress: () => void savePhoto() }] : []),
+    ...(photo?.capabilities.download ? [{ label: photoSaved ? 'Save it to this phone again' : 'Save it to this phone', onPress: () => void savePhoto() }] : []),
     ...(isOwner ? [{ label: 'Make it the album’s cover', onPress: makeCover }] : []),
     { label: 'See its details', onPress: openInfo },
   ];
@@ -986,10 +1021,28 @@ export default function PhotoViewerScreen() {
             {photo.capabilities.download && (
               <Action
                 onPress={savePhoto}
-                label={saving && fetched !== null ? `${fetched}%` : 'Save'}
+                // Saving…, then how far, then Saved — and Saved for a photo
+                // this phone already has, which a second press saves again.
+                label={
+                  savingKey === photo.key
+                    ? fetched !== null
+                      ? `Saving ${fetched}%`
+                      : 'Saving…'
+                    : photoSaved
+                      ? 'Saved'
+                      : 'Save'
+                }
                 disabled={saving || sharing}
               >
-                {saving ? <ActivityIndicator size="small" color="#fff" /> : <DownloadIcon size={22} color="#fff" />}
+                {savingKey === photo.key ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : photoSaved ? (
+                  <Animated.View key={photo.key} entering={justSavedKey === photo.key ? ZoomIn.springify() : undefined}>
+                    <CheckIcon size={22} color={SAVED} />
+                  </Animated.View>
+                ) : (
+                  <DownloadIcon size={22} color="#fff" />
+                )}
               </Action>
             )}
             <Action onPress={() => setShowInfo((value) => !value)} label="Info" active={showInfo}>

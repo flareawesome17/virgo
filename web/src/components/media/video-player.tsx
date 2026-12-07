@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronDown,
-  Download,
   Heart,
   Maximize,
   Maximize2,
@@ -21,8 +20,8 @@ import {
 import { type StoredFile } from '@/api';
 import { pauseAlbumAudio, registerFilmPause } from '@/components/media/media-focus';
 import { clock, dayLabel } from '@/components/media/media-labels';
+import { SaveButton } from '@/components/media/save-button';
 import { useVideoPlayback } from '@/components/media/video-playback';
-import { downloadHref } from '@/lib/desktop';
 import { cn } from '@/lib/utils';
 
 const motion =
@@ -231,8 +230,6 @@ export function VideoPlayer({
 
   const title = file.mediaTitle || file.originalName;
   const elapsed = `${clock(time)} of ${clock(duration)}`;
-  const saveHref =
-    file.capabilities.download && file.downloadUrl ? downloadHref(file.downloadUrl) : null;
   // The album's other films, for the player held above the app. Both buttons
   // or neither: one that comes and goes moves everything beside it.
   const stepping = surfaced && playback.queue.length > 1;
@@ -263,12 +260,7 @@ export function VideoPlayer({
             <div className="px-6 text-center">
               <p className="text-lg font-semibold">This video cannot play in this browser</p>
               <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">The original codec may only be supported on the device that recorded it.</p>
-              {saveHref && (
-                <a href={saveHref} className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-full bg-action px-5 text-sm font-semibold text-action-foreground">
-                  <Download size={17} strokeWidth={1.5} />
-                  Download original
-                </a>
-              )}
+              <SaveButton file={file} iconSize={17} className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-full bg-action px-5 text-sm font-semibold text-action-foreground" />
             </div>
           )
         ) : (
@@ -402,11 +394,7 @@ export function VideoPlayer({
               * Same guard as everywhere else: a collaborator with view-only
               * access is given no `downloadUrl` to offer. Marked as a
               * download, or the desktop app sends it to the browser. */}
-            {saveHref && (
-              <a href={saveHref} aria-label="Download original" title="Download original" className="grid size-9 shrink-0 place-items-center rounded-[10px] text-foreground/65 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/60">
-                <Download size={18} strokeWidth={1.5} />
-              </a>
-            )}
+            <SaveButton file={file} compact iconSize={18} className="grid size-9 shrink-0 place-items-center rounded-[10px] text-foreground/65 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/60" />
             <ChromeButton label="Fullscreen" onClick={() => void frameRef.current?.requestFullscreen()}>
               <Maximize2 size={18} strokeWidth={1.5} />
             </ChromeButton>
