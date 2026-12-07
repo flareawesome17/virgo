@@ -40,3 +40,15 @@ mobile/dist/
 mobile/.env
 mobile/.env.*
 !mobile/.env.example
+
+# Files that land in mobile/ without being part of the app: a personal
+# document, and the Firebase config, which no build references (app.json has
+# no googleServicesFile). If FCM is wired up one day, hand EAS that file as a
+# file-type environment variable rather than un-ignoring it here.
+#
+# Not repeated in mobile/.easignore yet: that file's bytes are part of the
+# app's fingerprint, so editing it changes the runtime version. Add the same
+# lines there with the next native build.
+mobile/*.pdf
+mobile/google-services.json
+mobile/GoogleService-Info.plist

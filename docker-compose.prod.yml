@@ -88,6 +88,17 @@ services:
       # an inconvenience.
       RUN_MIGRATIONS_ON_BOOT: 'false'
       TRUST_PROXY: 'true'
+      # Blanked here because env_file above hands the API all of .env, and
+      # these belong to other containers: the tunnel's token, the database
+      # console's login, and the Postgres superuser password (the API has its
+      # own copy inside DATABASE_URL). Nothing in api/ reads any of them.
+      # `environment` is applied after `env_file`, so this wins without anyone
+      # editing the production .env; the services that do need them read them
+      # through ${…} interpolation, which this does not touch.
+      CLOUDFLARE_TUNNEL_TOKEN: ''
+      PGADMIN_EMAIL: ''
+      PGADMIN_PASSWORD: ''
+      POSTGRES_PASSWORD: ''
     ports:
       - '127.0.0.1:${API_PORT:-3001}:3000'
     volumes:

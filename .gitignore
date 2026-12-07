@@ -12,3 +12,13 @@ dist/
 # production host and is still caught by the glob above.
 !.env.production.example
 
+# Loose files in the phone app's folder that are not the app. A personal
+# document was saved there once, where one `git add -A` would have published
+# it; and the Firebase config, which no build references (app.json has no
+# googleServicesFile). Here rather than in mobile/.gitignore on purpose: that
+# file's bytes are part of the app's fingerprint, so editing it changes the
+# runtime version and strands every installed build from OTA updates.
+/mobile/*.pdf
+/mobile/google-services.json
+/mobile/GoogleService-Info.plist
+

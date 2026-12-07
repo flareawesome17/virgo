@@ -18,6 +18,18 @@ export class MailConfig {
   readonly password: string;
   /** True only on the implicit-TLS ports (465, 8465, 443). */
   readonly secure: boolean;
+  /**
+   * On a plain port, refuse to send unless the server upgrades with STARTTLS.
+   *
+   * Without it nodemailer upgrades only when the server offers to, so anything
+   * on the path that strips the STARTTLS line from the greeting gets the SMTP
+   * login and every reset link in clear text. SMTP2GO offers STARTTLS on 2525,
+   * so in production this changes nothing but the failure mode.
+   *
+   * MAIL_ALLOW_PLAINTEXT=true turns it off, for a local catcher (Mailpit and
+   * the like) that has no TLS at all. Never in production.
+   */
+  readonly requireTls: boolean;
 
   readonly fromAddress: string;
   readonly fromName: string;
@@ -61,6 +73,10 @@ export class MailConfig {
     this.secure =
       config.get<string>('SMTP_SECURE') === 'true' ||
       [465, 8465, 443].includes(this.port);
+    // Implicit TLS is encrypted from the first byte; STARTTLS only means
+    // anything on the plain ports.
+    this.requireTls =
+      !this.secure && config.get<string>('MAIL_ALLOW_PLAINTEXT') !== 'true';
 
     this.fromAddress = config.get<string>('MAIL_FROM_ADDRESS', 'noreply@virgo.ph');
     this.fromName = config.get<string>('MAIL_FROM_NAME', 'Virgo');

@@ -25,10 +25,13 @@ features = ["system"]
 # Job objects, so the Node child cannot outlive this process even if this
 # process is killed rather than closed. The window features are for one
 # message in the window's frame — see `fill_screen_when_fullscreen`.
+# Cryptography is BCryptGenRandom, for the token the server proves itself
+# with — see `new_ready_token`.
 [target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.61"
 features = [
     "Win32_Foundation",
+    "Win32_Security_Cryptography",
     "Win32_System_JobObjects",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

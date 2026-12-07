@@ -23,6 +23,8 @@ export class MailService implements OnModuleDestroy {
           host: config.host,
           port: config.port,
           secure: config.secure,
+          // STARTTLS or nothing on a plain port: see MailConfig.requireTls.
+          requireTLS: config.requireTls,
           auth: { user: config.user, pass: config.password },
           // One connection reused across sends rather than a handshake per
           // message; SMTP2GO throttles connections, not messages.
