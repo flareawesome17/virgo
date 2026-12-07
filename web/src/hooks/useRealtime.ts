@@ -32,6 +32,7 @@ import { removeFromOutbox } from '@/lib/outbox';
 import { applyWorkspaceDeleted, applyWorkspaceRestored } from '@/hooks/useWorkspaces';
 import { useAuth } from '@/hooks/useAuth';
 import { clientIdentity } from '@/api/client-identity';
+import { renewSession } from '@/api/client';
 import {
   registerTypingSender,
   resetPresence,
@@ -303,6 +304,12 @@ export function useRealtime(enabled: boolean): void {
     let retry: ReturnType<typeof setTimeout> | undefined;
     /** Whether this session has been connected before, so a ready is a reconnect. */
     let connectedBefore = false;
+    /**
+     * Whether the socket now connecting carries a token renewed after the
+     * last one was refused. A renewed token refused again is not an expiry,
+     * and renewing once more would only go round in a loop.
+     */
+    let renewed = false;
 
     const apply = (event: ServerEvent) => {
       switch (event.type) {
@@ -488,6 +495,7 @@ export function useRealtime(enabled: boolean): void {
         }
         if (event.type === 'ready') {
           backoff.current = 1000;
+          renewed = false;
           // Live: the chat's backup polls stop while it stays up.
           setLiveSocket(true);
           // A reconnect — after a deploy, a dropped network or a laptop waking
@@ -515,14 +523,45 @@ export function useRealtime(enabled: boolean): void {
         socketRef.current = null;
         // Down: the backup polls take over until it is back.
         setLiveSocket(false);
-        // 4001 means the token was rejected. Reconnecting with the same one
-        // would loop; the REST layer's refresh fixes the session and the next
-        // mount reconnects.
-        if (closeEvent.code === 4001 || stopped.current) return;
+        if (stopped.current) return;
+        if (closeEvent.code === 4001) {
+          // The token was refused. Reconnecting with the same one would loop,
+          // so this used to stop and wait for the tab to be hidden and shown
+          // again — and the usual reason is only an access token that expired
+          // while the socket was down (a laptop asleep, a dropped network),
+          // which left a tab in view without live updates for good. That one
+          // is renewed once and the socket comes back with the new token. Any
+          // other refusal — a session ended, a suspension, sign-in timing
+          // out — still stops here.
+          if (closeEvent.reason === 'Invalid token' && !renewed) void renewAndReconnect(token);
+          return;
+        }
         schedule();
       };
 
       socket.onerror = () => socket?.close();
+    };
+
+    /**
+     * A fresh access token for a socket that was refused `refused`, then a
+     * reconnect with it. Stops for good only when the refresh itself is
+     * refused, which signs the app out anyway; a refresh that could not reach
+     * the server goes round the usual backoff and gets its own try.
+     */
+    const renewAndReconnect = async (refused: string) => {
+      renewed = true;
+      // A request may have renewed it already while the socket was down.
+      const outcome = getAccessToken() !== refused ? 'ok' : await renewSession();
+      if (stopped.current) return;
+      // The tab coming forward meanwhile may have opened one already.
+      const state = socketRef.current?.readyState;
+      if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
+      if (outcome === 'ok') {
+        void connect();
+      } else if (outcome === 'unreachable') {
+        renewed = false;
+        schedule();
+      }
     };
 
     void connect();
@@ -536,6 +575,7 @@ export function useRealtime(enabled: boolean): void {
       if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
       if (retry) clearTimeout(retry);
       backoff.current = 1000;
+      renewed = false;
       void connect();
     };
     document.addEventListener('visibilitychange', onVisible);

@@ -27,6 +27,7 @@ export {
   getRefreshToken,
   hydrateTokens,
   setTokens,
+  wasSignedOutInAnotherTab,
   watchTokensAcrossTabs,
 } from './tokens';
 export { queryKeys } from './queryKeys';

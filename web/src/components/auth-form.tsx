@@ -7,6 +7,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Check, Eye, EyeOff, Loader2, MailWarning } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { safeNextPath } from '@/lib/safe-next';
 import { authApi, type TwoFactorLoginRequired } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -79,11 +80,9 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
 
 
   // Where the guard wanted to go before it bounced here. A path in this app
-  // only: `//host`, `/\host` and absolute URLs would send a fresh session
-  // elsewhere.
-  const requested = searchParams.get('next');
-  const next =
-    requested && /^\/(?![/\\])/.test(requested) ? requested : '/';
+  // only: `//host`, `/\host`, `/<tab>/host` and absolute URLs would send a
+  // fresh session elsewhere.
+  const next = safeNextPath(searchParams.get('next'));
 
   useEffect(() => {
     if (isAuthenticated) router.replace(next);

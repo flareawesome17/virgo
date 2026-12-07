@@ -2,6 +2,7 @@ import { API_BASE_URL, REQUEST_TIMEOUT_MS } from './config';
 import { parseRetryAfter } from './confirm-retry';
 import { ApiError, extractMessage } from './errors';
 import {
+  adoptStoredTokens,
   clearTokens,
   getAccessToken,
   getRefreshToken,
@@ -149,12 +150,79 @@ async function rawFetch(
  * 15-minute access token a refresh runs on almost every resume, so a flaky
  * connection or a deploy at the wrong moment signed people out.
  */
-type RefreshOutcome = 'ok' | 'rejected' | 'unreachable';
+export type RefreshOutcome = 'ok' | 'rejected' | 'unreachable';
 
+/** Held by whichever tab is refreshing; the others wait their turn. */
+const REFRESH_LOCK = 'virgo-refresh';
+
+/**
+ * How long a tab without the lock waits, after a refusal, for another tab's
+ * refresh of the same token to land in storage.
+ */
+const UNLOCKED_GRACE_MS = 1500;
+
+/**
+ * Refreshes the session, one tab at a time.
+ *
+ * Tabs share the tokens through storage, and a refresh token works once. Two
+ * tabs waking together with the same expired access token both sent it; the
+ * server took the first and refused the second, and the tab it refused cleared
+ * storage — which signed out the tab that had just succeeded, through the
+ * storage listener, and dropped its unsent chat messages with the session.
+ *
+ * So the refresh runs under a lock every tab on this origin shares, and the
+ * first thing done inside it is to look at storage: a tab that waited behind
+ * another finds the new pair already there and takes it up without asking the
+ * server. Where the browser has no Web Locks (an old WebView), a refusal is
+ * checked against storage after a short wait instead, which covers all but
+ * the slowest race.
+ */
 async function refreshSession(): Promise<RefreshOutcome> {
+  // The token this tab was holding when it was refused: anything else in
+  // storage by the time it gets the lock came from another tab.
+  const held = getRefreshToken();
+  // Typed as always there; an older WebView has no `navigator.locks` at all.
+  const locks: LockManager | undefined =
+    typeof navigator !== 'undefined' && 'locks' in navigator ? navigator.locks : undefined;
+  if (typeof locks?.request !== 'function') return refreshFrom(held, false);
+
+  let entered = false;
+  try {
+    return await locks.request(REFRESH_LOCK, () => {
+      entered = true;
+      return refreshFrom(held, true);
+    });
+  } catch (err) {
+    // The lock manager itself refused (a sandboxed frame, say): refresh the
+    // way a single tab would. A failure inside the refresh is not that.
+    if (entered) throw err;
+    return refreshFrom(held, false);
+  }
+}
+
+async function refreshFrom(held: string | null, serialised: boolean): Promise<RefreshOutcome> {
+  if (adoptStoredTokens(held)) return 'ok';
+
   const refreshToken = getRefreshToken();
   if (!refreshToken) return 'rejected';
 
+  const outcome = await postRefresh(refreshToken);
+  if (outcome !== 'rejected') return outcome;
+
+  // A refusal ends the session only if the token refused is still the one in
+  // storage. If another tab has rotated it meanwhile, this tab's was simply
+  // spent, and the session carries on under the new pair.
+  if (adoptStoredTokens(refreshToken)) return 'ok';
+  if (!serialised) {
+    // Without the lock the other tab may still be waiting for its answer:
+    // the server spends a token before it replies.
+    await new Promise((resolve) => setTimeout(resolve, UNLOCKED_GRACE_MS));
+    if (adoptStoredTokens(refreshToken)) return 'ok';
+  }
+  return 'rejected';
+}
+
+async function postRefresh(refreshToken: string): Promise<RefreshOutcome> {
   let response: Response;
   try {
     response = await rawFetch(
@@ -187,6 +255,27 @@ function refreshOnce(): Promise<RefreshOutcome> {
     refreshPromise = null;
   });
   return refreshPromise;
+}
+
+/** A refused refresh: the tokens go, and the app falls back to signed out. */
+async function endRefusedSession(): Promise<void> {
+  const refused = getRefreshToken();
+  await clearTokens();
+  onAuthFailure?.(refused);
+}
+
+/**
+ * A refresh for something other than a REST call — the live socket, refused
+ * because its access token had expired. Shares the in-flight refresh and the
+ * lock with every request, and ends the session the same way when the server
+ * refuses it.
+ */
+export async function renewSession(): Promise<RefreshOutcome> {
+  await hydrateTokens();
+  if (!getRefreshToken()) return 'rejected';
+  const outcome = await refreshOnce();
+  if (outcome === 'rejected') await endRefusedSession();
+  return outcome;
 }
 
 /**
@@ -241,9 +330,7 @@ export async function request<T>(
     if (refreshed === 'ok') {
       response = await send(method, path, options, getAccessToken());
     } else if (refreshed === 'rejected') {
-      const refused = getRefreshToken();
-      await clearTokens();
-      onAuthFailure?.(refused);
+      await endRefusedSession();
       throw new ApiError(401, 'Your session has expired. Please sign in again.');
     } else {
       // Still signed in; just not reachable. Status 0 is what every caller

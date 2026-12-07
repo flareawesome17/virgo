@@ -103,9 +103,17 @@ const DOWNLOAD_MARK = 'virgo-download';
  * Edited as a string, not through `new URL`, which re-serialises the query and
  * could re-encode a character the signature covers. On the web the link is
  * returned untouched.
+ *
+ * `id`, when given, rides after the mark (`#virgo-download:<id>`) and the
+ * shell hands it back on the `virgo:download-finished` event for that
+ * download, so a page waiting on one of several downloads knows which ended.
+ * Letters, digits and `-` only, up to 64: the shell refuses anything else.
+ * The shell and the page ship in the same app, so a shell that knows only the
+ * bare mark never sees an id.
  */
-export function downloadHref(url: string): string {
+export function downloadHref(url: string, id?: string): string {
   if (!IS_DESKTOP) return url;
   const hash = url.indexOf('#');
-  return `${hash === -1 ? url : url.slice(0, hash)}#${DOWNLOAD_MARK}`;
+  const mark = id ? `${DOWNLOAD_MARK}:${id}` : DOWNLOAD_MARK;
+  return `${hash === -1 ? url : url.slice(0, hash)}#${mark}`;
 }

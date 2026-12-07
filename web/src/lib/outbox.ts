@@ -118,15 +118,22 @@ export function loadOutbox(userId: string): void {
   publish([...restored, ...items.filter((i) => !known.has(i.clientId))]);
 }
 
-/** Signing out takes the queue with it: it is that account's words. */
-export function resetOutbox(): void {
+/**
+ * Signing out takes the queue with it: it is that account's words.
+ *
+ * `keepSaved` lets go of this tab's copy and leaves the saved one alone, for
+ * a sign-out this tab did not make — the tab that made it deletes the saved
+ * queue itself, and one that only lost a refresh race must not take the
+ * messages with it.
+ */
+export function resetOutbox({ keepSaved = false }: { keepSaved?: boolean } = {}): void {
   const userId = owner;
   owner = null;
   clearTimeout(saveTimer);
   items = [];
   byConversation = new Map();
   for (const listener of listeners) listener();
-  if (userId) {
+  if (userId && !keepSaved) {
     try {
       localStorage.removeItem(storageKey(userId));
     } catch {

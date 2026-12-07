@@ -20,6 +20,11 @@ const REFRESH_KEY = 'virgo.auth.refreshToken';
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
 let hydrated = false;
+/**
+ * Whether this tab's session was ended by another tab clearing storage,
+ * rather than by anything this tab did. Reset by the next sign-in.
+ */
+let clearedElsewhere = false;
 
 /**
  * Async to match the mobile client's signature, so `client.ts` ports across
@@ -51,6 +56,7 @@ export async function setTokens(access: string, refresh: string): Promise<void> 
   accessToken = access;
   refreshToken = refresh;
   hydrated = true;
+  clearedElsewhere = false;
   try {
     localStorage.setItem(ACCESS_KEY, access);
     localStorage.setItem(REFRESH_KEY, refresh);
@@ -62,12 +68,53 @@ export async function setTokens(access: string, refresh: string): Promise<void> 
 export async function clearTokens(): Promise<void> {
   accessToken = null;
   refreshToken = null;
+  clearedElsewhere = false;
   try {
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
   } catch {
     // Nothing to clear if storage was never writable.
   }
+}
+
+/**
+ * Takes up the pair another tab stored, if the stored refresh token is no
+ * longer `stale` — the one this tab was holding when it was refused.
+ *
+ * Tabs share one session. Refresh tokens rotate, so when two tabs wake with
+ * the same expired access token only one refresh can win; the other's token
+ * has been spent by then, and its 401 says nothing about the session. The
+ * winner's new pair is in storage, so the loser reads it from there instead of
+ * signing out. Memory only: storage already holds it.
+ *
+ * False when storage holds no complete pair, holds the same token, or cannot
+ * be read.
+ */
+export function adoptStoredTokens(stale: string | null): boolean {
+  let access: string | null;
+  let refresh: string | null;
+  try {
+    access = localStorage.getItem(ACCESS_KEY);
+    refresh = localStorage.getItem(REFRESH_KEY);
+  } catch {
+    return false;
+  }
+  if (!access || !refresh || refresh === stale) return false;
+  accessToken = access;
+  refreshToken = refresh;
+  hydrated = true;
+  return true;
+}
+
+/**
+ * True while this tab is signed out only because another tab cleared the
+ * tokens. That tab tidies up after its own sign-out; this one should not
+ * delete what is stored for the account — an older tab that lost a refresh
+ * race still clears storage, and the unsent chat messages saved there are not
+ * this tab's to throw away.
+ */
+export function wasSignedOutInAnotherTab(): boolean {
+  return clearedElsewhere;
 }
 
 /**
@@ -83,6 +130,7 @@ export function watchTokensAcrossTabs(onCleared: () => void): () => void {
     if (event.newValue === null) {
       accessToken = null;
       refreshToken = null;
+      clearedElsewhere = true;
       onCleared();
       return;
     }

@@ -17,6 +17,7 @@ import {
   retryUnlessGone,
   savedRepliesApi,
   shouldPollChat,
+  wasSignedOutInAnotherTab,
   type Conversation,
   type ConversationList,
   type ConversationMessage,
@@ -983,7 +984,11 @@ export function useOutboxSender(userId: string | undefined): void {
   const queryClient = useQueryClient();
   useEffect(() => {
     if (!userId) {
-      resetOutbox();
+      // Signed out by another tab: that tab deletes the saved queue when its
+      // own sign-out is real. An older tab that lost a refresh race to this
+      // one also clears the tokens, and the messages waiting here would have
+      // gone with them.
+      resetOutbox({ keepSaved: wasSignedOutInAnotherTab() });
       resetPendingWrites();
       return undefined;
     }
