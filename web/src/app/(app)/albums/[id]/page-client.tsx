@@ -126,6 +126,15 @@ function startDownload(url: string) {
   link.remove();
 }
 
+/** This address with ?photo set to `key`, or without it for null. */
+function withPhoto(key: string | null): string {
+  const params = new URLSearchParams(window.location.search);
+  if (key) params.set('photo', key);
+  else params.delete('photo');
+  const query = params.toString();
+  return `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+}
+
 /*
  * `useSearchParams` needs a Suspense boundary in the app router, or the whole
  * route opts out of static rendering — which the desktop build cannot do.
@@ -190,7 +199,35 @@ function AlbumWorkspace() {
   const [selecting, setSelecting] = useState(false);
   const selectionMode = selecting || selection.active;
 
-  const [viewerKey, setViewerKey] = useState<string | null>(null);
+  /*
+   * The photo on screen is in the address, as ?photo=<key>, with a history
+   * entry of its own. It was state alone, so Back — the browser's, a mouse's
+   * side button, a phone's swipe, the desktop app's Alt+Left — left the album
+   * altogether instead of closing the photo, and people who reach for Back to
+   * close a picture found they could not. A link to the album with ?photo
+   * opens on that photo, too.
+   */
+  const viewerKey = search.get('photo');
+  const pushedViewer = useRef(false);
+  useEffect(() => {
+    // Closed by Back: the entry it pushed is gone.
+    if (!viewerKey) pushedViewer.current = false;
+  }, [viewerKey]);
+  const openViewer = useCallback((key: string) => {
+    window.history.pushState(null, '', withPhoto(key));
+    pushedViewer.current = true;
+  }, []);
+  const stepViewer = useCallback((key: string) => {
+    window.history.replaceState(null, '', withPhoto(key));
+  }, []);
+  const closeViewer = useCallback(() => {
+    if (pushedViewer.current) {
+      pushedViewer.current = false;
+      window.history.back();
+    } else {
+      window.history.replaceState(null, '', withPhoto(null));
+    }
+  }, []);
   const [sharing, setSharing] = useState(false);
   const [keeping, setKeeping] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
@@ -342,9 +379,9 @@ function AlbumWorkspace() {
         );
         return;
       }
-      setViewerKey(file.key);
+      openViewer(file.key);
     },
-    [files, openFilm],
+    [files, openFilm, openViewer],
   );
 
   const selected = useMemo(() => files.filter((file) => selection.has(file.key)), [files, selection]);
@@ -416,7 +453,7 @@ function AlbumWorkspace() {
           toast.success(`Deleted ${plural(deleted, 'file', 'files')}`);
         }
         clearSelection();
-        if (viewerKey && keys.includes(viewerKey)) setViewerKey(null);
+        if (viewerKey && keys.includes(viewerKey)) closeViewer();
       },
       onError: (error) => toast.error('Could not delete', { description: problem(error) }),
     });
@@ -666,8 +703,12 @@ function AlbumWorkspace() {
         <MediaViewer
           files={viewable}
           index={viewerIndex}
-          onIndexChange={(index) => setViewerKey(viewable[index]?.key ?? null)}
-          onClose={() => setViewerKey(null)}
+          onIndexChange={(index) => {
+            const next = viewable[index]?.key;
+            if (next) stepViewer(next);
+            else closeViewer();
+          }}
+          onClose={closeViewer}
           onDelete={viewable[viewerIndex].capabilities.delete ? (file) => setConfirmingDelete([file.key]) : undefined}
         />
       )}

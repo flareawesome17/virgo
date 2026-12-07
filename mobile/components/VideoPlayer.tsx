@@ -24,6 +24,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
 import { downloadOriginal } from '@/src/lib/download-original';
+import { markSavedToDevice, useSavedToDevice } from '@/src/lib/saved-to-device';
 import { pauseAlbumAudio } from '@/src/providers/AlbumAudioProvider';
 import { registerDockedPause } from '@/src/providers/VideoPlayerProvider';
 import {
@@ -33,6 +34,7 @@ import {
   type VideoView as VideoViewType,
 } from 'expo-video';
 import {
+  CheckIcon,
   ChevronDownIcon,
   DownloadIcon,
   FilmIcon,
@@ -53,7 +55,7 @@ import { clock } from '@/src/lib/media-grid';
 import { type StoredFile } from '@/src/api';
 
 for (const Icon of [
-  ChevronDownIcon, DownloadIcon, FilmIcon, HeartIcon, Maximize2Icon, PauseIcon,
+  CheckIcon, ChevronDownIcon, DownloadIcon, FilmIcon, HeartIcon, Maximize2Icon, PauseIcon,
   PictureInPicture2Icon, PlayIcon, RotateCcwIcon, RotateCwIcon, Volume2Icon,
   VolumeXIcon, XIcon,
 ]) {
@@ -142,6 +144,10 @@ export function VideoPlayer({
   const [failed, setFailed] = useState<'error' | 'stalled' | null>(null);
   const [status, setStatus] = useState<VideoPlayerStatus>('loading');
   const [saving, setSaving] = useState(false);
+  /** Read by the controls' auto-hide, which must not take the progress away. */
+  const savingRef = useRef(false);
+  /** Saved to this phone before, by this app — see saved-to-device.ts. */
+  const savedHere = useSavedToDevice(file.key);
   /** How far the original has come while Save fetches it. */
   const [fetched, setFetched] = useState<number | null>(null);
   const stallTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -253,7 +259,9 @@ export function VideoPlayer({
   const reveal = useCallback(() => {
     setControls(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    if (playing) {
+    // Not while a save is coming down: its progress is on these controls,
+    // and a film takes minutes. They hid after four and a half seconds.
+    if (playing && !savingRef.current) {
       hideTimer.current = setTimeout(() => setControls(false), 4500);
     }
   }, [playing, setControls]);
@@ -327,10 +335,19 @@ export function VideoPlayer({
     const source = file.downloadUrl ?? file.url;
     if (!source || saving) return;
     setSaving(true);
+    savingRef.current = true;
+    setControls(true);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    const key = file.key;
+    // A folder of its own, under the file's own name (Photos names the film
+    // after it), so a save from the album grid cannot overwrite or delete
+    // this one mid-way.
+    const safeName = file.originalName.replace(/[^a-z0-9._-]/gi, '_');
+    const folder = `${FileSystem.cacheDirectory}save-${Date.now()}/`;
+    const target = `${folder}${safeName}`;
     try {
       if (!(await canSaveToPhotos('this video'))) return;
-      const safeName = file.originalName.replace(/[^a-z0-9._-]/gi, '_');
-      const target = `${FileSystem.cacheDirectory}${safeName}`;
+      await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
       setFetched(0);
       // Whole, not in parts: joining parts runs through JavaScript, and a
       // film is too big for that (see download-original.ts). It shows how far
@@ -341,16 +358,17 @@ export function VideoPlayer({
       });
       setFetched(null);
       await MediaLibrary.saveToLibraryAsync(target);
-      await FileSystem.deleteAsync(target, { idempotent: true });
-      Alert.alert('Saved', 'The video is in your library.');
-    } catch (error) {
-      Alert.alert(
-        'Could not save',
-        error instanceof Error ? error.message : 'Please try again.',
-      );
+      // Saved, on the button, from here on — not an alert to dismiss.
+      markSavedToDevice([key]);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {
+      Alert.alert('Could not save', 'Check your connection and try again.');
     } finally {
+      await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
       setFetched(null);
       setSaving(false);
+      savingRef.current = false;
+      reveal();
     }
   };
 
@@ -960,11 +978,17 @@ export function VideoPlayer({
             </FilmAction>
             {file.capabilities.download && (
               <FilmAction
-                label={saving && fetched !== null ? `${fetched}%` : 'Save'}
+                label={saving ? (fetched !== null ? `Saving ${fetched}%` : 'Saving…') : savedHere ? 'Saved' : 'Save'}
                 onPress={saveOriginal}
                 disabled={saving}
               >
-                {saving ? <ActivityIndicator size="small" color="#fff" /> : <DownloadIcon size={22} color="#fff" />}
+                {saving ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : savedHere ? (
+                  <CheckIcon size={22} color="#4ade80" />
+                ) : (
+                  <DownloadIcon size={22} color="#fff" />
+                )}
               </FilmAction>
             )}
             <FilmAction label="Pop out" onPress={() => viewRef.current?.startPictureInPicture()}>

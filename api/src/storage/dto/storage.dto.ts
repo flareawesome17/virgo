@@ -224,7 +224,11 @@ export class ObjectKeysDto {
   keys!: string[];
 }
 
-/** A selection from one album, to download as a zip. */
+/**
+ * A selection from one album, to download as a zip — its first 500 files.
+ * A larger selection adds the rest to the ticket 500 at a time; see
+ * StorageService.extendZipTicket.
+ */
 export class ZipSelectionDto extends ObjectKeysDto {
   @IsString()
   @MaxLength(64)

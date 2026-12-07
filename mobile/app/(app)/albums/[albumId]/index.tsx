@@ -37,6 +37,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
 import { downloadOriginal } from '@/src/lib/download-original';
+import { markSavedToDevice } from '@/src/lib/saved-to-device';
 import * as WebBrowser from 'expo-web-browser';
 import {
   ArrowLeftIcon,
@@ -575,6 +576,7 @@ export default function AlbumScreen() {
             setSaving({ done: tried, total: targets.length, percent }),
         });
         await MediaLibrary.saveToLibraryAsync(target);
+        markSavedToDevice([file.key]);
         saved += 1;
       } catch {
         // Counted below; one failure must not stop the rest.

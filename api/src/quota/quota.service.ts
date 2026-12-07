@@ -907,6 +907,28 @@ export class QuotaService {
     );
   }
 
+  /**
+   * Adds `keys` to a live ticket, leaving out any it already holds. Resolves
+   * with how many it holds now, or null — changing nothing — when that would
+   * pass `max` or the ticket has expired.
+   */
+  async addZipTicketKeys(token: string, keys: readonly string[], max: number): Promise<number | null> {
+    const row = await this.db.queryOne<{ files: number }>(
+      `update media_zip_tickets t
+          set keys = t.keys || array(
+                select k from unnest($2::text[]) as k
+                 where k <> all(t.keys))
+        where t.token = $1
+          and t.expires_at > now()
+          and cardinality(t.keys) + (
+                select count(*) from unnest($2::text[]) as k
+                 where k <> all(t.keys)) <= $3
+        returning cardinality(t.keys) as files`,
+      [token, keys, max],
+    );
+    return row ? Number(row.files) : null;
+  }
+
   /** Which of `keys` are in the album, in story order, with their names. */
   async albumFilesByKey(
     albumId: string,

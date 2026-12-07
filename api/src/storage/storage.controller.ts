@@ -441,6 +441,23 @@ export class StorageController {
   }
 
   /**
+   * Adds up to 500 more files to a zip ticket this account was issued.
+   *
+   * A selection is sent 500 keys at a time, the cap every list of keys here
+   * has — and a request body holds only about 800 of them anyway — so a
+   * download of more than 500 failed outright with the validator's message.
+   */
+  @HttpCode(200)
+  @Post('zip/:token/keys')
+  extendZipTicket(
+    @CurrentUser('id') userId: string,
+    @Param('token') token: string,
+    @Body() dto: ObjectKeysDto,
+  ) {
+    return this.storage.extendZipTicket(userId, token, dto.keys);
+  }
+
+  /**
    * The zip a ticket names. Public because it is reached by navigation, which
    * carries no bearer header — the ticket is the credential, and it is short
    * lived, bound to its keys, and re-authorised against the album here.

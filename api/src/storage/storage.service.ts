@@ -70,6 +70,11 @@ import {
 
 /** Long enough to click the link, short enough to be useless if it leaks. */
 const ZIP_TICKET_TTL_SECONDS = 10 * 60;
+/**
+ * The most files one zip may hold. A ticket's keys are one row's array, read
+ * back whole when the zip starts; ten thousand is a large wedding twice over.
+ */
+const ZIP_TICKET_MAX_FILES = 10_000;
 
 export interface UploadTicket {
   key: string;
@@ -1712,6 +1717,41 @@ export class StorageService {
       ttlSeconds: ZIP_TICKET_TTL_SECONDS,
     });
     return { path: `/storage/zip/${token}`, expiresAt, files: files.length };
+  }
+
+  /**
+   * More of a selection, onto a ticket already issued to this account.
+   *
+   * Only the account the ticket was issued to may add to it, only files in
+   * its album count, and only while the account may still download there.
+   * Refused alike for a ticket that is someone else's or has expired, so a
+   * guessed token learns nothing.
+   */
+  async extendZipTicket(
+    userId: string,
+    token: string,
+    keys: readonly string[],
+  ): Promise<{ files: number }> {
+    const ticket = await this.quota.zipTicket(token);
+    if (!ticket || ticket.user_id !== userId) {
+      throw new NotFoundException('This download has expired');
+    }
+    const access = await this.quota.accessForAlbum(userId, ticket.album_id);
+    if (!accessAllows(access, 'download')) {
+      throw new ForbiddenException('You cannot download from this album');
+    }
+    const found = await this.quota.albumFilesByKey(ticket.album_id, keys);
+    const total = await this.quota.addZipTicketKeys(
+      token,
+      [...new Set(found.map((file) => file.key))],
+      ZIP_TICKET_MAX_FILES,
+    );
+    if (total === null) {
+      throw new BadRequestException(
+        `A download can hold up to ${ZIP_TICKET_MAX_FILES} files. Choose fewer and try again.`,
+      );
+    }
+    return { files: total };
   }
 
   /**

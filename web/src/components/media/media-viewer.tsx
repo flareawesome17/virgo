@@ -12,14 +12,15 @@ import {
   type ReactNode,
   type WheelEvent,
 } from 'react';
-import { ChevronLeft, ChevronRight, Download, Heart, Info, Minus, Plus, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, Trash2, X } from 'lucide-react';
 import { displaySrcSet, formatBytes, kindOf, largestDisplaySource, originalForDetail, type StoredFile } from '@/api';
 import { takenLabel, typeLabel, uploadedLabel, whenLabel } from '@/components/media/media-labels';
+import { SaveButton } from '@/components/media/save-button';
 import { VideoPlayer } from '@/components/media/video-player';
 import { VIDEO_THUMBNAIL } from '@/components/media/video-thumbnail';
 import { useAlbum } from '@/hooks/useAlbums';
 import { useWorkspace } from '@/hooks/useWorkspaces';
-import { downloadHref } from '@/lib/desktop';
+import { IS_DESKTOP, IS_WINDOWS } from '@/lib/desktop';
 import { cn } from '@/lib/utils';
 
 const motion = 'transition-[transform,opacity,background-color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]';
@@ -133,14 +134,33 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete }: 
     choose((index + by + files.length) % files.length);
   }, [choose, files.length, index, zoom]);
 
+  // Once, when it opens. This was in the keys' effect below, which runs again
+  // whenever the album page redraws — an upload's progress, a refetch — and
+  // each time it pulled the focus back off whatever button had it.
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     dialogRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, []);
+
+  useEffect(() => {
     const handle = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.matches('input,select,button,a')) return;
-      if (event.key === 'Escape') onClose();
+      // Fields only. Buttons were on this list, so once any of the viewer's
+      // own buttons had been pressed — an arrow, a zoom, Info — it held the
+      // focus and Escape no longer closed the photo.
+      if (target?.matches('input,select,textarea,[contenteditable="true"]')) return;
+      // A dialog opened over the viewer (Remove's confirmation) takes its own
+      // Escape; the viewer stays.
+      if (document.querySelector('[role="alertdialog"]')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
       if (event.key === 'ArrowRight') step(1);
       if (event.key === 'ArrowLeft') step(-1);
       if (kind === 'image' && (event.key === '+' || event.key === '=')) zoomBy(ZOOM_STEP);
@@ -148,10 +168,7 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete }: 
       if (kind === 'image' && event.key === '0') resetTransform();
     };
     window.addEventListener('keydown', handle);
-    return () => {
-      window.removeEventListener('keydown', handle);
-      document.body.style.overflow = previous;
-    };
+    return () => window.removeEventListener('keydown', handle);
   }, [kind, onClose, resetTransform, step, zoomBy]);
 
   useEffect(() => {
@@ -210,15 +227,22 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete }: 
   };
 
   const fade = chrome ? 'translate-y-0 opacity-100' : 'pointer-events-none opacity-0';
-  const saveHref = file.capabilities.download && file.downloadUrl ? downloadHref(file.downloadUrl) : null;
   const place = `${index + 1} of ${files.length}${album?.name ? ` · ${album.name}` : ''}`;
 
   return (
     // Wears the dark palette in both themes: a photograph is judged on black.
-    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={file.originalName} className="dark fixed inset-0 z-50 flex min-h-[100dvh] flex-col overflow-hidden bg-background text-sm text-foreground outline-none" onPointerMove={() => setChrome(true)}>
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={file.originalName} className="dark fixed inset-0 z-50 flex min-h-[100dvh] flex-col overflow-hidden bg-background text-sm text-foreground outline-none" onPointerMove={() => setChrome(true)}
+      // A tap where the hidden bar was brings it back. Only a mouse's
+      // movement did, so on a touch screen a tap on the photo took the Close
+      // button away and a tap where it had been landed on nothing.
+      onClick={(event) => {
+        if (!chrome && event.target === event.currentTarget) setChrome(true);
+      }}>
       {/* When it was taken, not what the camera called it. "DSC_0421.JPG" led
           the screen; the name is in Info for whoever needs it. */}
-      <header className={cn('relative z-20 flex min-h-[60px] flex-wrap items-center gap-2 px-4 py-2', motion, fade, !chrome && '-translate-y-3')}>
+      {/* In the macOS app the window's own buttons are drawn over the top
+          left of the page, and Close sat under them: clear of them there. */}
+      <header className={cn('relative z-20 flex min-h-[60px] flex-wrap items-center gap-2 px-4 py-2', IS_DESKTOP && !IS_WINDOWS && 'pl-20', motion, fade, !chrome && '-translate-y-3')}>
         <button type="button" onClick={onClose} aria-label="Close" className={cn('grid size-10 shrink-0 place-items-center rounded-full hover:bg-foreground/10', FOCUS)}><X size={20} /></button>
         <div className="flex min-w-0 flex-[1_1_13.75rem] flex-col">
           <span className="truncate text-[15px] font-semibold">{whenLabel(file)}</span>
@@ -239,8 +263,10 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete }: 
         )}
         {/* Each with its word, as on the phone: Info and a tray with an arrow
             are not glyphs everybody reads. */}
-        {/* Marked as a download, or the desktop app sends it to the browser. */}
-        {saveHref && <a href={saveHref} className={cn(HEADER_ACTION, FOCUS)}><Download size={16} aria-hidden />Save</a>}
+        {/* Saving…, then Saved — and Saved for a photo this device already
+            has. It was a bare link, which an expired signature turned into
+            the storage's error page in place of the app. */}
+        <SaveButton file={file} className={cn(HEADER_ACTION, FOCUS)} />
         <HeaderAction onClick={() => setShowInfo((value) => !value)} pressed={showInfo}><Info size={16} aria-hidden />Info</HeaderAction>
         {file.capabilities.delete && onDelete && <HeaderAction onClick={() => onDelete(file)} danger><Trash2 size={16} aria-hidden />Remove</HeaderAction>}
       </header>

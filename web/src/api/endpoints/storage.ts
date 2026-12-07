@@ -387,6 +387,9 @@ export const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
  */
 export const MULTIPART_MIN_BYTES = 100 * 1024 * 1024;
 
+/** The API's cap on keys in one request (ObjectKeysDto). */
+const ZIP_KEYS_PER_REQUEST = 500;
+
 export const storageApi = {
   /** Step 1: ask the server for a signed PUT URL. Keys are server-generated. */
   createUploadUrl(input: {
@@ -524,9 +527,16 @@ export const storageApi = {
    * download manager takes the stream, however large, instead of memory.
    */
   async zipUrl(albumId: string, keys: string[]): Promise<string> {
+    // 500 keys a request, as every list of keys is capped. A larger selection
+    // was refused whole; the rest now go onto the same ticket in turn.
     const { path } = await api.post<{ path: string }>('/storage/zip', {
-      body: { albumId, keys },
+      body: { albumId, keys: keys.slice(0, ZIP_KEYS_PER_REQUEST) },
     });
+    for (let at = ZIP_KEYS_PER_REQUEST; at < keys.length; at += ZIP_KEYS_PER_REQUEST) {
+      await api.post(`${path}/keys`, {
+        body: { keys: keys.slice(at, at + ZIP_KEYS_PER_REQUEST) },
+      });
+    }
     return `${API_BASE_URL}${path}`;
   },
 

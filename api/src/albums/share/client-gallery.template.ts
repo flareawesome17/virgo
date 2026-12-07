@@ -391,6 +391,17 @@ ${PAGE_STYLE}
   .inapp{background:#fff4e5;color:#5c3b00;border-bottom:1px solid #f0c987;padding:10px 16px;font:14px/1.4 system-ui,sans-serif;text-align:center}
   .toast{position:fixed;z-index:70;left:50%;bottom:24px;max-width:calc(100vw - 32px);padding:11px 18px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(20,18,16,.94);color:#fff;font:500 13px/1.35 ui-sans-serif,system-ui,sans-serif;text-align:center;opacity:0;transform:translate(-50%,8px);transition:opacity .2s,transform .2s;pointer-events:none}
   .toast.show{opacity:1;transform:translate(-50%,0)}
+  .saver{position:fixed;z-index:80;inset:0;display:none;align-items:flex-end;justify-content:center;padding:12px;background:rgba(12,10,8,.5)}
+  .saver.open{display:flex}
+  .saver-card{width:min(440px,100%);padding:22px 20px 18px;border-radius:24px;background:var(--panel);color:var(--panel-ink);box-shadow:0 22px 60px -24px rgba(40,24,16,.7);font:400 14px/1.45 ui-sans-serif,system-ui,sans-serif}
+  .saver-card strong{display:block;font-size:17px;font-weight:650}
+  .saver-card p{margin:6px 0 14px;overflow-wrap:anywhere}
+  .saver-card small{display:block;min-height:1em;margin-top:10px;color:var(--panel-muted);font-size:12.5px}
+  .saver-bar{height:6px;overflow:hidden;border-radius:999px;background:rgba(255,255,255,.14)}
+  .saver-bar i{display:block;width:0;height:100%;border-radius:inherit;background:var(--panel-accent);transition:width .3s}
+  .saver-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+  .saver-actions .grab{cursor:pointer;background:none}
+  .saver-actions .grab.primary{background:var(--panel-accent)}
 ${view.downloads ? '  .open img,.stage img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}\n' : ''}</style></head><body>
 ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE}</div>` : ''}
 <div class="shell">
@@ -400,7 +411,7 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
     ${view.album.description ? `<p class="desc">${esc(view.album.description)}</p>` : ''}
     <div class="summary">
       <span>${view.total} item${view.total === 1 ? '' : 's'}${view.downloads ? ` · ${bytesLabel(view.totalBytes)}` : ''}</span>
-      <span class="actions">${view.downloads && view.total > 0 ? `<a class="grab" href="/s/${esc(token)}/zip">${DOWNLOAD_ICON}Download all</a>` : ''}</span>
+      <span class="actions">${view.downloads && view.total > 0 ? `<a id="grabAll" class="grab" href="/s/${esc(token)}/zip">${DOWNLOAD_ICON}Download all</a>` : ''}</span>
     </div>
   </div></header>
   ${hasSections ? '<nav id="chapters" class="chapters" aria-label="Chapters"></nav>' : ''}
@@ -411,6 +422,7 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
 </div>
 <p id="live" class="sr" aria-live="polite"></p>
 <div id="toast" class="toast" aria-hidden="true"></div>
+<div id="saver" class="saver" role="dialog" aria-modal="true" aria-labelledby="saverTitle"><div class="saver-card"><strong id="saverTitle">Saving to your phone</strong><p id="saverText"></p><div class="saver-bar" aria-hidden="true"><i id="saverFill"></i></div><small id="saverHint"></small><div class="saver-actions"><button id="saverStop" class="grab" type="button">Stop</button><button id="saverGo" class="grab primary" type="button" hidden>Save to Photos</button></div></div></div>
 <div id="picks" class="picks" role="region" aria-label="Your picks"><span class="count"><b id="pickCount">0</b><span>picked</span></span><a id="pickZip" href="/s/${esc(token)}/picks/zip">${DOWNLOAD_ICON.replace('<svg', '<svg width="16"')}<span class="dl-label">&nbsp;Download</span></a><button id="send" class="send" type="button">Send to photographer</button><span id="sent" class="sent"></span></div>
 <div id="viewer" class="overlay" role="dialog" aria-modal="true" aria-label="Photo viewer"><div class="vbar"><button id="viewerClose" class="round" aria-label="Close">&#10005;</button><div class="vtitle"><strong id="viewerName"></strong><small id="viewerCount"></small></div><button id="zoomOut" class="round" aria-label="Zoom out">&#8722;</button><button id="zoomIn" class="round" aria-label="Zoom in">+</button><button id="viewerPick" class="round" aria-pressed="false" aria-label="Pick this photo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.6-7-9.4A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.6C19 15.4 12 20 12 20z"/></svg></button><a id="viewerDownload" class="round" aria-label="Download">${DOWNLOAD_ICON}</a></div><div id="photoStage" class="stage"><button id="photoPrev" class="round nav prev" aria-label="Previous">&#8592;</button><img id="viewerImage" alt=""><button id="photoNext" class="round nav next" aria-label="Next">&#8594;</button></div></div>
 <div id="videoViewer" class="overlay" role="dialog" aria-modal="true" aria-label="Video player"><div class="vbar"><button id="videoClose" class="round" aria-label="Close">&#10005;</button><div class="vtitle"><strong id="videoName"></strong><small id="videoMeta"></small></div><a id="videoDownload" class="round" aria-label="Download">${DOWNLOAD_ICON}</a></div><div class="stage"><video id="video" class="video" controls playsinline></video></div></div>
@@ -767,6 +779,173 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
       press = null;
     }, { passive: false });
     document.addEventListener('touchcancel', () => { if (press) clearTimeout(press.timer); press = null; });
+
+    // ── Phones save one file at a time ─────────────────────────────────────
+    // A phone has nothing to open a zip with, so there "Download all" and the
+    // picks' Download save every file on its own instead. Android keeps them in
+    // Download, which its gallery shows. Safari saves a download to Files, and
+    // only the share sheet reaches Photos, so an iPhone saves its photos and
+    // films there a batch at a time, one tap a batch: the share sheet opens
+    // only from a tap. Computers keep the zip.
+    const ua = navigator.userAgent;
+    const phone = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (phone) {
+      const ios = !/Android/i.test(ua);
+      const BATCH_FILES = 10, BATCH_BYTES = 200 * 1024 * 1024, FETCH_MAX = 400 * 1024 * 1024;
+      const saver = el('saver'), go = el('saverGo'), stop = el('saverStop');
+      let job = null;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+      const show = (title, text, done, total) => {
+        el('saverTitle').textContent = title; el('saverText').textContent = text;
+        el('saverFill').style.width = total ? Math.round((done / total) * 100) + '%' : '0%';
+        say(text);
+      };
+      const hint = (text) => { el('saverHint').textContent = text; };
+      const finish = (title, text) => { if (job) { job.stopped = true; if (job.release) job.release(); } go.hidden = true; stop.textContent = 'Done'; hint(''); show(title, text, 1, 1); };
+      const close = () => {
+        if (job) { job.stopped = true; if (job.cancel) job.cancel(); if (job.release) job.release(); }
+        job = null; saver.classList.remove('open'); document.body.style.overflow = '';
+      };
+      stop.addEventListener('click', close);
+      const sharesFiles = () => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] })); } catch (error) { return false; } };
+      const saveName = (file) => file.downloadName || file.originalName || 'Virgo file';
+
+      // A limit (the page's own, or the photographer's monthly allowance) is
+      // a 429; the first kind lifts within the minute, so it is waited out.
+      async function fetchSoon(url, current) {
+        for (let tries = 0; ; tries++) {
+          const response = await fetch(url, { credentials: 'omit' });
+          if (response.status !== 429 || tries >= 2 || current.stopped) return response;
+          hint('Taking a short pause, then carrying on…');
+          await wait(20000);
+          hint('Keep this page open until it finishes.');
+        }
+      }
+      async function everyFile(picked, current) {
+        const files = []; let cursor = null;
+        do {
+          const p = new URLSearchParams(); p.set('limit', '100');
+          if (picked) p.set('picked', 'true');
+          if (cursor) p.set('cursor', cursor);
+          const response = await fetchSoon(base + '/data?' + p.toString(), current);
+          if (!response.ok) throw new Error('list');
+          const page = await response.json();
+          page.files.forEach((file) => { if (file.downloadUrl) files.push(file); });
+          cursor = page.nextCursor;
+          show('Getting ready', 'Finding your files… ' + files.length, 0, 0);
+        } while (cursor && !current.stopped);
+        return files;
+      }
+      async function original(file, current) {
+        const response = await fetchSoon(fileDownload(file), current);
+        if (response.status === 429) throw new Error('paused');
+        if (!response.ok) throw new Error('file');
+        const blob = await response.blob();
+        // The host sends the bytes as octet-stream; Photos needs the real type.
+        return new File([blob], saveName(file), { type: file.contentType || blob.type || 'application/octet-stream' });
+      }
+      const handOver = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; a.hidden = true; document.body.append(a); a.click(); a.remove(); };
+
+      // Android, and an iPhone too old to share files: one download after another.
+      async function downloadEach(files, current) {
+        let done = 0, failed = 0;
+        for (let i = 0; i < files.length && !current.stopped; i++) {
+          const file = files[i];
+          show('Saving to your phone', 'Saving ' + (i + 1) + ' of ' + files.length + ' · ' + saveName(file), i, files.length);
+          try {
+            if ((file.sizeBytes || 0) > FETCH_MAX) handOver(fileDownload(file), saveName(file));
+            else { const href = URL.createObjectURL(await original(file, current)); handOver(href, saveName(file)); setTimeout(() => URL.revokeObjectURL(href), 60000); }
+            done++;
+          } catch (error) {
+            if (error && error.message === 'paused') throw error;
+            // Refused outright: skip it. Cut off on the way: the browser can
+            // still fetch it itself.
+            if (error && error.message === 'file') failed++;
+            else { handOver(fileDownload(file), saveName(file)); done++; }
+          }
+          await wait(700);
+        }
+        if (current.stopped) return;
+        finish('Saved to your phone', plural(done, 'file', 'files') + ' saved. ' + (ios ? 'Find them in the Files app, in Downloads.' : 'Find them in your gallery, in the Download folder.') + (failed ? ' ' + plural(failed, 'file', 'files') + ' could not be saved.' : ''));
+      }
+
+      // iPhone: photos and films go to Photos through the share sheet.
+      const tapToSave = (files, label, current) => new Promise((resolve) => {
+        current.cancel = () => resolve(false);
+        go.textContent = label; go.hidden = false;
+        hint('Tap the button, then choose “Save ' + (files.length === 1 ? (kindOf(files[0]) === 'video' ? 'Video' : 'Image') : files.length + ' Items') + '”.');
+        go.onclick = () => {
+          go.hidden = true;
+          navigator.share({ files }).then(() => resolve(true), (error) => {
+            if (current.stopped) return;
+            // Closed without saving: offer the same batch again.
+            if (error && error.name === 'AbortError') { go.hidden = false; return; }
+            resolve(false);
+          });
+        };
+      });
+      async function shareInBatches(files, current) {
+        const media = files.filter((f) => (kindOf(f) === 'image' || kindOf(f) === 'video') && (f.sizeBytes || 0) <= FETCH_MAX);
+        const left = files.length - media.length;
+        let index = 0, saved = 0, failed = 0;
+        while (index < media.length && !current.stopped) {
+          const batch = []; let bytes = 0;
+          while (index + batch.length < media.length && batch.length < BATCH_FILES) {
+            const next = media[index + batch.length];
+            if (batch.length && bytes + (next.sizeBytes || 0) > BATCH_BYTES) break;
+            batch.push(next); bytes += next.sizeBytes || 0;
+          }
+          const ready = [];
+          hint('Keep this page open until it finishes.');
+          for (let i = 0; i < batch.length && !current.stopped; i++) {
+            show('Getting photos ready', 'Preparing ' + (index + i + 1) + ' of ' + media.length, index + i, media.length);
+            try { ready.push(await original(batch[i], current)); }
+            catch (error) { if (error && error.message === 'paused') throw error; failed++; }
+          }
+          if (current.stopped) return;
+          if (ready.length) {
+            const last = index + batch.length;
+            show('Ready to save', (index + 1) + '–' + last + ' of ' + media.length + ' ready.', index, media.length);
+            const ok = await tapToSave(ready, 'Save ' + plural(ready.length, 'item', 'items') + ' to Photos', current);
+            if (current.stopped) return;
+            if (ok) saved += ready.length; else failed += ready.length;
+          }
+          index += batch.length;
+        }
+        if (current.stopped) return;
+        const notes = [];
+        if (failed) notes.push(plural(failed, 'file', 'files') + ' could not be saved.');
+        if (left) notes.push(plural(left, 'file', 'files') + ' (audio, documents or very large films) can’t go to Photos. Download ' + (left === 1 ? 'it' : 'those') + ' on a computer.');
+        finish(saved ? 'Saved to Photos' : 'Nothing saved', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved to Photos. ' : '') + notes.join(' '));
+      }
+
+      async function start(picked) {
+        if (inApp) { tell('To save to your phone, open this page in Safari or Chrome.'); return; }
+        if (job) return;
+        const current = { stopped: false, cancel: null, release: null };
+        job = current;
+        stop.textContent = 'Stop'; go.hidden = true; hint('Keep this page open until it finishes.');
+        saver.classList.add('open'); document.body.style.overflow = 'hidden';
+        show('Getting ready', 'Finding your files…', 0, 0);
+        // A phone that sleeps mid-way stops the downloads with it.
+        try { if (navigator.wakeLock) { const lock = await navigator.wakeLock.request('screen'); current.release = () => { current.release = null; lock.release().catch(() => {}); }; } } catch (error) { /* not offered: carry on */ }
+        try {
+          const files = await everyFile(picked, current);
+          if (current.stopped) return;
+          if (!files.length) { finish('Nothing to save', 'There are no files to save here yet.'); return; }
+          if (ios && sharesFiles()) await shareInBatches(files, current);
+          else await downloadEach(files, current);
+        } catch (error) {
+          if (current.stopped) return;
+          if (error && error.message === 'paused') finish('Downloads are paused', 'This gallery can’t send more downloads right now. Try again later, or ask your photographer.');
+          else finish('That stopped part way', 'Check your connection and tap Download again.');
+        }
+      }
+      const grabAll = el('grabAll');
+      if (grabAll) grabAll.addEventListener('click', (event) => { event.preventDefault(); start(false); });
+      el('pickZip').addEventListener('click', (event) => { event.preventDefault(); start(true); });
+    }
   }
 
   function openVideo(file) {
