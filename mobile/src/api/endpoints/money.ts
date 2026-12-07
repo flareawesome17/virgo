@@ -684,7 +684,7 @@ export const moneyApi = {
   },
 
   get(id: string): Promise<MoneyEntry> {
-    return api.get(`/money/entries/${id}`);
+    return api.get(`/money/entries/${encodeURIComponent(id)}`);
   },
 
   /** Saves once per `id`: the same id again returns the entry already saved. */
@@ -693,11 +693,11 @@ export const moneyApi = {
   },
 
   update(id: string, patch: MoneyEntryPatch): Promise<MoneyEntry> {
-    return api.patch(`/money/entries/${id}`, { body: patch });
+    return api.patch(`/money/entries/${encodeURIComponent(id)}`, { body: patch });
   },
 
   remove(id: string): Promise<void> {
-    return api.delete(`/money/entries/${id}`);
+    return api.delete(`/money/entries/${encodeURIComponent(id)}`);
   },
 
   /** Paid totals for a span of days, and what is outstanding overall. */
@@ -712,7 +712,7 @@ export const moneyApi = {
 
   /** "Not this": the booking is not offered again. */
   dismissSuggestion(bookingId: string): Promise<void> {
-    return api.post(`/money/suggestions/${bookingId}/dismiss`);
+    return api.post(`/money/suggestions/${encodeURIComponent(bookingId)}/dismiss`);
   },
 
   /** Your packages: open ones (something still owed) first, soonest due first. */
@@ -722,7 +722,7 @@ export const moneyApi = {
 
   /** One package, with every payment toward it. */
   getPackage(id: string): Promise<{ package: MoneyPackage; entries: MoneyEntry[] }> {
-    return api.get(`/money/packages/${id}`);
+    return api.get(`/money/packages/${encodeURIComponent(id)}`);
   },
 
   /** A package and the payments its plan implies, made together. Once per `id`. */
@@ -731,22 +731,22 @@ export const moneyApi = {
   },
 
   updatePackage(id: string, patch: MoneyPackagePatch): Promise<MoneyPackage> {
-    return api.patch(`/money/packages/${id}`, { body: patch });
+    return api.patch(`/money/packages/${encodeURIComponent(id)}`, { body: patch });
   },
 
   /** The package and the payments still due under it. Payments made stay. */
   deletePackage(id: string): Promise<void> {
-    return api.delete(`/money/packages/${id}`);
+    return api.delete(`/money/packages/${encodeURIComponent(id)}`);
   },
 
   /** Turns the statement link on — the same link while it stays on. */
   sharePackage(id: string): Promise<{ url: string }> {
-    return api.post(`/money/packages/${id}/share`);
+    return api.post(`/money/packages/${encodeURIComponent(id)}/share`);
   },
 
   /** Turns it off for good. Sharing again makes a new link. */
   unsharePackage(id: string): Promise<void> {
-    return api.delete(`/money/packages/${id}/share`);
+    return api.delete(`/money/packages/${encodeURIComponent(id)}/share`);
   },
 
   payMethods(): Promise<MoneyPayMethod[]> {
@@ -767,16 +767,16 @@ export const moneyApi = {
     patch: Partial<MoneyPayMethodInput>,
     proof: DeleteProof,
   ): Promise<MoneyPayMethod> {
-    return api.patch(`/money/pay-methods/${id}`, { body: { ...patch, ...proof } });
+    return api.patch(`/money/pay-methods/${encodeURIComponent(id)}`, { body: { ...patch, ...proof } });
   },
 
   deletePayMethod(id: string, proof: DeleteProof): Promise<void> {
-    return api.delete(`/money/pay-methods/${id}`, { body: proof });
+    return api.delete(`/money/pay-methods/${encodeURIComponent(id)}`, { body: proof });
   },
 
   /** Makes it the main way to pay; the list comes back in its new order. No password. */
   makeMainPayMethod(id: string): Promise<MoneyPayMethod[]> {
-    return api.post(`/money/pay-methods/${id}/main`);
+    return api.post(`/money/pay-methods/${encodeURIComponent(id)}/main`);
   },
 
   /** Every saving, with what it holds; `month` (YYYY-MM) is what "this month" counts. */
@@ -786,7 +786,7 @@ export const moneyApi = {
 
   /** One saving and what went in and out of it, newest first. */
   getSaving(id: string): Promise<MoneySaving & { moves: MoneySavingMove[] }> {
-    return api.get(`/money/savings/${id}`);
+    return api.get(`/money/savings/${encodeURIComponent(id)}`);
   },
 
   createSaving(input: MoneySavingInput): Promise<MoneySaving> {
@@ -794,22 +794,22 @@ export const moneyApi = {
   },
 
   updateSaving(id: string, patch: MoneySavingPatch): Promise<MoneySaving> {
-    return api.patch(`/money/savings/${id}`, { body: patch });
+    return api.patch(`/money/savings/${encodeURIComponent(id)}`, { body: patch });
   },
 
   /** The saving and its history. The money itself was never here. */
   deleteSaving(id: string): Promise<void> {
-    return api.delete(`/money/savings/${id}`);
+    return api.delete(`/money/savings/${encodeURIComponent(id)}`);
   },
 
   /** Puts money in (positive) or takes it out (negative). */
   moveSaving(id: string, input: MoneySavingMoveInput): Promise<MoneySaving> {
-    return api.post(`/money/savings/${id}/moves`, { body: input });
+    return api.post(`/money/savings/${encodeURIComponent(id)}/moves`, { body: input });
   },
 
   /** Takes one line out of a saving's history. */
   deleteSavingMove(id: string, moveId: string): Promise<MoneySaving> {
-    return api.delete(`/money/savings/${id}/moves/${moveId}`);
+    return api.delete(`/money/savings/${encodeURIComponent(id)}/moves/${encodeURIComponent(moveId)}`);
   },
 
   /** A year at a glance: months, categories, clients, and what each job earned. */
@@ -842,17 +842,17 @@ export const moneyApi = {
 
   /** Changes what later entries will be; ones already made stay. */
   updateRecurring(id: string, patch: MoneyRecurringPatch): Promise<MoneyRecurring> {
-    return api.patch(`/money/recurring/${id}`, { body: patch });
+    return api.patch(`/money/recurring/${encodeURIComponent(id)}`, { body: patch });
   },
 
   /** Stops it for good. What it made stays in the ledger. */
   stopRecurring(id: string): Promise<void> {
-    return api.post(`/money/recurring/${id}/stop`);
+    return api.post(`/money/recurring/${encodeURIComponent(id)}/stop`);
   },
 
   /** One booking from your side: what Money offers for it, and what was recorded from it. */
   forBooking(bookingId: string): Promise<{ suggestion: MoneySuggestion | null; entries: MoneyEntry[] }> {
-    return api.get(`/money/bookings/${bookingId}`);
+    return api.get(`/money/bookings/${encodeURIComponent(bookingId)}`);
   },
 
   /**
@@ -876,6 +876,6 @@ export const moneyApi = {
     const { token } = await api.post<{ token: string; expiresAt: string }>('/money/export', {
       body: { from, to },
     });
-    return `${API_BASE_URL}/money/export/${token}`;
+    return `${API_BASE_URL}/money/export/${encodeURIComponent(token)}`;
   },
 };

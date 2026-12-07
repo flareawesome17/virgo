@@ -82,7 +82,7 @@ export const promosApi = {
   },
 
   claim(grantId: string): Promise<ClaimedPromo> {
-    return api.post(`/promos/${grantId}/claim`);
+    return api.post(`/promos/${encodeURIComponent(grantId)}/claim`);
   },
 };
 

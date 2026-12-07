@@ -84,7 +84,7 @@ export const collaboratorsApi = {
     }[];
     total: number;
   }> {
-    return api.get('/collaborators/' + id + '/albums');
+    return api.get('/collaborators/' + encodeURIComponent(id) + '/albums');
   },
 
   /**
@@ -99,20 +99,20 @@ export const collaboratorsApi = {
     /** What albums added later give them. Left out, unchanged; null, nothing. */
     newAlbumAccess?: MediaAccess | null,
   ): Promise<{ shared: number; excluded: number }> {
-    return api.post('/collaborators/' + id + '/albums', {
+    return api.post('/collaborators/' + encodeURIComponent(id) + '/albums', {
       body: newAlbumAccess === undefined ? { albums } : { albums, new_album_access: newAlbumAccess },
     });
   },
 
   /** Sends an unanswered invitation again. Refused within ten minutes of the last. */
   resend(id: string): Promise<Collaborator> {
-    return api.post<Collaborator>('/collaborators/' + id + '/resend');
+    return api.post<Collaborator>('/collaborators/' + encodeURIComponent(id) + '/resend');
   },
 
   /** Only the invitee can respond; the server enforces that. */
   respondToInvitation(id: string, accept: boolean): Promise<Collaborator> {
     return api.post<Collaborator>(
-      '/collaborators/invitations/' + id + (accept ? '/accept' : '/decline'),
+      '/collaborators/invitations/' + encodeURIComponent(id) + (accept ? '/accept' : '/decline'),
     );
   },
 
@@ -125,7 +125,7 @@ export const collaboratorsApi = {
   },
 
   get(id: string): Promise<Collaborator> {
-    return api.get<Collaborator>(`/collaborators/${id}`);
+    return api.get<Collaborator>(`/collaborators/${encodeURIComponent(id)}`);
   },
 
   create(input: CreateCollaboratorInput): Promise<Collaborator> {
@@ -133,10 +133,10 @@ export const collaboratorsApi = {
   },
 
   update(id: string, input: UpdateCollaboratorInput): Promise<Collaborator> {
-    return api.patch<Collaborator>(`/collaborators/${id}`, { body: input });
+    return api.patch<Collaborator>(`/collaborators/${encodeURIComponent(id)}`, { body: input });
   },
 
   remove(id: string): Promise<void> {
-    return api.delete<void>(`/collaborators/${id}`);
+    return api.delete<void>(`/collaborators/${encodeURIComponent(id)}`);
   },
 };

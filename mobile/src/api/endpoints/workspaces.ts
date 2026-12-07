@@ -114,22 +114,22 @@ export const workspacesApi = {
   },
 
   get(id: string): Promise<Workspace> {
-    return api.get<Workspace>(`/workspaces/${id}`);
+    return api.get<Workspace>(`/workspaces/${encodeURIComponent(id)}`);
   },
 
   /** Everyone on it. The owner also gets invitations and what each was given. */
   members(id: string): Promise<{ data: WorkspaceMember[]; total: number }> {
-    return api.get(`/workspaces/${id}/members`);
+    return api.get(`/workspaces/${encodeURIComponent(id)}/members`);
   },
 
   /** What has been happening in it, newest first. */
   activity(id: string, limit = 30): Promise<{ data: WorkspaceActivityItem[]; total: number }> {
-    return api.get(`/workspaces/${id}/activity`, { query: { limit } });
+    return api.get(`/workspaces/${encodeURIComponent(id)}/activity`, { query: { limit } });
   },
 
   /** Leaves a workspace someone else owns. */
   leave(id: string): Promise<void> {
-    return api.post<void>(`/workspaces/${id}/leave`);
+    return api.post<void>(`/workspaces/${encodeURIComponent(id)}/leave`);
   },
 
   create(input: CreateWorkspaceInput): Promise<Workspace> {
@@ -137,7 +137,7 @@ export const workspacesApi = {
   },
 
   update(id: string, input: UpdateWorkspaceInput): Promise<Workspace> {
-    return api.patch<Workspace>(`/workspaces/${id}`, { body: input });
+    return api.patch<Workspace>(`/workspaces/${encodeURIComponent(id)}`, { body: input });
   },
 
   /**
@@ -145,7 +145,7 @@ export const workspacesApi = {
    * it can be restored from there, so a confirmation is the whole of it.
    */
   remove(id: string): Promise<void> {
-    return api.delete<void>(`/workspaces/${id}`);
+    return api.delete<void>(`/workspaces/${encodeURIComponent(id)}`);
   },
 
   /** The owner's Recently deleted, newest first. */
@@ -155,6 +155,6 @@ export const workspacesApi = {
 
   /** Brings one back with everything that was in it. Refused at the plan's workspace limit. */
   restore(id: string): Promise<Workspace> {
-    return api.post<Workspace>(`/workspaces/${id}/restore`);
+    return api.post<Workspace>(`/workspaces/${encodeURIComponent(id)}/restore`);
   },
 };

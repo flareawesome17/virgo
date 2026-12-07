@@ -210,7 +210,7 @@ export const jobsApi = {
     applications: number;
     bookings: number;
   }> {
-    return api.get(`/me/jobs/${postId}/pending-applicants`);
+    return api.get(`/me/jobs/${encodeURIComponent(postId)}/pending-applicants`);
   },
 
   /** Edit a post that is already up. Omitted fields are left alone. */
@@ -230,7 +230,7 @@ export const jobsApi = {
       location: string | null;
     }>,
   ): Promise<JobPost> {
-    return api.patch(`/me/jobs/${postId}`, { body: input });
+    return api.patch(`/me/jobs/${encodeURIComponent(postId)}`, { body: input });
   },
 
   /** Clears the badge. Called when the Jobs tab is opened. */
@@ -252,16 +252,16 @@ export const jobsApi = {
   },
 
   setStatus(id: string, status: 'open' | 'filled' | 'closed'): Promise<JobPost> {
-    return api.patch(`/me/jobs/${id}/status`, { body: { status } });
+    return api.patch(`/me/jobs/${encodeURIComponent(id)}/status`, { body: { status } });
   },
 
   remove(id: string): Promise<{ deleted: boolean }> {
-    return api.delete(`/me/jobs/${id}`);
+    return api.delete(`/me/jobs/${encodeURIComponent(id)}`);
   },
 
   /** Applicants on one of the caller's own posts. */
   applicants(postId: string): Promise<{ data: JobApplication[]; total: number }> {
-    return api.get(`/me/jobs/${postId}/applications`);
+    return api.get(`/me/jobs/${encodeURIComponent(postId)}/applications`);
   },
 
   /** Everything the caller has applied to. */
@@ -286,16 +286,16 @@ export const jobsApi = {
     applicationId: string,
     status: 'shortlisted' | 'accepted' | 'declined',
   ): Promise<JobApplication> {
-    return api.post(`/jobs/applications/${applicationId}/respond`, { body: { status } });
+    return api.post(`/jobs/applications/${encodeURIComponent(applicationId)}/respond`, { body: { status } });
   },
 
   /** Takes back one of your own that has not been decided on. */
   withdraw(applicationId: string): Promise<{ withdrawn: true }> {
-    return api.delete(`/jobs/applications/${applicationId}`);
+    return api.delete(`/jobs/applications/${encodeURIComponent(applicationId)}`);
   },
 
   report(postId: string, reason: ReportReason, note?: string): Promise<{ reported: boolean }> {
-    return api.post(`/jobs/${postId}/report`, { body: { reason, note } });
+    return api.post(`/jobs/${encodeURIComponent(postId)}/report`, { body: { reason, note } });
   },
 };
 

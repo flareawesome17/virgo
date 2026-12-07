@@ -271,7 +271,7 @@ export const showcasesApi = {
   },
 
   one(id: string): Promise<ShowcaseDetail> {
-    return api.get(`/showcases/${id}`);
+    return api.get(`/showcases/${encodeURIComponent(id)}`);
   },
 
   /**
@@ -284,20 +284,20 @@ export const showcasesApi = {
   },
 
   update(id: string, body: Partial<NewShowcase>): Promise<Showcase> {
-    return api.patch(`/me/showcases/${id}`, { body, timeoutMs: POSTING_TIMEOUT_MS });
+    return api.patch(`/me/showcases/${encodeURIComponent(id)}`, { body, timeoutMs: POSTING_TIMEOUT_MS });
   },
 
   publish(id: string): Promise<Showcase> {
-    return api.post(`/me/showcases/${id}/publish`);
+    return api.post(`/me/showcases/${encodeURIComponent(id)}/publish`);
   },
 
   /** Takes it down without losing when it first went out. */
   unpublish(id: string): Promise<Showcase> {
-    return api.delete(`/me/showcases/${id}/publish`);
+    return api.delete(`/me/showcases/${encodeURIComponent(id)}/publish`);
   },
 
   remove(id: string): Promise<void> {
-    return api.delete(`/me/showcases/${id}`);
+    return api.delete(`/me/showcases/${encodeURIComponent(id)}`);
   },
 };
 
@@ -312,28 +312,28 @@ export const shelvesApi = {
   },
 
   update(id: string, body: { name?: string; isPublic?: boolean }): Promise<{ data: ShelfSummary[] }> {
-    return api.patch(`/me/shelves/${id}`, { body });
+    return api.patch(`/me/shelves/${encodeURIComponent(id)}`, { body });
   },
 
   remove(id: string): Promise<{ data: ShelfSummary[] }> {
-    return api.delete(`/me/shelves/${id}`);
+    return api.delete(`/me/shelves/${encodeURIComponent(id)}`);
   },
 
   entries(id: string): Promise<{ data: ShelfEntry[]; total: number }> {
-    return api.get(`/me/shelves/${id}/items`);
+    return api.get(`/me/shelves/${encodeURIComponent(id)}/items`);
   },
 
   /** Somebody else's shelf, by id. Public ones only. */
   publicEntries(id: string): Promise<{ data: ShelfEntry[]; total: number }> {
-    return api.get(`/shelves/${id}/items`);
+    return api.get(`/shelves/${encodeURIComponent(id)}/items`);
   },
 
   keep(shelfId: string, showcaseId: string, note?: string): Promise<{ data: ShelfEntry[] }> {
-    return api.post(`/me/shelves/${shelfId}/items`, { body: { showcaseId, note } });
+    return api.post(`/me/shelves/${encodeURIComponent(shelfId)}/items`, { body: { showcaseId, note } });
   },
 
   unkeep(shelfId: string, showcaseId: string): Promise<{ data: ShelfEntry[] }> {
-    return api.delete(`/me/shelves/${shelfId}/items/${showcaseId}`);
+    return api.delete(`/me/shelves/${encodeURIComponent(shelfId)}/items/${encodeURIComponent(showcaseId)}`);
   },
 
   /** Everything you have kept, on any shelf, newest first, once each. */
@@ -345,7 +345,7 @@ export const shelvesApi = {
 /** The public page behind a shared link. Needs no session. */
 export const publicShowcaseApi = {
   one(id: string): Promise<PublicShowcase> {
-    return api.get(`/public/showcases/${id}`);
+    return api.get(`/public/showcases/${encodeURIComponent(id)}`);
   },
 };
 
@@ -371,11 +371,11 @@ export const profileWorkApi = {
 /** Liking. Light, one tap, and distinct from keeping. */
 export const likesApi = {
   like(showcaseId: string): Promise<{ likeCount: number; liked: boolean }> {
-    return api.post(`/showcases/${showcaseId}/like`);
+    return api.post(`/showcases/${encodeURIComponent(showcaseId)}/like`);
   },
 
   unlike(showcaseId: string): Promise<{ likeCount: number; liked: boolean }> {
-    return api.delete(`/showcases/${showcaseId}/like`);
+    return api.delete(`/showcases/${encodeURIComponent(showcaseId)}/like`);
   },
 };
 
@@ -398,7 +398,7 @@ export const showcaseReportsApi = {
     reason: ShowcaseReportReason,
     note?: string,
   ): Promise<{ reported: true }> {
-    return api.post(`/showcases/${showcaseId}/report`, { body: { reason, note } });
+    return api.post(`/showcases/${encodeURIComponent(showcaseId)}/report`, { body: { reason, note } });
   },
 };
 
@@ -435,17 +435,17 @@ export const commentsApi = {
    */
   list(showcaseId: string, before?: string): Promise<CommentPage> {
     return api.get(
-      `/showcases/${showcaseId}/comments`,
+      `/showcases/${encodeURIComponent(showcaseId)}/comments`,
       before ? { query: { before } } : undefined,
     );
   },
 
   /** Answers with the newest page, the new comment last in it. */
   add(showcaseId: string, body: string): Promise<CommentPage> {
-    return api.post(`/showcases/${showcaseId}/comments`, { body: { body } });
+    return api.post(`/showcases/${encodeURIComponent(showcaseId)}/comments`, { body: { body } });
   },
 
   remove(showcaseId: string, commentId: string): Promise<CommentPage> {
-    return api.delete(`/showcases/${showcaseId}/comments/${commentId}`);
+    return api.delete(`/showcases/${encodeURIComponent(showcaseId)}/comments/${encodeURIComponent(commentId)}`);
   },
 };

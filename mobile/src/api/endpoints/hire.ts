@@ -52,10 +52,10 @@ export const hireApi = {
 
   /** Connects the two accounts and opens a chat. */
   accept(id: string): Promise<HireEnquiry> {
-    return api.post(`/hire/${id}/accept`);
+    return api.post(`/hire/${encodeURIComponent(id)}/accept`);
   },
 
   decline(id: string): Promise<HireEnquiry> {
-    return api.post(`/hire/${id}/decline`);
+    return api.post(`/hire/${encodeURIComponent(id)}/decline`);
   },
 };

@@ -38,29 +38,29 @@ export interface AlbumSectionList {
  */
 export const albumSectionsApi = {
   list(albumId: string): Promise<AlbumSectionList> {
-    return api.get<AlbumSectionList>(`/albums/${albumId}/sections`);
+    return api.get<AlbumSectionList>(`/albums/${encodeURIComponent(albumId)}/sections`);
   },
 
   create(albumId: string, name: string): Promise<AlbumSection> {
-    return api.post<AlbumSection>(`/albums/${albumId}/sections`, { body: { name } });
+    return api.post<AlbumSection>(`/albums/${encodeURIComponent(albumId)}/sections`, { body: { name } });
   },
 
   rename(albumId: string, sectionId: string, name: string): Promise<{ id: string; name: string }> {
-    return api.patch(`/albums/${albumId}/sections/${sectionId}`, { body: { name } });
+    return api.patch(`/albums/${encodeURIComponent(albumId)}/sections/${encodeURIComponent(sectionId)}`, { body: { name } });
   },
 
   /** The whole order, every section once. */
   reorder(albumId: string, ids: string[]): Promise<{ ids: string[] }> {
-    return api.post(`/albums/${albumId}/sections/reorder`, { body: { ids } });
+    return api.post(`/albums/${encodeURIComponent(albumId)}/sections/reorder`, { body: { ids } });
   },
 
   /** Deletes the section; its files stay in the album, unsorted. */
   remove(albumId: string, sectionId: string): Promise<void> {
-    return api.delete<void>(`/albums/${albumId}/sections/${sectionId}`);
+    return api.delete<void>(`/albums/${encodeURIComponent(albumId)}/sections/${encodeURIComponent(sectionId)}`);
   },
 
   /** Files the keys under a section, or takes them out of one with null. */
   assign(albumId: string, keys: string[], sectionId: string | null): Promise<{ moved: number }> {
-    return api.post(`/albums/${albumId}/sections/assign`, { body: { keys, sectionId } });
+    return api.post(`/albums/${encodeURIComponent(albumId)}/sections/assign`, { body: { keys, sectionId } });
   },
 };

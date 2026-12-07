@@ -1,6 +1,7 @@
 import { API_BASE_URL, REQUEST_TIMEOUT_MS } from './config';
 import { parseRetryAfter } from './confirm-retry';
 import { ApiError, extractMessage } from './errors';
+import { withoutDotSegments } from './path-segments';
 import {
   clearTokens,
   getAccessToken,
@@ -70,7 +71,7 @@ let refreshPromise: Promise<RefreshOutcome> | null = null;
 let refreshGeneration = -1;
 
 function buildUrl(path: string, query?: object): string {
-  const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  const url = `${API_BASE_URL}${withoutDotSegments(path.startsWith('/') ? path : `/${path}`)}`;
   if (!query) return url;
 
   const params = new URLSearchParams();

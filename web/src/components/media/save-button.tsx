@@ -6,6 +6,7 @@ import { Check, Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { StoredFile } from '@/api';
 import { IS_DESKTOP, downloadHref } from '@/lib/desktop';
+import { DownloadInterrupted, HttpError, fetchWithProgress } from '@/lib/fetch-with-progress';
 import { markSavedToDevice, useSavedToDevice } from '@/lib/saved-to-device';
 import { cn } from '@/lib/utils';
 
@@ -55,35 +56,6 @@ function expired(url: string): boolean {
   } catch {
     return false;
   }
-}
-
-class HttpError extends Error {
-  constructor(readonly status: number) {
-    super(`HTTP ${status}`);
-  }
-}
-
-async function fetchWithProgress(url: string, expected: number, onPercent: (percent: number) => void): Promise<Blob> {
-  const response = await fetch(url, { credentials: 'omit' });
-  if (!response.ok) throw new HttpError(response.status);
-  const total = Number(response.headers.get('content-length')) || expected;
-  if (!response.body || !total) return response.blob();
-  const reader = response.body.getReader();
-  const chunks: BlobPart[] = [];
-  let received = 0;
-  let last = -1;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.byteLength;
-    const percent = Math.min(99, Math.floor((received / total) * 100));
-    if (percent !== last) {
-      last = percent;
-      onPercent(percent);
-    }
-  }
-  return new Blob(chunks, { type: response.headers.get('content-type') ?? undefined });
 }
 
 function handOver(blob: Blob, name: string): void {
@@ -233,7 +205,10 @@ async function saveToDevice(url: string, name: string, sizeBytes: number, onPerc
       handOver(await fetchWithProgress(url, sizeBytes, onPercent), name);
       return true;
     } catch (error) {
-      if (error instanceof HttpError) throw error;
+      // The storage answered: a refusal, or a file that broke off part way.
+      // Neither is the page being kept from reading, and downloading it again
+      // in a frame would call a copy that never arrived Saved.
+      if (error instanceof HttpError || error instanceof DownloadInterrupted) throw error;
       if (typeof navigator !== 'undefined' && !navigator.onLine) throw error;
       // Not readable from the page: the browser downloads it itself.
       readBlocked = true;

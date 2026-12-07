@@ -22,6 +22,69 @@ import type { NextConfig } from 'next';
  */
 const DESKTOP = process.env.NEXT_PUBLIC_VIRGO_DESKTOP === '1';
 
+type RemotePattern = Exclude<NonNullable<NonNullable<NextConfig['images']>['remotePatterns']>[number], URL>;
+
+/**
+ * The storage hosts `next/image` may fetch from: this app's own buckets, and
+ * no one else's.
+ *
+ * The optimiser fetches whatever it is allowed to and serves it from this
+ * domain. `*.s3.us-east-005.backblazeb2.com` allowed every B2 bucket in the
+ * region, so it could be pointed at a stranger's bucket and made to serve
+ * their files as ours.
+ *
+ * The names are the API's own settings (B2_ENDPOINT, B2_BUCKET_NAME and
+ * B2_MEDIA_BUCKET_NAME), read when `next build` runs. The build writes this
+ * list into its output, so setting them on a running container changes
+ * nothing: the release workflow passes them in as build arguments, from the
+ * repository variables of the same names. They are not secret; each bucket's
+ * name is in every signed link to it.
+ *
+ * A build without them keeps the region-wide pattern it had before, and says
+ * so, rather than shipping a site whose album photos all fail to load.
+ */
+function storageImagePatterns(): RemotePattern[] {
+  const endpoint = (process.env.B2_ENDPOINT ?? '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+  const buckets = [
+    ...new Set([process.env.B2_BUCKET_NAME, process.env.B2_MEDIA_BUCKET_NAME].map((name) => (name ?? '').trim()).filter(Boolean)),
+  ];
+
+  if (!endpoint || buckets.length === 0) {
+    if (!DESKTOP && process.env.NODE_ENV === 'production') {
+      console.warn(
+        'next.config: B2_ENDPOINT and B2_BUCKET_NAME / B2_MEDIA_BUCKET_NAME are not set, so next/image ' +
+          'accepts every bucket in us-east-005. Set them as build arguments to limit it to this app\'s own.',
+      );
+    }
+    return [
+      { protocol: 'https', hostname: '*.s3.us-east-005.backblazeb2.com' },
+      { protocol: 'https', hostname: 's3.us-east-005.backblazeb2.com' },
+    ];
+  }
+
+  // A wrong value would break every album photo, so it stops the build here.
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(endpoint)) {
+    throw new Error(`next.config: B2_ENDPOINT is not a host name: ${JSON.stringify(endpoint)}`);
+  }
+  for (const bucket of buckets) {
+    if (!/^[A-Za-z0-9-]+$/.test(bucket)) {
+      throw new Error(`next.config: not a bucket name: ${JSON.stringify(bucket)}`);
+    }
+  }
+
+  return buckets.flatMap((bucket): RemotePattern[] => [
+    // Virtual-host style, which signed links use: `<bucket>.<endpoint>`.
+    { protocol: 'https', hostname: `${bucket.toLowerCase()}.${endpoint}` },
+    // Path-style, if B2_FORCE_PATH_STYLE is ever turned on: the bucket is
+    // the first segment of the path.
+    { protocol: 'https', hostname: endpoint, pathname: `/${bucket}/**` },
+  ]);
+}
+
 const nextConfig: NextConfig = {
   /**
    * Stops the response announcing `x-powered-by: Next.js`.
@@ -133,16 +196,7 @@ const nextConfig: NextConfig = {
      * desktop/scripts/stage-web.mjs strips sharp out accordingly.
      */
     unoptimized: DESKTOP,
-    remotePatterns: [
-      { protocol: 'https', hostname: 'cdn.virgo.ph' },
-      // Virtual-host style: the bucket is a subdomain of the endpoint, so the
-      // host is `<bucket>.s3.<region>.backblazeb2.com`. One `*` matches exactly
-      // that one label — not `**`, which would match any depth and let an
-      // attacker-controlled subdomain through.
-      { protocol: 'https', hostname: '*.s3.us-east-005.backblazeb2.com' },
-      // Path-style, if B2_FORCE_PATH_STYLE is ever turned on.
-      { protocol: 'https', hostname: 's3.us-east-005.backblazeb2.com' },
-    ],
+    remotePatterns: [{ protocol: 'https', hostname: 'cdn.virgo.ph' }, ...storageImagePatterns()],
   },
 };
 

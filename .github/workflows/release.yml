@@ -165,6 +165,11 @@ jobs:
           # which declares no such ARG. Passing an undeclared build-arg is a
           # warning, not an error, and one list is easier to keep true than
           # two that drift.
+          #
+          # The B2_ names limit next/image in the web build to this app's own
+          # buckets (web/next.config.ts). Not secrets: every signed media link
+          # carries them. Unset, the web build allows any bucket in the region,
+          # as before. Only the web Dockerfile declares them.
           build-args: |
             APP_VERSION=${{ steps.release.outputs.tag }}
             APP_COMMIT=${{ github.sha }}
@@ -173,6 +178,9 @@ jobs:
             NEXT_PUBLIC_APP_ORIGIN=${{ vars.PROD_APP_ORIGIN || 'https://web.virgo.ph' }}
             NEXT_PUBLIC_POSTHOG_KEY=${{ vars.POSTHOG_KEY }}
             NEXT_PUBLIC_POSTHOG_HOST=${{ vars.POSTHOG_HOST || 'https://us.i.posthog.com' }}
+            B2_ENDPOINT=${{ vars.B2_ENDPOINT }}
+            B2_BUCKET_NAME=${{ vars.B2_BUCKET_NAME }}
+            B2_MEDIA_BUCKET_NAME=${{ vars.B2_MEDIA_BUCKET_NAME }}
           # Reuses layers between runs, so a release that only touches the web
           # app does not rebuild the API's dependency layer from scratch.
           cache-from: type=gha,scope=${{ matrix.image }}
