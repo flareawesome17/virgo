@@ -55,6 +55,11 @@ export const metadata: Metadata = {
     'Virgo is where photographers, videographers, editors and other creatives in the Philippines get hired, run the job, and deliver to clients.',
   // This site is the front door; the app is the part marked noindex.
   robots: { index: true, follow: true },
+  // Proves to App Builders PH (appbuildersph.com/apps/virgo) that we own the
+  // listing. The virgo.ph TXT record proves it too; this tag is the second way.
+  verification: {
+    other: { 'appbuildersph-verification': 'oqq6ouvm9x2uafajah4zamnpcyhit7lx' },
+  },
   alternates: { canonical: 'https://virgo.ph' },
   openGraph: {
     type: 'website',
