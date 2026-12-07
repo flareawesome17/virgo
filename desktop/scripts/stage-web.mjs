@@ -33,6 +33,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertSha256, expectedSha256 } from './node-checksum.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktop = resolve(here, '..');
@@ -282,10 +283,24 @@ function nodeBuildFor(triple) {
  *
  * The version fetched is the one running this script, so a cross-built app
  * ships the same runtime as a native one.
+ *
+ * The archive is checked against the release's SHASUMS256.txt before anything
+ * is extracted from it, because the binary inside is about to be signed with
+ * our Developer ID. A mismatch fails the build rather than shipping it.
  */
 async function fetchNodeFor(build, version, dest) {
   const name = `node-${version}-${build.platform}-${build.arch}`;
-  const url = `https://nodejs.org/dist/${version}/${name}.tar.gz`;
+  const fileName = `${name}.tar.gz`;
+  const url = `https://nodejs.org/dist/${version}/${fileName}`;
+  const sumsUrl = `https://nodejs.org/dist/${version}/SHASUMS256.txt`;
+
+  const sumsResponse = await fetch(sumsUrl);
+  if (!sumsResponse.ok) {
+    throw new Error(
+      `Could not download ${sumsUrl} — ${sumsResponse.status} ${sumsResponse.statusText}`,
+    );
+  }
+  const expected = expectedSha256(await sumsResponse.text(), fileName);
 
   console.log(`  downloading ${name}`);
   const response = await fetch(url);
@@ -293,8 +308,12 @@ async function fetchNodeFor(build, version, dest) {
     throw new Error(`Could not download ${url} — ${response.status} ${response.statusText}`);
   }
 
-  const archive = join(BINARIES, `${name}.tar.gz`);
-  writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
+  const bytes = Buffer.from(await response.arrayBuffer());
+  assertSha256(bytes, expected, fileName);
+  console.log(`  sha256 matches SHASUMS256.txt`);
+
+  const archive = join(BINARIES, fileName);
+  writeFileSync(archive, bytes);
 
   try {
     // Only the executable is wanted, so the member is named explicitly and its

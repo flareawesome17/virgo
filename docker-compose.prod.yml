@@ -168,7 +168,12 @@ services:
       options:
         max-size: '10m'
         max-file: '5'
-    image: dpage/pgadmin4:latest
+    # Pinned to a release, not :latest, so a restart or a stray `pull` can't
+    # swap in an unreviewed version of a console that has the whole database.
+    # Bump it on purpose after reading the release notes, and never lower it:
+    # pgAdmin migrates its config database in virgo_pgadmin forward only, so an
+    # older image than the one that last ran may refuse to start on that volume.
+    image: dpage/pgadmin4:9.19.0
     container_name: virgo-pgadmin
     restart: unless-stopped
     environment:
@@ -257,7 +262,10 @@ services:
   # developer's machine — see docs/DOMAINS.md.
   cloudflared:
     <<: *hardening
-    image: cloudflare/cloudflared:latest
+    # Pinned to a release, not :latest: this container holds the tunnel token
+    # and carries every public hostname, so a new version should arrive when
+    # someone chose it. --no-autoupdate below already stops it updating itself.
+    image: cloudflare/cloudflared:2026.12.0
     container_name: virgo-cloudflared
     restart: unless-stopped
     command: tunnel --no-autoupdate run
