@@ -607,8 +607,25 @@ export class AdminAuthService {
    * A disabled account is treated as absent for the same reason — and because
    * letting someone who has been locked out reset their way back in defeats
    * disabling them.
+   *
+   * Nor does it say so by how long it takes. The work is started and not
+   * waited for, so every caller gets its answer as soon as it asked: an
+   * unknown address used to answer after one lookup, and a real one only
+   * after two writes and the email, which timed out who has an account.
+   * A failure is logged here, since nobody is waiting to be told.
    */
   async requestPasswordReset(
+    email: string,
+    origin: string,
+    ip?: string,
+  ): Promise<void> {
+    this.issuePasswordReset(email, origin, ip).catch((err: unknown) => {
+      this.logger.error(`Could not issue a console reset: ${String(err)}`);
+    });
+  }
+
+  /** The work behind requestPasswordReset; resolves once the email is sent. */
+  async issuePasswordReset(
     email: string,
     origin: string,
     ip?: string,
@@ -618,7 +635,9 @@ export class AdminAuthService {
       [email],
     );
     if (!row || row.disabled_at) {
-      this.logger.warn(`Console reset requested for unknown/disabled ${email}`);
+      // Never the address itself. It is whatever the request said: a quoted
+      // local part can carry a newline, which forged lines in this log.
+      this.logger.warn('Console reset requested for an unknown or disabled address');
       return;
     }
 

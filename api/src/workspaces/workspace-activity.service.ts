@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
+import { shownNameSql } from '../common/display-name';
 
 /**
  * What can happen in a workspace, as far as its overview is concerned.
@@ -88,9 +89,8 @@ interface ActivityRow {
   album_name: string | null;
 }
 
-/** An account's name as everyone else sees it: display name, else the email's local part. */
-const NAME_OF = (alias: string) =>
-  `coalesce(nullif(trim(${alias}.display_name), ''), split_part(${alias}.email, '@', 1))`;
+/** An account's name as everyone else sees it: never anything from the email. */
+const NAME_OF = (alias: string) => shownNameSql(alias);
 
 /**
  * The feed on a workspace's overview: who uploaded what, who joined, which

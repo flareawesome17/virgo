@@ -26,6 +26,7 @@ import { positionOf } from '../discover/position-sql';
 
 export { HOLDS_ROLE } from './holds-role';
 import { HOLDS_ROLE } from './holds-role';
+import { shownName } from '../common/display-name';
 
 /**
  * A post's status as everybody sees it.
@@ -39,6 +40,27 @@ const LIVE_STATUS = `case when p.status = 'open'
                           and (p.expires_at <= now()
                                or (p.event_date is not null and p.event_date < current_date))
                          then 'expired' else p.status end`;
+
+/**
+ * Moves an application ($1) to a new status ($2), never out of accepted.
+ *
+ * Accepting connects the two people and opens a chat, so it is allowed only
+ * from an application still waiting (new or shortlisted) on a post that is
+ * still open and visible. It used to need only "not accepted", so a poster
+ * could accept a declined or long-dead application, on a closed or hidden
+ * post, and force a friendship and a chat back onto someone who had since
+ * unfriended them. The apps already offered Accept only in that case.
+ */
+export const RESPOND_SQL = `update hiring_applications a
+            set status = $2, responded_at = now()
+          where a.id = $1 and a.status <> 'accepted'
+            and ($2 <> 'accepted'
+                 or (a.status in ('new', 'shortlisted')
+                     and exists (select 1 from hiring_posts p
+                                  where p.id = a.post_id
+                                    and p.hidden_at is null
+                                    and ${LIVE_STATUS} = 'open')))
+          returning a.id`;
 
 /** How far ahead a post stays live without being touched. */
 const DEFAULT_LIFETIME_DAYS = 30;
@@ -375,7 +397,11 @@ export class HiringService {
               ),
               '[]'::json)
        from hiring_applications a
-      where a.post_id = p.id and a.user_id = ${viewer}) as my_applications,
+      where a.post_id = p.id and a.user_id = ${viewer}
+        -- One whose booking was cancelled is behind them (see RELEASED in
+        -- 127): leaving it here kept the role marked "applied" in the apps,
+        -- so they could never apply for it again.
+        and a.released_at is null) as my_applications,
     (select count(distinct a.user_id)::text
        from hiring_applications a
       where a.post_id = p.id and ${HOLDS_ROLE('a')}) as hired_count,
@@ -1381,14 +1407,23 @@ export class HiringService {
         throw new NotFoundException('Application not found');
       }
 
-      const moved = await client.query<{ id: string }>(
-        `update hiring_applications set status = $2, responded_at = now()
-          where id = $1 and status <> 'accepted'
-          returning id`,
-        [applicationId, status],
-      );
+      const moved = await client.query<{ id: string }>(RESPOND_SQL, [applicationId, status]);
       if (moved.rows.length === 0) {
-        throw new BadRequestException('You have already accepted this application');
+        // Not accepted since the read: either it was, or this was an accept
+        // the rules below refuse. Both say so in the words of the first case
+        // only when it is true.
+        if (status !== 'accepted') {
+          throw new BadRequestException('You have already accepted this application');
+        }
+        const now = await client.query<{ status: string }>(
+          'select status from hiring_applications where id = $1',
+          [applicationId],
+        );
+        throw new BadRequestException(
+          now.rows[0]?.status === 'accepted'
+            ? 'You have already accepted this application'
+            : 'This application can no longer be accepted',
+        );
       }
       if (status !== 'accepted') return null;
 
@@ -1744,7 +1779,7 @@ export class HiringService {
       createdAt: row.created_at.toISOString(),
       expiresAt: row.expires_at.toISOString(),
       postedBy: {
-        displayName: row.poster_name?.trim() || row.poster_email.split('@')[0],
+        displayName: shownName(row.poster_name),
         avatarUrl: row.poster_avatar_url,
         handle: row.poster_handle,
       },
@@ -1775,7 +1810,7 @@ export class HiringService {
       postSlug: row.post_slug,
       // On your own post this is the applicant; on your application it is you,
       // which is a little odd to read but keeps one shape for one concept.
-      personName: row.person_name?.trim() || row.person_email.split('@')[0],
+      personName: shownName(row.person_name),
       personAvatarUrl: row.person_avatar_url,
       personHandle: row.person_handle,
       personRoles: row.person_roles ?? [],
@@ -1799,6 +1834,6 @@ export class HiringService {
   }
 
   private nameFor(a: { email: string; display_name: string | null }): string {
-    return a.display_name?.trim() || a.email.split('@')[0];
+    return shownName(a.display_name);
   }
 }

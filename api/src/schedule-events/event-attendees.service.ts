@@ -11,6 +11,7 @@ import { eventChanged, eventInvite } from '../mail/mail.templates';
 import { NotifyService } from '../notifications/notify.service';
 import { blockedBetween, PAIR_LOCK_SQL } from '../safety/block-sql';
 import { BlocksService } from '../safety/blocks.service';
+import { shownNameSql } from '../common/display-name';
 
 export type AttendeeStatus = 'pending' | 'accepted' | 'declined';
 
@@ -174,8 +175,19 @@ export class EventAttendeesService {
       );
     }
 
-    const rows = await this.db.query<{ user_id: string }>(
-      `insert into event_attendees (event_id, user_id, invited_by, status)
+    // Only people this actually asks are told: someone new, or someone who
+    // had declined and is being asked again. Re-sending to the whole list
+    // used to push everyone named every time, those who had already said yes
+    // included, as often as the organiser pressed the button. Someone still
+    // pending already has the invitation. `before` is read in the same
+    // statement, so it is the state the upsert found.
+    const rows = await this.db.query<{ user_id: string; fresh: boolean }>(
+      `with before as (
+         select user_id, status
+           from event_attendees
+          where event_id = $1 and user_id = any($2::uuid[])
+       ), upserted as (
+       insert into event_attendees (event_id, user_id, invited_by, status)
        select $1, unnest($2::uuid[]), $3, 'pending'
        on conflict (event_id, user_id) do update
          set status = case
@@ -188,11 +200,19 @@ export class EventAttendeesService {
                else event_attendees.responded_at
              end,
              invited_by = excluded.invited_by
-       returning user_id`,
+       returning user_id
+       )
+       select u.user_id, (b.user_id is null or b.status = 'declined') as fresh
+         from upserted u
+         left join before b on b.user_id = u.user_id`,
       [eventId, unique, userId],
     );
 
-    await this.notifyInvitees(userId, event, rows.map((r) => r.user_id));
+    await this.notifyInvitees(
+      userId,
+      event,
+      rows.filter((r) => r.fresh).map((r) => r.user_id),
+    );
     return { invited: rows.length };
   }
 
@@ -277,7 +297,7 @@ export class EventAttendeesService {
 
     return this.db.query<Attendee>(
       `select a.id, a.event_id, a.user_id, a.status, a.responded_at, a.invited_by,
-              coalesce(u.display_name, split_part(u.email, '@', 1)) as name,
+              ${shownNameSql('u')} as name,
               u.avatar_url
          from event_attendees a
          join users u on u.id = a.user_id
@@ -305,7 +325,7 @@ export class EventAttendeesService {
       `select a.id, a.event_id, a.status, a.created_at,
               e.title, e.description, e.event_date, e.event_time,
               e.event_type, e.event_type_other, e.location,
-              coalesce(o.display_name, split_part(o.email, '@', 1)) as inviter_name
+              ${shownNameSql('o')} as inviter_name
          from event_attendees a
          join schedule_events e on e.id = a.event_id
          join users o on o.id = a.invited_by
@@ -355,7 +375,7 @@ export class EventAttendeesService {
     if (inviteeIds.length === 0) return;
     try {
       const organiser = await this.db.queryOne<{ name: string }>(
-        `select coalesce(display_name, split_part(email, '@', 1)) as name
+        `select ${shownNameSql('users')} as name
            from users where id = $1`,
         [organiserId],
       );
@@ -432,7 +452,7 @@ export class EventAttendeesService {
       if (attendeeIds.length === 0 && !tellOrganiser) return;
 
       const editor = await this.db.queryOne<{ name: string }>(
-        `select coalesce(display_name, split_part(email, '@', 1)) as name
+        `select ${shownNameSql('users')} as name
            from users where id = $1`,
         [editorId],
       );
@@ -496,7 +516,7 @@ export class EventAttendeesService {
   ): Promise<void> {
     try {
       const meta = await this.db.queryOne<{ name: string; title: string }>(
-        `select coalesce(u.display_name, split_part(u.email, '@', 1)) as name,
+        `select ${shownNameSql('u')} as name,
                 e.title
            from users u, schedule_events e
           where u.id = $1 and e.id = $2`,

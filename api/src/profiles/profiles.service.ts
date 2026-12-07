@@ -20,6 +20,7 @@ import {
   handleProblemMessage,
   normalizeHandle,
 } from './handles';
+import { shownName } from '../common/display-name';
 
 /** Where the viewer stands with the person whose profile it is. */
 export type ViewerConnection = 'none' | 'pending_out' | 'pending_in' | 'accepted';
@@ -678,12 +679,9 @@ export class ProfilesService {
 
 }
 
-/**
- * The name a profile shows. The email local-part is the same fallback the
- * rest of the app uses for somebody who never set a display name.
- */
-function displayNameOf(row: { display_name: string | null; email: string }): string {
-  return row.display_name?.trim() || row.email.split('@')[0];
+/** The name a profile shows: never anything taken from the email. */
+function displayNameOf(row: { display_name: string | null }): string {
+  return shownName(row.display_name);
 }
 
 /** One answer for every reason a cover key cannot be used, so none is a probe. */

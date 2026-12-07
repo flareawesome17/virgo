@@ -17,7 +17,8 @@ import {
   User,
   type LucideIcon,
 } from 'lucide-react';
-import { signOut } from '@/api/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { signOutAndLeave } from '@/api/client';
 import type { AdminMe } from '@/api/console';
 import { useTickets, useUsers } from '@/hooks/useConsole';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -105,6 +106,7 @@ function PaletteBody({
   onRailPinnedChange: (pinned: boolean) => void;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { theme, setTheme } = useTheme();
   const { tabs } = useRecordTabs();
   const [query, setQuery] = useState('');
@@ -204,10 +206,7 @@ function PaletteBody({
         label: 'Sign out',
         icon: LogOut,
         keywords: 'log out leave',
-        run: async () => {
-          await signOut();
-          router.replace('/sign-in');
-        },
+        run: () => signOutAndLeave(() => queryClient.clear()),
       },
     ];
 

@@ -31,6 +31,8 @@ function harness(
     /** Whether an invitee is on either side of a block with the event's party. */
     clash?: boolean;
     friends?: boolean;
+    /** Who the invite actually asks (new, or declined before); everyone if unset. */
+    fresh?: string[];
   } = {},
 ) {
   const calls: { on: 'pool' | 'client'; sql: string; params: unknown[] }[] = [];
@@ -50,7 +52,10 @@ function harness(
     }
     if (/with party as/.test(sql)) return [{ blocked: options.clash ?? false }];
     if (/insert into event_attendees/.test(sql)) {
-      return (params[1] as string[]).map((user_id) => ({ user_id }));
+      return (params[1] as string[]).map((user_id) => ({
+        user_id,
+        fresh: options.fresh ? options.fresh.includes(user_id) : true,
+      }));
     }
     if (/as name\s+from users where id = \$1/.test(sql)) return [{ name: 'Mika' }];
     return [];
@@ -157,6 +162,26 @@ describe('EventAttendeesService.invite', () => {
     );
     expect(h.clashes()).toHaveLength(0);
     expect(h.inserts()).toHaveLength(0);
+  });
+
+  it('tells only the people it actually asks, not those pending or already going', async () => {
+    const h = harness({ fresh: [OTHER] });
+
+    await expect(h.service.invite(ORGANISER, EVENT, [GUEST, OTHER])).resolves.toEqual({ invited: 2 });
+
+    const [insert] = h.inserts();
+    // What each row was before the upsert, read in the same statement.
+    expect(insert.sql).toMatch(/with before as \(\s+select user_id, status\s+from event_attendees/);
+    expect(insert.sql).toContain("(b.user_id is null or b.status = 'declined') as fresh");
+    expect(h.notifier.notify).toHaveBeenCalledTimes(1);
+    expect(h.notifier.notify).toHaveBeenCalledWith([OTHER], expect.anything());
+  });
+
+  it('tells nobody when everyone named was already asked', async () => {
+    const h = harness({ fresh: [] });
+
+    await h.service.invite(ORGANISER, EVENT, [GUEST, OTHER]);
+    expect(h.notifier.notify).not.toHaveBeenCalled();
   });
 });
 

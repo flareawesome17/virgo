@@ -18,7 +18,7 @@ import { FriendsService } from '../friends/friends.service';
 import { PushService } from '../notifications/push.service';
 import { PresenceService } from '../realtime/presence.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { blockedBetween } from '../safety/block-sql';
+import { blockedBetween, PAIR_LOCK_SQL } from '../safety/block-sql';
 import { BlocksService } from '../safety/blocks.service';
 import { StorageService } from '../storage/storage.service';
 import {
@@ -33,6 +33,7 @@ import {
 import { voiceLength } from '../storage/chat-voice';
 import type { CardKind } from './cards/card-kinds';
 import { unreadMessagesCount } from './unread-sql';
+import { shownNameSql } from '../common/display-name';
 
 /**
  * Fills in the cards somebody shared: an album's photos, a booking, a job
@@ -265,6 +266,18 @@ export interface ListStatePatch {
  * without a name and a reply arrived as "Message unavailable" until the next
  * refetch filled them in.
  */
+/** The one-to-one chat between $1 and $2, if they have one. */
+export const DIRECT_CHAT_SQL = `select c.id
+         from conversations c
+         join conversation_participants a
+           on a.conversation_id = c.id and a.user_id = $1
+         join conversation_participants b
+           on b.conversation_id = c.id and b.user_id = $2
+        where c.is_group = false
+          and (select count(*) from conversation_participants p
+                where p.conversation_id = c.id) = 2
+        limit 1`;
+
 const MESSAGE_COLUMNS = `m.id, m.conversation_id, m.sender_id, m.created_at,
                 m.deleted_at, m.mentions, m.reply_to_id, m.kind, m.context, m.client_id,
                 m.edited_at, m.forwarded, m.pinned_at,
@@ -279,9 +292,9 @@ const MESSAGE_COLUMNS = `m.id, m.conversation_id, m.sender_id, m.created_at,
                 -- A tombstone carries no text. Cleared on delete, so this is
                 -- belt and braces rather than the only thing hiding it.
                 case when m.deleted_at is null then m.body else '' end as body,
-                coalesce(u.display_name, split_part(u.email, '@', 1)) as sender_name,
+                ${shownNameSql('u')} as sender_name,
                 case when r.deleted_at is null then r.body else null end as reply_to_body,
-                coalesce(ru.display_name, split_part(ru.email, '@', 1)) as reply_to_sender,
+                ${shownNameSql('ru')} as reply_to_sender,
                 (r.id is not null and r.deleted_at is not null) as reply_to_deleted`;
 
 const MESSAGE_JOINS = `join users u on u.id = m.sender_id
@@ -687,22 +700,15 @@ export class MessagesService {
     }
     await this.assertFriends(userId, [otherId]);
 
-    const existing = await this.db.queryOne<{ id: string }>(
-      `select c.id
-         from conversations c
-         join conversation_participants a
-           on a.conversation_id = c.id and a.user_id = $1
-         join conversation_participants b
-           on b.conversation_id = c.id and b.user_id = $2
-        where c.is_group = false
-          and (select count(*) from conversation_participants p
-                where p.conversation_id = c.id) = 2
-        limit 1`,
-      [userId, otherId],
-    );
-    if (existing) return { id: existing.id };
-
+    // Looked up and created under the pair's lock, taken first. Two opens at
+    // once (both people tapping Message, or an accept and a tap) both found
+    // nothing and both created one, and the pair's messages then split
+    // between two threads. The second now waits, and finds the first's.
     return this.db.transaction(async (client) => {
+      await client.query(PAIR_LOCK_SQL, [userId, otherId]);
+      const existing = await client.query<{ id: string }>(DIRECT_CHAT_SQL, [userId, otherId]);
+      if (existing.rows[0]) return { id: existing.rows[0].id };
+
       const { rows } = await client.query<{ id: string }>(
         `insert into conversations (is_group, created_by)
          values (false, $1) returning id`,
@@ -918,7 +924,7 @@ export class MessagesService {
   /** "Ana Lim", as everywhere else names people. */
   private async nameOf(userId: string): Promise<string> {
     const row = await this.db.queryOne<{ name: string }>(
-      `select coalesce(display_name, split_part(email, '@', 1)) as name from users where id = $1`,
+      `select ${shownNameSql('users')} as name from users where id = $1`,
       [userId],
     );
     return row?.name ?? 'Someone';
@@ -1401,7 +1407,7 @@ export class MessagesService {
     }>(
       `select c.id, c.is_group, c.title,
               -- For a direct chat the title is the other participant.
-              (select coalesce(u.display_name, split_part(u.email, '@', 1))
+              (select ${shownNameSql('u')}
                  from conversation_participants p
                  join users u on u.id = p.user_id
                 where p.conversation_id = c.id and p.user_id <> $1
@@ -1478,7 +1484,7 @@ export class MessagesService {
                   m.created_at,
                   -- A notice names its people itself: "Jo joined", not "Jo: Jo joined".
                   case when m.kind = 'notice' then null
-                       else coalesce(u.display_name, split_part(u.email, '@', 1)) end as sender_name
+                       else ${shownNameSql('u')} end as sender_name
              from messages m
              join users u on u.id = m.sender_id
             where m.conversation_id = c.id
@@ -1536,7 +1542,9 @@ export class MessagesService {
                    join users u on u.id = p.user_id
                   where p.conversation_id = c.id
                     and p.user_id <> $1
-                    and coalesce(u.display_name, split_part(u.email, '@', 1)) ilike $2
+                    -- The chosen name only: matching the email's local part
+                    -- let a search confirm somebody's address.
+                    and u.display_name ilike $2
                )
           )
         -- Pinned chats first, then by activity. The id breaks ties, so a page
@@ -1904,6 +1912,24 @@ export class MessagesService {
     return { deleted: true, scope };
   }
 
+  /**
+   * What an earlier send with this client id stored here, if it got through.
+   * For senders that make something before the message (a card's calendar
+   * entry, say): a retry has to find the first attempt before making another.
+   */
+  async sentWithClientId(
+    userId: string,
+    conversationId: string,
+    clientId: string,
+  ): Promise<MessageRow | null> {
+    const earlier = await this.db.queryOne<{ id: string }>(
+      `select id from messages
+        where sender_id = $1 and client_id = $2::uuid and conversation_id = $3`,
+      [userId, clientId, conversationId],
+    );
+    return earlier ? this.joinedMessage(earlier.id) : null;
+  }
+
   /** One message, joined the way a reader sees it. */
   private async joinedMessage(messageId: string): Promise<MessageRow | null> {
     const row = await this.db.queryOne<MessageRow>(
@@ -2174,7 +2200,7 @@ export class MessagesService {
     await this.assertMember(userId, conversationId);
     const rows = await this.db.query<MessageRow>(
       `select ${MESSAGE_COLUMNS},
-              coalesce(pu.display_name, split_part(pu.email, '@', 1)) as pinned_by_name
+              ${shownNameSql('pu')} as pinned_by_name
          from messages m
          join conversation_participants me
            on me.conversation_id = m.conversation_id and me.user_id = $2
@@ -2660,7 +2686,7 @@ export class MessagesService {
       `select c.id, c.is_group, c.title,
               exists (select 1 from conversation_participants p
                        where p.conversation_id = c.id and p.user_id = $1) as member,
-              (select coalesce(u.display_name, split_part(u.email, '@', 1))
+              (select ${shownNameSql('u')}
                  from conversation_participants p
                  join users u on u.id = p.user_id
                 where p.conversation_id = c.id and p.user_id <> $1
@@ -2921,7 +2947,7 @@ export class MessagesService {
       // The explicit null branches are not redundant: least() ignores nulls,
       // so least(null, blk.at) would invent a receipt at the block time.
       `select u.id,
-              coalesce(u.display_name, split_part(u.email, '@', 1)) as name,
+              ${shownNameSql('u')} as name,
               u.avatar_url,
               case when u.public_profile then u.handle end as handle,
               u.last_seen_at,
@@ -2996,7 +3022,7 @@ export class MessagesService {
         is_group: boolean;
         title: string | null;
       }>(
-        `select coalesce(u.display_name, split_part(u.email, '@', 1)) as sender_name,
+        `select ${shownNameSql('u')} as sender_name,
                 c.is_group, c.title
            from conversations c, users u
           where c.id = $1 and u.id = $2`,

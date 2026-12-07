@@ -13,6 +13,7 @@ import { blockedBetween } from '../safety/block-sql';
 import { statedDistanceKm, type PositionPrecision } from './distance';
 import { addressPlace } from './places';
 import { positionOf } from './position-sql';
+import { shownName } from '../common/display-name';
 
 export interface NearbyPerson {
   id: string;
@@ -125,7 +126,7 @@ function snapToGrid(degrees: number): number {
  * the list, roleCounts() for the chips.
  */
 const NEARBY_CANDIDATES = `
-         select u.id, u.email, u.display_name, u.avatar_url, u.roles,
+         select u.id, u.display_name, u.avatar_url, u.roles,
                 u.last_seen_at,
                 -- Only when the profile is actually published: an unpublished
                 -- handle is not a link, and offering one would 404.
@@ -538,7 +539,6 @@ export class DiscoverService implements OnModuleInit {
 
     const rows = await this.db.query<{
       id: string;
-      email: string;
       display_name: string | null;
       avatar_url: string | null;
       roles: string[] | null;
@@ -571,10 +571,9 @@ export class DiscoverService implements OnModuleInit {
       sharing: true,
       ...(origin.source === 'search' && origin.place ? { place: origin.place } : {}),
       origin: { source: origin.source, place: origin.place, precision: origin.precision },
-      // The email is selected only for the name fallback and never leaves.
       people: rows.map((r) => ({
         id: r.id,
-        name: r.display_name?.trim() || r.email.split('@')[0],
+        name: shownName(r.display_name),
         avatarUrl: r.avatar_url,
         distanceKm: statedDistanceKm(
           Number(r.distance_km),

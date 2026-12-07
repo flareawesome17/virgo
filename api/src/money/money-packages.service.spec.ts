@@ -208,6 +208,32 @@ describe('MoneyPackagesService sharing and removal', () => {
     await expect(service.statement('../../etc')).resolves.toBeNull();
     expect(db.queryOne).not.toHaveBeenCalled();
   });
+
+  const TOKEN = 'tok_abcdefghijklmnopqrstuvwxyz';
+
+  it('shows where to pay on an active account’s statement', async () => {
+    const { service, payMethods } = packagesOver({ row: packageRow({ owner_name: 'Ana', owner_suspended: false }) });
+    payMethods.list.mockResolvedValueOnce([{ kind: 'gcash' }] as never);
+    const view = await service.statement(TOKEN);
+    expect(payMethods.list).toHaveBeenCalledWith(ME);
+    expect(view?.payMethods).toEqual([{ kind: 'gcash' }]);
+  });
+
+  it('keeps the payments but drops where to pay once the account is suspended', async () => {
+    const { service, payMethods } = packagesOver({ row: packageRow({ owner_name: 'Ana', owner_suspended: true }) });
+    const view = await service.statement(TOKEN);
+    expect(payMethods.list).not.toHaveBeenCalled();
+    expect(view?.payMethods).toEqual([]);
+    expect(view?.totalMinor).toBe(5_000_000);
+  });
+
+  it('never takes the owner’s name from their email', async () => {
+    const { service, queries } = packagesOver({ row: packageRow({ owner_name: 'Virgo member', owner_suspended: false }) });
+    await service.statement(TOKEN);
+    const sql = queries.find((q) => q.sql.includes('owner_name'))!.sql;
+    expect(sql).not.toContain('email');
+    expect(sql).toContain("'Virgo member'");
+  });
 });
 
 describe('MoneyPayMethodsService', () => {

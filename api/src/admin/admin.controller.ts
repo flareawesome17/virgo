@@ -56,6 +56,17 @@ class TwoFactorLoginDto {
 /** A role's name: a built-in one or a custom role's slug. */
 const ROLE_NAME = /^[a-z][a-z0-9-]{1,31}$/;
 
+/** `https://host[:port]` of a configured URL, or null when it is not one. */
+export function originOf(value: string): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Where a request came from. Cloudflare's header first: behind the tunnel,
  * `req.ip` is the tunnel, not the person.
@@ -202,19 +213,24 @@ export class AdminAuthController {
    * Where a reset link should point.
    *
    * An `Origin` header is attacker-controlled, so it is only used when it is
-   * already an allowed CORS origin — otherwise a forged request would email a
-   * real user a link to a site that harvests the token.
+   * one of the console's own: CONSOLE_URL's origin, or one named in the
+   * optional CONSOLE_ORIGINS (a console run locally, say). It used to be any
+   * CORS origin, and that list is every app the API serves, a loopback
+   * address for the desktop app among them: a forged request could send a
+   * real admin a reset link that hands the token to a page that is not the
+   * console.
    */
   private consoleOrigin(origin: string | undefined): string {
     const configured =
       this.config.get<string>('CONSOLE_URL') ?? 'https://console.virgo.ph';
     if (!origin) return configured;
 
-    const allowed = (this.config.get<string>('CORS_ORIGINS') ?? '')
-      .split(',')
-      .map((o) => o.trim())
-      .filter(Boolean);
-    return allowed.includes(origin) ? origin : configured;
+    const allowed = new Set(
+      [configured, ...(this.config.get<string>('CONSOLE_ORIGINS') ?? '').split(',')]
+        .map((value) => originOf(value.trim()))
+        .filter((value): value is string => value !== null),
+    );
+    return allowed.has(origin) ? origin : configured;
   }
 }
 

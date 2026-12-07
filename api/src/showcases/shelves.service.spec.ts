@@ -160,3 +160,23 @@ describe('All kept', () => {
     expect(shelves.allKept).toHaveBeenCalledWith(ME);
   });
 });
+
+describe('opening a shelf', () => {
+  it('asks the owner’s account gates for somebody else’s public shelf', async () => {
+    const { service, db } = make([]);
+    await service.entries(ME, 'shelf-1');
+
+    const [sql, params] = (db.queryOne as jest.Mock).mock.calls[0] as [string, unknown[]];
+    expect(params).toEqual(['shelf-1', ME]);
+    expect(sql).toContain('o.suspended_at is null');
+    expect(sql).toContain('o.disabled_until is null or o.disabled_until <= now()');
+    expect(sql).toContain('o.public_profile = true');
+    expect(sql).toMatch(/not exists \(select 1 from user_blocks/);
+  });
+
+  it('is not found when the gates say no', async () => {
+    const { service, db } = make([]);
+    (db.queryOne as jest.Mock).mockResolvedValueOnce(null);
+    await expect(service.entries(ME, 'shelf-1')).rejects.toThrow('Shelf not found');
+  });
+});

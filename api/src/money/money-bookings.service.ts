@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { DatabaseService } from '../database/database.service';
 import { MEDIA_LOCAL_ZONE } from '../storage/capture-time';
 import type { MoneyKind } from './money.categories';
+import { shownNameSql } from '../common/display-name';
 
 /** The booking an entry was recorded from, as much as its ledger needs. */
 export interface MoneyBookingLink {
@@ -110,7 +111,7 @@ export class MoneyBookingsService {
     const rows = await this.db.query<SuggestionRow>(
       `select b.id, b.poster_id, b.role, b.event_date, b.rate_minor,
               p.title as post_title,
-              coalesce(nullif(trim(o.display_name), ''), split_part(o.email, '@', 1)) as other_name,
+              ${shownNameSql('o')} as other_name,
               (now() at time zone $3::text)::date::text as today
          from job_bookings b
          join hiring_posts p on p.id = b.post_id

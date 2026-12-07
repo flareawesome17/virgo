@@ -148,7 +148,11 @@ export class AdminCustomersController {
     return this.downloads.usage(id);
   }
 
-  @RequirePermission('users.read')
+  /**
+   * Where and on what the customer is signed in. More than looking an account
+   * up, so the permission that signs those devices out, not users.read.
+   */
+  @RequirePermission('users.security')
   @Get('users/:id/devices')
   devices(@Param('id', ParseUUIDPipe) id: string) {
     return this.customers.devices(id);
@@ -306,28 +310,54 @@ export class AdminCustomersController {
     @Body() dto: NoteDto,
     @CurrentAdmin() admin: AdminIdentity,
   ) {
-    return this.customers.addNote(id, admin, dto.body, dto.pinned);
+    const note = await this.customers.addNote(id, admin, dto.body, dto.pinned);
+    // The words stay in the note; the log says that one was written.
+    await this.audit.record(admin, {
+      action: 'note.add',
+      targetType: 'user',
+      targetId: id,
+      detail: { noteId: (note as { id: string } | null)?.id ?? null, pinned: dto.pinned ?? false },
+    });
+    return note;
   }
 
   @RequirePermission('users.notes')
   @Patch('users/:id/notes/:noteId')
-  updateNote(
+  async updateNote(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('noteId', ParseUUIDPipe) noteId: string,
     @Body() dto: NotePatchDto,
     @CurrentAdmin() admin: AdminIdentity,
   ) {
-    return this.customers.updateNote(id, noteId, admin, dto);
+    const note = await this.customers.updateNote(id, noteId, admin, dto);
+    await this.audit.record(admin, {
+      action: 'note.edit',
+      targetType: 'user',
+      targetId: id,
+      detail: {
+        noteId,
+        reworded: dto.body !== undefined,
+        ...(dto.pinned !== undefined ? { pinned: dto.pinned } : {}),
+      },
+    });
+    return note;
   }
 
   @RequirePermission('users.notes')
   @Delete('users/:id/notes/:noteId')
-  removeNote(
+  async removeNote(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('noteId', ParseUUIDPipe) noteId: string,
     @CurrentAdmin() admin: AdminIdentity,
   ) {
-    return this.customers.removeNote(id, noteId, admin);
+    const result = await this.customers.removeNote(id, noteId, admin);
+    await this.audit.record(admin, {
+      action: 'note.delete',
+      targetType: 'user',
+      targetId: id,
+      detail: { noteId },
+    });
+    return result;
   }
 
   // ------------------------------------------------------------------ tags
@@ -346,10 +376,22 @@ export class AdminCustomersController {
     return tag;
   }
 
+  /** Renaming a tag renames it on everyone who has it, so it is written down. */
   @RequirePermission('users.notes')
   @Patch('tags/:tagId')
-  updateTag(@Param('tagId', ParseUUIDPipe) tagId: string, @Body() dto: TagPatchDto) {
-    return this.customers.updateTag(tagId, dto);
+  async updateTag(
+    @Param('tagId', ParseUUIDPipe) tagId: string,
+    @Body() dto: TagPatchDto,
+    @CurrentAdmin() admin: AdminIdentity,
+  ) {
+    const tag = await this.customers.updateTag(tagId, dto);
+    await this.audit.record(admin, {
+      action: 'tag.update',
+      targetType: 'tag',
+      targetId: tagId,
+      detail: { ...(dto.label !== undefined ? { label: dto.label } : {}), ...(dto.color !== undefined ? { color: dto.color } : {}) },
+    });
+    return tag;
   }
 
   /** Removing a tag takes it off everyone, so it needs more than writing notes. */

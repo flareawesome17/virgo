@@ -12,6 +12,7 @@ import { MAX_AMOUNT_MINOR } from './money.categories';
 import { MoneyService, type MoneyEntry } from './money.service';
 import { MoneyPayMethodsService } from './money-pay-methods.service';
 import type { StatementView } from './statement.template';
+import { shownNameSql } from '../common/display-name';
 
 /**
  * What a client agreed to pay for a job, and where that stands: worked out
@@ -343,8 +344,9 @@ export class MoneyPackagesService {
    */
   async statement(token: string): Promise<StatementView | null> {
     if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
-    const pkg = await this.db.queryOne<PackageRow & { owner_name: string }>(
-      `select q.*, coalesce(nullif(trim(u.display_name), ''), split_part(u.email, '@', 1)) as owner_name
+    const pkg = await this.db.queryOne<PackageRow & { owner_name: string; owner_suspended: boolean }>(
+      `select q.*, ${shownNameSql('u')} as owner_name,
+              (u.suspended_at is not null) as owner_suspended
          from (${this.select('p.share_token = $1')}) q
          join users u on u.id = q.user_id`,
       [token],
@@ -364,7 +366,10 @@ export class MoneyPackagesService {
           order by coalesce(paid_on, occurred_on), created_at`,
         [pkg.id, pkg.user_id],
       ),
-      this.payMethods.list(pkg.user_id),
+      // A suspended account's statement still shows the client what they
+      // paid, but no longer where to send money: suspension is how the
+      // console stops an account taking payments it should not.
+      pkg.owner_suspended ? Promise.resolve([]) : this.payMethods.list(pkg.user_id),
     ]);
     const view = this.present(pkg);
     return {

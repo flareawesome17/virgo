@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
-import { signOut } from '@/api/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { signOutAndLeave } from '@/api/client';
 import type { AdminMe } from '@/api/console';
 import { APP_COMMIT, APP_VERSION } from '@/lib/version';
 import { cn } from '@/lib/utils';
@@ -222,7 +223,7 @@ export function RailFooter({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
+  const queryClient = useQueryClient();
   const { theme, setTheme } = useTheme();
   const current = THEMES.find((t) => t.value === theme) ?? THEMES[2];
   const next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
@@ -290,10 +291,7 @@ export function RailFooter({
       <button
         type="button"
         className={cn(button, 'hover:text-destructive')}
-        onClick={async () => {
-          await signOut();
-          router.replace('/sign-in');
-        }}
+        onClick={() => signOutAndLeave(() => queryClient.clear())}
         title="Sign out"
       >
         <LogOut className="size-4 shrink-0" />

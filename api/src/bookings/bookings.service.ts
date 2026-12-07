@@ -14,6 +14,7 @@ import { MoneyPayMethodsService, type PayCardMethod } from '../money/money-pay-m
 import { NotifyService } from '../notifications/notify.service';
 import { MEDIA_LOCAL_ZONE } from '../storage/capture-time';
 import { isPastCalendarDate } from '../common/validators/calendar-date';
+import { shownName } from '../common/display-name';
 
 /** The two people on a booking, and which one the reader is. */
 export type BookingSide = 'poster' | 'creative';
@@ -89,7 +90,6 @@ interface BookingRow {
   post_slug: string;
   other_id: string;
   other_name: string | null;
-  other_email: string;
   other_avatar_url: string | null;
   other_handle: string | null;
   conversation_id: string | null;
@@ -130,6 +130,30 @@ export const CONFIRM_SQL = `update job_bookings
                or abs(extract(epoch from (updated_at - $3::timestamptz))) < 0.001)
         returning id`;
 
+/**
+ * Cancels booking $1 for participant $2, with reason $3, once.
+ *
+ * Its application is released in the same statement (released_at, 127): the
+ * role is open again, and so is applying for it. Before, the application
+ * stayed accepted for ever, and one application per person per role meant
+ * the creative whose booking fell through could never be booked for that
+ * role again, by applying or by being accepted.
+ */
+export const CANCEL_SQL = `with cancelled as (
+         update job_bookings
+            set cancelled_at = now(), cancelled_by = $2, cancel_reason = $3
+          where id = $1 and (poster_id = $2 or creative_id = $2)
+            -- Once: a second cancel would restamp who cancelled it and why.
+            and cancelled_at is null
+          returning id, application_id
+       ), released as (
+         update hiring_applications a
+            set released_at = now()
+           from cancelled c
+          where a.id = c.application_id and a.released_at is null
+       )
+       select id from cancelled`;
+
 @Injectable()
 export class BookingsService {
   private readonly logger = new Logger(BookingsService.name);
@@ -158,7 +182,6 @@ export class BookingsService {
              p.slug  as post_slug,
              o.id    as other_id,
              o.display_name as other_name,
-             o.email        as other_email,
              o.avatar_url   as other_avatar_url,
              case when o.public_profile then o.handle end as other_handle,
              (select c.id
@@ -188,7 +211,7 @@ export class BookingsService {
       yourSide,
       otherParty: {
         id: row.other_id,
-        displayName: row.other_name?.trim() || row.other_email.split('@')[0],
+        displayName: shownName(row.other_name),
         avatarUrl: row.other_avatar_url,
         handle: row.other_handle,
       },
@@ -460,10 +483,17 @@ export class BookingsService {
       throw new ConflictException(TERMS_CHANGED);
     }
 
+    // The creative's own name: `other_name` is read from the caller's side,
+    // which here is the poster, so the poster was being told they themselves
+    // had agreed.
+    const me = await this.db.queryOne<{ display_name: string | null }>(
+      'select display_name from users where id = $1',
+      [userId],
+    );
     await this.notifier.notify([row.poster_id], {
       topic: 'booking',
       title: 'Booking agreed',
-      body: `${row.other_name?.trim() || 'They'} confirmed the terms for “${row.post_title}”.`,
+      body: `${me?.display_name?.trim() || 'They'} confirmed the terms for “${row.post_title}”.`,
       data: { type: 'booking', bookingId: id },
     });
 
@@ -481,15 +511,11 @@ export class BookingsService {
   async cancel(userId: string, id: string, reason?: string): Promise<Booking> {
     const row = await this.requireOpen(userId, id);
 
-    const cancelled = await this.db.query(
-      `update job_bookings
-          set cancelled_at = now(), cancelled_by = $2, cancel_reason = $3
-        where id = $1 and (poster_id = $2 or creative_id = $2)
-          -- Once: a second cancel would restamp who cancelled it and why.
-          and cancelled_at is null
-        returning id`,
-      [id, userId, reason?.trim().slice(0, 500) ?? null],
-    );
+    const cancelled = await this.db.query(CANCEL_SQL, [
+      id,
+      userId,
+      reason?.trim().slice(0, 500) ?? null,
+    ]);
     if (cancelled.length === 0) throw new BadRequestException(CANCELLED);
 
     const other = row.poster_id === userId ? row.creative_id : row.poster_id;

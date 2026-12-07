@@ -5,7 +5,8 @@ import type { PushService } from '../notifications/push.service';
 import type { PresenceService } from '../realtime/presence.service';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { BlocksService } from '../safety/blocks.service';
-import { MessagesService } from './messages.service';
+import { PAIR_LOCK_SQL } from '../safety/block-sql';
+import { DIRECT_CHAT_SQL, MessagesService } from './messages.service';
 
 /**
  * Chat across a block.
@@ -268,6 +269,54 @@ describe('MessagesService.openDirect across a block', () => {
     expect(body.message).toBe('You can only chat with people you are connected with');
     expect(body.code).toBeUndefined();
     expect(h.transaction).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Two opens at once both found no chat and both made one. The lookup and the
+ * insert now run in one transaction under the pair's lock, taken first.
+ */
+describe('MessagesService.openDirect for one pair', () => {
+  function opening(existing: string | null) {
+    const steps: { sql: string; params: unknown[] }[] = [];
+    const client = {
+      query: jest.fn(async (sql: string, params: unknown[] = []) => {
+        steps.push({ sql, params });
+        if (sql === DIRECT_CHAT_SQL) return { rows: existing ? [{ id: existing }] : [] };
+        if (/insert into conversations/.test(sql)) return { rows: [{ id: 'new-chat' }] };
+        return { rows: [] };
+      }),
+    };
+    const db = {
+      transaction: jest.fn(async (fn: (c: typeof client) => Promise<unknown>) => fn(client)),
+      queryOne: jest.fn(async () => null),
+    } as unknown as DatabaseService;
+    const service = new MessagesService(
+      db,
+      { areFriends: jest.fn(async () => true) } as unknown as FriendsService,
+      {} as PushService,
+      {} as RealtimeGateway,
+      {} as PresenceService,
+      { between: jest.fn(async () => null) } as unknown as BlocksService,
+    );
+    return { service, steps, db };
+  }
+
+  it('reuses the pair’s chat, found under the lock', async () => {
+    const { service, steps, db } = opening(CONVO);
+    await expect(service.openDirect(ME, THEM)).resolves.toEqual({ id: CONVO });
+    expect(steps.map((s) => s.sql)).toEqual([PAIR_LOCK_SQL, DIRECT_CHAT_SQL]);
+    expect(steps[0].params).toEqual([ME, THEM]);
+    expect(db.queryOne).not.toHaveBeenCalled();
+  });
+
+  it('creates one only after the lock, in the same transaction', async () => {
+    const { service, steps } = opening(null);
+    await expect(service.openDirect(ME, THEM)).resolves.toEqual({ id: 'new-chat' });
+    expect(steps[0].sql).toBe(PAIR_LOCK_SQL);
+    expect(steps[1].sql).toBe(DIRECT_CHAT_SQL);
+    expect(steps[2].sql).toMatch(/insert into conversations/);
+    expect(steps[3].sql).toMatch(/insert into conversation_participants/);
   });
 });
 

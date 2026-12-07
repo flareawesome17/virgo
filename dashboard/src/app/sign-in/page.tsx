@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ShieldCheck, Smartphone } from 'lucide-react';
 import { completeSignIn, signIn } from '@/api/client';
 import { Button } from '@/components/ui/button';
@@ -27,9 +28,15 @@ export default function SignInPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const queryClient = useQueryClient();
+
   // Replace, not push: the back button should not return to a login form that
-  // would immediately bounce forward again.
-  const enter = () => router.replace('/');
+  // would immediately bounce forward again. Nothing cached before this sign-in
+  // belongs to it, whichever way the last session ended.
+  const enter = () => {
+    queryClient.clear();
+    router.replace('/');
+  };
 
   async function submitPassword(e: React.FormEvent) {
     e.preventDefault();

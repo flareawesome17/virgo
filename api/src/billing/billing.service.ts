@@ -833,7 +833,37 @@ export class BillingService {
     const until = new Date(from);
     until.setMonth(until.getMonth() + 1);
 
-    await this.record(userId, sessionId, plan, 'active', 'one_time', until);
+    // Claimed in one write, so the month is granted once. The webhook and
+    // reconcile() both land here for the same paid session, and a webhook can
+    // also arrive twice under different event ids; each used to add a month.
+    // Only the caller whose update moves the row out of an unpaid state goes
+    // on, and a session with no row yet (the checkout insert failed) is
+    // inserted already paid by whichever caller gets there first.
+    const claimed = await this.db.query<{ id: string }>(
+      `update subscriptions
+          set status = 'active', current_period_end = $2, updated_at = now()
+        where provider_id = $1
+          and user_id = $3
+          and kind = 'one_time'
+          and status in ('incomplete', 'incomplete_cancelled', 'past_due', 'unpaid')
+        returning id`,
+      [sessionId, until, userId],
+    );
+    if (claimed.length === 0) {
+      const inserted = await this.db.query<{ id: string }>(
+        `insert into subscriptions
+           (user_id, provider_id, plan_name, status, amount_minor, currency, kind,
+            current_period_end)
+         values ($1, $2, $3, 'active', $4, $5, 'one_time', $6)
+         on conflict (provider_id) do nothing
+         returning id`,
+        [userId, sessionId, plan.name, plan.priceMinor, plan.currency, until],
+      );
+      if (inserted.length === 0) {
+        this.logger.log(`Paid session ${sessionId} was already applied`);
+        return;
+      }
+    }
     await this.refreshPlan(userId);
 
     this.logger.log(

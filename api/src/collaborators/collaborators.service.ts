@@ -20,6 +20,7 @@ import {
   CollaboratorRow,
   CollaboratorsRepository,
 } from './collaborators.repository';
+import { shownName, shownNameSql } from '../common/display-name';
 
 /** One album a collaborator is being given, and how much of it. */
 export interface AlbumGrant {
@@ -588,7 +589,7 @@ export class CollaboratorsService extends OwnedResourceService<CollaboratorRow> 
     ]);
 
     return {
-      who: user?.display_name?.trim() || user?.email.split('@')[0] || 'Someone',
+      who: user ? shownName(user.display_name) : 'Someone',
       what: workspace?.name ? `“${workspace.name}”` : 'a workspace',
       workspaceName: workspace?.name ?? null,
     };
@@ -615,8 +616,7 @@ export class CollaboratorsService extends OwnedResourceService<CollaboratorRow> 
   > {
     return this.db.query(
       `select c.*, w.name as workspace_name, w.accent_color as workspace_color,
-              coalesce(nullif(trim(u.display_name), ''), split_part(u.email, '@', 1))
-                as inviter_name,
+              ${shownNameSql('u')} as inviter_name,
               u.avatar_url as inviter_avatar_url,
               coalesce((
                 select json_agg(json_build_object(

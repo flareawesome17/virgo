@@ -89,8 +89,8 @@ describe('DiscoverService.nearby', () => {
     expect(result.people).toEqual([
       {
         id: person.id,
-        // The local-part fallback for someone with no display name.
-        name: 'ana',
+        // Someone with no display name gets the neutral name, never their email's local part.
+        name: 'Virgo member',
         avatarUrl: null,
         distanceKm: 3,
         approximate: true,

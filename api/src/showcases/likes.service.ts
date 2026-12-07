@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { ShowcasesService } from './showcases.service';
 
@@ -42,15 +42,26 @@ export class LikesService {
   /**
    * Take it back.
    *
-   * No visibility read here: unliking something you can no longer see must
-   * still work, or a showcase that went connections-only would leave a like
-   * you had no way to remove.
+   * The delete asks no visibility: unliking something you can no longer see
+   * must still work, or a showcase that went connections-only would leave a
+   * like you had no way to remove. The count is another matter. It is read
+   * as the viewer, as like() reads it, and something they may not see
+   * answers 0: any id used to come back with its like count, which told a
+   * blocked or unconnected account the post existed and how it was doing.
    */
   async unlike(userId: string, showcaseId: string): Promise<{ likeCount: number; liked: boolean }> {
     await this.db.query(
       'delete from showcase_likes where showcase_id = $1 and user_id = $2',
       [showcaseId, userId],
     );
+    const visible = await this.showcases.one(userId, showcaseId).then(
+      () => true,
+      (err: unknown) => {
+        if (err instanceof NotFoundException) return false;
+        throw err;
+      },
+    );
+    if (!visible) return { likeCount: 0, liked: false };
     return this.state(userId, showcaseId);
   }
 

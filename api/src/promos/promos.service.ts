@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { DatabaseService } from '../database/database.service';
 import { NotifyService } from '../notifications/notify.service';
 import { QuotaService } from '../quota/quota.service';
+import { PAIR_LOCK_SQL } from '../safety/block-sql';
 
 export type PromoKind = 'targeted' | 'referral';
 
@@ -126,6 +127,16 @@ export const PAY_REFERRAL_SQL = `insert into promo_grants (promo_id, user_id, ex
                   and g.referred_user_id <> g.user_id) < $5
        on conflict do nothing
        returning user_id`;
+
+/** Whether $1 was referred by $2: the other half of a swap. */
+export const REFERRAL_MUTUAL_SQL =
+  'select id from users where id = $1 and referred_by_user_id = $2';
+
+/** Records $2 as the one who referred $1, once. */
+export const REFERRAL_RECORD_SQL = `update users
+          set referred_by_user_id = $2, referred_at = now()
+        where id = $1 and referred_by_user_id is null
+        returning id`;
 
 /** Holds the inviter's row for the rest of the transaction. $1 inviter. */
 export const REFERRER_LOCK_SQL = 'select id from users where id = $1 for update';
@@ -632,26 +643,26 @@ export class PromosService {
      * both sides: each invites the other and both collect twice. Every other
      * guard here is about a single account, so this is the one that has to look
      * at the pair.
+     *
+     * Asked and written under the pair's lock. Checked outside it, the two of
+     * them redeeming each other's code at the same moment both saw "not
+     * referred yet" and both went through. The lock makes the second wait
+     * until the first has committed, and then see it.
      */
-    const mutual = await this.db.queryOne<{ id: string }>(
-      'select id from users where id = $1 and referred_by_user_id = $2',
-      [referrer, userId],
-    );
-    if (mutual) {
+    const outcome = await this.db.transaction(async (tx) => {
+      await tx.query(PAIR_LOCK_SQL, [userId, referrer]);
+      const mutual = await tx.query(REFERRAL_MUTUAL_SQL, [referrer, userId]);
+      if (mutual.rowCount) return 'mutual' as const;
+      const updated = await tx.query(REFERRAL_RECORD_SQL, [userId, referrer]);
+      return updated.rowCount ? ('recorded' as const) : ('taken' as const);
+    });
+    if (outcome === 'mutual') {
       throw new BadRequestException(
         'You invited them, so they cannot invite you back.',
       );
     }
-
-    const updated = await this.db.queryOne<{ id: string }>(
-      `update users
-          set referred_by_user_id = $2, referred_at = now()
-        where id = $1 and referred_by_user_id is null
-        returning id`,
-      [userId, referrer],
-    );
     // Lost a race with another request doing the same thing.
-    if (!updated) {
+    if (outcome === 'taken') {
       throw new BadRequestException('You have already used an invite code.');
     }
 

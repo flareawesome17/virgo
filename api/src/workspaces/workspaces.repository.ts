@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { OwnedRepository, type ListOptions } from '../common/owned.repository';
 import { DatabaseService } from '../database/database.service';
 import type { MediaAccess } from '../quota/quota.service';
+import { shownNameSql } from '../common/display-name';
 
 /** Someone in a workspace, as a card or a header draws them. */
 export interface WorkspacePerson {
@@ -112,9 +113,8 @@ export interface DeletedWorkspaceRow extends WorkspaceRow {
 /** How a list treats archived workspaces. */
 export type ArchivedFilter = 'exclude' | 'only' | 'include';
 
-/** An account's name as everyone else sees it: display name, else the email's local part. */
-const NAME_OF = (alias: string) =>
-  `coalesce(nullif(trim(${alias}.display_name), ''), split_part(${alias}.email, '@', 1))`;
+/** An account's name as everyone else sees it: never anything from the email. */
+const NAME_OF = (alias: string) => shownNameSql(alias);
 
 /** The accepted members of the workspace whose id is `${alias}.id`, as a uuid[]. */
 const MEMBER_IDS = (alias: string) => `coalesce(
