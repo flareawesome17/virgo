@@ -108,26 +108,60 @@ function downloadInFrame(url: string): void {
   window.setTimeout(() => frame.remove(), 60_000);
 }
 
-/** The desktop shell's download, resolved with whether it arrived. */
+/** The shell never said the download ended. It may yet; nothing here knows. */
+class DesktopSaveUnconfirmed extends Error {
+  constructor() {
+    super('The desktop app did not say the download ended.');
+  }
+}
+
+/** Numbers this page's desktop saves, so each can tell its own end apart. */
+let desktopSaves = 0;
+
+/**
+ * The desktop shell's download, resolved with whether it arrived; rejected
+ * with DesktopSaveUnconfirmed when the shell has said nothing for ten minutes.
+ *
+ * Each save is tagged, and the shell names the tag when that download ends.
+ * Every save used to take the first end it heard, so two at once — or a save
+ * beside a zip — finished on each other's events: one said Saved while its
+ * file was still coming, and the other waited out the ten minutes and quietly
+ * went back to Save. An end with no `id` at all comes from a shell that does
+ * not tag, and is taken as before.
+ */
 function desktopDownload(url: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const timer = window.setTimeout(() => finish(false), DESKTOP_TIMEOUT_MS);
+  desktopSaves += 1;
+  const id = `save-${Date.now().toString(36)}-${desktopSaves}`;
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      stop();
+      reject(new DesktopSaveUnconfirmed());
+    }, DESKTOP_TIMEOUT_MS);
     const onFinished = (event: Event) => {
-      const detail = (event as CustomEvent<{ ok?: boolean } | undefined>).detail;
-      finish(!!detail?.ok);
+      const detail = (event as CustomEvent<{ ok?: boolean; id?: string | null } | undefined>).detail;
+      if (detail && 'id' in detail && detail.id !== id) return;
+      stop();
+      resolve(!!detail?.ok);
     };
-    function finish(ok: boolean) {
+    function stop() {
       window.clearTimeout(timer);
       window.removeEventListener(DOWNLOAD_FINISHED, onFinished);
-      resolve(ok);
     }
     window.addEventListener(DOWNLOAD_FINISHED, onFinished);
     const link = document.createElement('a');
-    link.href = downloadHref(url);
+    link.href = downloadHref(url, id);
     document.body.appendChild(link);
     link.click();
     link.remove();
   });
+}
+
+/** What a failed save says, under "Could not save …". */
+function failureDescription(error: unknown): string {
+  if (error instanceof DesktopSaveUnconfirmed) {
+    return 'The app never heard that it finished. Look in your Downloads folder, or try again.';
+  }
+  return 'Check your connection and try again.';
 }
 
 /**
@@ -175,9 +209,9 @@ export function useDeviceSave(recordKey: string) {
         markSavedToDevice(recordKey);
         update({ name: 'done' });
         window.setTimeout(() => update({ name: 'idle' }), DONE_MS);
-      } catch {
+      } catch (error) {
         update({ name: 'idle' });
-        toast.error(`Could not save ${what}`, { description: 'Check your connection and try again.' });
+        toast.error(`Could not save ${what}`, { description: failureDescription(error) });
       } finally {
         busy.current = false;
       }
@@ -260,7 +294,7 @@ export function useSaveFile(file: StoredFile) {
         void queryClient.invalidateQueries({ queryKey: ['storage', 'files'] });
         toast.error('Could not save', { description: 'The link had expired and has been refreshed. Try again.' });
       } else {
-        toast.error('Could not save', { description: 'Check your connection and try again.' });
+        toast.error('Could not save', { description: failureDescription(error) });
       }
     } finally {
       busy.current = false;

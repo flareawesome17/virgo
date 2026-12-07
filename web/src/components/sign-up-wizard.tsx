@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LegalDialog, type LegalTab } from '@/components/legal-dialog';
 import { LocationField } from '@/components/location-field';
+import { safeNextPath } from '@/lib/safe-next';
 import { cn } from '@/lib/utils';
 
 /**
@@ -77,8 +78,7 @@ export function SignUpWizard() {
   });
 
   // A path in this app only, as on sign-in.
-  const requested = searchParams.get('next');
-  const next = requested && /^\/(?![/\\])/.test(requested) ? requested : '/';
+  const next = safeNextPath(searchParams.get('next'));
   const [reading, setReading] = useState<LegalTab | null>(null);
   useEffect(() => {
     if (isAuthenticated) router.replace(next);

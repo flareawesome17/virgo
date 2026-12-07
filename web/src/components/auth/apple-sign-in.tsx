@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { authApi, type AppleWebClaim, type TwoFactorLoginRequired } from '@/api';
 import { Button } from '@/components/ui/button';
 import { useAuth, type AuthError } from '@/hooks/useAuth';
+import { safeNextPath } from '@/lib/safe-next';
 
 /**
  * "Continue with Apple" on the web and in the desktop app.
@@ -53,7 +54,7 @@ export function takePendingAppleSignIn(): PendingAppleSignIn | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PendingAppleSignIn>;
     if (typeof parsed.attempt !== 'string' || typeof parsed.secret !== 'string') return null;
-    const next = typeof parsed.next === 'string' && /^\/(?![/\\])/.test(parsed.next) ? parsed.next : '/';
+    const next = safeNextPath(parsed.next);
     return { attempt: parsed.attempt, secret: parsed.secret, next };
   } catch {
     return null;

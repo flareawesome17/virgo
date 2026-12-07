@@ -636,7 +636,50 @@ const DOWNLOAD_MARK: &str = "virgo-download";
 fn is_marked_download(url: &Url) -> bool {
     // Plain http only in a dev build, whose API may be a local one.
     let secure = url.scheme() == "https" || (cfg!(debug_assertions) && url.scheme() == "http");
-    secure && url.fragment() == Some(DOWNLOAD_MARK)
+    secure && (url.fragment() == Some(DOWNLOAD_MARK) || download_id(url).is_some())
+}
+
+/// The page's own name for a marked download: `#virgo-download:<id>`.
+///
+/// Handed back when that download ends, so a page waiting on one of several
+/// knows which ended — every Save used to take the first end it heard, and
+/// parallel saves finished on each other's. Letters, digits and `-` only, and
+/// short: it is written into a script, and nothing else needs to fit.
+fn download_id(url: &Url) -> Option<String> {
+    let id = url.fragment()?.strip_prefix(DOWNLOAD_MARK)?.strip_prefix(':')?;
+    let valid = !id.is_empty()
+        && id.len() <= 64
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    valid.then(|| id.to_owned())
+}
+
+/// A download's URL without its fragment, which is what the downloads are
+/// kept by: whether the webview's download events keep the fragment is its
+/// own business, and the tag has already been read off at navigation.
+fn download_key(url: &Url) -> String {
+    let mut bare = url.clone();
+    bare.set_fragment(None);
+    bare.to_string()
+}
+
+/// Tags seen on marked navigations, by `download_key`, waiting for their
+/// download to start. Oldest first; capped, since a marked link that turns
+/// out not to be a download never collects its tag.
+static TAGGED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn note_download_id(url: &Url) {
+    let Some(id) = download_id(url) else { return };
+    let mut tagged = TAGGED.lock().unwrap();
+    if tagged.len() >= 32 {
+        tagged.remove(0);
+    }
+    tagged.push((download_key(url), id));
+}
+
+fn take_download_id(key: &str) -> Option<String> {
+    let mut tagged = TAGGED.lock().unwrap();
+    let at = tagged.iter().position(|(k, _)| k == key)?;
+    Some(tagged.remove(at).1)
 }
 
 /// Hands a link the window will not show to the system browser.
@@ -660,11 +703,14 @@ fn open_outside<R: tauri::Runtime>(handle: &tauri::AppHandle<R>, url: &Url) {
     }
 }
 
-/// Where each download in progress is being written, by URL.
+/// A download's planned path, and the page's tag for it if it gave one.
+type Download = (PathBuf, Option<String>);
+
+/// Where each download in progress is being written, by `download_key`.
 ///
 /// Kept from the start of a download because macOS reports no path when it
 /// finishes, and the app wants to say which file was saved.
-static DOWNLOADS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+static DOWNLOADS: Mutex<Option<HashMap<String, Download>>> = Mutex::new(None);
 
 /// Saves downloads to the Downloads folder and tells the page when each ends.
 ///
@@ -682,19 +728,23 @@ fn on_download<R: tauri::Runtime>(webview: tauri::Webview<R>, event: DownloadEve
                 url.host_str().unwrap_or("?"),
                 destination.display()
             ));
+            let key = download_key(&url);
+            let id = take_download_id(&key).or_else(|| download_id(&url));
             DOWNLOADS
                 .lock()
                 .unwrap()
                 .get_or_insert_with(HashMap::new)
-                .insert(url.to_string(), destination.clone());
+                .insert(key, (destination.clone(), id));
             true
         }
         DownloadEvent::Finished { url, path, success } => {
-            let planned = DOWNLOADS
+            let (planned, id) = DOWNLOADS
                 .lock()
                 .unwrap()
                 .as_mut()
-                .and_then(|map| map.remove(url.as_str()));
+                .and_then(|map| map.remove(&download_key(&url)))
+                .map_or((None, None), |(planned, id)| (Some(planned), id));
+            let id = id.or_else(|| download_id(&url));
             let path = path.or(planned);
             let name = path
                 .as_deref()
@@ -706,7 +756,10 @@ fn on_download<R: tauri::Runtime>(webview: tauri::Webview<R>, event: DownloadEve
             // Only where it certainly exists: "Show in folder" on a file that
             // never arrived would open the folder and find nothing.
             let shown = path.filter(|_| success).map(|p| p.display().to_string());
-            let detail = serde_json::json!({ "name": name, "path": shown, "ok": success });
+            // `id` is always present, null for a download the page did not
+            // tag (a zip), so a page can tell "not yours" from a shell that
+            // does not tag at all.
+            let detail = serde_json::json!({ "name": name, "path": shown, "ok": success, "id": id });
             let _ = webview.eval(format!(
                 "window.dispatchEvent(new CustomEvent('virgo:download-finished', {{ detail: {detail} }}))"
             ));
@@ -915,7 +968,11 @@ pub fn run() {
             let opening = app.handle().clone();
             WebviewWindowBuilder::from_config(app.handle(), &config)?
                 .on_navigation(move |url| {
-                    if is_app_url(url) || is_marked_download(url) {
+                    if is_app_url(url) {
+                        return true;
+                    }
+                    if is_marked_download(url) {
+                        note_download_id(url);
                         return true;
                     }
                     open_outside(&navigating, url);

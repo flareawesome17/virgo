@@ -7,6 +7,7 @@ import { authApi, type GoogleSignInClaim, type TwoFactorLoginRequired } from '@/
 import { Button } from '@/components/ui/button';
 import { PausedNotice } from '@/components/auth/apple-sign-in';
 import { useAuth, type AuthError } from '@/hooks/useAuth';
+import { safeNextPath } from '@/lib/safe-next';
 
 /**
  * "Continue with Google" on the web and in the desktop app.
@@ -53,7 +54,7 @@ export function takePendingGoogleSignIn(): PendingGoogleSignIn | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PendingGoogleSignIn>;
     if (typeof parsed.attempt !== 'string' || typeof parsed.secret !== 'string') return null;
-    const next = typeof parsed.next === 'string' && /^\/(?![/\\])/.test(parsed.next) ? parsed.next : '/';
+    const next = safeNextPath(parsed.next);
     return { attempt: parsed.attempt, secret: parsed.secret, next };
   } catch {
     return null;
