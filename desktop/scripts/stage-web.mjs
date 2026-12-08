@@ -221,17 +221,29 @@ if (existsSync(join(web, 'public'))) {
  * finder runs on the processor (see native-finder.ts), and without them the
  * whole thing is about 32 MB rather than 68.
  *
- * Windows only for now. On macOS the dylib and the addon would be unsigned
- * code inside a notarised app (see the warning below), and there is no Intel
- * Mac build of it at all; there the editor says the subject finder isn't
- * available on this computer yet.
+ * On macOS the two files are unsigned as published, and both notarisation
+ * and the hardened runtime Node runs under refuse them: Node has no
+ * disable-library-validation entitlement, so it loads only code signed by the
+ * app's own team. The release signs them with the app's Developer ID before
+ * Tauri bundles (scripts/sign-editor-runtime.sh). Only libonnxruntime.1.dylib
+ * is copied: the binding loads it by that name through @rpath, and the
+ * package's libonnxruntime.1.31.1.dylib is a byte-for-byte copy.
+ *
+ * There is no Intel Mac build of it. Both Mac architectures are staged into
+ * this one resources/ folder in turn, and the Intel run comes last, so every
+ * Mac target stages the Apple Silicon files and the release strips them out
+ * again before the Intel build. An Intel Mac then has no runtime, and the
+ * editor says the subject finder isn't available on this computer yet.
  */
 const EDITOR_RUNTIME_DIRS = {
   'x86_64-pc-windows-msvc': 'win32/x64',
   'aarch64-pc-windows-msvc': 'win32/arm64',
+  'aarch64-apple-darwin': 'darwin/arm64',
+  'x86_64-apple-darwin': 'darwin/arm64',
 };
 const EDITOR_RUNTIME_FILES = {
   win32: ['onnxruntime.dll', 'onnxruntime_binding.node'],
+  darwin: ['libonnxruntime.1.dylib', 'onnxruntime_binding.node'],
 };
 
 const editorRuntimeDir = EDITOR_RUNTIME_DIRS[TRIPLE];
@@ -280,10 +292,12 @@ if (editorRuntimeDir) {
 // Tauri signs the executables it bundles but nothing under resources/, and
 // notarisation rejects the whole app if any binary inside it is unsigned.
 // Named here so that failure, if it comes, is not a mystery in Apple's log.
+// The editor runtime is the exception: the release signs it before bundling.
 if (DESKTOP_OS === 'macos') {
   const prefix = process.env.GITHUB_ACTIONS ? '::warning::' : 'warning: ';
+  const signedLater = join('node_modules', 'onnxruntime-node', 'bin') + sep;
   for (const file of readdirSync(RESOURCES, { recursive: true }).map(String)) {
-    if (/\.(node|dylib)$/.test(file)) {
+    if (/\.(node|dylib)$/.test(file) && !file.startsWith(signedLater)) {
       console.log(`${prefix}unsigned native binary will fail notarisation: ${file}`);
     }
   }

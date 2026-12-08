@@ -479,6 +479,14 @@ jobs:
           export TAURI_SIGNING_PRIVATE_KEY="$THROWAWAY_KEY"
           export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=
 
+          # The photo editor's ONNX Runtime sits under resources/, which Tauri
+          # does not sign, and notarisation and Node's hardened runtime both
+          # refuse it unsigned. Signed here, the one step with the identity, in
+          # a process of its own; see the script. An unsigned build leaves it.
+          if [ "$RUNNER_OS" = macOS ] && [ -n "${APPLE_CERTIFICATE:-}" ]; then
+            bash scripts/sign-editor-runtime.sh
+          fi
+
           # Notarisation keeps a connection open to Apple for as long as Apple
           # takes, and the first signed release lost it partway through:
           #
@@ -511,6 +519,14 @@ jobs:
           else
             for TARGET in $TARGETS; do
               echo "::group::cargo tauri build --target $TARGET"
+              # The editor runtime has no Intel Mac build. Both Mac targets
+              # share the staged resources/, which carry the Apple Silicon
+              # copy (stage-web.mjs), so the Intel app, built second, drops it
+              # rather than ship 45 MB it can't load.
+              if [ "$TARGET" = x86_64-apple-darwin ]; then
+                rm -rf src-tauri/resources/web/node_modules/onnxruntime-node \
+                  src-tauri/resources/web/node_modules/onnxruntime-common
+              fi
               build "$TARGET" || exit 1
               echo "::endgroup::"
             done
