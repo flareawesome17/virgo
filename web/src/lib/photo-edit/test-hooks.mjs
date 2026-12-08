@@ -6,6 +6,10 @@ import { registerHooks } from 'node:module';
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    // The app's `@/` alias, which is `src/`.
+    if (specifier.startsWith('@/')) {
+      return nextResolve(new URL(`../../${specifier.slice(2)}.ts`, import.meta.url).href, context);
+    }
     if (/^\.{1,2}\//.test(specifier) && !/\.[cm]?[jt]s$/.test(specifier)) {
       try {
         return nextResolve(`${specifier}.ts`, context);

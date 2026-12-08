@@ -1,13 +1,35 @@
 /**
  * A mask's shapes drawn into one layer the shader reads: red is what the
- * brushes and gradients add, green what they take away. In the photograph's
- * own coordinates, at MASK_EDGE pixels on its longer side.
+ * brushes, gradients and found parts add, green what they take away. In the
+ * photograph's own coordinates, at MASK_EDGE pixels on its longer side.
  *
  * Canvas 2D does the drawing: its gradients and soft brush dabs are exactly
- * what these shapes are. Colour and brightness ranges depend on each pixel's
- * colour, so the shader works those out itself.
+ * what these shapes are, and a found subject or sky is a greyscale picture
+ * (a matte) scaled onto the layer. Colour and brightness ranges depend on
+ * each pixel's colour, so the shader works those out itself.
  */
-import { isGeometric, unpackPoints, type BrushPart, type LinearPart, type Mask, type MaskPart, type RadialPart } from './masks';
+import {
+  isDetected,
+  isDrawn,
+  modelFor,
+  unpackPoints,
+  type BrushPart,
+  type DetectedPart,
+  type LinearPart,
+  type Mask,
+  type MaskPart,
+  type RadialPart,
+} from './masks';
+
+/** A model's answer for one photo: white where it found the subject or sky. */
+export interface MatteImage {
+  /** Changes whenever the picture does, so layers drawn from it are drawn again. */
+  id: string;
+  image: CanvasImageSource;
+}
+
+/** The mattes found so far for the photo being edited. */
+export type MatteSet = Partial<Record<'subject' | 'sky', MatteImage>>;
 
 export const MASK_EDGE = 1536;
 
@@ -122,22 +144,47 @@ function drawBrush(ctx: Context2D, part: BrushPart, width: number, height: numbe
   ctx.globalAlpha = 1;
 }
 
-function drawPart(ctx: Context2D, part: MaskPart, width: number, height: number): void {
+/** The matte scaled onto the layer; the background is it turned around. Nothing until it is found. */
+function drawDetected(ctx: Context2D, part: DetectedPart, width: number, height: number, mattes: MatteSet): void {
+  const matte = mattes[modelFor(part.kind)];
+  if (!matte) return;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(matte.image, 0, 0, width, height);
+  if (part.kind === 'background') {
+    ctx.globalCompositeOperation = 'difference';
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+function drawPart(ctx: Context2D, part: MaskPart, width: number, height: number, mattes: MatteSet): void {
   if (part.kind === 'linear') drawLinear(ctx, part, width, height);
   else if (part.kind === 'radial') drawRadial(ctx, part, width, height);
   else if (part.kind === 'brush') drawBrush(ctx, part, width, height);
+  else if (isDetected(part)) drawDetected(ctx, part, width, height, mattes);
 }
 
-/** What a mask's shapes depend on, to draw it again only when that changes. */
-export function shapeKey(mask: Mask): string {
-  return JSON.stringify(mask.parts.filter(isGeometric));
+/** What a mask's layer depends on, to draw it again only when that changes. */
+export function shapeKey(mask: Mask, mattes: MatteSet = {}): string {
+  const drawn = mask.parts.filter(isDrawn);
+  const found = [...new Set(drawn.filter(isDetected).map((p) => modelFor(p.kind)))].map((model) => mattes[model]?.id ?? '-');
+  return JSON.stringify(drawn) + found.join(',');
+}
+
+/** The models a mask's found parts need. */
+export function modelsFor(masks: readonly Mask[]): ('subject' | 'sky')[] {
+  const models = new Set<'subject' | 'sky'>();
+  for (const mask of masks) for (const part of mask.parts) if (isDetected(part)) models.add(modelFor(part.kind));
+  return [...models];
 }
 
 /**
  * Draws `mask`'s brushes and gradients: `adds` and `subtracts` grey (white is
  * full), and `layer`, red for adds and green for subtracts, for the shader.
  */
-export function drawShapes(mask: Mask, width: number, height: number): { layer: Canvas2D; adds: Canvas2D; subtracts: Canvas2D } {
+export function drawShapes(mask: Mask, width: number, height: number, mattes: MatteSet = {}): { layer: Canvas2D; adds: Canvas2D; subtracts: Canvas2D } {
   const adds = makeCanvas(width, height);
   const subtracts = makeCanvas(width, height);
   const part = makeCanvas(width, height);
@@ -149,11 +196,11 @@ export function drawShapes(mask: Mask, width: number, height: number): { layer: 
     ctx.fillRect(0, 0, width, height);
   }
   for (const piece of mask.parts) {
-    if (!isGeometric(piece) || piece.mode === 'intersect') continue;
+    if (!isDrawn(piece) || piece.mode === 'intersect') continue;
     partCtx.globalCompositeOperation = 'source-over';
     partCtx.fillStyle = '#000';
     partCtx.fillRect(0, 0, width, height);
-    drawPart(partCtx, piece, width, height);
+    drawPart(partCtx, piece, width, height, mattes);
     const into = piece.mode === 'subtract' ? subCtx : addCtx;
     into.globalCompositeOperation = 'lighten';
     into.drawImage(part, 0, 0);
@@ -181,10 +228,10 @@ export function drawShapes(mask: Mask, width: number, height: number): { layer: 
  * A small black-and-white picture of what a mask's shapes cover, for the
  * list of masks. Null for a mask made only of colour or brightness ranges.
  */
-export function shapeThumbnail(mask: Mask, width: number, height: number): string | null {
-  if (!mask.parts.some((p) => isGeometric(p) && p.mode === 'add')) return null;
+export function shapeThumbnail(mask: Mask, width: number, height: number, mattes: MatteSet = {}): string | null {
+  if (!mask.parts.some((p) => isDrawn(p) && p.mode === 'add')) return null;
   const size = { width: Math.max(8, Math.round(width)), height: Math.max(8, Math.round(height)) };
-  const { adds, subtracts } = drawShapes(mask, size.width, size.height);
+  const { adds, subtracts } = drawShapes(mask, size.width, size.height, mattes);
   const canvas = document.createElement('canvas');
   Object.assign(canvas, size);
   const ctx = canvas.getContext('2d');

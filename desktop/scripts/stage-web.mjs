@@ -206,6 +206,77 @@ if (existsSync(join(web, 'public'))) {
   });
 }
 
+/* --------------------------------------------------------- editor runtime */
+
+/**
+ * ONNX Runtime for the photo editor's subject finder
+ * (web/src/lib/photo-edit/native-finder.ts), which runs BiRefNet in this
+ * server because the model is too big for the browser's runtime.
+ *
+ * Not one of web/'s dependencies, on purpose: its install script fetches CUDA
+ * libraries on Linux, and the web image would download them on every build
+ * for nothing. It comes from editor-runtime/, pinned by that folder's
+ * lockfile and installed with --ignore-scripts like web/ itself, and only this
+ * target's binaries are copied in. The DirectML libraries are left out: the
+ * finder runs on the processor (see native-finder.ts), and without them the
+ * whole thing is about 32 MB rather than 68.
+ *
+ * Windows only for now. On macOS the dylib and the addon would be unsigned
+ * code inside a notarised app (see the warning below), and there is no Intel
+ * Mac build of it at all; there the editor says the subject finder isn't
+ * available on this computer yet.
+ */
+const EDITOR_RUNTIME_DIRS = {
+  'x86_64-pc-windows-msvc': 'win32/x64',
+  'aarch64-pc-windows-msvc': 'win32/arm64',
+};
+const EDITOR_RUNTIME_FILES = {
+  win32: ['onnxruntime.dll', 'onnxruntime_binding.node'],
+};
+
+const editorRuntimeDir = EDITOR_RUNTIME_DIRS[TRIPLE];
+if (editorRuntimeDir) {
+  step(`Staging the editor's ONNX Runtime (${editorRuntimeDir})`);
+  const source = join(desktop, 'editor-runtime');
+  const installed = spawnSync('npm', ['ci', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund'], {
+    cwd: source,
+    stdio: 'inherit',
+    // As for `npm run build` above: npm is a .cmd shim on Windows.
+    shell: process.platform === 'win32',
+  });
+  if (installed.status !== 0) {
+    console.error('\nCould not install editor-runtime/ — nothing staged.');
+    process.exit(installed.status ?? 1);
+  }
+
+  const from = join(source, 'node_modules');
+  const to = join(RESOURCES, 'node_modules');
+  // Only what loading it needs: onnxruntime-common's JS, and onnxruntime-node's
+  // JS plus this platform's binaries. Its other dependencies serve the install
+  // script, which never runs.
+  cpSync(join(from, 'onnxruntime-common'), join(to, 'onnxruntime-common'), { recursive: true });
+  const node = join(from, 'onnxruntime-node');
+  for (const part of ['package.json', 'dist', 'LICENSE']) {
+    if (existsSync(join(node, part))) {
+      cpSync(join(node, part), join(to, 'onnxruntime-node', part), { recursive: true });
+    }
+  }
+  const bin = join('bin', 'napi-v6', editorRuntimeDir);
+  const [platform] = editorRuntimeDir.split('/');
+  for (const file of EDITOR_RUNTIME_FILES[platform]) {
+    const binary = join(node, bin, file);
+    if (!existsSync(binary)) {
+      console.error(`\nonnxruntime-node has no ${join(bin, file)} — nothing staged.`);
+      process.exit(1);
+    }
+    mkdirSync(join(to, 'onnxruntime-node', bin), { recursive: true });
+    copyFileSync(binary, join(to, 'onnxruntime-node', bin, file));
+  }
+  console.log(`  onnxruntime-node → resources/web/node_modules (${EDITOR_RUNTIME_FILES[platform].join(', ')})`);
+} else {
+  console.log(`\n  No editor runtime for ${TRIPLE}: the subject finder is off in this build.`);
+}
+
 // Tauri signs the executables it bundles but nothing under resources/, and
 // notarisation rejects the whole app if any binary inside it is unsigned.
 // Named here so that failure, if it comes, is not a mystery in Apple's log.

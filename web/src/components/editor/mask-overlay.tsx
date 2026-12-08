@@ -8,7 +8,7 @@ import {
   type BrushPart,
   type LinearPart,
   type MaskPart,
-  type PartKind,
+  type MadeKind,
   type PartMode,
   type RadialPart,
   type Stroke,
@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 
 /** A part being made: what it is, and whether it adds, takes away or narrows. */
 export interface Creating {
-  kind: PartKind;
+  kind: MadeKind;
   mode: PartMode;
 }
 

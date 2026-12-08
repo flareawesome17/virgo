@@ -3,7 +3,8 @@
  * (board 178).
  *
  * A mask is a list of parts (a brush, a linear or radial gradient, a colour
- * or brightness range), each adding to the mask, taking away from it, or
+ * or brightness range, or the subject, sky or background found on this
+ * computer), each adding to the mask, taking away from it, or
  * keeping it only where the part is. The mask carries its own Light, Colour,
  * Effects and Detail sliders, added to the photo's own where the mask is.
  *
@@ -23,7 +24,11 @@ const MAX_STROKES = 400;
 const MAX_POINTS_TEXT = 16_384;
 
 export type PartMode = 'add' | 'subtract' | 'intersect';
-export type PartKind = 'brush' | 'linear' | 'radial' | 'colour' | 'brightness';
+export type PartKind = 'brush' | 'linear' | 'radial' | 'colour' | 'brightness' | DetectedKind;
+/** Parts found in the photo by a model on this computer; background is the subject turned around. */
+export type DetectedKind = 'subject' | 'sky' | 'background';
+/** Parts made on the picture by hand: dragged, painted or picked. */
+export type MadeKind = Exclude<PartKind, DetectedKind>;
 
 /** One brush stroke. Points are packed; see packPoints. */
 export interface Stroke {
@@ -86,7 +91,16 @@ export interface BrightnessPart extends PartBase {
   smooth: number;
 }
 
-export type MaskPart = LinearPart | RadialPart | BrushPart | ColourPart | BrightnessPart;
+/**
+ * The subject, sky or background, found again on each photo it is on: only
+ * which one is kept, never its pixels, so a preset or a paste carries it to
+ * other photos and it fits each.
+ */
+export interface DetectedPart extends PartBase {
+  kind: DetectedKind;
+}
+
+export type MaskPart = LinearPart | RadialPart | BrushPart | ColourPart | BrightnessPart | DetectedPart;
 
 export type LocalKey =
   | 'exposure'
@@ -154,12 +168,38 @@ export const PART_NAMES: Record<PartKind, string> = {
   radial: 'Radial gradient',
   colour: 'Colour range',
   brightness: 'Brightness range',
+  subject: 'Subject',
+  sky: 'Sky',
+  background: 'Background',
 };
 
 export const BRUSH_DEFAULTS = { size: 0.04, feather: 60, flow: 60 };
 
 export function isGeometric(part: MaskPart): part is LinearPart | RadialPart | BrushPart {
   return part.kind === 'brush' || part.kind === 'linear' || part.kind === 'radial';
+}
+
+export function isDetected(part: MaskPart): part is DetectedPart {
+  return isDetectedKind(part.kind);
+}
+
+export function isDetectedKind(kind: PartKind): kind is DetectedKind {
+  return kind === 'subject' || kind === 'sky' || kind === 'background';
+}
+
+/** Drawn into the mask's layer (shapes and found parts), rather than worked out per pixel from its colour. */
+export function isDrawn(part: MaskPart): part is LinearPart | RadialPart | BrushPart | DetectedPart {
+  return isGeometric(part) || isDetected(part);
+}
+
+/** Parts a mask has one of at most: the ranges, and each found part. */
+export function isSingle(kind: PartKind): boolean {
+  return kind === 'colour' || kind === 'brightness' || isDetectedKind(kind);
+}
+
+/** The model a found part needs: the background is the subject's. */
+export function modelFor(kind: DetectedKind): 'subject' | 'sky' {
+  return kind === 'sky' ? 'sky' : 'subject';
 }
 
 export function newId(): string {
@@ -265,6 +305,10 @@ function partFrom(value: unknown): MaskPart | null {
       const hi = Math.round(clamp(num(raw.hi, 100), 0, 100));
       return { ...base, kind, lo: Math.min(lo, hi), hi: Math.max(lo, hi), smooth: Math.round(clamp(num(raw.smooth, 30), 0, 100)) };
     }
+    case 'subject':
+    case 'sky':
+    case 'background':
+      return { ...base, kind };
     default:
       return null;
   }
@@ -293,14 +337,15 @@ export function normaliseMasks(value: unknown): Mask[] {
     const raw = item as Record<string, unknown>;
     // One colour range and one brightness range a mask: a second of either
     // is the first one widened, which Refine and the range handles already do.
-    const ranges = new Set<PartKind>();
+    // A second subject, sky or background would be the same pixels again.
+    const singles = new Set<PartKind>();
     const parts = (Array.isArray(raw.parts) ? raw.parts.slice(0, MAX_PARTS) : [])
       .map(partFrom)
       .filter((p): p is MaskPart => {
         if (!p) return false;
-        if (isGeometric(p)) return true;
-        if (ranges.has(p.kind)) return false;
-        ranges.add(p.kind);
+        if (!isSingle(p.kind)) return true;
+        if (singles.has(p.kind)) return false;
+        singles.add(p.kind);
         return true;
       });
     if (!parts.length) continue;
@@ -349,7 +394,7 @@ export interface MaskUniforms {
   light2: Float32Array;
   /** saturation, texture, clarity, dehaze (÷100) */
   look: Float32Array;
-  /** sharpness, noise (÷100), geometric adds, geometric subtracts */
+  /** sharpness, noise (÷100), drawn adds, drawn subtracts */
   detail: Float32Array;
   /** lo, hi, falloff (0–1), mode */
   brightness: Float32Array;
@@ -383,8 +428,8 @@ export function maskUniforms(masks: readonly Mask[]): MaskUniforms {
     out.light.set([a('exposure'), a('contrast') / 100, a('highlights') / 100, a('shadows') / 100], i * 4);
     out.light2.set([a('whites') / 100, a('blacks') / 100, a('temp') / 100, a('tint') / 100], i * 4);
     out.look.set([a('saturation') / 100, a('texture') / 100, a('clarity') / 100, a('dehaze') / 100], i * 4);
-    const geoAdd = mask.parts.some((p) => isGeometric(p) && p.mode === 'add');
-    const geoSub = mask.parts.some((p) => isGeometric(p) && p.mode === 'subtract');
+    const geoAdd = mask.parts.some((p) => isDrawn(p) && p.mode === 'add');
+    const geoSub = mask.parts.some((p) => isDrawn(p) && p.mode === 'subtract');
     out.detail.set([a('sharpness') / 100, a('noise') / 100, geoAdd ? 1 : 0, geoSub ? 1 : 0], i * 4);
     const brightness = mask.parts.find((p): p is BrightnessPart => p.kind === 'brightness');
     if (brightness) {
@@ -401,7 +446,7 @@ export function maskUniforms(masks: readonly Mask[]): MaskUniforms {
 
 /**
  * The same sum the shader makes for one pixel: how much of `mask` covers it,
- * given what its shapes cover (`adds`, `subtracts`, 0–1) and how much each
+ * given what its shapes and found parts cover (`adds`, `subtracts`, 0–1) and how much each
  * range takes it. For tests, and the reason the shader is shaped as it is.
  */
 export function coverage(
@@ -419,7 +464,7 @@ export function coverage(
     else m *= 1 - r;
   }
   const adds = mask.parts.some((p) => p.mode === 'add');
-  const geoAdd = mask.parts.some((p) => isGeometric(p) && p.mode === 'add') ? shapes.adds : 0;
+  const geoAdd = mask.parts.some((p) => isDrawn(p) && p.mode === 'add') ? shapes.adds : 0;
   const base = adds ? Math.max(geoAdd, ...rangeAdds) : 1;
   m *= base * (1 - shapes.subtracts);
   if (mask.invert) m = 1 - m;
