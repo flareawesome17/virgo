@@ -11,6 +11,8 @@
  * field means bumps `v` and gets a migration in `normaliseRecipe`.
  */
 
+import { describeCrsChange, normaliseCrs } from './crs';
+
 export const RECIPE_VERSION = 1;
 
 /** Crop and straighten, in the frame of the photograph after turns and flips. */
@@ -31,11 +33,11 @@ export type QuarterTurns = 0 | 1 | 2 | 3;
 export type CrsValue = number | string | boolean | number[];
 
 /**
- * Settings for panels the editor does not draw yet (curve, colour mixer,
- * grading, effects, detail, optics, geometry, calibration, profile), by
- * their Camera Raw names: `Clarity2012`, `ToneCurvePV2012`,
- * `ColorGradeMidtoneHue`. An imported preset brings them, and the photo
- * keeps them, so when those panels arrive the look is already there.
+ * Every panel past Light and Colour (curve, colour mixer, grading, effects,
+ * detail, optics, geometry, calibration), by Camera Raw names:
+ * `Clarity2012`, `ToneCurvePV2012`, `ColorGradeMidtoneHue`. See crs.ts for
+ * what each one is. A few an import brings are kept without being drawn
+ * (a camera profile, automatic Upright).
  */
 export type CrsSettings = Record<string, CrsValue>;
 
@@ -69,7 +71,7 @@ export interface Recipe {
   turns: QuarterTurns;
   flipH: boolean;
   flipV: boolean;
-  /** Settings kept for later panels; see CrsSettings. */
+  /** The later panels' settings; see CrsSettings. */
   crs: CrsSettings;
 }
 
@@ -236,7 +238,7 @@ export function normaliseRecipe(value: unknown): Recipe {
   recipe.turns = (((Math.round(turns) % 4) + 4) % 4) as QuarterTurns;
   recipe.flipH = raw.flipH === true;
   recipe.flipV = raw.flipV === true;
-  recipe.crs = crsFrom(raw.crs);
+  recipe.crs = normaliseCrs(crsFrom(raw.crs));
   return recipe;
 }
 
@@ -278,7 +280,7 @@ export function sameRecipe(a: Recipe, b: Recipe): boolean {
 }
 
 /** A slider's value as the panel shows it: "+0.45", "-12", "0". */
-export function formatSliderValue(spec: Pick<SliderSpec, 'key' | 'step'>, value: number): string {
+export function formatSliderValue(spec: Pick<SliderSpec, 'step'>, value: number): string {
   const digits = spec.step < 0.1 ? 2 : spec.step < 1 ? 1 : 0;
   const shown = value.toFixed(digits);
   if (Number(shown) === 0) return (0).toFixed(digits);
@@ -302,10 +304,10 @@ export function describeChange(before: Recipe, after: Recipe): string {
   if (before.mono !== after.mono) return after.mono ? 'Black & white' : 'Colour';
   if (before.turns !== after.turns) return 'Turn';
   if (before.flipH !== after.flipH || before.flipV !== after.flipV) return 'Flip';
-  if (before.angle !== after.angle) return `Straighten ${formatSliderValue({ key: 'contrast', step: 0.1 }, after.angle)}°`;
+  if (before.angle !== after.angle) return `Straighten ${formatSliderValue({ step: 0.1 }, after.angle)}°`;
   if (before.aspect !== after.aspect) return `Aspect ${after.aspect === 'original' ? 'original' : after.aspect}`;
   if (!sameCrop(before.crop, after.crop)) return 'Crop';
-  if (!sameCrs(before.crs, after.crs)) return 'Settings for later panels';
+  if (!sameCrs(before.crs, after.crs)) return describeCrsChange(before.crs, after.crs) ?? 'Several settings';
   return 'Edit';
 }
 

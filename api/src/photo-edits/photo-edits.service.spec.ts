@@ -186,3 +186,76 @@ describe('PhotoEditsService, many photos', () => {
     await expect(service.saveMany('me', [{ key: '../x.jpg', recipe: { v: 1 } }])).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('PhotoEditsService versions', () => {
+  const ID = '0b6f1c1e-4f53-4c55-9a43-4a3f0e6d2b11';
+  const AT = new Date('2026-12-09T08:00:00Z');
+
+  function versions({ access = 'owner' as ResolvedAccess, full = false, version = { key: KEY } as { key: string } | null } = {}) {
+    const queries: { sql: string; params: readonly unknown[] }[] = [];
+    const row = (params: readonly unknown[]) => ({
+      id: ID,
+      key: KEY,
+      name: params[1] ?? 'Warm, soft',
+      recipe: params[2] ? JSON.parse(String(params[2])) : { v: 1 },
+      created_at: AT,
+      updated_at: AT,
+    });
+    const db = {
+      queryOne: jest.fn(async (sql: string, params: readonly unknown[]) => {
+        queries.push({ sql, params });
+        if (sql.includes('from user_files')) return { content_type: 'image/jpeg', size_bytes: '10' };
+        if (sql.includes('insert into photo_edit_versions')) return full ? null : row(params);
+        if (sql.includes('select key from photo_edit_versions')) return version;
+        if (sql.includes('update photo_edit_versions')) return row(params);
+        return null;
+      }),
+      query: jest.fn(async (sql: string, params: readonly unknown[]) => {
+        queries.push({ sql, params });
+        return sql.includes('from photo_edit_versions') ? [row([])] : [];
+      }),
+    } as unknown as DatabaseService;
+    const quota = { accessForKey: jest.fn(async () => access) } as unknown as QuotaService;
+    return { service: new PhotoEditsService(db, quota, {} as StorageService), queries };
+  }
+
+  it('lists a photo’s versions for anyone who may download it', async () => {
+    const { service } = versions({ access: 'download' });
+    await expect(service.versions('collab', KEY)).resolves.toEqual([
+      { id: ID, key: KEY, name: 'Warm, soft', recipe: { v: 1 }, createdAt: AT.toISOString(), updatedAt: AT.toISOString() },
+    ]);
+  });
+
+  it('saves a version with a tidied name, and only for a manager', async () => {
+    const { service, queries } = versions({ access: 'manage' });
+    const saved = await service.addVersion('manager', KEY, '  Black   and white ', { v: 1, mono: true });
+    expect(saved).toMatchObject({ name: 'Black and white', recipe: { v: 1, mono: true } });
+    const insert = queries.find((q) => q.sql.includes('insert into photo_edit_versions'));
+    expect(insert?.params).toEqual([KEY, 'Black and white', JSON.stringify({ v: 1, mono: true }), 'manager', 50]);
+    const { service: reader } = versions({ access: 'download' });
+    await expect(reader.addVersion('collab', KEY, 'Mine', { v: 1 })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses a 51st version, an empty name and a long one', async () => {
+    const { service } = versions({ full: true });
+    await expect(service.addVersion('owner', KEY, 'One more', { v: 1 })).rejects.toThrow(/up to 50 versions/);
+    await expect(service.addVersion('owner', KEY, '   ', { v: 1 })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.addVersion('owner', KEY, 'x'.repeat(81), { v: 1 })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('renames or updates a version after checking its photo', async () => {
+    const { service, queries } = versions();
+    await expect(service.updateVersion('owner', ID, { name: 'Cooler' })).resolves.toMatchObject({ name: 'Cooler' });
+    const update = queries.find((q) => q.sql.includes('update photo_edit_versions'));
+    expect(update?.params).toEqual([ID, 'Cooler', null]);
+    await expect(service.updateVersion('owner', ID, {})).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('answers not found for a version that is gone, and refuses someone who cannot manage', async () => {
+    const { service } = versions({ version: null });
+    await expect(service.deleteVersion('owner', ID)).rejects.toBeInstanceOf(NotFoundException);
+    const { service: reader, queries } = versions({ access: 'download' });
+    await expect(reader.deleteVersion('collab', ID)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(queries.some((q) => q.sql.startsWith('delete'))).toBe(false);
+  });
+});

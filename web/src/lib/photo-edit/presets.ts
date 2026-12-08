@@ -4,11 +4,12 @@
  * An edit is split into groups the way the paste dialog and a preset's
  * "What it changes" list show it (Light, White balance, Crop, Curve…). A
  * preset stores the groups it sets and their values; pasting copies chosen
- * groups from one photo's recipe to another's. Groups the editor does not
- * draw yet live in the recipe's `crs` settings by their Camera Raw names, and
+ * groups from one photo's recipe to another's. The later panels' groups live
+ * in the recipe's `crs` settings by their Camera Raw names (see crs.ts), and
  * travel with presets and pastes all the same.
  */
 
+import { crsDrawn, crsStart } from './crs';
 import {
   DEFAULT_RECIPE,
   FULL_CROP,
@@ -53,14 +54,14 @@ export const GROUPS: readonly GroupSpec[] = [
   { key: 'light', label: 'Light', detail: 'exposure, contrast, highlights, shadows, whites, blacks', fields: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'], drawn: true },
   { key: 'whiteBalance', label: 'White balance', detail: 'temp and tint', fields: ['temp', 'tint'], drawn: true },
   { key: 'colour', label: 'Colour', detail: 'vibrance, saturation, black & white', fields: ['vibrance', 'saturation', 'mono'], drawn: true },
-  { key: 'curve', label: 'Curve', detail: 'point and parametric curves', fields: [], drawn: false },
-  { key: 'mixer', label: 'Colour mixer', detail: 'hue, saturation and luminance per colour', fields: [], drawn: false },
-  { key: 'grading', label: 'Colour grading', detail: 'shadows, midtones, highlights', fields: [], drawn: false },
-  { key: 'effects', label: 'Effects', detail: 'texture, clarity, dehaze, vignette, grain', fields: [], drawn: false },
-  { key: 'detail', label: 'Detail', detail: 'sharpening and noise reduction', fields: [], drawn: false },
-  { key: 'optics', label: 'Optics', detail: 'fringes, distortion, lens vignetting', fields: [], drawn: false },
-  { key: 'geometry', label: 'Geometry', detail: 'upright and perspective', fields: [], drawn: false },
-  { key: 'calibration', label: 'Calibration', detail: 'red, green, blue primaries', fields: [], drawn: false },
+  { key: 'curve', label: 'Curve', detail: 'point and parametric curves', fields: [], drawn: true },
+  { key: 'mixer', label: 'Colour mixer', detail: 'hue, saturation and luminance per colour', fields: [], drawn: true },
+  { key: 'grading', label: 'Colour grading', detail: 'shadows, midtones, highlights', fields: [], drawn: true },
+  { key: 'effects', label: 'Effects', detail: 'texture, clarity, dehaze, vignette, grain', fields: [], drawn: true },
+  { key: 'detail', label: 'Detail', detail: 'sharpening and noise reduction', fields: [], drawn: true },
+  { key: 'optics', label: 'Optics', detail: 'fringes, distortion, lens vignetting', fields: [], drawn: true },
+  { key: 'geometry', label: 'Geometry', detail: 'perspective and Upright', fields: [], drawn: true },
+  { key: 'calibration', label: 'Calibration', detail: 'red, green, blue primaries', fields: [], drawn: true },
   { key: 'profile', label: 'Profile', detail: 'camera profile and look', fields: [], drawn: false },
   { key: 'crop', label: 'Crop', detail: 'crop, straighten, turn and flip', fields: ['crop', 'aspect', 'angle', 'turns', 'flipH', 'flipV'], drawn: true },
 ];
@@ -85,28 +86,15 @@ export function crsGroup(name: string): GroupKey | null {
   return null;
 }
 
-/**
- * Camera Raw's own starting values where they are not zero, so Amount scales
- * a setting from where Lightroom would start it rather than from nothing.
- */
-const CRS_DEFAULTS: Record<string, number> = {
-  SharpenRadius: 1,
-  SharpenDetail: 25,
-  PostCropVignetteMidpoint: 50,
-  PostCropVignetteFeather: 50,
-  GrainSize: 25,
-  GrainFrequency: 50,
-  VignetteMidpoint: 50,
-  LuminanceNoiseReductionDetail: 50,
-  ColorNoiseReductionDetail: 50,
-  ColorNoiseReductionSmoothness: 50,
-  ParametricShadowSplit: 25,
-  ParametricMidtoneSplit: 50,
-  ParametricHighlightSplit: 75,
-  ColorGradeBlending: 50,
-  PerspectiveScale: 100,
-  LookAmount: 1,
-};
+/** Whether a group's settings live in the recipe's `crs`, by Camera Raw name. */
+export function isCrsGroup(key: GroupKey): boolean {
+  return groupSpec(key).fields.length === 0;
+}
+
+/** Where Amount starts a setting the photo leaves out: Camera Raw's own start. */
+function startOf(name: string): number {
+  return name === 'LookAmount' ? 1 : crsStart(name);
+}
 
 /** A preset's stored settings: the groups it sets, and their values. */
 export interface PresetSettings {
@@ -214,17 +202,27 @@ function lerp(from: number, to: number, amount: number): number {
   return from + (to - from) * amount;
 }
 
-function mixCrs(name: string, from: CrsValue | undefined, to: CrsValue, amount: number): CrsValue {
-  if (typeof to === 'number') {
-    const start = typeof from === 'number' ? from : (CRS_DEFAULTS[name] ?? 0);
-    return lerp(start, to, amount);
+/**
+ * One setting part way from the photo's value to the preset's. Either side
+ * may leave it out, meaning Camera Raw's start (a straight curve); undefined
+ * means it ends at its start, and is left out.
+ */
+function mixCrs(name: string, from: CrsValue | undefined, to: CrsValue | undefined, amount: number): CrsValue | undefined {
+  if (typeof to === 'number' || (to === undefined && typeof from === 'number')) {
+    const start = typeof from === 'number' ? from : startOf(name);
+    const end = typeof to === 'number' ? to : startOf(name);
+    return lerp(start, end, amount);
   }
-  if (Array.isArray(to) && /^ToneCurve/.test(name)) {
-    // A point curve: each point moves from the straight line toward its place.
-    const start = Array.isArray(from) && from.length === to.length && from.every((n, i) => i % 2 === 1 || n === to[i]) ? from : null;
-    return to.map((n, i) => (i % 2 === 0 ? n : lerp(start ? start[i] : to[i - 1], n, Math.min(1, amount))));
+  if (/^ToneCurve/.test(name) && (Array.isArray(to) || Array.isArray(from))) {
+    // A point curve: each point moves from where the photo has it (or the
+    // straight line) toward its place. The photo's own curve gives way at half.
+    const target = Array.isArray(to) ? to : [0, 0, 255, 255];
+    const sameXs = Array.isArray(from) && from.length === target.length && from.every((n, i) => i % 2 === 1 || n === target[i]);
+    if (!sameXs && Array.isArray(from) && amount < 0.5) return from;
+    const start = sameXs ? (from as number[]) : null;
+    return target.map((n, i) => (i % 2 === 0 ? n : lerp(start ? start[i] : target[i - 1], n, Math.min(1, amount))));
   }
-  return amount >= 0.5 || from === undefined ? to : from;
+  return amount >= 0.5 ? to : from;
 }
 
 /**
@@ -254,10 +252,14 @@ export function applyPreset(base: Recipe, settings: PresetSettings, choices: App
       if (typeof target === 'number' && typeof from === 'number') writable[field] = lerp(from, target, amount);
       else if (amount >= 0.5) writable[field] = target;
     }
-    if (!group.drawn) {
-      for (const name of Object.keys(result.crs)) if (crsGroup(name) === key) delete result.crs[name];
-      for (const [name, value] of Object.entries(settings.crs)) {
-        if (crsGroup(name) === key) result.crs[name] = mixCrs(name, base.crs[name], value, amount);
+    if (isCrsGroup(key)) {
+      // The whole group moves toward the preset's: a setting the preset
+      // leaves out heads back to its start, as Lightroom's preset would put it.
+      const names = new Set([...Object.keys(base.crs), ...Object.keys(settings.crs)].filter((name) => crsGroup(name) === key));
+      for (const name of names) {
+        const mixed = mixCrs(name, base.crs[name], settings.crs[name], amount);
+        if (mixed === undefined) delete result.crs[name];
+        else result.crs[name] = mixed;
       }
     }
   }
@@ -290,15 +292,18 @@ export interface Change {
 export function describeSettings(settings: PresetSettings): Change[] {
   return GROUPS.filter((group) => settings.groups.includes(group.key)).map((group) => {
     let count = 0;
-    if (group.drawn) {
+    let drawn = group.drawn;
+    if (!isCrsGroup(group.key)) {
       count = group.key === 'crop' ? 1 : group.fields.filter((field) => field in settings.values).length;
     } else {
-      count = Object.keys(settings.crs).filter((name) => crsGroup(name) === group.key).length;
+      const names = Object.keys(settings.crs).filter((name) => crsGroup(name) === group.key);
+      count = names.length;
+      drawn &&= names.every(crsDrawn);
     }
     let detail = `${count} setting${count === 1 ? '' : 's'}`;
     if (group.key === 'colour' && settings.values.mono) detail = `black & white${count > 1 ? `, ${count - 1} more` : ''}`;
     if (group.key === 'profile') detail = String(settings.crs.LookName ?? settings.crs.CameraProfile ?? 'a camera profile');
-    return { group: group.key, label: group.label, detail, drawn: group.drawn };
+    return { group: group.key, label: group.label, detail, drawn };
   });
 }
 
@@ -307,12 +312,12 @@ function values(fields: Partial<Record<(typeof SLIDERS)[number]['key'], number>>
   return fields;
 }
 
-function builtIn(id: string, name: string, group: string, groups: GroupKey[], fields: Parameters<typeof values>[0]): Preset {
+function builtIn(id: string, name: string, group: string, groups: GroupKey[], fields: Parameters<typeof values>[0], crs: CrsSettings = {}): Preset {
   return {
     id: `virgo:${id}`,
     name,
     group,
-    settings: { v: PRESET_VERSION, groups, values: values(fields), crs: {} },
+    settings: { v: PRESET_VERSION, groups, values: values(fields), crs },
     source: null,
     builtIn: true,
   };
@@ -320,8 +325,9 @@ function builtIn(id: string, name: string, group: string, groups: GroupKey[], fi
 
 const BASICS = 'Virgo · Basics';
 const MONO = 'Virgo · Black and white';
+const FILM = 'Virgo · Film and mood';
 
-/** Virgo's own presets: looks made only from what the editor draws today. */
+/** Virgo's own presets. */
 export const VIRGO_PRESETS: readonly Preset[] = [
   builtIn('bright-airy', 'Bright and airy', BASICS, ['light', 'colour'], { exposure: 0.35, contrast: -12, highlights: -35, shadows: 30, whites: 12, blacks: 8, vibrance: 12, saturation: -4 }),
   builtIn('warm-soft', 'Warm, soft', BASICS, ['light', 'whiteBalance', 'colour'], { contrast: -14, highlights: -20, shadows: 12, temp: 14, tint: 3, vibrance: 8 }),
@@ -332,6 +338,35 @@ export const VIRGO_PRESETS: readonly Preset[] = [
   builtIn('mono-soft', 'Soft', MONO, ['light', 'colour'], { mono: true, contrast: -12, highlights: -20, shadows: 22 }),
   builtIn('mono-contrast', 'High contrast', MONO, ['light', 'colour'], { mono: true, contrast: 38, highlights: -10, whites: 18, blacks: -22 }),
   builtIn('mono-bright', 'Bright', MONO, ['light', 'colour'], { mono: true, exposure: 0.3, highlights: -28, shadows: 16, whites: 10 }),
+  builtIn('faded-film', 'Faded film', FILM, ['light', 'curve', 'grading', 'effects'], { contrast: -8, highlights: -15 }, {
+    ToneCurvePV2012: [0, 28, 64, 70, 128, 130, 192, 190, 255, 240],
+    ColorGradeShadowHue: 200,
+    ColorGradeShadowSat: 12,
+    ColorGradeHighlightHue: 40,
+    ColorGradeHighlightSat: 10,
+    GrainAmount: 22,
+  }),
+  builtIn('golden-hour', 'Golden hour', FILM, ['whiteBalance', 'mixer', 'grading', 'effects'], { temp: 18, tint: 4 }, {
+    LuminanceAdjustmentOrange: 8,
+    SaturationAdjustmentBlue: -15,
+    ColorGradeHighlightHue: 40,
+    ColorGradeHighlightSat: 20,
+    ColorGradeShadowHue: 25,
+    ColorGradeShadowSat: 8,
+    Clarity2012: -6,
+    PostCropVignetteAmount: -12,
+  }),
+  builtIn('moody-green', 'Moody', FILM, ['light', 'colour', 'mixer', 'grading', 'effects'], { exposure: -0.2, contrast: 18, highlights: -30, shadows: -10, saturation: -15 }, {
+    SaturationAdjustmentGreen: -40,
+    LuminanceAdjustmentGreen: -20,
+    ColorGradeShadowHue: 210,
+    ColorGradeShadowSat: 18,
+    ColorGradeShadowLum: -5,
+    Dehaze: 8,
+    Clarity2012: 10,
+    PostCropVignetteAmount: -25,
+  }),
+  builtIn('crisp', 'Crisp detail', FILM, ['effects', 'detail'], {}, { Texture: 20, Clarity2012: 12, Sharpness: 50 }),
 ];
 
 /** A preset from the API, ready to apply. */

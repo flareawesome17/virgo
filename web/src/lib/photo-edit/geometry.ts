@@ -143,6 +143,182 @@ export function outputToSource(geometry: Geometry, width: number, height: number
   return compose(frameToSource(geometry), frameUv);
 }
 
+// ---------------------------------------------------------------- transform
+
+/**
+ * Geometry's perspective sliders and Optics' distortion, as numbers the
+ * drawing uses. Camera Raw's own ranges: Vertical, Horizontal, Aspect and the
+ * offsets -100 to 100, Rotate ±10°, Scale 50–150 %, Distortion -100 to 100.
+ */
+export interface Warp {
+  vertical: number;
+  horizontal: number;
+  rotate: number;
+  aspect: number;
+  scale: number;
+  x: number;
+  y: number;
+  distortion: number;
+}
+
+export const NO_WARP: Warp = Object.freeze({ vertical: 0, horizontal: 0, rotate: 0, aspect: 0, scale: 100, x: 0, y: 0, distortion: 0 });
+
+type Settings = Record<string, unknown>;
+
+function warpNumber(crs: Settings, name: string, start: number): number {
+  const value = crs[name];
+  return typeof value === 'number' && Number.isFinite(value) ? value : start;
+}
+
+export function warpFrom(crs: Settings): Warp {
+  return {
+    vertical: warpNumber(crs, 'PerspectiveVertical', 0),
+    horizontal: warpNumber(crs, 'PerspectiveHorizontal', 0),
+    rotate: warpNumber(crs, 'PerspectiveRotate', 0),
+    aspect: warpNumber(crs, 'PerspectiveAspect', 0),
+    scale: warpNumber(crs, 'PerspectiveScale', 100),
+    x: warpNumber(crs, 'PerspectiveX', 0),
+    y: warpNumber(crs, 'PerspectiveY', 0),
+    distortion: warpNumber(crs, 'LensManualDistortionAmount', 0),
+  };
+}
+
+/** Row-major 3×3: [a, b, c, d, e, f, g, h, i]; a point is (x, y, 1). */
+export type Mat3 = [number, number, number, number, number, number, number, number, number];
+
+function fromAffine(m: Affine): Mat3 {
+  return [m.a, m.c, m.e, m.b, m.d, m.f, 0, 0, 1];
+}
+
+export function mul3(p: Mat3, q: Mat3): Mat3 {
+  const out = new Array(9).fill(0) as Mat3;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) out[r * 3 + c] += p[r * 3 + k] * q[k * 3 + c];
+  return out;
+}
+
+export function invert3(m: Mat3): Mat3 {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h;
+  const B = -(d * i - f * g);
+  const C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-12) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const k = 1 / det;
+  return [
+    A * k, -(b * i - c * h) * k, (b * f - c * e) * k,
+    B * k, (a * i - c * g) * k, -(a * f - c * d) * k,
+    C * k, -(a * h - b * g) * k, (a * e - b * d) * k,
+  ];
+}
+
+export function project(m: Mat3, x: number, y: number): [number, number] {
+  const w = m[6] * x + m[7] * y + m[8];
+  return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
+}
+
+/** Column-major, for uniformMatrix3fv. */
+export function mat3ToGl(m: Mat3): Float32Array {
+  return new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+}
+
+/** How far ±100 Vertical or Horizontal tilts the picture. */
+const KEYSTONE = 0.4;
+/** How far ±100 Distortion bends the corners, as a share of their distance. */
+const BARREL = 0.3;
+
+/**
+ * Where the picture's points go when transformed, in centred units (the
+ * frame's centre at 0, its longer half-side 1): tilt, rotate, stretch,
+ * scale, then move. Negative Vertical widens the top, which is what
+ * straightens a building photographed from below.
+ */
+export function warpMatrix(warp: Warp): Mat3 {
+  const kv = (warp.vertical / 100) * KEYSTONE;
+  const kh = (warp.horizontal / 100) * KEYSTONE;
+  // w = 1 − kh·x − kv·y: where w < 1 the picture is spread wider. With y
+  // down, Vertical −100 gives the top (y = −1) w = 0.6.
+  const keystone: Mat3 = [1, 0, 0, 0, 1, 0, -kh, -kv, 1];
+  const radians = (warp.rotate * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const rotation: Mat3 = [cos, -sin, 0, sin, cos, 0, 0, 0, 1];
+  const stretch = 2 ** ((warp.aspect / 100) * 0.5);
+  const aspect: Mat3 = [stretch, 0, 0, 0, 1 / stretch, 0, 0, 0, 1];
+  const k = warp.scale / 100;
+  const scaling: Mat3 = [k, 0, 0, 0, k, 0, 0, 0, 1];
+  const move: Mat3 = [1, 0, (warp.x / 100) * 0.5, 0, 1, (warp.y / 100) * 0.5, 0, 0, 1];
+  return mul3(move, mul3(scaling, mul3(aspect, mul3(rotation, keystone))));
+}
+
+export function warpInUse(warp: Warp): boolean {
+  return (
+    warp.vertical !== 0 ||
+    warp.horizontal !== 0 ||
+    warp.rotate !== 0 ||
+    warp.aspect !== 0 ||
+    warp.scale !== 100 ||
+    warp.x !== 0 ||
+    warp.y !== 0 ||
+    warp.distortion !== 0
+  );
+}
+
+/**
+ * Everything the shader needs to find a finished pixel's source:
+ *
+ *   outToCentred  finished picture (0–1) → the frame in centred units, before
+ *                 the transform (projective, so divide by the third term)
+ *   then Distortion, radially, about the centre
+ *   centredToSource  → the original photograph (0–1)
+ *
+ * `half` is the frame's half width and height in centred units, so the
+ * corners sit at length(half).
+ */
+export interface SourceMapping {
+  outToCentred: Mat3;
+  centredToSource: Mat3;
+  half: [number, number];
+  /** Distortion's strength: r → r · (1 − barrel · (r / corner)²). */
+  barrel: number;
+}
+
+export function sourceMapping(geometry: Geometry, warp: Warp, width: number, height: number): SourceMapping {
+  const frame = turnedSize(width, height, geometry.turns);
+  const { crop } = geometry;
+  const outputToFramePx: Affine = {
+    a: crop.w * frame.width,
+    b: 0,
+    c: 0,
+    d: crop.h * frame.height,
+    e: crop.x * frame.width,
+    f: crop.y * frame.height,
+  };
+  const straightened = compose(unstraighten(geometry.angle, frame.width, frame.height), outputToFramePx);
+  const radius = Math.max(frame.width, frame.height) / 2;
+  const toCentred = compose(scale(1 / radius, 1 / radius), translate(-frame.width / 2, -frame.height / 2));
+  const fromCentred = compose(translate(frame.width / 2, frame.height / 2), scale(radius, radius));
+  const outToCentred = mul3(invert3(warpMatrix(warp)), fromAffine(compose(toCentred, straightened)));
+  const centredToSource = fromAffine(compose(frameToSource(geometry), compose(scale(1 / frame.width, 1 / frame.height), fromCentred)));
+  return {
+    outToCentred,
+    centredToSource,
+    half: [frame.width / 2 / radius, frame.height / 2 / radius],
+    barrel: (warp.distortion / 100) * BARREL,
+  };
+}
+
+/** The original's point (0–1) that a finished picture's point shows, as the shader finds it. */
+export function sourcePoint(mapping: SourceMapping, u: number, v: number): [number, number] {
+  let [x, y] = project(mapping.outToCentred, u, v);
+  if (mapping.barrel !== 0) {
+    const corner2 = mapping.half[0] ** 2 + mapping.half[1] ** 2;
+    const factor = 1 - mapping.barrel * ((x * x + y * y) / corner2);
+    x *= factor;
+    y *= factor;
+  }
+  return project(mapping.centredToSource, x, y);
+}
+
 /** Whether every corner of `crop` falls on the picture once straightened. */
 export function cropFits(crop: CropRect, angle: number, frameWidth: number, frameHeight: number): boolean {
   const back = unstraighten(angle, frameWidth, frameHeight);

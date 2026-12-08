@@ -14,6 +14,19 @@ export interface PhotoEdit {
   updatedAt: string | null;
 }
 
+/**
+ * A named snapshot of a photo's edit ("Warm, soft"). Choosing one copies its
+ * recipe into the photo's edit; the version itself changes only when asked.
+ */
+export interface PhotoEditVersion {
+  id: string;
+  key: string;
+  name: string;
+  recipe: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface PasteResult {
   saved: PhotoEdit[];
   /** Photos left as they were, and why. */
@@ -41,6 +54,25 @@ export const photoEditsApi = {
   /** Saves each photo's recipe (null puts it back); up to 200 photos. */
   saveMany(items: { key: string; recipe: Record<string, unknown> | null }[]): Promise<PasteResult> {
     return api.post<PasteResult>('/photo-edits/many', { body: { items } });
+  },
+
+  /** A photo's saved versions, oldest first. */
+  versions(key: string): Promise<PhotoEditVersion[]> {
+    return api.get<PhotoEditVersion[]>('/photo-edits/versions', { query: { key } });
+  },
+
+  /** Keeps a recipe under a name; up to 50 a photo. Owners and album managers only. */
+  addVersion(key: string, name: string, recipe: Record<string, unknown>): Promise<PhotoEditVersion> {
+    return api.post<PhotoEditVersion>('/photo-edits/versions', { body: { key, name, recipe } });
+  },
+
+  /** Renames a version, or replaces its recipe. */
+  updateVersion(id: string, changes: { name?: string; recipe?: Record<string, unknown> }): Promise<PhotoEditVersion> {
+    return api.patch<PhotoEditVersion>(`/photo-edits/versions/${encodeURIComponent(id)}`, { body: changes });
+  },
+
+  deleteVersion(id: string): Promise<void> {
+    return api.delete<void>(`/photo-edits/versions/${encodeURIComponent(id)}`);
   },
 
   /** Back to the original. */

@@ -20,6 +20,8 @@ import { handOver } from '@/components/media/save-button';
 import { useUploadQueue } from '@/components/upload/upload-provider';
 import { IS_DESKTOP, IS_WINDOWS } from '@/lib/desktop';
 import { autoLight } from '@/lib/photo-edit/auto';
+import { crsNumber, crsSpec, normaliseCrs } from '@/lib/photo-edit/crs';
+import { mixerBands, neutralBalance, whiteBalanceGains } from '@/lib/photo-edit/develop';
 import { EditorUnsupported, PhotoEngine, type Histogram } from '@/lib/photo-edit/engine';
 import { cameraDetails, withCameraDetails } from '@/lib/photo-edit/exif';
 import {
@@ -36,6 +38,7 @@ import {
   APPLY_DEFAULTS,
   applyPreset,
   changedGroups,
+  crsGroup,
   pasteGroups,
   settingsFrom,
   type ApplyChoices,
@@ -51,6 +54,7 @@ import {
   sameRecipe,
   type CropAspect,
   type CropRect,
+  type CrsSettings,
   type QuarterTurns,
   type Recipe,
   type SliderKey,
@@ -58,7 +62,9 @@ import {
 import { decodePhoto, loadOriginal, previewOf } from '@/lib/photo-edit/source';
 import { cn } from '@/lib/utils';
 import { CropOverlay } from './crop-overlay';
-import { ASPECTS, CropPanel, EditPanel, FOCUS, QuietButton } from './edit-panels';
+import { AdjustPanel, type Picking } from './adjust-panel';
+import { MIXER_PREFIX, type CrsPatch, type MixerUi } from './develop-panels';
+import { ASPECTS, CropPanel, FOCUS, QuietButton } from './edit-panels';
 import { ImportDialog } from './import-dialog';
 import { NewPresetDialog } from './new-preset-dialog';
 import { PastePanel } from './paste-panel';
@@ -66,6 +72,7 @@ import { PresetDetail, PresetList } from './preset-panels';
 import { SaveDialog, type SaveChoices } from './save-dialog';
 import styles from './editor.module.css';
 import { recordElsewhere, useEditHistory, type HistoryStore } from './use-edit-history';
+import { VersionsPanel } from './versions-panel';
 import { OWN_GROUP, usePresets } from './use-presets';
 
 /**
@@ -514,6 +521,8 @@ function Workbench({
   const [anchor, setAnchor] = useState<number | null>(null);
   const [chosen, setChosen] = useState<Set<GroupKey>>(() => new Set());
   const [pastingBusy, setPastingBusy] = useState(false);
+  const [picking, setPicking] = useState<Picking>(null);
+  const [mixerUi, setMixerUi] = useState<MixerUi>({ mode: 'hue', colour: 'Orange' });
   const dialogOpen = saveOpen || newPresetOpen || importOpen;
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -725,6 +734,104 @@ function Workbench({
     if (!counted) return;
     history.commit({ ...current, ...autoLight(counted) }, 'Auto');
   }, [history]);
+
+  /** Later-panel settings by Camera Raw name; undefined puts one back where it starts. */
+  const onCrsDraft = useCallback(
+    (patch: CrsPatch) => {
+      const base = draftRef.current ?? history.recipe;
+      const crs: CrsSettings = { ...base.crs };
+      for (const [name, value] of Object.entries(patch)) {
+        if (value === undefined) delete crs[name];
+        else crs[name] = value;
+      }
+      setDraft({ ...base, crs: normaliseCrs(crs) });
+    },
+    [history, setDraft],
+  );
+
+  const resetGroup = useCallback(
+    (group: GroupKey, label: string) => {
+      const current = history.recipe;
+      const crs = Object.fromEntries(Object.entries(current.crs).filter(([name]) => crsGroup(name) !== group));
+      if (Object.keys(crs).length === Object.keys(current.crs).length) return;
+      history.commit({ ...current, crs }, label);
+    },
+    [history],
+  );
+
+  /** Every panel back where it starts. The crop stays, and so does a camera profile nobody can see yet. */
+  const resetAll = useCallback(() => {
+    const current = history.recipe;
+    const next: Recipe = { ...current, mono: false };
+    for (const spec of SLIDERS) next[spec.key] = 0;
+    next.crs = Object.fromEntries(Object.entries(current.crs).filter(([name]) => crsGroup(name) === 'profile'));
+    history.commit(next, 'Reset');
+  }, [history]);
+
+  // ---- pickers: white balance (W) and the targeted colour drag (T) ----
+  const mixerDragRef = useRef<{ y: number; label: string; names: { name: string; weight: number; start: number }[] } | null>(null);
+  const pickAt = (event: ReactPointerEvent<HTMLDivElement>): [number, number, number] | null => {
+    const engine = engineRef.current;
+    if (!engine) return null;
+    const box = event.currentTarget.getBoundingClientRect();
+    const u = (event.clientX - box.left) / Math.max(1, box.width);
+    const v = (event.clientY - box.top) / Math.max(1, box.height);
+    return engine.sourceColour(history.recipe, drawnGeometry, u, v);
+  };
+  const onPickDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const colour = pickAt(event);
+    if (!colour) return;
+    const current = history.recipe;
+    if (picking === 'whiteBalance') {
+      const { temp, tint } = neutralBalance(colour);
+      history.commit({ ...current, temp, tint }, 'White balance picker');
+      setPicking(null);
+      return;
+    }
+    const gains = whiteBalanceGains(current.temp, current.tint);
+    const bands = mixerBands([colour[0] * gains[0], colour[1] * gains[1], colour[2] * gains[2]]);
+    if (!bands.length) {
+      toast('That spot is grey: no colour to change. Try one with some colour in it.');
+      return;
+    }
+    const top = bands.reduce((a, b) => (b.weight > a.weight ? b : a));
+    const property = current.mono ? 'grey' : mixerUi.mode === 'one' ? 'lum' : mixerUi.mode;
+    const prefix = property === 'grey' ? 'GrayMixer' : MIXER_PREFIX[property];
+    if (mixerUi.mode === 'one') setMixerUi({ mode: 'one', colour: top.colour });
+    const what = { grey: 'B&W mix', hue: 'hue', sat: 'saturation', lum: 'luminance' }[property];
+    mixerDragRef.current = {
+      y: event.clientY,
+      label: `Mixer ${what} · ${bands.map((band) => band.colour).join(' and ')}`,
+      names: bands.map((band) => ({
+        name: `${prefix}${band.colour}`,
+        weight: band.weight / top.weight,
+        start: crsNumber(current.crs, `${prefix}${band.colour}`),
+      })),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onPickMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = mixerDragRef.current;
+    if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    // 200 px of travel is the whole of one side of a slider.
+    const moved = (drag.y - event.clientY) / 2;
+    const patch: CrsPatch = {};
+    for (const { name, weight, start } of drag.names) {
+      const spec = crsSpec(name);
+      if (!spec) continue;
+      patch[name] = Math.max(spec.min, Math.min(spec.max, Math.round(start + moved * weight)));
+    }
+    onCrsDraft(patch);
+  };
+  const onPickUp = () => {
+    const drag = mixerDragRef.current;
+    mixerDragRef.current = null;
+    const pending = draftRef.current;
+    if (!drag || !pending) return;
+    history.commit(pending, drag.label);
+    setDraft(null);
+  };
 
   /** A crop carried in from elsewhere, made to fit this photo's shape. */
   const fitted = useCallback(
@@ -1090,6 +1197,7 @@ function Workbench({
     (next: Tool) => {
       commitDraft();
       setHover(null);
+      setPicking(null);
       setTool(next);
     },
     [commitDraft, setTool],
@@ -1145,7 +1253,8 @@ function Workbench({
       if (typing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (pasting) setPasting(null);
+        if (picking) setPicking(null);
+        else if (pasting) setPasting(null);
         else if (cropping || presetsTool) chooseTool('edit');
         else finish();
         return;
@@ -1161,12 +1270,14 @@ function Workbench({
       else if (event.key === 'ArrowLeft' && !pasting) step(-1);
       else if (key === 'r' && !pasting) chooseTool(cropping ? 'edit' : 'crop');
       else if (key === 'p' && !pasting) chooseTool(presetsTool ? 'edit' : 'presets');
+      else if (key === 'w' && !cropping && !presetsTool && !pasting) setPicking((value) => (value === 'whiteBalance' ? null : 'whiteBalance'));
+      else if (key === 't' && !cropping && !presetsTool && !pasting) setPicking((value) => (value === 'mixer' ? null : 'mixer'));
       else if (key === 'x' && cropping) onSwap();
       else if (event.key === 'Enter' && cropping) chooseTool('edit');
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [chooseTool, clip, commitDraft, copyEdits, cropping, dialogOpen, file.key, file.originalName, finish, history, loaded, onSwap, pasteHere, pasting, presets.status, presetsTool, startPasting, step]);
+  }, [chooseTool, clip, commitDraft, copyEdits, cropping, dialogOpen, file.key, file.originalName, finish, history, loaded, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, startPasting, step]);
 
   // ---- what the bars say ----
   const shownSize = outputSize(recipe, original.width, original.height);
@@ -1221,16 +1332,22 @@ function Workbench({
 
   const hints: [string, string][] = pasting
     ? [['Click', 'Pick a photo'], ['Shift click', 'Pick a run of photos'], ['Esc', 'Cancel']]
-    : cropping
+    : picking === 'whiteBalance'
+      ? [['Click', 'Something that should be grey or white'], ['W · Esc', 'Stop']]
+      : picking === 'mixer'
+        ? [['Drag up or down', 'On a colour to change it'], ['T · Esc', 'Stop']]
+        : cropping
       ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['Enter', 'Done']]
       : presetsTool
         ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], ['P', 'Back to Edit']]
-        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['P', 'Presets'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save a copy']];
+        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save a copy']];
 
   const steps = [...history.steps].reverse();
   const stepValue = (label: string) => {
     const match = SLIDERS.find((spec) => label.startsWith(`${spec.label} `));
-    return match ? label.slice(match.label.length + 1) : '';
+    const rest = match ? label.slice(match.label.length + 1) : '';
+    // A number only: "Highlights wheel" is a step of its own, not the Highlights slider.
+    return /^[-+−]?[\d.]/.test(rest) ? rest : '';
   };
 
   const dragSplit = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1277,6 +1394,16 @@ function Workbench({
       ) : (
         !cropping && (
           <aside aria-label="History" className="hidden w-[220px] shrink-0 flex-col border-r border-[#303030] lg:flex">
+            {keepsEdits && loaded && (
+              <VersionsPanel
+                fileKey={file.key}
+                recipe={history.recipe}
+                onChoose={(chosen, label) => {
+                  setDraft(null);
+                  history.commit(fitted(chosen), label);
+                }}
+              />
+            )}
             <h2 className="px-3.5 pb-1.5 pt-3 text-xs font-semibold uppercase tracking-[0.04em] text-[#A19D97]">History</h2>
             <ol className="flex min-h-0 flex-1 flex-col overflow-y-auto">
               {steps.map((entry) => {
@@ -1352,8 +1479,23 @@ function Workbench({
                 <span className="absolute right-3 top-3 rounded-md bg-black/60 px-2 py-0.5 text-xs font-semibold">After</span>
               </div>
             )}
+            {picking && !cropping && loaded && !problem && (
+              <div
+                aria-hidden
+                className={cn('absolute inset-0 touch-none select-none', picking === 'mixer' ? 'cursor-ns-resize' : 'cursor-crosshair')}
+                onPointerDown={onPickDown}
+                onPointerMove={onPickMove}
+                onPointerUp={onPickUp}
+                onPointerCancel={onPickUp}
+              />
+            )}
           </div>
         </div>
+        {picking && !cropping && loaded && !problem && (
+          <div className="pointer-events-none absolute left-1/2 top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#141414]/90 px-2.5 py-1 text-xs">
+            {picking === 'whiteBalance' ? 'Click something that should be grey or white' : 'Drag up or down on a colour to change it'}
+          </div>
+        )}
         {presetsTool && hover && loaded && !problem && (
           <div className="pointer-events-none absolute left-1/2 top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#141414]/90 px-2.5 py-1 text-xs">
             Previewing <b>{hover.name}</b> · click to apply
@@ -1402,20 +1544,22 @@ function Workbench({
               onReset={onResetCrop}
             />
           ) : (
-            <EditPanel
+            <AdjustPanel
               recipe={recipe}
               histogram={histogram}
               details={details}
+              picking={picking}
+              mixer={mixerUi}
               onDraft={onSliderDraft}
               onCommit={commitDraft}
+              onCrsDraft={onCrsDraft}
               onAuto={auto}
               onMono={() => history.commit({ ...history.recipe, mono: !history.recipe.mono })}
-              onResetAll={() => {
-                const next = { ...history.recipe, mono: false };
-                for (const spec of SLIDERS) next[spec.key] = 0;
-                history.commit(next, 'Reset');
-              }}
+              onResetAll={resetAll}
               onResetSection={resetKeys}
+              onResetGroup={resetGroup}
+              onPicking={setPicking}
+              onMixer={setMixerUi}
             />
           )}
         </aside>

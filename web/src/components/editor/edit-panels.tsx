@@ -1,16 +1,12 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, FlipHorizontal2, RotateCw, Wand2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight, FlipHorizontal2, RotateCw } from 'lucide-react';
 import type { Histogram } from '@/lib/photo-edit/engine';
 import {
-  COLOUR_SLIDERS,
-  LIGHT_SLIDERS,
   formatSliderValue,
   type CropAspect,
   type Recipe,
-  type SliderKey,
-  type SliderSpec,
 } from '@/lib/photo-edit/recipe';
 import { cn } from '@/lib/utils';
 
@@ -94,18 +90,23 @@ export function SubHeading({ children }: { children: ReactNode }) {
 
 /**
  * One slider. Dragging sends drafts; letting go (or a key press ending)
- * commits one history step. Double-click puts it back to zero.
+ * commits one history step. Double-click puts it back where it starts.
  */
 export function SliderRow({
   spec,
   value,
   onDraft,
   onCommit,
+  start = 0,
+  format,
 }: {
-  spec: Pick<SliderSpec, 'key' | 'label' | 'min' | 'max' | 'step' | 'track'>;
+  spec: { key: string; label: string; min: number; max: number; step: number; track?: string };
   value: number;
   onDraft: (value: number) => void;
   onCommit: () => void;
+  /** Where double-click puts it, and the value shown quiet. */
+  start?: number;
+  format?: (value: number) => string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const commitRef = useRef(onCommit);
@@ -122,14 +123,15 @@ export function SliderRow({
   }, []);
   const id = `slider-${spec.key}`;
   const reset = () => {
-    onDraft(0);
+    onDraft(start);
     // After the draft lands.
     window.setTimeout(() => commitRef.current(), 0);
   };
-  const shown = formatSliderValue(spec, value);
+  const shown = format ? format(value) : formatSliderValue(spec, value);
+  const moved = value !== start;
   return (
     <div className="grid min-h-6 grid-cols-[88px_1fr_46px] items-center gap-2">
-      <label htmlFor={id} onDoubleClick={reset} className={cn('truncate', value !== 0 ? 'text-[#ECEAE7]' : 'text-[#C9C5BF]')}>
+      <label htmlFor={id} onDoubleClick={reset} className={cn('truncate', moved ? 'text-[#ECEAE7]' : 'text-[#C9C5BF]')}>
         {spec.label}
       </label>
       <input
@@ -145,7 +147,7 @@ export function SliderRow({
         data-gradient={spec.track ? '' : undefined}
         style={spec.track ? ({ '--track': spec.track } as CSSProperties) : undefined}
       />
-      <span className={cn('text-right tabular-nums', value === 0 ? 'text-[#A19D97]' : 'text-[#ECEAE7]')}>{shown}</span>
+      <span className={cn('text-right tabular-nums', moved ? 'text-[#ECEAE7]' : 'text-[#A19D97]')}>{shown}</span>
     </div>
   );
 }
@@ -200,85 +202,6 @@ function histogramPaths(histogram: Histogram): { r: string; g: string; b: string
     return `${d}L256 100Z`;
   };
   return { r: path(histogram.r), g: path(histogram.g), b: path(histogram.b) };
-}
-
-const LIGHT_KEYS = LIGHT_SLIDERS.map((spec) => spec.key);
-const COLOUR_KEYS = COLOUR_SLIDERS.map((spec) => spec.key);
-
-export function EditPanel({
-  recipe,
-  histogram,
-  details,
-  onDraft,
-  onCommit,
-  onAuto,
-  onMono,
-  onResetAll,
-  onResetSection,
-}: {
-  recipe: Recipe;
-  histogram: Histogram | null;
-  details: string;
-  onDraft: (key: SliderKey, value: number) => void;
-  onCommit: () => void;
-  onAuto: () => void;
-  onMono: () => void;
-  onResetAll: () => void;
-  onResetSection: (keys: readonly SliderKey[], label: string) => void;
-}) {
-  const [open, setOpen] = useState({ light: true, colour: true });
-  const lightChanged = LIGHT_KEYS.some((key) => recipe[key] !== 0);
-  const colourChanged = COLOUR_KEYS.some((key) => recipe[key] !== 0) || recipe.mono;
-  const row = (spec: SliderSpec) => (
-    <SliderRow key={spec.key} spec={spec} value={recipe[spec.key]} onDraft={(value) => onDraft(spec.key, value)} onCommit={onCommit} />
-  );
-  return (
-    <>
-      <div className="px-3.5 py-3">
-        <HistogramView histogram={histogram} details={details} />
-      </div>
-      <div className="flex gap-1.5 px-3.5 pb-3">
-        <QuietButton onClick={onAuto} title="A starting point for Light, from this photo">
-          <Wand2 size={14} aria-hidden />
-          Auto
-        </QuietButton>
-        <QuietButton onClick={onMono} pressed={recipe.mono} title="Black and white">
-          B&amp;W
-        </QuietButton>
-        <span className="flex-1" />
-        <QuietButton onClick={onResetAll} title="Put every slider back">
-          Reset
-        </QuietButton>
-      </div>
-      <Section title="Light" changed={lightChanged} open={open.light} onToggle={() => setOpen((o) => ({ ...o, light: !o.light }))}>
-        {row(LIGHT_SLIDERS[0])}
-        {row(LIGHT_SLIDERS[1])}
-        <SubHeading>Tones</SubHeading>
-        {LIGHT_SLIDERS.slice(2).map(row)}
-        <div className="flex justify-end pt-1.5">
-          <button type="button" onClick={() => onResetSection(LIGHT_KEYS, 'Reset Light')} className={cn('text-xs text-[#A19D97] hover:text-[#ECEAE7]', FOCUS)}>
-            Reset Light
-          </button>
-        </div>
-      </Section>
-      <Section title="Colour" changed={colourChanged} open={open.colour} onToggle={() => setOpen((o) => ({ ...o, colour: !o.colour }))}>
-        <SubHeading>White balance</SubHeading>
-        {row(COLOUR_SLIDERS[0])}
-        {row(COLOUR_SLIDERS[1])}
-        <SubHeading>Presence</SubHeading>
-        {row(COLOUR_SLIDERS[2])}
-        {row(COLOUR_SLIDERS[3])}
-        <div className="flex justify-end pt-1.5">
-          <button type="button" onClick={() => onResetSection(COLOUR_KEYS, 'Reset Colour')} className={cn('text-xs text-[#A19D97] hover:text-[#ECEAE7]', FOCUS)}>
-            Reset Colour
-          </button>
-        </div>
-      </Section>
-      <p className="mt-auto border-t border-[#303030] px-3.5 py-3 text-xs leading-[17px] text-[#A19D97]">
-        Curves, colour grading and masks come in the next updates.
-      </p>
-    </>
-  );
 }
 
 export const ASPECTS: { value: CropAspect; label: string }[] = [
