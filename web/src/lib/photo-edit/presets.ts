@@ -11,6 +11,7 @@
 
 import { crsDrawn, crsStart } from './crs';
 import type { Mask } from './masks';
+import type { Spot } from './spots';
 import {
   DEFAULT_RECIPE,
   FULL_CROP,
@@ -37,7 +38,8 @@ export type GroupKey =
   | 'geometry'
   | 'calibration'
   | 'profile'
-  | 'masks';
+  | 'masks'
+  | 'spots';
 
 type RecipeField = Exclude<keyof Recipe, 'v' | 'crs'>;
 
@@ -66,6 +68,7 @@ export const GROUPS: readonly GroupSpec[] = [
   { key: 'calibration', label: 'Calibration', detail: 'red, green, blue primaries', fields: [], drawn: true },
   { key: 'profile', label: 'Profile', detail: 'camera profile and look', fields: [], drawn: false },
   { key: 'masks', label: 'Masks', detail: 'brushes, gradients, colour and brightness ranges', fields: ['masks'], drawn: true },
+  { key: 'spots', label: 'Remove spots', detail: 'heal and clone', fields: ['spots'], drawn: true },
   { key: 'crop', label: 'Crop', detail: 'crop, straighten, turn and flip', fields: ['crop', 'aspect', 'angle', 'turns', 'flipH', 'flipV'], drawn: true },
 ];
 
@@ -133,6 +136,7 @@ export interface PresetSource {
 function copyValue(field: RecipeField, value: unknown): unknown {
   if (field === 'crop') return { ...(value as Recipe['crop']) };
   if (field === 'masks') return JSON.parse(JSON.stringify(value)) as Mask[];
+  if (field === 'spots') return (value as Spot[]).map((spot) => ({ ...spot }));
   return value;
 }
 
@@ -188,6 +192,8 @@ export function changedGroups(recipe: Recipe): GroupKey[] {
         if (crop.x !== FULL_CROP.x || crop.y !== FULL_CROP.y || crop.w !== FULL_CROP.w || crop.h !== FULL_CROP.h) changed.add(group.key);
       } else if (field === 'masks') {
         if (recipe.masks.length > 0) changed.add(group.key);
+      } else if (field === 'spots') {
+        if (recipe.spots.length > 0) changed.add(group.key);
       } else if (recipe[field] !== DEFAULT_RECIPE[field]) {
         changed.add(group.key);
       }
@@ -270,6 +276,11 @@ export function applyPreset(base: Recipe, settings: PresetSettings, choices: App
       if ('masks' in values) result.masks = scaleMasks(values.masks as Mask[], amount);
       continue;
     }
+    if (key === 'spots') {
+      // Spots are there or not: the preset's take the place of the photo's.
+      if ('spots' in values && amount >= 0.5) result.spots = copyValue('spots', values.spots) as Spot[];
+      continue;
+    }
     for (const field of group.fields) {
       if (!(field in values)) continue;
       if (field === 'exposure' && choices.keepExposure) continue;
@@ -331,6 +342,10 @@ export function describeSettings(settings: PresetSettings): Change[] {
     if (group.key === 'masks') {
       const masks = (settings.values.masks ?? []).length;
       detail = masks === 0 ? 'takes masks away' : `${masks} mask${masks === 1 ? '' : 's'}`;
+    }
+    if (group.key === 'spots') {
+      const spots = (settings.values.spots ?? []).length;
+      detail = spots === 0 ? 'takes spots away' : `${spots} spot${spots === 1 ? '' : 's'}`;
     }
     if (group.key === 'profile') detail = String(settings.crs.LookName ?? settings.crs.CameraProfile ?? 'a camera profile');
     return { group: group.key, label: group.label, detail, drawn };

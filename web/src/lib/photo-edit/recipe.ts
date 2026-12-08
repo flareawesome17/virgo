@@ -13,6 +13,7 @@
 
 import { describeCrsChange, normaliseCrs } from './crs';
 import { describeMaskChange, normaliseMasks, sameMasks, type Mask } from './masks';
+import { describeSpotChange, normaliseSpots, sameSpots, type Spot } from './spots';
 
 export const RECIPE_VERSION = 1;
 
@@ -90,6 +91,11 @@ export interface Recipe {
    * turn. See masks.ts.
    */
   masks: Mask[];
+  /**
+   * Remove: spots healed or cloned away, drawn in order onto the original
+   * photograph before anything else. See spots.ts.
+   */
+  spots: Spot[];
 }
 
 export type SliderKey =
@@ -169,10 +175,11 @@ export const DEFAULT_RECIPE: Readonly<Recipe> = Object.freeze({
   flipV: false,
   crs: Object.freeze({}) as CrsSettings,
   masks: Object.freeze([]) as unknown as Mask[],
+  spots: Object.freeze([]) as unknown as Spot[],
 });
 
 export function freshRecipe(): Recipe {
-  return { ...DEFAULT_RECIPE, crop: { ...FULL_CROP }, crs: {}, masks: [] };
+  return { ...DEFAULT_RECIPE, crop: { ...FULL_CROP }, crs: {}, masks: [], spots: [] };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -258,6 +265,7 @@ export function normaliseRecipe(value: unknown): Recipe {
   recipe.flipV = raw.flipV === true;
   recipe.crs = normaliseCrs(crsFrom(raw.crs));
   recipe.masks = normaliseMasks(raw.masks);
+  recipe.spots = normaliseSpots(raw.spots);
   return recipe;
 }
 
@@ -277,7 +285,7 @@ export function isGeometryDefault(recipe: Recipe): boolean {
 }
 
 export function isToneDefault(recipe: Recipe): boolean {
-  return SLIDERS.every((spec) => recipe[spec.key] === 0) && !recipe.mono && Object.keys(recipe.crs).length === 0 && recipe.masks.length === 0;
+  return SLIDERS.every((spec) => recipe[spec.key] === 0) && !recipe.mono && Object.keys(recipe.crs).length === 0 && recipe.masks.length === 0 && recipe.spots.length === 0;
 }
 
 export function isDefaultRecipe(recipe: Recipe): boolean {
@@ -295,7 +303,8 @@ export function sameRecipe(a: Recipe, b: Recipe): boolean {
     a.flipH === b.flipH &&
     a.flipV === b.flipV &&
     sameCrs(a.crs, b.crs) &&
-    sameMasks(a.masks, b.masks)
+    sameMasks(a.masks, b.masks) &&
+    sameSpots(a.spots, b.spots)
   );
 }
 
@@ -329,6 +338,7 @@ export function describeChange(before: Recipe, after: Recipe): string {
   if (!sameCrop(before.crop, after.crop)) return 'Crop';
   if (!sameCrs(before.crs, after.crs)) return describeCrsChange(before.crs, after.crs) ?? 'Several settings';
   if (!sameMasks(before.masks, after.masks)) return describeMaskChange(before.masks, after.masks);
+  if (!sameSpots(before.spots, after.spots)) return describeSpotChange(before.spots, after.spots);
   return 'Edit';
 }
 

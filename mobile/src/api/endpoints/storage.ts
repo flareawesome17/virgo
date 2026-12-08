@@ -1290,6 +1290,21 @@ export const UPLOADABLE_CONTENT_TYPES: ReadonlySet<string> = new Set([
   'audio/flac',
   'audio/ogg',
   'application/pdf',
+  // Camera RAWs (api/src/storage/raw/raw-types.ts); shown from their own JPEG.
+  'image/x-adobe-dng',
+  'image/x-canon-cr2',
+  'image/x-canon-cr3',
+  'image/x-nikon-nef',
+  'image/x-nikon-nrw',
+  'image/x-sony-arw',
+  'image/x-fuji-raf',
+  'image/x-olympus-orf',
+  'image/x-panasonic-rw2',
+  'image/x-pentax-pef',
+  'image/x-samsung-srw',
+  'image/x-leica-rwl',
+  'image/x-hasselblad-3fr',
+  'image/x-phaseone-iiq',
 ]);
 
 /**
@@ -1324,6 +1339,8 @@ const CONTENT_TYPE_ALIASES: Record<string, string> = {
   'audio/vorbis': 'audio/ogg',
   'application/ogg': 'audio/ogg',
   'application/x-pdf': 'application/pdf',
+  'image/dng': 'image/x-adobe-dng',
+  'image/x-dng': 'image/x-adobe-dng',
 };
 
 const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
@@ -1348,6 +1365,20 @@ const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
   flac: 'audio/flac',
   ogg: 'audio/ogg',
   pdf: 'application/pdf',
+  dng: 'image/x-adobe-dng',
+  cr2: 'image/x-canon-cr2',
+  cr3: 'image/x-canon-cr3',
+  nef: 'image/x-nikon-nef',
+  nrw: 'image/x-nikon-nrw',
+  arw: 'image/x-sony-arw',
+  raf: 'image/x-fuji-raf',
+  orf: 'image/x-olympus-orf',
+  rw2: 'image/x-panasonic-rw2',
+  pef: 'image/x-pentax-pef',
+  srw: 'image/x-samsung-srw',
+  rwl: 'image/x-leica-rwl',
+  '3fr': 'image/x-hasselblad-3fr',
+  iiq: 'image/x-phaseone-iiq',
 };
 
 /**

@@ -9,6 +9,7 @@ import {
   displayKeyFor,
   renditionKeysFor,
 } from './media-link.service';
+import { makeDng } from '../../test/raw-fixture';
 import type { StorageService } from './storage.service';
 import { MAX_COVER_BYTES } from './storage.config';
 import {
@@ -289,6 +290,33 @@ describe('ThumbnailsService display copies, by source size', () => {
       [1200, 1800],
     ]);
   });
+
+  it("draws a camera RAW from the JPEG inside it, and records the photograph's size", async () => {
+    // sharp alone would read the DNG's first page; LibRaw finds the camera's
+    // own 2400 px JPEG, and says the sensor's picture is 64 x 48.
+    const preview = await sharp({
+      create: { width: 2400, height: 1600, channels: 3, background: { r: 30, g: 60, b: 200 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const dng = Buffer.from(makeDng({ preview, previewSize: [2400, 1600] }));
+    const key = 'users/u/albums/2026/12/IMG_0001.dng';
+    const { service, write, written, recorded } = harness(dng);
+
+    await service.generate(key, 'image/x-adobe-dng', dng.length);
+
+    expect(recorded().sql).toContain("processing_status = 'ready'");
+    expect([recorded().width, recorded().height]).toEqual([64, 48]);
+    expect(recorded().displayWidths).toEqual([1024, 2048, 2400]);
+    const copies = await copiesWritten(write);
+    expect(copies.map(({ width, height }) => [width, height])).toEqual([
+      [1024, 683],
+      [2048, 1365],
+      [2400, 1600],
+    ]);
+    const thumb = await sharp(written()).metadata();
+    expect([thumb.width, thumb.height]).toEqual([640, 427]);
+  }, 60_000);
 
   it('keeps the copies of a format nothing can draw, even when they are larger', async () => {
     // The guard that skips a copy no smaller than its original is right for a

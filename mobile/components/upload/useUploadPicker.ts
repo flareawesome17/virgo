@@ -60,7 +60,7 @@ function explainLeftOut(tooBig: Picked[], unsupported: Picked[]): void {
   }
   if (unsupported.length > 0) {
     parts.push(
-      `Not a format Virgo takes:\n${unsupported.map((item) => item.name).join('\n')}\n\nPhotos (JPEG, PNG, HEIC, WebP, TIFF), videos (MP4, MOV, WebM), audio (MP3, M4A, WAV, AAC, FLAC, OGG) and PDFs.`,
+      `Not a format Virgo takes:\n${unsupported.map((item) => item.name).join('\n')}\n\nPhotos (JPEG, PNG, HEIC, WebP, TIFF, camera RAW), videos (MP4, MOV, WebM), audio (MP3, M4A, WAV, AAC, FLAC, OGG) and PDFs.`,
     );
   }
   if (parts.length === 0) return;

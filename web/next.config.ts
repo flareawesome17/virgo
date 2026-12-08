@@ -198,6 +198,19 @@ const nextConfig: NextConfig = {
     unoptimized: DESKTOP,
     remotePatterns: [{ protocol: 'https', hostname: 'cdn.virgo.ph' }, ...storageImagePatterns()],
   },
+
+  /**
+   * LibRaw's WebAssembly loader (the editor's RAW worker) reaches for Node's
+   * `module` when it runs under Node. It never does in a page, but bundlers
+   * resolve the import anyway; in the browser it is an empty stand-in.
+   */
+  turbopack: {
+    resolveAlias: { module: { browser: './src/lib/photo-edit/no-node.ts' } },
+  },
+  webpack(config, { isServer }) {
+    if (!isServer) config.resolve.fallback = { ...config.resolve.fallback, module: false };
+    return config;
+  },
 };
 
 export default nextConfig;

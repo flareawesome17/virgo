@@ -11,6 +11,8 @@ import { DatabaseService } from '../database/database.service';
 import { scaleLongEdge } from '../storage/frame-scale';
 import { StorageService } from '../storage/storage.service';
 import { MAX_SOURCE_BYTES } from '../storage/thumbnails.service';
+import { MAX_RAW_SOURCE_BYTES, rawStill } from '../storage/raw/raw-preview';
+import { isRawType } from '../storage/raw/raw-types';
 import { MAX_SHOWCASE_ITEMS } from './dto/showcase.dto';
 
 const run = promisify(execFile);
@@ -480,7 +482,14 @@ export class ShowcaseMediaService {
     const size = Number(piece.size_bytes);
 
     let source: Buffer | null = null;
-    if (size <= MAX_SOURCE_BYTES) {
+    if (isRawType(piece.content_type)) {
+      // Copies of a RAW are made from the picture inside it, not its first
+      // TIFF page; one LibRaw cannot read keeps the album's thumbnail.
+      if (size <= MAX_RAW_SOURCE_BYTES) {
+        const raw = await readAll(await this.storage.readStream(piece.file_key));
+        source = await rawStill(raw).then((still) => still.jpeg).catch(() => null);
+      }
+    } else if (size <= MAX_SOURCE_BYTES) {
       source = await readAll(await this.storage.readStream(piece.file_key));
     }
     const meta = source ? await sharp(source, { failOn: 'none' }).metadata().catch(() => null) : null;

@@ -53,6 +53,7 @@ import { leaveIfDiscarded, useDiscardGuard } from '@/lib/discard-guard';
 import { cn } from '@/lib/utils';
 import {
   MAX_CRAFT_TAGS,
+  drawableUrl,
   MAX_SHOWCASE_ITEMS,
   canPostTogether,
   kindOf,
@@ -112,7 +113,7 @@ function clock(ms: number): string {
  * film with no poster, which shows the video icon instead.
  */
 function stillOf(file: StoredFile): string | null {
-  return kindOf(file.contentType) === 'video' ? file.posterUrl : (file.thumbnailUrl ?? file.url);
+  return kindOf(file.contentType) === 'video' ? file.posterUrl : (file.thumbnailUrl ?? drawableUrl(file));
 }
 
 /**

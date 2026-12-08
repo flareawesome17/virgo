@@ -5,6 +5,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { takenAtFromVideoTags } from './capture-time';
+import { RAW_CONTENT_TYPES } from './raw/raw-types';
 import { scaleLongEdge } from './frame-scale';
 import { MediaLinkService, proxyKeyFor } from './media-link.service';
 import { StorageService } from './storage.service';
@@ -222,10 +223,13 @@ export class MediaProcessingService {
            from user_files
           where processing_status = 'pending'
             and coalesce(next_processing_at, created_at) <= now()
+            -- A camera RAW is ThumbnailsService's alone: ffprobe reads a
+            -- TIFF-shaped one as its 160 px preview, and a CR3 as a film.
+            and (content_type is null or not (lower(content_type) = any($2::text[])))
           order by coalesce(next_processing_at, created_at), created_at
           for update skip locked
           limit $1`,
-        [BATCH_SIZE],
+        [BATCH_SIZE, RAW_CONTENT_TYPES],
       );
       if (selected.rows.length === 0) return [];
 

@@ -3,7 +3,7 @@
 
 import { useMemo, type DragEvent, type MouseEvent } from 'react';
 import { Check, FileText, Heart, Music, Play, Video } from 'lucide-react';
-import { kindOf, THUMBNAIL_EDGE, type StoredFile } from '@/api';
+import { drawableUrl, kindOf, THUMBNAIL_EDGE, type StoredFile } from '@/api';
 import { groupByDay, timeOfDay } from '@/lib/media-days';
 import { cn } from '@/lib/utils';
 import type { useSelection } from '@/hooks/useMediaSelection';
@@ -417,7 +417,7 @@ function Tile({
   sizes: string;
 }) {
   const kind = kindOf(file.contentType);
-  const still = kind === 'video' ? file.posterUrl : kind === 'image' ? (file.thumbnailUrl ?? file.url) : null;
+  const still = kind === 'video' ? file.posterUrl : kind === 'image' ? (file.thumbnailUrl ?? drawableUrl(file)) : null;
   const srcSet = kind === 'image' ? tileSrcSet(file) : undefined;
   const what = kind === 'image' ? 'Photograph' : kind === 'video' ? 'Film' : kind === 'audio' ? 'Recording' : 'File';
   const name = file.mediaTitle || file.originalName;

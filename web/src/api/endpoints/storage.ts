@@ -1,4 +1,5 @@
 import { api } from '../client';
+import { RAW_TYPES, isRawType, rawTypeForName } from '@/lib/photo-edit/raw';
 import { API_BASE_URL } from '../config';
 import { withConfirmRetry, withUploadRetry } from '../confirm-retry';
 import { ApiError } from '../errors';
@@ -225,6 +226,15 @@ export function displaySrcSet(file: StoredFile): string | null {
   return file.displaySources
     .map((source) => `${source.url} ${displayWidthOf(file, source.width)}w`)
     .join(', ');
+}
+
+/**
+ * The file itself when a browser can draw it, else the next best picture.
+ * A camera RAW never can: without display copies its thumbnail (made from
+ * the JPEG inside it) is what there is to show.
+ */
+export function drawableUrl(file: Pick<StoredFile, 'url' | 'thumbnailUrl' | 'contentType'>): string | null {
+  return isRawType(file.contentType) ? file.thumbnailUrl : file.url;
 }
 
 /**
@@ -566,8 +576,10 @@ export const storageApi = {
       throw new ApiError(0, 'That file appears to be empty.');
     }
 
+    // A camera RAW goes by its name: browsers call the same file
+    // image/x-canon-cr3, application/octet-stream or nothing at all.
     const contentType =
-      options.contentType || file.type || contentTypeForName(file.name);
+      options.contentType || rawTypeForName(file.name) || file.type || contentTypeForName(file.name);
     // What a re-upload of this file is matched by. A browser has it on every
     // File; one that reports nothing sensible sends nothing.
     const lastModified =
@@ -822,6 +834,7 @@ export function contentTypeForName(name: string): string {
     flac: 'audio/flac',
     ogg: 'audio/ogg',
     pdf: 'application/pdf',
+    ...RAW_TYPES,
   };
   return byExt[ext] ?? 'application/octet-stream';
 }
