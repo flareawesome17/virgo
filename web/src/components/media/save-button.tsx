@@ -58,7 +58,7 @@ function expired(url: string): boolean {
   }
 }
 
-function handOver(blob: Blob, name: string): void {
+export function handOver(blob: Blob, name: string): void {
   const href = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = href;

@@ -1,0 +1,59 @@
+/* The editor's own sliders: a thin track, a round thumb, a gradient for Temp and Tint. */
+.root input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.root input[type='range']:focus-visible {
+  outline: 2px solid #e09a6a;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.root input[type='range']::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--track, #454545);
+}
+
+.root input[type='range'][data-gradient]::-webkit-slider-runnable-track {
+  height: 4px;
+}
+
+.root input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #eceae7;
+  box-shadow: 0 0 0 2px #212121;
+}
+
+.root input[type='range'][data-gradient]::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+.root input[type='range']::-moz-range-track {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--track, #454545);
+}
+
+.root input[type='range'][data-gradient]::-moz-range-track {
+  height: 4px;
+}
+
+.root input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: #eceae7;
+  box-shadow: 0 0 0 2px #212121;
+}

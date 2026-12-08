@@ -50,6 +50,7 @@ import {
   openFolderPicker,
 } from '@/components/media/upload-dropzone';
 import { MediaViewer } from '@/components/media/media-viewer';
+import { PHOTO_EDITOR, PhotoEditor } from '@/components/editor/photo-editor';
 import { useVideoPlayback } from '@/components/media/video-playback';
 import { AlbumAudioPlayer } from '@/components/media/album-audio-player';
 import { ShareDialog } from '@/components/media/share-dialog';
@@ -128,9 +129,23 @@ function startDownload(url: string) {
 
 /** This address with ?photo set to `key`, or without it for null. */
 function withPhoto(key: string | null): string {
+  return withParams({ photo: key });
+}
+
+/**
+ * This address with ?edit (and ?photo, so closing the editor lands on the
+ * photo it was on) set to `key`, or without ?edit for null.
+ */
+function withEdit(key: string | null): string {
+  return withParams(key ? { photo: key, edit: key } : { edit: null });
+}
+
+function withParams(changes: Record<string, string | null>): string {
   const params = new URLSearchParams(window.location.search);
-  if (key) params.set('photo', key);
-  else params.delete('photo');
+  for (const [name, value] of Object.entries(changes)) {
+    if (value) params.set(name, value);
+    else params.delete(name);
+  }
   const query = params.toString();
   return `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
 }
@@ -226,6 +241,33 @@ function AlbumWorkspace() {
       window.history.back();
     } else {
       window.history.replaceState(null, '', withPhoto(null));
+    }
+  }, []);
+  /*
+   * The editor is in the address too, as ?edit=<key>, over the photo it was
+   * opened from: Back closes it and leaves the photo open.
+   */
+  const editKey = PHOTO_EDITOR ? search.get('edit') : null;
+  const pushedEditor = useRef(false);
+  useEffect(() => {
+    if (!editKey) pushedEditor.current = false;
+  }, [editKey]);
+  const openEditor = useCallback((key: string) => {
+    window.history.pushState(null, '', withEdit(key));
+    pushedEditor.current = true;
+  }, []);
+  const stepEditor = useCallback((key: string) => {
+    window.history.replaceState(null, '', withEdit(key));
+  }, []);
+  const closeEditor = useCallback((lastKey: string) => {
+    if (pushedEditor.current) {
+      pushedEditor.current = false;
+      // Back to the photo open before the editor, then onto the one the
+      // editor finished on, which may be further along the album.
+      window.addEventListener('popstate', () => window.history.replaceState(null, '', withPhoto(lastKey)), { once: true });
+      window.history.back();
+    } else {
+      window.history.replaceState(null, '', withParams({ edit: null, photo: lastKey }));
     }
   }, []);
   const [sharing, setSharing] = useState(false);
@@ -353,6 +395,12 @@ function AlbumWorkspace() {
     [files],
   );
   const viewerIndex = viewerKey ? viewable.findIndex((file) => file.key === viewerKey) : -1;
+  // Photos the person may change: the album's owner and its managers.
+  const editable = useMemo(
+    () => (PHOTO_EDITOR ? files.filter((file) => kindOf(file.contentType) === 'image' && file.capabilities.manage) : []),
+    [files],
+  );
+  const editIndex = editKey ? editable.findIndex((file) => file.key === editKey) : -1;
 
   const { open: openFilm } = useVideoPlayback();
   const openFile = useCallback(
@@ -699,7 +747,21 @@ function AlbumWorkspace() {
 
   const overlays = (
     <>
-      {viewerIndex >= 0 && (
+      {editIndex >= 0 && (
+        <PhotoEditor
+          files={editable}
+          index={editIndex}
+          albumId={id}
+          albumName={album?.name ?? null}
+          onIndexChange={(index) => {
+            const next = editable[index]?.key;
+            if (next) stepEditor(next);
+          }}
+          onClose={closeEditor}
+        />
+      )}
+      {/* Under the editor its keys would close the photo too: one at a time. */}
+      {viewerIndex >= 0 && editIndex < 0 && (
         <MediaViewer
           files={viewable}
           index={viewerIndex}
@@ -710,6 +772,7 @@ function AlbumWorkspace() {
           }}
           onClose={closeViewer}
           onDelete={viewable[viewerIndex].capabilities.delete ? (file) => setConfirmingDelete([file.key]) : undefined}
+          onEdit={PHOTO_EDITOR ? (file) => openEditor(file.key) : undefined}
         />
       )}
 

@@ -12,7 +12,7 @@ import {
   type ReactNode,
   type WheelEvent,
 } from 'react';
-import { ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { displaySrcSet, formatBytes, kindOf, largestDisplaySource, originalForDetail, type StoredFile } from '@/api';
 import { takenLabel, typeLabel, uploadedLabel, whenLabel } from '@/components/media/media-labels';
 import { SaveButton } from '@/components/media/save-button';
@@ -79,12 +79,14 @@ function fittedSize(file: StoredFile, stage: { width: number; height: number }):
   return { width: file.width * scale, height: file.height * scale };
 }
 
-export function MediaViewer({ files, index, onIndexChange, onClose, onDelete }: {
+export function MediaViewer({ files, index, onIndexChange, onClose, onDelete, onEdit }: {
   files: StoredFile[];
   index: number;
   onIndexChange: (index: number) => void;
   onClose: () => void;
   onDelete?: (file: StoredFile) => void;
+  /** Opens the photo editor; offered on photos the person may change. */
+  onEdit?: (file: StoredFile) => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -266,6 +268,7 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete }: 
         {/* Saving…, then Saved — and Saved for a photo this device already
             has. It was a bare link, which an expired signature turned into
             the storage's error page in place of the app. */}
+        {onEdit && kind === 'image' && file.capabilities.manage && <HeaderAction onClick={() => onEdit(file)}><SlidersHorizontal size={16} aria-hidden />Edit</HeaderAction>}
         <SaveButton file={file} className={cn(HEADER_ACTION, FOCUS)} />
         <HeaderAction onClick={() => setShowInfo((value) => !value)} pressed={showInfo}><Info size={16} aria-hidden />Info</HeaderAction>
         {file.capabilities.delete && onDelete && <HeaderAction onClick={() => onDelete(file)} danger><Trash2 size={16} aria-hidden />Remove</HeaderAction>}
