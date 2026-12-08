@@ -9,8 +9,8 @@ import { DatabaseService } from '../database/database.service';
 import { QuotaService, accessAllows, type MediaAccess, type ResolvedAccess } from '../quota/quota.service';
 import { StorageService } from '../storage/storage.service';
 
-/** The most a recipe may weigh as JSON. A full one today is under 2 KB. */
-export const MAX_RECIPE_BYTES = 16_384;
+/** The most a recipe may weigh as JSON. Sliders alone are under 2 KB; brush masks fill the rest. */
+export const MAX_RECIPE_BYTES = 65_536;
 /** Photos one lookup may ask about: an album's filmstrip, a page at a time. */
 export const MAX_LOOKUP_KEYS = 500;
 /** Photos one paste may change. */

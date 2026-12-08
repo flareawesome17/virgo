@@ -319,6 +319,40 @@ export function sourcePoint(mapping: SourceMapping, u: number, v: number): [numb
   return project(mapping.centredToSource, x, y);
 }
 
+/**
+ * The finished picture's point (0–1) that shows the original's point (x, y):
+ * sourcePoint backwards, for drawing a mask's handles where its shape is.
+ * Null when that point is not on the picture's plane.
+ */
+export function outputPoint(mapping: SourceMapping, x: number, y: number): [number, number] | null {
+  let [px, py] = project(invert3(mapping.centredToSource), x, y);
+  if (mapping.barrel !== 0) {
+    // r · (1 − k r²) = target, solved for r by Newton's method from r = target.
+    const corner2 = mapping.half[0] ** 2 + mapping.half[1] ** 2;
+    const k = mapping.barrel / corner2;
+    const target = Math.hypot(px, py);
+    if (target > 1e-9) {
+      let r = target;
+      for (let i = 0; i < 12; i++) {
+        const f = r * (1 - k * r * r) - target;
+        const slope = 1 - 3 * k * r * r;
+        if (Math.abs(slope) < 1e-6) break;
+        r -= f / slope;
+      }
+      px *= r / target;
+      py *= r / target;
+    }
+  }
+  const back = invert3(mapping.outToCentred);
+  const w = back[6] * px + back[7] * py + back[8];
+  if (!(Math.abs(w) > 1e-9)) return null;
+  const point = project(back, px, py);
+  // The point must come back through the forward map's own side of the plane.
+  const forward = mapping.outToCentred;
+  if (forward[6] * point[0] + forward[7] * point[1] + forward[8] <= 0) return null;
+  return point;
+}
+
 /** Whether every corner of `crop` falls on the picture once straightened. */
 export function cropFits(crop: CropRect, angle: number, frameWidth: number, frameHeight: number): boolean {
   const back = unstraighten(angle, frameWidth, frameHeight);

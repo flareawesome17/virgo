@@ -10,6 +10,7 @@
  */
 
 import { crsDrawn, crsStart } from './crs';
+import type { Mask } from './masks';
 import {
   DEFAULT_RECIPE,
   FULL_CROP,
@@ -35,7 +36,8 @@ export type GroupKey =
   | 'optics'
   | 'geometry'
   | 'calibration'
-  | 'profile';
+  | 'profile'
+  | 'masks';
 
 type RecipeField = Exclude<keyof Recipe, 'v' | 'crs'>;
 
@@ -63,6 +65,7 @@ export const GROUPS: readonly GroupSpec[] = [
   { key: 'geometry', label: 'Geometry', detail: 'perspective and Upright', fields: [], drawn: true },
   { key: 'calibration', label: 'Calibration', detail: 'red, green, blue primaries', fields: [], drawn: true },
   { key: 'profile', label: 'Profile', detail: 'camera profile and look', fields: [], drawn: false },
+  { key: 'masks', label: 'Masks', detail: 'brushes, gradients, colour and brightness ranges', fields: ['masks'], drawn: true },
   { key: 'crop', label: 'Crop', detail: 'crop, straighten, turn and flip', fields: ['crop', 'aspect', 'angle', 'turns', 'flipH', 'flipV'], drawn: true },
 ];
 
@@ -126,6 +129,13 @@ export interface PresetSource {
   importedAt: string;
 }
 
+/** A field's value, copied so the preset and the photo never share it. */
+function copyValue(field: RecipeField, value: unknown): unknown {
+  if (field === 'crop') return { ...(value as Recipe['crop']) };
+  if (field === 'masks') return JSON.parse(JSON.stringify(value)) as Mask[];
+  return value;
+}
+
 /** The parts of `recipe` in `groups`, as a preset keeps them. */
 export function settingsFrom(recipe: Recipe, groups: Iterable<GroupKey>): PresetSettings {
   // In the panel's order, however they were picked.
@@ -136,7 +146,7 @@ export function settingsFrom(recipe: Recipe, groups: Iterable<GroupKey>): Preset
   for (const key of chosen) {
     for (const field of groupSpec(key).fields) {
       const value = recipe[field];
-      values[field] = field === 'crop' ? { ...(value as Recipe['crop']) } : value;
+      values[field] = copyValue(field, value);
     }
   }
   for (const [name, value] of Object.entries(recipe.crs)) {
@@ -176,6 +186,8 @@ export function changedGroups(recipe: Recipe): GroupKey[] {
       if (field === 'crop') {
         const crop = recipe.crop;
         if (crop.x !== FULL_CROP.x || crop.y !== FULL_CROP.y || crop.w !== FULL_CROP.w || crop.h !== FULL_CROP.h) changed.add(group.key);
+      } else if (field === 'masks') {
+        if (recipe.masks.length > 0) changed.add(group.key);
       } else if (recipe[field] !== DEFAULT_RECIPE[field]) {
         changed.add(group.key);
       }
@@ -225,6 +237,14 @@ function mixCrs(name: string, from: CrsValue | undefined, to: CrsValue | undefin
   return amount >= 0.5 ? to : from;
 }
 
+function scaleMasks(masks: readonly Mask[], amount: number): Mask[] {
+  return (JSON.parse(JSON.stringify(masks)) as Mask[]).map((mask) => {
+    const adjust: Mask['adjust'] = {};
+    for (const [key, value] of Object.entries(mask.adjust)) adjust[key as keyof Mask['adjust']] = (value ?? 0) * amount;
+    return { ...mask, adjust };
+  });
+}
+
 /**
  * `base` with a preset put on it, at `amount`, leaving alone what the
  * choices keep. Amount mixes each number between the photo's own value and
@@ -241,7 +261,13 @@ export function applyPreset(base: Recipe, settings: PresetSettings, choices: App
     if (key === 'whiteBalance' && choices.keepWhiteBalance) continue;
     const group = groupSpec(key);
     if (key === 'crop') {
-      if (amount >= 0.5) for (const field of group.fields) if (field in values) writable[field] = field === 'crop' ? { ...(values.crop as Recipe['crop']) } : values[field];
+      if (amount >= 0.5) for (const field of group.fields) if (field in values) writable[field] = copyValue(field, values[field]);
+      continue;
+    }
+    if (key === 'masks') {
+      // The preset's masks take the place of the photo's; Amount sets how
+      // strongly their sliders act.
+      if ('masks' in values) result.masks = scaleMasks(values.masks as Mask[], amount);
       continue;
     }
     for (const field of group.fields) {
@@ -302,6 +328,10 @@ export function describeSettings(settings: PresetSettings): Change[] {
     }
     let detail = `${count} setting${count === 1 ? '' : 's'}`;
     if (group.key === 'colour' && settings.values.mono) detail = `black & white${count > 1 ? `, ${count - 1} more` : ''}`;
+    if (group.key === 'masks') {
+      const masks = (settings.values.masks ?? []).length;
+      detail = masks === 0 ? 'takes masks away' : `${masks} mask${masks === 1 ? '' : 's'}`;
+    }
     if (group.key === 'profile') detail = String(settings.crs.LookName ?? settings.crs.CameraProfile ?? 'a camera profile');
     return { group: group.key, label: group.label, detail, drawn };
   });

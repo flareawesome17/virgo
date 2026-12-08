@@ -12,8 +12,19 @@
  */
 
 import { describeCrsChange, normaliseCrs } from './crs';
+import { describeMaskChange, normaliseMasks, sameMasks, type Mask } from './masks';
 
 export const RECIPE_VERSION = 1;
+
+/**
+ * The most a recipe may weigh as JSON: the API's MAX_RECIPE_BYTES. Brush
+ * strokes are what fill it; a request also has to fit the API's 100 KB body.
+ */
+export const MAX_RECIPE_BYTES = 65_536;
+
+export function recipeBytes(recipe: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(recipe)).length;
+}
 
 /** Crop and straighten, in the frame of the photograph after turns and flips. */
 export interface CropRect {
@@ -73,6 +84,12 @@ export interface Recipe {
   flipV: boolean;
   /** The later panels' settings; see CrsSettings. */
   crs: CrsSettings;
+  /**
+   * Local adjustments: brushes, gradients and ranges, each with its own
+   * sliders. Placed on the original photograph, so they follow a crop or a
+   * turn. See masks.ts.
+   */
+  masks: Mask[];
 }
 
 export type SliderKey =
@@ -151,10 +168,11 @@ export const DEFAULT_RECIPE: Readonly<Recipe> = Object.freeze({
   flipH: false,
   flipV: false,
   crs: Object.freeze({}) as CrsSettings,
+  masks: Object.freeze([]) as unknown as Mask[],
 });
 
 export function freshRecipe(): Recipe {
-  return { ...DEFAULT_RECIPE, crop: { ...FULL_CROP }, crs: {} };
+  return { ...DEFAULT_RECIPE, crop: { ...FULL_CROP }, crs: {}, masks: [] };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -239,6 +257,7 @@ export function normaliseRecipe(value: unknown): Recipe {
   recipe.flipH = raw.flipH === true;
   recipe.flipV = raw.flipV === true;
   recipe.crs = normaliseCrs(crsFrom(raw.crs));
+  recipe.masks = normaliseMasks(raw.masks);
   return recipe;
 }
 
@@ -258,7 +277,7 @@ export function isGeometryDefault(recipe: Recipe): boolean {
 }
 
 export function isToneDefault(recipe: Recipe): boolean {
-  return SLIDERS.every((spec) => recipe[spec.key] === 0) && !recipe.mono && Object.keys(recipe.crs).length === 0;
+  return SLIDERS.every((spec) => recipe[spec.key] === 0) && !recipe.mono && Object.keys(recipe.crs).length === 0 && recipe.masks.length === 0;
 }
 
 export function isDefaultRecipe(recipe: Recipe): boolean {
@@ -275,7 +294,8 @@ export function sameRecipe(a: Recipe, b: Recipe): boolean {
     a.turns === b.turns &&
     a.flipH === b.flipH &&
     a.flipV === b.flipV &&
-    sameCrs(a.crs, b.crs)
+    sameCrs(a.crs, b.crs) &&
+    sameMasks(a.masks, b.masks)
   );
 }
 
@@ -308,6 +328,7 @@ export function describeChange(before: Recipe, after: Recipe): string {
   if (before.aspect !== after.aspect) return `Aspect ${after.aspect === 'original' ? 'original' : after.aspect}`;
   if (!sameCrop(before.crop, after.crop)) return 'Crop';
   if (!sameCrs(before.crs, after.crs)) return describeCrsChange(before.crs, after.crs) ?? 'Several settings';
+  if (!sameMasks(before.masks, after.masks)) return describeMaskChange(before.masks, after.masks);
   return 'Edit';
 }
 
