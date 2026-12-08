@@ -275,7 +275,7 @@ export function EditPanel({
         </div>
       </Section>
       <p className="mt-auto border-t border-[#303030] px-3.5 py-3 text-xs leading-[17px] text-[#A19D97]">
-        Curves, colour grading, masks and presets come in the next updates.
+        Curves, colour grading and masks come in the next updates.
       </p>
     </>
   );

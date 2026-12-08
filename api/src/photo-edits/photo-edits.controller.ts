@@ -10,10 +10,19 @@ import {
   Res,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { IsObject, IsString, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  Allow,
+  ArrayMaxSize,
+  IsArray,
+  IsObject,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 import type { Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { PhotoEditsService } from './photo-edits.service';
+import { MAX_LOOKUP_KEYS, MAX_PASTE, PhotoEditsService } from './photo-edits.service';
 
 class PhotoKeyQuery {
   @IsString() @MaxLength(1024) key!: string;
@@ -22,6 +31,28 @@ class PhotoKeyQuery {
 class SavePhotoEditDto {
   @IsString() @MaxLength(1024) key!: string;
   @IsObject() recipe!: Record<string, unknown>;
+}
+
+class LookupPhotoEditsDto {
+  @IsArray()
+  @ArrayMaxSize(MAX_LOOKUP_KEYS)
+  @IsString({ each: true })
+  @MaxLength(1024, { each: true })
+  keys!: string[];
+}
+
+class PasteItemDto {
+  @IsString() @MaxLength(1024) key!: string;
+  /** An object, or null to put the photo back; checked in the service. */
+  @Allow() recipe!: Record<string, unknown> | null;
+}
+
+class PastePhotoEditsDto {
+  @IsArray()
+  @ArrayMaxSize(MAX_PASTE)
+  @ValidateNested({ each: true })
+  @Type(() => PasteItemDto)
+  items!: PasteItemDto[];
 }
 
 /**
@@ -50,6 +81,22 @@ export class PhotoEditsController {
   @Post()
   save(@CurrentUser('id') userId: string, @Body() dto: SavePhotoEditDto) {
     return this.edits.save(userId, dto.key, dto.recipe);
+  }
+
+  /** Many photos' edits at once; photos the caller cannot read are left out. */
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('lookup')
+  lookup(@CurrentUser('id') userId: string, @Body() dto: LookupPhotoEditsDto) {
+    return this.edits.lookup(userId, dto.keys);
+  }
+
+  /** Pastes edits onto many photos; each one is allowed or refused on its own. */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('many')
+  saveMany(@CurrentUser('id') userId: string, @Body() dto: PastePhotoEditsDto) {
+    return this.edits.saveMany(userId, dto.items);
   }
 
   @HttpCode(204)

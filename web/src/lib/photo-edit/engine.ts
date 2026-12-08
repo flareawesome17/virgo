@@ -428,19 +428,29 @@ export class PhotoEngine {
 
   /**
    * Draws into the canvas at its own pixel size. `geometry` defaults to the
-   * recipe's; the crop tool passes the whole frame instead.
+   * recipe's; the crop tool passes the whole frame instead. With `split`
+   * (0–1), the part left of that line is drawn as it was before editing.
    */
   draw(
     recipe: Recipe,
-    { before = false, geometry = recipe, background = [0.1, 0.1, 0.1] }: {
+    { before = false, geometry = recipe, background = [0.1, 0.1, 0.1], split }: {
       before?: boolean;
       geometry?: Geometry;
       background?: [number, number, number];
+      split?: number;
     } = {},
   ): void {
     if (!this.preview || this.lost) return;
+    const { gl } = this;
+    const { width, height } = this.canvas;
     this.setDevelop(recipe, geometry, this.preview, before, background);
-    this.pass(null, this.canvas.width, this.canvas.height);
+    this.pass(null, width, height);
+    if (split === undefined || before || split <= 0) return;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, Math.round(width * Math.min(1, split)), height);
+    this.setDevelop(recipe, geometry, this.preview, true, background);
+    this.pass(null, width, height);
+    gl.disable(gl.SCISSOR_TEST);
   }
 
   /** Counts the result's pixels, on a small copy. */

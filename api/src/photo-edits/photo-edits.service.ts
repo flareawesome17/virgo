@@ -6,11 +6,15 @@ import {
 } from '@nestjs/common';
 import type { Readable } from 'node:stream';
 import { DatabaseService } from '../database/database.service';
-import { QuotaService, accessAllows, type MediaAccess } from '../quota/quota.service';
+import { QuotaService, accessAllows, type MediaAccess, type ResolvedAccess } from '../quota/quota.service';
 import { StorageService } from '../storage/storage.service';
 
 /** The most a recipe may weigh as JSON. A full one today is under 2 KB. */
 export const MAX_RECIPE_BYTES = 16_384;
+/** Photos one lookup may ask about: an album's filmstrip, a page at a time. */
+export const MAX_LOOKUP_KEYS = 500;
+/** Photos one paste may change. */
+export const MAX_PASTE = 200;
 
 export interface PhotoEdit {
   key: string;
@@ -21,6 +25,27 @@ export interface PhotoEdit {
 interface FileRow {
   content_type: string | null;
   size_bytes: string;
+}
+
+interface ListedRow {
+  key: string;
+  user_id: string;
+  album_id: string | null;
+  content_type: string | null;
+  recipe: Record<string, unknown> | null;
+  updated_at: Date | null;
+}
+
+export interface PasteItem {
+  key: string;
+  /** Null puts the photo back as it came. */
+  recipe: unknown;
+}
+
+export interface PasteResult {
+  saved: PhotoEdit[];
+  /** Photos left as they were, and why: gone, not a photo, or not the caller's to edit. */
+  refused: { key: string; message: string }[];
 }
 
 /**
@@ -69,6 +94,80 @@ export class PhotoEditsService {
     return { key, recipe: checked, updatedAt: row ? row.updated_at.toISOString() : null };
   }
 
+  /**
+   * The edits of many photos at once, for the filmstrip's marks and for
+   * pasting onto photos that are not open. Photos the caller may not read are
+   * left out rather than failing the rest.
+   */
+  async lookup(userId: string, keys: readonly string[]): Promise<PhotoEdit[]> {
+    const unique = [...new Set(keys)];
+    if (unique.length > MAX_LOOKUP_KEYS) {
+      throw new BadRequestException(`Ask about up to ${MAX_LOOKUP_KEYS} photos at a time.`);
+    }
+    if (unique.length === 0) return [];
+    const rows = await this.listed(unique);
+    const access = this.accessCache(userId);
+    const edits: PhotoEdit[] = [];
+    for (const row of rows) {
+      if (!row.content_type?.startsWith('image/')) continue;
+      if (!accessAllows(await access(row), 'download')) continue;
+      edits.push({
+        key: row.key,
+        recipe: row.recipe,
+        updatedAt: row.updated_at ? row.updated_at.toISOString() : null,
+      });
+    }
+    return edits;
+  }
+
+  /**
+   * Saves a recipe onto each of many photos: "Paste to 6". Each photo is
+   * checked on its own, and one the caller may not edit is reported, not
+   * fatal, so a mixed pick still pastes onto the photos that can take it.
+   */
+  async saveMany(userId: string, items: readonly PasteItem[]): Promise<PasteResult> {
+    if (items.length > MAX_PASTE) {
+      throw new BadRequestException(`Paste onto up to ${MAX_PASTE} photos at a time.`);
+    }
+    const wanted = new Map<string, Record<string, unknown> | null>();
+    for (const item of items) {
+      if (typeof item.key !== 'string' || !item.key || item.key.includes('..') || item.key.startsWith('/')) {
+        throw new BadRequestException('That is not a file key.');
+      }
+      wanted.set(item.key, item.recipe === null ? null : checkRecipe(item.recipe));
+    }
+    const result: PasteResult = { saved: [], refused: [] };
+    if (wanted.size === 0) return result;
+    const rows = new Map((await this.listed([...wanted.keys()])).map((row) => [row.key, row]));
+    const access = this.accessCache(userId);
+    for (const [key, recipe] of wanted) {
+      const row = rows.get(key);
+      if (!row) {
+        result.refused.push({ key, message: 'That photo is not in your library.' });
+      } else if (!row.content_type?.startsWith('image/')) {
+        result.refused.push({ key, message: 'Only photos can be edited.' });
+      } else if (!accessAllows(await access(row), 'manage')) {
+        result.refused.push({ key, message: 'Only the album’s owner and people who manage it can edit its photos.' });
+      } else if (recipe === null) {
+        await this.db.query('delete from photo_edits where key = $1', [key]);
+        result.saved.push({ key, recipe: null, updatedAt: null });
+      } else {
+        const saved = await this.db.queryOne<{ updated_at: Date }>(
+          `insert into photo_edits (key, recipe, updated_by, updated_at)
+           values ($1, $2::jsonb, $3, now())
+           on conflict (key) do update
+             set recipe = excluded.recipe,
+                 updated_by = excluded.updated_by,
+                 updated_at = excluded.updated_at
+           returning updated_at`,
+          [key, JSON.stringify(recipe), userId],
+        );
+        result.saved.push({ key, recipe, updatedAt: saved ? saved.updated_at.toISOString() : null });
+      }
+    }
+    return result;
+  }
+
   /** Back to the photo as it came. Nothing to remove is not an error. */
   async reset(userId: string, key: string): Promise<void> {
     await this.assertPhoto(userId, key, 'manage');
@@ -94,6 +193,34 @@ export class PhotoEditsService {
       stream,
       contentType: file.content_type ?? 'application/octet-stream',
       size: size ?? (Number(file.size_bytes) || undefined),
+    };
+  }
+
+  private listed(keys: readonly string[]): Promise<ListedRow[]> {
+    return this.db.query<ListedRow>(
+      `select f.key, f.user_id, f.album_id, f.content_type, e.recipe, e.updated_at
+         from user_files f
+         left join photo_edits e on e.key = f.key
+        where f.key = any($1::text[])`,
+      [keys],
+    );
+  }
+
+  /**
+   * What the caller may do with each listed file, asking about each album
+   * once: a filmstrip's 500 photos are usually one album, so one query.
+   */
+  private accessCache(userId: string): (row: Pick<ListedRow, 'user_id' | 'album_id'>) => Promise<ResolvedAccess> {
+    const albums = new Map<string, Promise<ResolvedAccess>>();
+    return (row) => {
+      if (row.user_id === userId) return Promise.resolve('owner');
+      if (!row.album_id) return Promise.resolve(null);
+      let access = albums.get(row.album_id);
+      if (!access) {
+        access = this.quota.accessForAlbum(userId, row.album_id);
+        albums.set(row.album_id, access);
+      }
+      return access;
     };
   }
 
