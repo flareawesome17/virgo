@@ -35,7 +35,7 @@
     ],
     "security": {
       "csp": null,
-      "capabilities": ["default", "window-controls", "updater", "notifications"]
+      "capabilities": ["default", "window-controls", "updater", "notifications", "library"]
     }
   },
 

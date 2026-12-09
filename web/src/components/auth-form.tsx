@@ -18,6 +18,7 @@ import { useAuth, type AuthError } from '@/hooks/useAuth';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { TwoFactorChallenge } from '@/components/two-factor-challenge';
 import { SignInProviders } from '@/components/auth/sign-in-providers';
+import { IS_DESKTOP } from '@/lib/desktop';
 
 /**
  * Sign in and sign up.
@@ -472,6 +473,17 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
               {isSignUp ? 'Sign in' : 'Create an account'}
             </Link>
           </p>
+
+          {/* The desktop app's Library needs no account and no connection:
+              signed out or offline, the photos on this computer still open. */}
+          {IS_DESKTOP && !isSignUp && (
+            <p className="mt-3 text-center text-sm text-muted-foreground">
+              Culling photos on this computer?{' '}
+              <Link href="/library" className="font-semibold text-primary hover:underline">
+                Open the Library
+              </Link>
+            </p>
+          )}
 
           <p className="mt-8 text-center text-xs leading-relaxed text-muted-foreground">
             By continuing you agree to Virgo&rsquo;s{' '}

@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "library",
+  "//": "Must also be listed in app.security.capabilities in tauri.conf.json. A capability absent from that allow-list is parsed and validated and then never enabled, and every command it grants is refused with 'not allowed by ACL' — which reads as a missing permission rather than a switched-off capability.",
+  "description": "Lets the Library ask the person for a folder: the system's own folder picker, which returns the path they chose and nothing else. Granted to the loopback origin the app is served from. No save dialog, no message boxes, and no filesystem access: the page hands the chosen path to the app's local server, which reads it.",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:41730/*"]
+  },
+  "permissions": [
+    "dialog:allow-open"
+  ]
+}

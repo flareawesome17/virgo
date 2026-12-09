@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, type ReactNode } from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Loader2, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RolesRequiredDialog } from '@/components/roles-required';
 import { DesktopTitleBar } from '@/components/desktop-title-bar';
 import { useAuth } from '@/hooks/useAuth';
+import { IS_DESKTOP } from '@/lib/desktop';
 
 /**
  * Gate for every signed-in route.
@@ -64,6 +66,15 @@ export function AuthGuard({ children }: { children: ReactNode }) {
             {isCheckingSession && <Loader2 className="size-4 animate-spin" />}
             Retry
           </Button>
+          {/* The desktop app's Library needs no connection: culling goes on. */}
+          {IS_DESKTOP && (
+            <p className="mt-4 text-sm text-muted-foreground">
+              Your photos on this computer still work.{' '}
+              <Link href="/library" className="font-semibold text-primary underline-offset-4 hover:underline">
+                Open the Library
+              </Link>
+            </p>
+          )}
         </div>
       </GuardFrame>
     );
