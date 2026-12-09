@@ -1,9 +1,18 @@
 'use client';
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Crop, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
+import { ArrowLeft, Check, Crop, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ApiError, formatBytes, type StoredFile } from '@/api';
 import { photoEditsApi, type PhotoEdit } from '@/api/endpoints/photoEdits';
@@ -22,6 +31,17 @@ import {
   turnedSize,
   type Geometry,
 } from '@/lib/photo-edit/geometry';
+import type { ImportedPreset } from '@/lib/photo-edit/lightroom';
+import {
+  APPLY_DEFAULTS,
+  applyPreset,
+  changedGroups,
+  pasteGroups,
+  settingsFrom,
+  type ApplyChoices,
+  type GroupKey,
+  type Preset,
+} from '@/lib/photo-edit/presets';
 import {
   FULL_CROP,
   SLIDERS,
@@ -39,9 +59,14 @@ import { decodePhoto, loadOriginal, previewOf } from '@/lib/photo-edit/source';
 import { cn } from '@/lib/utils';
 import { CropOverlay } from './crop-overlay';
 import { ASPECTS, CropPanel, EditPanel, FOCUS, QuietButton } from './edit-panels';
+import { ImportDialog } from './import-dialog';
+import { NewPresetDialog } from './new-preset-dialog';
+import { PastePanel } from './paste-panel';
+import { PresetDetail, PresetList } from './preset-panels';
 import { SaveDialog, type SaveChoices } from './save-dialog';
 import styles from './editor.module.css';
-import { useEditHistory } from './use-edit-history';
+import { recordElsewhere, useEditHistory, type HistoryStore } from './use-edit-history';
+import { OWN_GROUP, usePresets } from './use-presets';
 
 /**
  * The photo editor ships in the desktop app first. One flag, so the web gets
@@ -53,10 +78,44 @@ export const PHOTO_EDITOR = IS_DESKTOP;
 const PREVIEW_EDGE = 2560;
 /** How long after the last change the recipe is sent. */
 const AUTOSAVE_MS = 800;
+/** Photos asked about, and pasted onto, per request. */
+const LOOKUP_CHUNK = 500;
+const PASTE_CHUNK = 200;
 
 const photoEditKey = (key: string) => ['photo-edit', key] as const;
 
-type Tool = 'edit' | 'crop';
+type Tool = 'edit' | 'crop' | 'presets';
+
+/** Edits copied from one photo, waiting to be pasted. */
+interface Clip {
+  from: string;
+  /** The photo the edits came from. */
+  key: string;
+  recipe: Recipe;
+  /** The groups the last paste used; Crop starts off. */
+  groups: Set<GroupKey>;
+}
+
+/** The Presets tool's settings, kept while moving between photos. */
+interface PresetUi {
+  /** 0–200, percent. */
+  amount: number;
+  keep: Omit<ApplyChoices, 'amount'>;
+  selectedId: string | null;
+}
+
+/** What the session shares with each photo it opens. */
+interface Shared {
+  store: HistoryStore;
+  clip: Clip | null;
+  setClip: (clip: Clip | null) => void;
+  edited: Set<string>;
+  markEdited: (key: string, edited: boolean) => void;
+  tool: Tool;
+  setTool: (tool: Tool) => void;
+  presetUi: PresetUi;
+  setPresetUi: (change: (ui: PresetUi) => PresetUi) => void;
+}
 
 export interface PhotoEditorProps {
   /** The photos that can be edited, in the album's order. */
@@ -70,6 +129,53 @@ export interface PhotoEditorProps {
 
 export function PhotoEditor(props: PhotoEditorProps) {
   const file = props.files[props.index];
+  const [store] = useState<HistoryStore>(() => new Map());
+  const [clip, setClip] = useState<Clip | null>(null);
+  const [tool, setTool] = useState<Tool>('edit');
+  const [presetUi, setPresetUiState] = useState<PresetUi>({
+    amount: 100,
+    keep: { keepCrop: APPLY_DEFAULTS.keepCrop, keepWhiteBalance: APPLY_DEFAULTS.keepWhiteBalance, keepExposure: APPLY_DEFAULTS.keepExposure },
+    selectedId: null,
+  });
+  const setPresetUi = useCallback((change: (ui: PresetUi) => PresetUi) => setPresetUiState(change), []);
+
+  // Which photos carry an edit, for the filmstrip's marks: asked once, then
+  // kept up to date by what happens here.
+  const [lookedUp, setLookedUp] = useState<Set<string>>(() => new Set());
+  const [marks, setMarks] = useState<Map<string, boolean>>(() => new Map());
+  const keys = useMemo(() => props.files.map((f) => f.key), [props.files]);
+  const keysId = keys.join('\n');
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const found = new Set<string>();
+      for (let i = 0; i < keys.length; i += LOOKUP_CHUNK) {
+        const edits = await photoEditsApi.lookup(keys.slice(i, i + LOOKUP_CHUNK));
+        for (const edit of edits) if (edit.recipe) found.add(edit.key);
+      }
+      if (live) setLookedUp(found);
+    })().catch(() => {
+      // An older server, or offline: the strip shows no marks, nothing else changes.
+    });
+    return () => {
+      live = false;
+    };
+    // The keys, not the array: a re-render with the same photos asks nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keysId]);
+  const markEdited = useCallback(
+    (key: string, on: boolean) => setMarks((prev) => (prev.get(key) === on ? prev : new Map(prev).set(key, on))),
+    [],
+  );
+  const edited = useMemo(() => {
+    const set = new Set(lookedUp);
+    for (const [key, on] of marks) {
+      if (on) set.add(key);
+      else set.delete(key);
+    }
+    return set;
+  }, [lookedUp, marks]);
+
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -77,6 +183,8 @@ export function PhotoEditor(props: PhotoEditorProps) {
       document.body.style.overflow = previous;
     };
   }, []);
+
+  const shared: Shared = { store, clip, setClip, edited, markEdited, tool, setTool, presetUi, setPresetUi };
   if (!file) return null;
   return (
     <div
@@ -85,13 +193,13 @@ export function PhotoEditor(props: PhotoEditorProps) {
       aria-label={`Editing ${file.originalName}`}
       className={cn('dark fixed inset-0 z-[60] flex flex-col bg-[#161311] text-[13px] text-[#ECEAE7]', styles.root)}
     >
-      {/* One session per photo: its own history, pixels and graphics. */}
-      <PhotoSession key={file.key} file={file} {...props} />
+      {/* One session per photo: its own pixels and graphics; its history is kept in the store. */}
+      <PhotoSession key={file.key} file={file} shared={shared} {...props} />
     </div>
   );
 }
 
-function PhotoSession({ file, files, index, albumId, albumName, onIndexChange, onClose }: PhotoEditorProps & { file: StoredFile }) {
+function PhotoSession({ file, files, index, albumId, albumName, onIndexChange, onClose, shared }: PhotoEditorProps & { file: StoredFile; shared: Shared }) {
   const edit = useQuery({
     queryKey: photoEditKey(file.key),
     queryFn: () => photoEditsApi.get(file.key),
@@ -107,17 +215,18 @@ function PhotoSession({ file, files, index, albumId, albumName, onIndexChange, o
   const opened = useMemo(() => normaliseRecipe(edit.data?.recipe ?? null), [edit.data]);
 
   const close = useCallback(() => onClose(file.key), [file.key, onClose]);
+  const frame = { file, files, index, albumName, edited: shared.edited, onClose: close, onIndexChange };
 
   if (refused) {
     return (
-      <Shell file={file} files={files} index={index} albumName={albumName} onClose={close} onIndexChange={onIndexChange}>
+      <Shell {...frame}>
         <Message>{edit.error instanceof Error ? edit.error.message : 'This photo can’t be edited.'}</Message>
       </Shell>
     );
   }
   if (!ready) {
     return (
-      <Shell file={file} files={files} index={index} albumName={albumName} onClose={close} onIndexChange={onIndexChange}>
+      <Shell {...frame}>
         {edit.isError ? (
           <Message>
             Couldn’t reach Virgo to open this photo’s edits.{' '}
@@ -138,6 +247,7 @@ function PhotoSession({ file, files, index, albumId, albumName, onIndexChange, o
       albumName={albumName}
       opened={opened}
       saving={!missingRoute}
+      shared={shared}
       onIndexChange={onIndexChange}
       onClose={close}
     />
@@ -162,12 +272,19 @@ function Opening({ file }: { file: StoredFile }) {
   );
 }
 
+const TOOLS = [
+  ['edit', 'Edit', SlidersHorizontal],
+  ['crop', 'Crop', Crop],
+  ['presets', 'Presets', Library],
+] as const;
+
 /** The frame around the picture: the bar, the filmstrip and the hints. */
 function Shell({
   file,
   files,
   index,
   albumName,
+  edited,
   onClose,
   onIndexChange,
   children,
@@ -176,11 +293,14 @@ function Shell({
   actions,
   status,
   hints,
+  picks,
+  onPick,
 }: {
   file: StoredFile;
   files: StoredFile[];
   index: number;
   albumName: string | null;
+  edited: Set<string>;
   onClose: () => void;
   onIndexChange: (index: number) => void;
   children: ReactNode;
@@ -189,6 +309,8 @@ function Shell({
   actions?: ReactNode;
   status?: ReactNode;
   hints?: [string, string][];
+  picks?: Set<string> | null;
+  onPick?: (index: number, run: boolean) => void;
 }) {
   return (
     <>
@@ -208,7 +330,7 @@ function Shell({
         <span className="flex-1" />
         {tool && onTool && (
           <nav aria-label="Tools" className="flex gap-0.5 rounded-[9px] bg-[#212121] p-[3px]">
-            {([['edit', 'Edit', SlidersHorizontal], ['crop', 'Crop', Crop]] as const).map(([value, label, Icon]) => (
+            {TOOLS.map(([value, label, Icon]) => (
               <button
                 key={value}
                 type="button"
@@ -230,7 +352,7 @@ function Shell({
         {actions}
       </header>
       <div className="relative flex min-h-0 flex-1 bg-[#1A1A1A]">{children}</div>
-      <Filmstrip files={files} index={index} onChoose={onIndexChange} />
+      <Filmstrip files={files} index={index} edited={edited} picks={picks ?? null} onChoose={onIndexChange} onPick={onPick} />
       <footer className="flex min-h-[30px] flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-[#303030] bg-[#1A1A1A] px-4 py-1 text-xs text-[#A19D97]">
         {hints?.map(([key, text]) => (
           <span key={key} className="flex items-center gap-1.5">
@@ -245,34 +367,71 @@ function Shell({
   );
 }
 
-function Filmstrip({ files, index, onChoose }: { files: StoredFile[]; index: number; onChoose: (index: number) => void }) {
+function Filmstrip({
+  files,
+  index,
+  edited,
+  picks,
+  onChoose,
+  onPick,
+}: {
+  files: StoredFile[];
+  index: number;
+  edited: Set<string>;
+  /** While pasting to many: the photos picked. Clicks pick instead of opening. */
+  picks: Set<string> | null;
+  onChoose: (index: number) => void;
+  onPick?: (index: number, run: boolean) => void;
+}) {
   const currentRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     currentRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [index]);
   if (files.length < 2) return null;
   return (
-    <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[#303030] bg-[#1A1A1A] px-3.5 py-2.5" role="list" aria-label="Photos">
-      {files.map((file, i) => (
-        <button
-          key={file.key}
-          ref={i === index ? currentRef : undefined}
-          type="button"
-          role="listitem"
-          aria-label={`${file.originalName}${i === index ? ', open' : ''}`}
-          aria-current={i === index ? 'true' : undefined}
-          onClick={() => onChoose(i)}
-          className={cn(
-            'relative h-[52px] w-[78px] shrink-0 overflow-hidden rounded-[3px] bg-[#2A2A2A]',
-            i === index ? 'shadow-[0_0_0_2px_#E09A6A]' : 'opacity-80 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] hover:opacity-100',
-            FOCUS,
-          )}
-        >
-          {(file.thumbnailUrl ?? file.blurDataUrl) && (
-            <img src={file.thumbnailUrl ?? file.blurDataUrl ?? undefined} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
-          )}
-        </button>
-      ))}
+    <div
+      className="flex items-center gap-1.5 overflow-x-auto border-t border-[#303030] bg-[#1A1A1A] px-3.5 py-2.5"
+      role="list"
+      aria-label={picks ? 'Photos to paste onto' : 'Photos'}
+    >
+      {files.map((file, i) => {
+        const picked = picks?.has(file.key) ?? false;
+        const isEdited = edited.has(file.key);
+        return (
+          <button
+            key={file.key}
+            ref={i === index ? currentRef : undefined}
+            type="button"
+            role="listitem"
+            aria-label={`${file.originalName}${i === index ? ', open' : ''}${isEdited ? ', edited' : ''}${picks ? (picked ? ', picked' : ', not picked') : ''}`}
+            aria-current={i === index ? 'true' : undefined}
+            onClick={(event) => (picks && onPick ? onPick(i, event.shiftKey) : onChoose(i))}
+            className={cn(
+              'relative h-[52px] w-[78px] shrink-0 overflow-hidden rounded-[3px] bg-[#2A2A2A]',
+              i === index
+                ? 'shadow-[0_0_0_2px_#E09A6A]'
+                : picked
+                  ? 'shadow-[0_0_0_2px_#ECEAE7]'
+                  : 'opacity-80 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] hover:opacity-100',
+              FOCUS,
+            )}
+          >
+            {(file.thumbnailUrl ?? file.blurDataUrl) && (
+              <img src={file.thumbnailUrl ?? file.blurDataUrl ?? undefined} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
+            )}
+            {isEdited && (
+              <span className="absolute bottom-[3px] right-[3px] grid size-3.5 place-items-center rounded-[3px] bg-black/60" aria-hidden>
+                <SlidersHorizontal size={9} strokeWidth={2.4} className="text-white" />
+              </span>
+            )}
+            {picked && (
+              <span className="absolute left-[3px] top-[3px] grid size-3.5 place-items-center rounded-full bg-[#ECEAE7]" aria-hidden>
+                <Check size={9} strokeWidth={3.4} className="text-[#161616]" />
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -280,6 +439,22 @@ function Filmstrip({ files, index, onChoose }: { files: StoredFile[]; index: num
 type Loaded = { full: ImageBitmap; preview: ImageBitmap; original: Blob };
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'failed' | 'off';
+
+/** A preset just put on this photo: what it went onto, so Amount can redo it. */
+interface Applied {
+  preset: Preset;
+  base: Recipe;
+  result: Recipe;
+}
+
+/** Paste to many: from copied edits (or this photo's), or from a preset. */
+type Pasting = { kind: 'edits'; from: string; fromKey: string; source: Recipe } | { kind: 'preset'; preset: Preset };
+
+function chunks<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
 
 function Workbench({
   file,
@@ -289,6 +464,7 @@ function Workbench({
   albumName,
   opened,
   saving: keepsEdits,
+  shared,
   onIndexChange,
   onClose,
 }: {
@@ -300,12 +476,15 @@ function Workbench({
   opened: Recipe;
   /** False when the API cannot store edits; the editor still works. */
   saving: boolean;
+  shared: Shared;
   onIndexChange: (index: number) => void;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const { enqueue } = useUploadQueue();
-  const history = useEditHistory(opened);
+  const { store, clip, setClip, edited, markEdited, tool, setTool, presetUi, setPresetUi } = shared;
+  const history = useEditHistory(opened, store, file.key);
+  const presets = usePresets();
   const [draft, setDraftState] = useState<Recipe | null>(null);
   const draftRef = useRef<Recipe | null>(null);
   const setDraft = useCallback((next: Recipe | null) => {
@@ -318,14 +497,24 @@ function Workbench({
     recipeRef.current = recipe;
   });
 
-  const [tool, setTool] = useState<Tool>('edit');
   const [before, setBefore] = useState(false);
+  const [split, setSplit] = useState<number | null>(null);
   const [histogram, setHistogram] = useState<Histogram | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
+  const [newPresetOpen, setNewPresetOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>(keepsEdits ? 'saved' : 'off');
   const [problem, setProblem] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [hover, setHover] = useState<Preset | null>(null);
+  const [applied, setApplied] = useState<Applied | null>(null);
+  const [pasting, setPasting] = useState<Pasting | null>(null);
+  const [picks, setPicks] = useState<Set<string>>(() => new Set());
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<Set<GroupKey>>(() => new Set());
+  const [pastingBusy, setPastingBusy] = useState(false);
+  const dialogOpen = saveOpen || newPresetOpen || importOpen;
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -408,20 +597,35 @@ function Workbench({
     return () => observer.disconnect();
   }, []);
 
+  // ---- presets ----
+  const presetsTool = tool === 'presets';
+  const choices: ApplyChoices = useMemo(() => ({ ...presetUi.keep, amount: presetUi.amount / 100 }), [presetUi.keep, presetUi.amount]);
+  // A preset just applied is still "on" until something else changes the photo.
+  const appliedNow = applied && sameRecipe(history.recipe, applied.result) ? applied : null;
+  const presetBase = appliedNow ? appliedNow.base : history.recipe;
+  const preview = useMemo(
+    () => (presetsTool && hover && !draft ? applyPreset(presetBase, hover.settings, choices) : null),
+    [presetsTool, hover, draft, presetBase, choices],
+  );
+  const view = preview ?? recipe;
+  const selected = presets.presets.find((preset) => preset.id === presetUi.selectedId) ?? null;
+  const shownPreset = hover ?? selected;
+
   // ---- what is drawn, and how big ----
   const cropping = tool === 'crop';
   const drawnGeometry: Geometry = useMemo(
     () =>
       cropping
-        ? { crop: FULL_CROP, angle: recipe.angle, turns: recipe.turns, flipH: recipe.flipH, flipV: recipe.flipV }
-        : recipe,
-    [cropping, recipe],
+        ? { crop: FULL_CROP, angle: view.angle, turns: view.turns, flipH: view.flipH, flipV: view.flipV }
+        : view,
+    [cropping, view],
   );
-  const drawnSize = cropping ? frame : outputSize(recipe, original.width, original.height);
+  const drawnSize = cropping ? frame : outputSize(view, original.width, original.height);
   const padding = 24;
   const room = { width: Math.max(1, stage.width - padding * 2), height: Math.max(1, stage.height - padding * 2 - (cropping ? 28 : 0)) };
   const fit = Math.min(room.width / drawnSize.width, room.height / drawnSize.height);
   const display = { width: Math.max(1, Math.floor(drawnSize.width * fit)), height: Math.max(1, Math.floor(drawnSize.height * fit)) };
+  const splitShown = split !== null && !before && !cropping ? split : null;
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -433,18 +637,18 @@ function Workbench({
       const height = Math.max(1, Math.round(display.height * dpr));
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
-      engine.draw(recipe, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1] });
+      engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined });
     });
     return () => cancelAnimationFrame(frameId);
-  }, [recipe, before, drawnGeometry, display.width, display.height, loaded, problem]);
+  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown]);
 
   // The histogram reads pixels back, which stalls the GPU: a little behind.
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine || !loaded || problem) return;
-    const timer = window.setTimeout(() => setHistogram(engine.histogram(recipe, before)), draft ? 140 : 40);
+    const timer = window.setTimeout(() => setHistogram(engine.histogram(view, before)), draft || preview ? 140 : 40);
     return () => window.clearTimeout(timer);
-  }, [recipe, before, loaded, problem, draft]);
+  }, [view, before, loaded, problem, draft, preview]);
 
   // ---- saving the recipe ----
   const savedRef = useRef<Recipe>(opened);
@@ -486,6 +690,9 @@ function Workbench({
   }, [history.recipe, keepsEdits]);
   // Leaving the photo sends what is waiting rather than dropping it.
   useEffect(() => () => sendRef.current(), []);
+  useEffect(() => {
+    markEdited(file.key, !isDefaultRecipe(history.recipe));
+  }, [file.key, history.recipe, markEdited]);
 
   // ---- changes ----
   const commitDraft = useCallback(() => {
@@ -518,6 +725,29 @@ function Workbench({
     if (!counted) return;
     history.commit({ ...current, ...autoLight(counted) }, 'Auto');
   }, [history]);
+
+  /** A crop carried in from elsewhere, made to fit this photo's shape. */
+  const fitted = useCallback(
+    (next: Recipe): Recipe => {
+      const now = history.recipe;
+      const same =
+        next.aspect === now.aspect &&
+        next.angle === now.angle &&
+        next.turns === now.turns &&
+        next.crop.x === now.crop.x &&
+        next.crop.y === now.crop.y &&
+        next.crop.w === now.crop.w &&
+        next.crop.h === now.crop.h;
+      if (same) return next;
+      const size = turnedSize(original.width, original.height, next.turns);
+      const crop =
+        next.aspect === 'free' || next.aspect === 'original'
+          ? fitCrop(next.crop, next.angle, size.width, size.height)
+          : cropForAspect(next.aspect, next.angle, original.width, original.height, next.turns);
+      return { ...next, crop };
+    },
+    [history.recipe, original],
+  );
 
   // Crop and straighten.
   const angleStart = useRef<CropRect | null>(null);
@@ -568,6 +798,222 @@ function Workbench({
     history.commit({ ...current, crop: { ...FULL_CROP }, aspect: 'original', angle: 0, turns: 0, flipH: false, flipV: false }, 'Reset crop');
   }, [history]);
 
+  // Presets: click to apply, Amount to redo it stronger or softer.
+  const applyOne = useCallback(
+    (preset: Preset, amountPercent = presetUi.amount) => {
+      commitDraft();
+      const base = presetBase;
+      const result = fitted(applyPreset(base, preset.settings, { ...choices, amount: amountPercent / 100 }));
+      history.commit(result, amountPercent === 100 ? `Preset ${preset.name}` : `Preset ${preset.name} ${amountPercent}%`);
+      setApplied({ preset, base, result });
+      setPresetUi((ui) => ({ ...ui, selectedId: preset.id }));
+    },
+    [choices, commitDraft, fitted, history, presetBase, presetUi.amount, setPresetUi],
+  );
+  const amountRef = useRef(presetUi.amount);
+  const onAmountDraft = useCallback(
+    (amount: number) => {
+      amountRef.current = amount;
+      setPresetUi((ui) => ({ ...ui, amount }));
+      if (appliedNow) setDraft(fitted(applyPreset(appliedNow.base, appliedNow.preset.settings, { ...choices, amount: amount / 100 })));
+    },
+    [appliedNow, choices, fitted, setDraft, setPresetUi],
+  );
+  const onAmountCommit = useCallback(() => {
+    const pending = draftRef.current;
+    if (!appliedNow || !pending) return;
+    history.commit(pending, `${appliedNow.preset.name} ${amountRef.current}%`);
+    setApplied({ ...appliedNow, result: pending });
+    setDraft(null);
+  }, [appliedNow, history, setDraft]);
+  const onKeepChange = useCallback(
+    (next: ApplyChoices) => {
+      setPresetUi((ui) => ({ ...ui, keep: { keepCrop: next.keepCrop, keepWhiteBalance: next.keepWhiteBalance, keepExposure: next.keepExposure } }));
+      if (!appliedNow) return;
+      const result = fitted(applyPreset(appliedNow.base, appliedNow.preset.settings, next));
+      history.commit(result, `Preset ${appliedNow.preset.name}`);
+      setApplied({ ...appliedNow, result });
+    },
+    [appliedNow, fitted, history, setPresetUi],
+  );
+
+  const ownGroups = useMemo(
+    () => [...new Set(presets.presets.filter((preset) => !preset.builtIn).map((preset) => preset.group))].sort(),
+    [presets.presets],
+  );
+
+  const createPreset = useCallback(
+    async (name: string, group: string, parts: GroupKey[]) => {
+      try {
+        const made = await presets.create({ name, group, settings: settingsFrom(history.recipe, parts) as unknown as Record<string, unknown> });
+        setPresetUi((ui) => ({ ...ui, selectedId: made.id }));
+        setNewPresetOpen(false);
+        toast.success(`Saved “${made.name}” to ${made.group}`);
+      } catch (err) {
+        toast.error('Couldn’t save the preset', { description: err instanceof Error ? err.message : undefined });
+      }
+    },
+    [history.recipe, presets, setPresetUi],
+  );
+
+  const importPresets = useCallback(
+    async (found: ImportedPreset[], group: string) => {
+      const importedAt = new Date().toISOString();
+      let made = 0;
+      try {
+        for (const part of chunks(found, 500)) {
+          const saved = await presets.importMany(
+            part.map((preset) => ({
+              name: preset.name,
+              group,
+              settings: preset.settings as unknown as Record<string, unknown>,
+              source: { file: preset.file, kind: preset.kind, notes: preset.notes, importedAt },
+            })),
+          );
+          made += saved.length;
+        }
+        setImportOpen(false);
+        setTool('presets');
+        toast.success(`Imported ${made} preset${made === 1 ? '' : 's'} into ${group}`);
+      } catch (err) {
+        toast.error(made ? `Imported ${made}, then stopped` : 'Couldn’t import the presets', {
+          description: err instanceof Error ? err.message : undefined,
+        });
+      }
+    },
+    [presets, setTool],
+  );
+
+  const deletePresets = useCallback(
+    async (gone: Preset[], what: string) => {
+      try {
+        await presets.remove(gone.map((preset) => preset.id));
+        if (gone.some((preset) => preset.id === presetUi.selectedId)) setPresetUi((ui) => ({ ...ui, selectedId: null }));
+        toast.success(gone.length === 1 ? `Deleted “${what}”` : `Deleted ${what} (${gone.length})`);
+      } catch (err) {
+        toast.error('Couldn’t delete', { description: err instanceof Error ? err.message : undefined });
+      }
+    },
+    [presets, presetUi.selectedId, setPresetUi],
+  );
+
+  const renamePreset = useCallback(
+    async (preset: Preset, name: string) => {
+      try {
+        await presets.rename(preset.id, name);
+      } catch (err) {
+        toast.error('Couldn’t rename the preset', { description: err instanceof Error ? err.message : undefined });
+      }
+    },
+    [presets],
+  );
+
+  // Copy and paste.
+  const copyEdits = useCallback(() => {
+    commitDraft();
+    const groups = clip?.groups ?? new Set(changedGroups(history.recipe).filter((key) => key !== 'crop'));
+    setClip({ from: file.originalName, key: file.key, recipe: history.recipe, groups });
+    toast.success(`Copied the edits of ${file.originalName}`, { description: 'Ctrl V pastes them onto another photo.' });
+  }, [clip?.groups, commitDraft, file.key, file.originalName, history.recipe, setClip]);
+
+  const pasteHere = useCallback(() => {
+    if (!clip) {
+      toast('Nothing copied yet', { description: 'Ctrl C copies this photo’s edits.' });
+      return;
+    }
+    commitDraft();
+    history.commit(fitted(pasteGroups(history.recipe, clip.recipe, clip.groups)), `Paste from ${clip.from}`);
+  }, [clip, commitDraft, fitted, history]);
+
+  const startPasting = useCallback(
+    (next: Pasting) => {
+      commitDraft();
+      if (!keepsEdits) {
+        toast.error('This server can’t keep edits yet, so pasting onto other photos isn’t possible.');
+        return;
+      }
+      const available = next.kind === 'edits' ? changedGroups(next.source) : next.preset.settings.groups;
+      const wanted = next.kind === 'edits' && clip ? clip.groups : new Set(available.filter((key) => key !== 'crop'));
+      setChosen(new Set(available.filter((key) => wanted.has(key))));
+      setPicks(new Set());
+      setAnchor(null);
+      setPasting(next);
+      setTool('edit');
+    },
+    [clip, commitDraft, keepsEdits, setTool],
+  );
+
+  const pasteAvailable = useMemo(
+    () => (pasting ? (pasting.kind === 'edits' ? changedGroups(pasting.source) : pasting.preset.settings.groups) : []),
+    [pasting],
+  );
+
+  const onPick = useCallback(
+    (i: number, run: boolean) => {
+      setPicks((prev) => {
+        const next = new Set(prev);
+        if (run && anchor !== null) {
+          const [from, to] = anchor < i ? [anchor, i] : [i, anchor];
+          for (let k = from; k <= to; k++) next.add(files[k].key);
+        } else if (next.has(files[i].key)) next.delete(files[i].key);
+        else next.add(files[i].key);
+        return next;
+      });
+      setAnchor(i);
+    },
+    [anchor, files],
+  );
+
+  const runPaste = useCallback(async () => {
+    if (!pasting || picks.size === 0) return;
+    const label = pasting.kind === 'edits' ? `Paste from ${pasting.from}` : `Preset ${pasting.preset.name}`;
+    const compute = (was: Recipe): Recipe =>
+      pasting.kind === 'edits'
+        ? pasteGroups(was, pasting.source, chosen)
+        : applyPreset(was, { ...pasting.preset.settings, groups: pasting.preset.settings.groups.filter((key) => chosen.has(key)) }, choices);
+    if (pasting.kind === 'edits' && clip) setClip({ ...clip, groups: new Set(chosen) });
+    setPastingBusy(true);
+    let done = 0;
+    const refused: string[] = [];
+    try {
+      if (picks.has(file.key)) {
+        history.commit(fitted(compute(history.recipe)), label);
+        done++;
+      }
+      const others = [...picks].filter((key) => key !== file.key);
+      for (const part of chunks(others, PASTE_CHUNK)) {
+        const known = new Map((await photoEditsApi.lookup(part)).map((edit) => [edit.key, normaliseRecipe(edit.recipe)]));
+        const items = part.map((key) => {
+          const was = known.get(key) ?? freshRecipe();
+          const now = compute(was);
+          return { key, was, now };
+        });
+        const result = await photoEditsApi.saveMany(
+          items.map(({ key, now }) => ({ key, recipe: isDefaultRecipe(now) ? null : (now as unknown as Record<string, unknown>) })),
+        );
+        const saved = new Set(result.saved.map((edit) => edit.key));
+        for (const item of items) {
+          if (!saved.has(item.key)) continue;
+          recordElsewhere(store, item.key, item.was, item.now, label);
+          queryClient.setQueryData<PhotoEdit>(photoEditKey(item.key), result.saved.find((edit) => edit.key === item.key));
+          markEdited(item.key, !isDefaultRecipe(item.now));
+          done++;
+        }
+        refused.push(...result.refused.map((r) => r.message));
+      }
+      setPasting(null);
+      if (refused.length) {
+        toast.warning(`Pasted onto ${done} photo${done === 1 ? '' : 's'}; ${refused.length} left as ${refused.length === 1 ? 'it was' : 'they were'}`, { description: refused[0] });
+      } else {
+        toast.success(`Pasted onto ${done} photo${done === 1 ? '' : 's'}`, { description: 'Open one and press Ctrl Z to take it back.' });
+      }
+    } catch (err) {
+      toast.error(done ? `Pasted onto ${done}, then stopped` : 'Couldn’t paste', { description: err instanceof Error ? err.message : undefined });
+    } finally {
+      setPastingBusy(false);
+    }
+  }, [chosen, choices, clip, file.key, fitted, history, markEdited, pasting, picks, queryClient, setClip, store]);
+
   // ---- leaving, moving, saving a copy ----
   const finish = useCallback(() => {
     commitDraft();
@@ -583,7 +1029,7 @@ function Workbench({
   );
 
   const saveCopy = useCallback(
-    async (choices: SaveChoices) => {
+    async (saveChoices: SaveChoices) => {
       const engine = engineRef.current;
       if (!engine || !loaded) return;
       setExporting(true);
@@ -595,7 +1041,7 @@ function Workbench({
           Math.max(loaded.full.width, loaded.full.height) > engine.maxTextureSize
             ? await previewOf(loaded.full, engine.maxTextureSize)
             : loaded.full;
-        const image = engine.renderFull(source, recipeRef.current, choices.longEdge ?? undefined);
+        const image = engine.renderFull(source, recipeRef.current, saveChoices.longEdge ?? undefined);
         if (source !== loaded.full) source.close();
         canvas = document.createElement('canvas');
         canvas.width = image.width;
@@ -605,17 +1051,17 @@ function Workbench({
         context.putImageData(image, 0, 0);
         const drawn = canvas;
         let blob = await new Promise<Blob>((resolve, reject) =>
-          drawn.toBlob((made) => (made ? resolve(made) : reject(new Error('This computer could not make the JPEG.'))), 'image/jpeg', choices.quality / 100),
+          drawn.toBlob((made) => (made ? resolve(made) : reject(new Error('This computer could not make the JPEG.'))), 'image/jpeg', saveChoices.quality / 100),
         );
-        if (choices.keepDetails) {
+        if (saveChoices.keepDetails) {
           const details = cameraDetails(new Uint8Array(await loaded.original.arrayBuffer()), image.width, image.height);
           if (details) {
             const joined = withCameraDetails(new Uint8Array(await blob.arrayBuffer()), details);
             blob = new Blob([joined.slice()], { type: 'image/jpeg' });
           }
         }
-        const name = `${choices.name}.jpg`;
-        if (choices.where === 'album' && albumId) {
+        const name = `${saveChoices.name}.jpg`;
+        if (saveChoices.where === 'album' && albumId) {
           enqueue([new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() })], {
             scope: 'albums',
             albumId,
@@ -640,21 +1086,31 @@ function Workbench({
     [albumId, albumName, enqueue, loaded],
   );
 
+  const chooseTool = useCallback(
+    (next: Tool) => {
+      commitDraft();
+      setHover(null);
+      setTool(next);
+    },
+    [commitDraft, setTool],
+  );
+
   // ---- keys ----
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
-      if (saveOpen) return;
+      if (dialogOpen) return;
       const target = event.target as HTMLElement | null;
+      const typing = !!target?.matches('input:not([type=range]):not([type=checkbox]),select,textarea,[contenteditable="true"]');
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
-      if (mod && key === 'z') {
+      if (mod && key === 'z' && !typing) {
         event.preventDefault();
         commitDraft();
         if (event.shiftKey) history.redo();
         else history.undo();
         return;
       }
-      if (mod && key === 'y') {
+      if (mod && key === 'y' && !typing) {
         event.preventDefault();
         history.redo();
         return;
@@ -664,11 +1120,33 @@ function Workbench({
         if (loaded) setSaveOpen(true);
         return;
       }
+      if (mod && event.shiftKey && key === 'n') {
+        event.preventDefault();
+        if (presets.status !== 'off') setNewPresetOpen(true);
+        return;
+      }
+      if (mod && event.shiftKey && key === 'i') {
+        event.preventDefault();
+        if (presets.status !== 'off') setImportOpen(true);
+        return;
+      }
+      if (mod && key === 'c' && !typing && !window.getSelection()?.toString()) {
+        event.preventDefault();
+        copyEdits();
+        return;
+      }
+      if (mod && key === 'v' && !typing) {
+        event.preventDefault();
+        if (event.shiftKey) startPasting(clip ? { kind: 'edits', from: clip.from, fromKey: clip.key, source: clip.recipe } : { kind: 'edits', from: file.originalName, fromKey: file.key, source: history.recipe });
+        else pasteHere();
+        return;
+      }
       if (mod || event.altKey) return;
-      if (target?.matches('input:not([type=range]),select,textarea,[contenteditable="true"]')) return;
+      if (typing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (cropping) setTool('edit');
+        if (pasting) setPasting(null);
+        else if (cropping || presetsTool) chooseTool('edit');
         else finish();
         return;
       }
@@ -678,15 +1156,17 @@ function Workbench({
         return;
       }
       if (target?.matches('input[type=range]')) return;
-      if (event.key === 'ArrowRight') step(1);
-      else if (event.key === 'ArrowLeft') step(-1);
-      else if (key === 'r') setTool((value) => (value === 'crop' ? 'edit' : 'crop'));
+      if (key === 'y') setSplit((value) => (value === null ? 0.5 : null));
+      else if (event.key === 'ArrowRight' && !pasting) step(1);
+      else if (event.key === 'ArrowLeft' && !pasting) step(-1);
+      else if (key === 'r' && !pasting) chooseTool(cropping ? 'edit' : 'crop');
+      else if (key === 'p' && !pasting) chooseTool(presetsTool ? 'edit' : 'presets');
       else if (key === 'x' && cropping) onSwap();
-      else if (event.key === 'Enter' && cropping) setTool('edit');
+      else if (event.key === 'Enter' && cropping) chooseTool('edit');
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [commitDraft, cropping, finish, history, loaded, onSwap, saveOpen, step]);
+  }, [chooseTool, clip, commitDraft, copyEdits, cropping, dialogOpen, file.key, file.originalName, finish, history, loaded, onSwap, pasteHere, pasting, presets.status, presetsTool, startPasting, step]);
 
   // ---- what the bars say ----
   const shownSize = outputSize(recipe, original.width, original.height);
@@ -712,7 +1192,7 @@ function Workbench({
   const actions = cropping ? (
     <>
       <QuietButton onClick={onResetCrop}>Reset</QuietButton>
-      <QuietButton fill onClick={() => setTool('edit')}>
+      <QuietButton fill onClick={() => chooseTool('edit')}>
         <Check size={14} aria-hidden />
         Done
       </QuietButton>
@@ -725,7 +1205,7 @@ function Workbench({
       <QuietButton label="Redo" title="Redo (Ctrl Shift Z)" onClick={history.redo} disabled={!history.canRedo} className="w-7 px-0">
         <Redo2 size={14} aria-hidden />
       </QuietButton>
-      <QuietButton pressed={before} onClick={() => setBefore((value) => !value)} title="Before and after (\)">
+      <QuietButton pressed={before} onClick={() => setBefore((value) => !value)} title="Before and after (\). Y shows them side by side.">
         <SplitSquareHorizontal size={14} aria-hidden />
         Before
       </QuietButton>
@@ -739,10 +1219,23 @@ function Workbench({
     </>
   );
 
+  const hints: [string, string][] = pasting
+    ? [['Click', 'Pick a photo'], ['Shift click', 'Pick a run of photos'], ['Esc', 'Cancel']]
+    : cropping
+      ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['Enter', 'Done']]
+      : presetsTool
+        ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], ['P', 'Back to Edit']]
+        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['P', 'Presets'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save a copy']];
+
   const steps = [...history.steps].reverse();
   const stepValue = (label: string) => {
     const match = SLIDERS.find((spec) => label.startsWith(`${spec.label} `));
     return match ? label.slice(match.label.length + 1) : '';
+  };
+
+  const dragSplit = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    setSplit(Math.min(0.98, Math.max(0.02, (event.clientX - box.left) / Math.max(1, box.width))));
   };
 
   return (
@@ -751,57 +1244,71 @@ function Workbench({
       files={files}
       index={index}
       albumName={albumName}
+      edited={edited}
       onClose={finish}
       onIndexChange={(next) => {
         commitDraft();
         onIndexChange(next);
       }}
       tool={tool}
-      onTool={(next) => {
-        commitDraft();
-        setTool(next);
-      }}
+      onTool={chooseTool}
       actions={actions}
       status={<span className={saveState === 'failed' || saveState === 'off' ? 'text-[#E09A6A]' : undefined}>{status[saveState]}</span>}
-      hints={
-        cropping
-          ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['Enter', 'Done']]
-          : [['\\', 'Before and after'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['Ctrl S', 'Save a copy'], ['Double-click', 'Reset a slider']]
-      }
+      hints={hints}
+      picks={pasting ? picks : null}
+      onPick={onPick}
     >
-      {!cropping && (
-        <aside aria-label="History" className="hidden w-[220px] shrink-0 flex-col border-r border-[#303030] lg:flex">
-          <h2 className="px-3.5 pb-1.5 pt-3 text-xs font-semibold uppercase tracking-[0.04em] text-[#A19D97]">History</h2>
-          <ol className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            {steps.map((entry) => {
-              const on = entry.id === history.steps[history.at].id;
-              const undone = history.steps.findIndex((s) => s.id === entry.id) > history.at;
-              const value = stepValue(entry.label);
-              return (
-                <li key={entry.id}>
-                  <button
-                    type="button"
-                    aria-current={on ? 'step' : undefined}
-                    onClick={() => {
-                      setDraft(null);
-                      history.goTo(entry.id);
-                    }}
-                    className={cn(
-                      'mx-2 flex min-h-[30px] w-[calc(100%-16px)] items-center gap-2 rounded-[7px] px-2 py-1 text-left',
-                      on ? 'bg-[#2A2A2A] font-semibold text-[#ECEAE7]' : 'font-medium text-[#C9C5BF] hover:bg-[#262626]',
-                      undone && 'opacity-45',
-                      FOCUS,
-                    )}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{value ? entry.label.slice(0, entry.label.length - value.length - 1) : entry.label}</span>
-                    {value && <span className="text-xs tabular-nums text-[#A19D97]">{value}</span>}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          <p className="px-3.5 py-3 text-xs leading-[17px] text-[#A19D97]">Every step is kept. Click one to go back to it.</p>
-        </aside>
+      {presetsTool && !pasting ? (
+        <PresetList
+          presets={presets.presets}
+          status={presets.status}
+          appliedId={appliedNow?.preset.id ?? null}
+          selectedId={presetUi.selectedId}
+          amount={presetUi.amount}
+          onAmountDraft={onAmountDraft}
+          onAmountCommit={onAmountCommit}
+          onHover={setHover}
+          onApply={(preset) => applyOne(preset)}
+          onNew={() => setNewPresetOpen(true)}
+          onImport={() => setImportOpen(true)}
+          onRename={(preset, name) => void renamePreset(preset, name)}
+          onDelete={(gone, what) => void deletePresets(gone, what)}
+        />
+      ) : (
+        !cropping && (
+          <aside aria-label="History" className="hidden w-[220px] shrink-0 flex-col border-r border-[#303030] lg:flex">
+            <h2 className="px-3.5 pb-1.5 pt-3 text-xs font-semibold uppercase tracking-[0.04em] text-[#A19D97]">History</h2>
+            <ol className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              {steps.map((entry) => {
+                const on = entry.id === history.steps[history.at].id;
+                const undone = history.steps.findIndex((s) => s.id === entry.id) > history.at;
+                const value = stepValue(entry.label);
+                return (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      aria-current={on ? 'step' : undefined}
+                      onClick={() => {
+                        setDraft(null);
+                        history.goTo(entry.id);
+                      }}
+                      className={cn(
+                        'mx-2 flex min-h-[30px] w-[calc(100%-16px)] items-center gap-2 rounded-[7px] px-2 py-1 text-left',
+                        on ? 'bg-[#2A2A2A] font-semibold text-[#ECEAE7]' : 'font-medium text-[#C9C5BF] hover:bg-[#262626]',
+                        undone && 'opacity-45',
+                        FOCUS,
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{value ? entry.label.slice(0, entry.label.length - value.length - 1) : entry.label}</span>
+                      {value && <span className="text-xs tabular-nums text-[#A19D97]">{value}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="px-3.5 py-3 text-xs leading-[17px] text-[#A19D97]">Every step is kept. Click one to go back to it.</p>
+          </aside>
+        )
       )}
 
       <div ref={stageRef} className="relative min-w-0 flex-1">
@@ -822,43 +1329,97 @@ function Workbench({
             {before && !cropping && loaded && (
               <span className="absolute left-3 top-3 rounded-full bg-black/65 px-2.5 py-1 text-xs font-semibold">Before</span>
             )}
+            {splitShown !== null && loaded && !problem && (
+              <div
+                className="absolute inset-0 cursor-ew-resize touch-none select-none"
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  dragSplit(event);
+                }}
+                onPointerMove={(event) => {
+                  if (event.currentTarget.hasPointerCapture(event.pointerId)) dragSplit(event);
+                }}
+              >
+                <span className="absolute inset-y-0 -ml-px w-0.5 bg-white" style={{ left: `${splitShown * 100}%` }} />
+                <span
+                  className="absolute top-1/2 -ml-[15px] -mt-[15px] grid size-[30px] place-items-center rounded-full bg-white text-[#161616]"
+                  style={{ left: `${splitShown * 100}%` }}
+                  aria-hidden
+                >
+                  <SplitSquareHorizontal size={14} strokeWidth={2.4} />
+                </span>
+                <span className="absolute left-3 top-3 rounded-md bg-black/60 px-2 py-0.5 text-xs font-semibold">Before</span>
+                <span className="absolute right-3 top-3 rounded-md bg-black/60 px-2 py-0.5 text-xs font-semibold">After</span>
+              </div>
+            )}
           </div>
         </div>
+        {presetsTool && hover && loaded && !problem && (
+          <div className="pointer-events-none absolute left-1/2 top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#141414]/90 px-2.5 py-1 text-xs">
+            Previewing <b>{hover.name}</b> · click to apply
+          </div>
+        )}
         {!loaded && !problem && <div className="absolute inset-0"><Opening file={file} /></div>}
         {problem && <div className="absolute inset-0 bg-[#1A1A1A]"><Message>{problem}</Message></div>}
       </div>
 
-      <aside aria-label={cropping ? 'Crop' : 'Adjustments'} className="flex w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#303030] bg-[#212121]">
-        {cropping ? (
-          <CropPanel
-            recipe={recipe}
-            angle={recipe.angle}
-            onAspect={onAspect}
-            onTurn={onTurn}
-            onFlip={onFlip}
-            onSwap={onSwap}
-            onAngleDraft={onAngleDraft}
-            onAngleCommit={onAngleCommit}
-            onReset={onResetCrop}
-          />
-        ) : (
-          <EditPanel
-            recipe={recipe}
-            histogram={histogram}
-            details={details}
-            onDraft={onSliderDraft}
-            onCommit={commitDraft}
-            onAuto={auto}
-            onMono={() => history.commit({ ...history.recipe, mono: !history.recipe.mono })}
-            onResetAll={() => {
-              const next = { ...history.recipe, mono: false };
-              for (const spec of SLIDERS) next[spec.key] = 0;
-              history.commit(next, 'Reset');
-            }}
-            onResetSection={resetKeys}
-          />
-        )}
-      </aside>
+      {pasting ? (
+        <PastePanel
+          title={pasting.kind === 'edits' ? `Paste edits to ${picks.size} photo${picks.size === 1 ? '' : 's'}` : `Apply ${pasting.preset.name} to ${picks.size} photo${picks.size === 1 ? '' : 's'}`}
+          from={pasting.kind === 'edits' ? `From ${pasting.from}.` : `At ${presetUi.amount}%, as set in Presets.`}
+          available={pasteAvailable}
+          chosen={chosen}
+          onChosen={setChosen}
+          count={picks.size}
+          busy={pastingBusy}
+          onPaste={() => void runPaste()}
+          onCancel={() => setPasting(null)}
+          onPickAll={() => setPicks(new Set(files.map((f) => f.key).filter((key) => pasting?.kind !== 'edits' || key !== pasting.fromKey)))}
+        />
+      ) : presetsTool ? (
+        <PresetDetail
+          preset={shownPreset}
+          histogram={histogram}
+          details={details}
+          choices={choices}
+          onChoices={onKeepChange}
+          onApply={() => selected && applyOne(selected)}
+          onApplyMany={() => selected && startPasting({ kind: 'preset', preset: selected })}
+          canApplyMany={files.length > 1 && keepsEdits}
+        />
+      ) : (
+        <aside aria-label={cropping ? 'Crop' : 'Adjustments'} className="flex w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#303030] bg-[#212121]">
+          {cropping ? (
+            <CropPanel
+              recipe={recipe}
+              angle={recipe.angle}
+              onAspect={onAspect}
+              onTurn={onTurn}
+              onFlip={onFlip}
+              onSwap={onSwap}
+              onAngleDraft={onAngleDraft}
+              onAngleCommit={onAngleCommit}
+              onReset={onResetCrop}
+            />
+          ) : (
+            <EditPanel
+              recipe={recipe}
+              histogram={histogram}
+              details={details}
+              onDraft={onSliderDraft}
+              onCommit={commitDraft}
+              onAuto={auto}
+              onMono={() => history.commit({ ...history.recipe, mono: !history.recipe.mono })}
+              onResetAll={() => {
+                const next = { ...history.recipe, mono: false };
+                for (const spec of SLIDERS) next[spec.key] = 0;
+                history.commit(next, 'Reset');
+              }}
+              onResetSection={resetKeys}
+            />
+          )}
+        </aside>
+      )}
 
       {saveOpen && (
         <SaveDialog
@@ -870,6 +1431,16 @@ function Workbench({
           onClose={() => setSaveOpen(false)}
         />
       )}
+      {newPresetOpen && (
+        <NewPresetDialog
+          recipe={history.recipe}
+          groups={ownGroups.length ? ownGroups : [OWN_GROUP]}
+          defaultGroup={OWN_GROUP}
+          onCreate={createPreset}
+          onClose={() => setNewPresetOpen(false)}
+        />
+      )}
+      {importOpen && <ImportDialog groups={ownGroups} onImport={importPresets} onClose={() => setImportOpen(false)} />}
     </Shell>
   );
 }

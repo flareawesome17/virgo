@@ -27,6 +27,22 @@ export type CropAspect = 'original' | '1:1' | '4:5' | '3:2' | '16:9' | 'free';
 
 export type QuarterTurns = 0 | 1 | 2 | 3;
 
+/** One Camera Raw setting: a number, a name, a switch, or a curve's points. */
+export type CrsValue = number | string | boolean | number[];
+
+/**
+ * Settings for panels the editor does not draw yet (curve, colour mixer,
+ * grading, effects, detail, optics, geometry, calibration, profile), by
+ * their Camera Raw names: `Clarity2012`, `ToneCurvePV2012`,
+ * `ColorGradeMidtoneHue`. An imported preset brings them, and the photo
+ * keeps them, so when those panels arrive the look is already there.
+ */
+export type CrsSettings = Record<string, CrsValue>;
+
+const CRS_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+const CRS_MAX_KEYS = 400;
+const CRS_MAX_POINTS = 256;
+
 export interface Recipe {
   v: typeof RECIPE_VERSION;
   /** Stops, -5 to +5. */
@@ -53,6 +69,8 @@ export interface Recipe {
   turns: QuarterTurns;
   flipH: boolean;
   flipV: boolean;
+  /** Settings kept for later panels; see CrsSettings. */
+  crs: CrsSettings;
 }
 
 export type SliderKey =
@@ -130,10 +148,11 @@ export const DEFAULT_RECIPE: Readonly<Recipe> = Object.freeze({
   turns: 0,
   flipH: false,
   flipV: false,
+  crs: Object.freeze({}) as CrsSettings,
 });
 
 export function freshRecipe(): Recipe {
-  return { ...DEFAULT_RECIPE, crop: { ...FULL_CROP } };
+  return { ...DEFAULT_RECIPE, crop: { ...FULL_CROP }, crs: {} };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -154,6 +173,45 @@ function cropFrom(value: unknown): CropRect {
   const w = clamp(numberOr(raw.w, 1), 0.01, 1 - x);
   const h = clamp(numberOr(raw.h, 1), 0.01, 1 - y);
   return { x, y, w, h };
+}
+
+/**
+ * Camera Raw settings from anywhere: kept when they are a plain name with a
+ * number, a short string, a switch or a list of numbers, dropped otherwise.
+ */
+export function crsFrom(value: unknown): CrsSettings {
+  const crs: CrsSettings = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return crs;
+  let count = 0;
+  for (const [name, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (count >= CRS_MAX_KEYS) break;
+    if (!CRS_NAME.test(name)) continue;
+    if (typeof raw === 'number' && Number.isFinite(raw)) crs[name] = raw;
+    else if (typeof raw === 'boolean') crs[name] = raw;
+    else if (typeof raw === 'string' && raw.length <= 200) crs[name] = raw;
+    else if (
+      Array.isArray(raw) &&
+      raw.length <= CRS_MAX_POINTS * 2 &&
+      raw.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ) {
+      crs[name] = raw.slice();
+    } else continue;
+    count++;
+  }
+  return crs;
+}
+
+export function sameCrs(a: CrsSettings, b: CrsSettings): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => {
+    const p = a[key];
+    const q = b[key];
+    if (Array.isArray(p) || Array.isArray(q)) {
+      return Array.isArray(p) && Array.isArray(q) && p.length === q.length && p.every((n, i) => n === q[i]);
+    }
+    return p === q;
+  });
 }
 
 /**
@@ -178,6 +236,7 @@ export function normaliseRecipe(value: unknown): Recipe {
   recipe.turns = (((Math.round(turns) % 4) + 4) % 4) as QuarterTurns;
   recipe.flipH = raw.flipH === true;
   recipe.flipV = raw.flipV === true;
+  recipe.crs = crsFrom(raw.crs);
   return recipe;
 }
 
@@ -197,7 +256,7 @@ export function isGeometryDefault(recipe: Recipe): boolean {
 }
 
 export function isToneDefault(recipe: Recipe): boolean {
-  return SLIDERS.every((spec) => recipe[spec.key] === 0) && !recipe.mono;
+  return SLIDERS.every((spec) => recipe[spec.key] === 0) && !recipe.mono && Object.keys(recipe.crs).length === 0;
 }
 
 export function isDefaultRecipe(recipe: Recipe): boolean {
@@ -213,7 +272,8 @@ export function sameRecipe(a: Recipe, b: Recipe): boolean {
     a.angle === b.angle &&
     a.turns === b.turns &&
     a.flipH === b.flipH &&
-    a.flipV === b.flipV
+    a.flipV === b.flipV &&
+    sameCrs(a.crs, b.crs)
   );
 }
 
@@ -245,6 +305,7 @@ export function describeChange(before: Recipe, after: Recipe): string {
   if (before.angle !== after.angle) return `Straighten ${formatSliderValue({ key: 'contrast', step: 0.1 }, after.angle)}°`;
   if (before.aspect !== after.aspect) return `Aspect ${after.aspect === 'original' ? 'original' : after.aspect}`;
   if (!sameCrop(before.crop, after.crop)) return 'Crop';
+  if (!sameCrs(before.crs, after.crs)) return 'Settings for later panels';
   return 'Edit';
 }
 
