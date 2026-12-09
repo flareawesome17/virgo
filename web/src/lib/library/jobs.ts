@@ -1,7 +1,7 @@
 /**
  * The Library's background work, in the app's local server: finding the
  * photos in a folder, reading each one's preview and details, copying a shoot
- * to a backup drive, and writing changed stars into sidecars.
+ * to a backup drive, and writing changed stars and edits into sidecars.
  *
  * One scan runs at a time, so adding three shoots does not have three walks
  * fighting over one drive. Progress is kept here and read by the page.
@@ -19,6 +19,8 @@ import {
 } from './catalog';
 import { RAW_EXTENSIONS, readRawMeta, type RawMeta, type Source } from './raw-meta';
 import { LABELS, readSidecar, sidecarNames, writeSidecar } from './xmp';
+import { developProps } from './xmp-develop';
+import { normaliseRecipe } from '../photo-edit/recipe';
 import type { FolderInspection, LibraryJob } from './types';
 
 const RAW = new Set<string>(RAW_EXTENSIONS);
@@ -344,7 +346,7 @@ export async function copyRoot(rootId: number, to: string): Promise<void> {
 
 // ---------------------------------------------------------------- sidecars
 
-/** Writes changed stars and labels a second after the last change, in batches. */
+/** Writes changed stars, labels and edits a second after the last change, in batches. */
 export function writeSidecarsSoon(): void {
   if (state.sidecarTimer) clearTimeout(state.sidecarTimer);
   state.sidecarTimer = setTimeout(() => {
@@ -366,18 +368,23 @@ async function writeDirtySidecars(): Promise<void> {
         const existing = await readFile(path, 'utf8').catch(() => null);
         const rating = d.flag === -1 ? -1 : d.rating;
         const label = LABELS.find((l) => l === d.label) ?? null;
+        // The edit's settings, or (once Virgo wrote some) taking them out again.
+        // A sidecar whose develop settings are Lightroom's, untouched here, is left as it is.
+        const recipe = d.recipe ? normaliseRecipe(JSON.parse(d.recipe)) : null;
+        const develop = recipe || d.xmpDevelop ? developProps(recipe) : undefined;
+        const settled = { editAt: d.editAt, written: !!recipe };
         // Nothing to say and no file yet (stars taken off again): leave the folder as it was.
-        if (existing === null && !rating && !label) {
-          sidecarWritten(d.id, d.sidecar);
+        if (existing === null && !rating && !label && !recipe) {
+          sidecarWritten(d.id, d.sidecar, settled);
           continue;
         }
-        const text = writeSidecar(existing, { rating, label });
+        const text = writeSidecar(existing, { rating, label }, develop);
         if (text !== existing) {
           const temp = `${path}.virgo-partial`;
           await writeFile(temp, text, 'utf8');
           await rename(temp, path);
         }
-        sidecarWritten(d.id, name);
+        sidecarWritten(d.id, name, settled);
       } catch {
         // Pulled out mid-write: leave it for when the drive is back (the next
         // round leaves this folder out). Anything else, like a read-only card,

@@ -5,10 +5,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { ApiError } from '@/api';
-import { photoEditsApi, type PhotoEditVersion } from '@/api/endpoints/photoEdits';
+import type { PhotoEditVersion } from '@/api/endpoints/photoEdits';
 import { freshRecipe, isDefaultRecipe, normaliseRecipe, sameRecipe, type Recipe } from '@/lib/photo-edit/recipe';
 import { cn } from '@/lib/utils';
 import { FOCUS } from './edit-panels';
+import { useEditStore } from './edit-store';
 
 const versionsKey = (key: string) => ['photo-edit-versions', key] as const;
 
@@ -44,9 +45,10 @@ export function VersionsPanel({
   onChoose: (recipe: Recipe, label: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const editStore = useEditStore();
   const query = useQuery({
     queryKey: versionsKey(fileKey),
-    queryFn: () => photoEditsApi.versions(fileKey),
+    queryFn: () => editStore.versions(fileKey),
     staleTime: 60_000,
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   });
@@ -90,19 +92,19 @@ export function VersionsPanel({
 
   const add = (name: string) =>
     run(async () => {
-      const made = await photoEditsApi.addVersion(fileKey, name, recipe as unknown as Record<string, unknown>);
+      const made = await editStore.addVersion(fileKey, name, recipe as unknown as Record<string, unknown>);
       store((list) => [...list, made]);
     }, 'Couldn’t save that version. Try again.');
 
   const change = (version: PhotoEditVersion, changes: { name?: string; recipe?: Record<string, unknown> }) =>
     run(async () => {
-      const changed = await photoEditsApi.updateVersion(version.id, changes);
+      const changed = await editStore.updateVersion(version.id, changes);
       store((list) => list.map((item) => (item.id === changed.id ? changed : item)));
     }, 'Couldn’t change that version. Try again.');
 
   const remove = (version: PhotoEditVersion) =>
     run(async () => {
-      await photoEditsApi.deleteVersion(version.id);
+      await editStore.deleteVersion(version.id);
       store((list) => list.filter((item) => item.id !== version.id));
     }, 'Couldn’t delete that version. Try again.');
 

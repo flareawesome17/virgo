@@ -12,10 +12,10 @@ import {
   type ReactNode,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Bandage, Check, Crop, Layers, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
+import { ArrowLeft, Bandage, Check, Crop, Flag, Layers, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ApiError, formatBytes, storageApi, type StoredFile } from '@/api';
-import { photoEditsApi, type LensChoice, type PhotoEdit } from '@/api/endpoints/photoEdits';
+import type { LensChoice, PhotoEdit } from '@/api/endpoints/photoEdits';
 import { handOver } from '@/components/media/save-button';
 import { useUploadQueue } from '@/components/upload/upload-provider';
 import { IS_DESKTOP, IS_WINDOWS } from '@/lib/desktop';
@@ -83,7 +83,7 @@ import {
   type Recipe,
   type SliderKey,
 } from '@/lib/photo-edit/recipe';
-import { decodePhoto, developRawBlob, isRawFile, loadOriginal, previewOf, type DeepPixels } from '@/lib/photo-edit/source';
+import { decodePhoto, developRawBlob, isRawFile, previewOf, type DeepPixels } from '@/lib/photo-edit/source';
 import {
   MAX_SPOTS,
   fallbackSource,
@@ -113,6 +113,7 @@ import { SaveDialog, type SaveChoices } from './save-dialog';
 import styles from './editor.module.css';
 import { recordElsewhere, useEditHistory, type HistoryStore } from './use-edit-history';
 import { VersionsPanel } from './versions-panel';
+import { useEditStore, type EditStore, type OpenedEdit } from './edit-store';
 import { OWN_GROUP, usePresets } from './use-presets';
 
 /**
@@ -175,9 +176,25 @@ export interface PhotoEditorProps {
   albumName: string | null;
   onIndexChange: (index: number) => void;
   onClose: (lastKey: string) => void;
+  /**
+   * The desktop Library's cull, from inside the editor: P picks, X rejects,
+   * U takes the flag off, 0–5 stars, G goes back to the grid. Album photos
+   * have none, and P opens Presets there.
+   */
+  cull?: Cull;
+  /** Photos chosen in the Library: Ctrl Shift S pastes this photo's edits onto them. */
+  selection?: readonly string[];
+}
+
+/** The Library's flags and stars, by photo key. */
+export interface Cull {
+  flags: ReadonlyMap<string, -1 | 0 | 1>;
+  flag: (key: string, flag: -1 | 0 | 1) => void;
+  rate: (key: string, stars: number) => void;
 }
 
 export function PhotoEditor(props: PhotoEditorProps) {
+  const editStore = useEditStore();
   const file = props.files[props.index];
   const [store] = useState<HistoryStore>(() => new Map());
   const [clip, setClip] = useState<Clip | null>(null);
@@ -200,7 +217,7 @@ export function PhotoEditor(props: PhotoEditorProps) {
     (async () => {
       const found = new Set<string>();
       for (let i = 0; i < keys.length; i += LOOKUP_CHUNK) {
-        const edits = await photoEditsApi.lookup(keys.slice(i, i + LOOKUP_CHUNK));
+        const edits = await editStore.lookup(keys.slice(i, i + LOOKUP_CHUNK));
         for (const edit of edits) if (edit.recipe) found.add(edit.key);
       }
       if (live) setLookedUp(found);
@@ -249,10 +266,11 @@ export function PhotoEditor(props: PhotoEditorProps) {
   );
 }
 
-function PhotoSession({ file, files, index, albumId, albumName, onIndexChange, onClose, shared }: PhotoEditorProps & { file: StoredFile; shared: Shared }) {
-  const edit = useQuery({
+function PhotoSession({ file, files, index, albumId, albumName, onIndexChange, onClose, shared, cull, selection }: PhotoEditorProps & { file: StoredFile; shared: Shared }) {
+  const editStore = useEditStore();
+  const edit = useQuery<OpenedEdit>({
     queryKey: photoEditKey(file.key),
-    queryFn: () => photoEditsApi.get(file.key),
+    queryFn: () => editStore.get(file.key),
     staleTime: 0,
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   });
@@ -265,7 +283,7 @@ function PhotoSession({ file, files, index, albumId, albumName, onIndexChange, o
   const opened = useMemo(() => normaliseRecipe(edit.data?.recipe ?? null), [edit.data]);
 
   const close = useCallback(() => onClose(file.key), [file.key, onClose]);
-  const frame = { file, files, index, albumName, edited: shared.edited, onClose: close, onIndexChange };
+  const frame = { file, files, index, albumName, edited: shared.edited, flags: cull?.flags, onClose: close, onIndexChange };
 
   if (refused) {
     return (
@@ -296,6 +314,9 @@ function PhotoSession({ file, files, index, albumId, albumName, onIndexChange, o
       albumId={albumId}
       albumName={albumName}
       opened={opened}
+      openedEdit={edit.data}
+      cull={cull}
+      selection={selection}
       saving={!missingRoute}
       shared={shared}
       onIndexChange={onIndexChange}
@@ -357,12 +378,14 @@ function Shell({
   hints,
   picks,
   onPick,
+  flags,
 }: {
   file: StoredFile;
   files: StoredFile[];
   index: number;
   albumName: string | null;
   edited: Set<string>;
+  flags?: ReadonlyMap<string, -1 | 0 | 1>;
   onClose: () => void;
   onIndexChange: (index: number) => void;
   children: ReactNode;
@@ -414,7 +437,7 @@ function Shell({
         {actions}
       </header>
       <div className="relative flex min-h-0 flex-1 bg-[#1A1A1A]">{children}</div>
-      <Filmstrip files={files} index={index} edited={edited} picks={picks ?? null} onChoose={onIndexChange} onPick={onPick} />
+      <Filmstrip files={files} index={index} edited={edited} flags={flags} picks={picks ?? null} onChoose={onIndexChange} onPick={onPick} />
       <footer className="flex min-h-[30px] flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-[#303030] bg-[#1A1A1A] px-4 py-1 text-xs text-[#A19D97]">
         {hints?.map(([key, text]) => (
           <span key={key} className="flex items-center gap-1.5">
@@ -436,6 +459,7 @@ function Filmstrip({
   picks,
   onChoose,
   onPick,
+  flags,
 }: {
   files: StoredFile[];
   index: number;
@@ -444,6 +468,8 @@ function Filmstrip({
   picks: Set<string> | null;
   onChoose: (index: number) => void;
   onPick?: (index: number, run: boolean) => void;
+  /** The Library's flags: picks marked, rejects dimmed. */
+  flags?: ReadonlyMap<string, -1 | 0 | 1>;
 }) {
   const currentRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -459,13 +485,14 @@ function Filmstrip({
       {files.map((file, i) => {
         const picked = picks?.has(file.key) ?? false;
         const isEdited = edited.has(file.key);
+        const flag = flags?.get(file.key) ?? 0;
         return (
           <button
             key={file.key}
             ref={i === index ? currentRef : undefined}
             type="button"
             role="listitem"
-            aria-label={`${file.originalName}${i === index ? ', open' : ''}${isEdited ? ', edited' : ''}${picks ? (picked ? ', picked' : ', not picked') : ''}`}
+            aria-label={`${file.originalName}${i === index ? ', open' : ''}${isEdited ? ', edited' : ''}${flag === 1 ? ', a pick' : flag === -1 ? ', rejected' : ''}${picks ? (picked ? ', picked' : ', not picked') : ''}`}
             aria-current={i === index ? 'true' : undefined}
             onClick={(event) => (picks && onPick ? onPick(i, event.shiftKey) : onChoose(i))}
             className={cn(
@@ -474,12 +501,19 @@ function Filmstrip({
                 ? 'shadow-[0_0_0_2px_#E09A6A]'
                 : picked
                   ? 'shadow-[0_0_0_2px_#ECEAE7]'
-                  : 'opacity-80 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] hover:opacity-100',
+                  : flag === -1
+                    ? 'opacity-30 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] hover:opacity-60'
+                    : 'opacity-80 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] hover:opacity-100',
               FOCUS,
             )}
           >
             {(file.thumbnailUrl ?? file.blurDataUrl) && (
               <img src={file.thumbnailUrl ?? file.blurDataUrl ?? undefined} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
+            )}
+            {flag === 1 && (
+              <span className="absolute bottom-[3px] left-[3px] grid size-3.5 place-items-center rounded-full bg-[#ECEAE7]" aria-hidden>
+                <Flag size={8} strokeWidth={3} className="text-[#161616]" />
+              </span>
             )}
             {isEdited && (
               <span className="absolute bottom-[3px] right-[3px] grid size-3.5 place-items-center rounded-[3px] bg-black/60" aria-hidden>
@@ -564,6 +598,9 @@ function Workbench({
   albumId,
   albumName,
   opened,
+  openedEdit,
+  cull,
+  selection,
   saving: keepsEdits,
   shared,
   onIndexChange,
@@ -575,6 +612,10 @@ function Workbench({
   albumId: string | null;
   albumName: string | null;
   opened: Recipe;
+  /** The edit as the store gave it: where it came from, and the sidecar it goes into. */
+  openedEdit: OpenedEdit | undefined;
+  cull?: Cull;
+  selection?: readonly string[];
   /** False when the API cannot store edits; the editor still works. */
   saving: boolean;
   shared: Shared;
@@ -582,6 +623,11 @@ function Workbench({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const editStore: EditStore = useEditStore();
+  const lensChoicesKey = useMemo(
+    () => (editStore.id === 'album' ? ['photo-edits', 'lens-choices'] : ['photo-edits', 'lens-choices', editStore.id]),
+    [editStore.id],
+  );
   const { enqueue } = useUploadQueue();
   const { store, clip, setClip, edited, markEdited, tool, setTool, presetUi, setPresetUi } = shared;
   const history = useEditHistory(opened, store, file.key);
@@ -666,8 +712,8 @@ function Workbench({
     };
   }, [loaded, lensTable]);
   const lensChoices = useQuery({
-    queryKey: ['photo-edits', 'lens-choices'],
-    queryFn: () => photoEditsApi.lensChoices(),
+    queryKey: lensChoicesKey,
+    queryFn: () => editStore.lensChoices(),
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -704,17 +750,17 @@ function Workbench({
       setDraft(null);
       if (forCamera && camera) {
         const choice: LensChoice = { camera, lens: key, focal };
-        queryClient.setQueryData<LensChoice[]>(['photo-edits', 'lens-choices'], (was) => [choice, ...(was ?? []).filter((c) => c.camera !== camera)]);
-        photoEditsApi.saveLensChoice(camera, key, focal).then(
-          () => queryClient.invalidateQueries({ queryKey: ['photo-edits', 'lens-choices'] }),
+        queryClient.setQueryData<LensChoice[]>(lensChoicesKey, (was) => [choice, ...(was ?? []).filter((c) => c.camera !== camera)]);
+        editStore.saveLensChoice(camera, key, focal).then(
+          () => queryClient.invalidateQueries({ queryKey: lensChoicesKey }),
           (err: unknown) => {
-            void queryClient.invalidateQueries({ queryKey: ['photo-edits', 'lens-choices'] });
+            void queryClient.invalidateQueries({ queryKey: lensChoicesKey });
             toast.error('Couldn’t keep the lens for this camera', { description: err instanceof Error ? err.message : undefined });
           },
         );
       }
     },
-    [history, setDraft, photoCamera, lensRemembers, queryClient],
+    [history, setDraft, photoCamera, lensRemembers, queryClient, editStore, lensChoicesKey],
   );
 
   // ---- graphics and pixels ----
@@ -747,7 +793,7 @@ function Workbench({
     let made: Loaded | null = null;
     (async () => {
       try {
-        const blob = await loadOriginal(file, controller.signal);
+        const blob = await editStore.loadOriginal(file, controller.signal);
         if (isRawFile(file)) {
           const engine = engineRef.current;
           if (!engine) return;
@@ -794,7 +840,7 @@ function Workbench({
         made.full?.close();
       }
     };
-  }, [file]);
+  }, [file, editStore]);
 
   useLayoutEffect(() => {
     const node = stageRef.current;
@@ -874,7 +920,7 @@ function Workbench({
       finder.find(file.key, model, loaded.preview).then(
         (matte) => {
           // The phone has no model: it draws these masks from what this computer found.
-          if (matte.grey) void shareMatte(file.key, model, matte.grey);
+          if (matte.grey && editStore.sharesMattes) void shareMatte(file.key, model, matte.grey);
           setMattes((now) => (now.key === file.key ? { key: now.key, set: { ...now.set, [model]: matte } } : { key: file.key, set: { [model]: matte } }));
         },
         (err: Error) => {
@@ -885,7 +931,7 @@ function Workbench({
         },
       );
     }
-  }, [file.key, loaded, neededModels, photoMattes, findTries]);
+  }, [file.key, loaded, neededModels, photoMattes, findTries, editStore]);
   const retryFinding = useCallback(() => {
     failedRef.current.clear();
     setFinding((now) => Object.fromEntries(Object.entries(now).filter(([, s]) => s?.phase !== 'failed')));
@@ -936,8 +982,8 @@ function Workbench({
     savedRef.current = recipeToSend;
     setSaveState('saving');
     const request: Promise<PhotoEdit | void> = isDefaultRecipe(recipeToSend)
-      ? photoEditsApi.reset(file.key)
-      : photoEditsApi.save(file.key, recipeToSend as unknown as Record<string, unknown>);
+      ? editStore.reset(file.key)
+      : editStore.save(file.key, recipeToSend as unknown as Record<string, unknown>);
     request.then(
       (result) => {
         queryClient.setQueryData<PhotoEdit>(photoEditKey(file.key), result ?? { key: file.key, recipe: null, updatedAt: null });
@@ -1532,7 +1578,7 @@ function Workbench({
   }, [clip, commitDraft, fitted, history]);
 
   const startPasting = useCallback(
-    (next: Pasting, only?: readonly GroupKey[]) => {
+    (next: Pasting, only?: readonly GroupKey[], picked?: Iterable<string>) => {
       commitDraft();
       if (!keepsEdits) {
         toast.error('This server can’t keep edits yet, so pasting onto other photos isn’t possible.');
@@ -1542,7 +1588,7 @@ function Workbench({
       // Crop and spots start off: they rarely fit another photo.
       const wanted = only ? new Set(only) : next.kind === 'edits' && clip ? clip.groups : new Set(available.filter((key) => key !== 'crop' && key !== 'spots'));
       setChosen(new Set(available.filter((key) => wanted.has(key))));
-      setPicks(new Set());
+      setPicks(new Set(picked ?? []));
       setAnchor(null);
       setPasting(next);
       setTool('edit');
@@ -1589,16 +1635,16 @@ function Workbench({
       }
       const others = [...picks].filter((key) => key !== file.key);
       for (const part of chunks(others, PASTE_CHUNK)) {
-        const known = new Map((await photoEditsApi.lookup(part)).map((edit) => [edit.key, normaliseRecipe(edit.recipe)]));
+        const known = new Map((await editStore.lookup(part)).map((edit) => [edit.key, normaliseRecipe(edit.recipe)]));
         const items = part.map((key) => {
           const was = known.get(key) ?? freshRecipe();
           const now = compute(was);
           return { key, was, now };
         });
         const sending = items.map(({ key, now }) => ({ key, recipe: isDefaultRecipe(now) ? null : (now as unknown as Record<string, unknown>) }));
-        const result: Awaited<ReturnType<typeof photoEditsApi.saveMany>> = { saved: [], refused: [] };
+        const result: Awaited<ReturnType<EditStore['saveMany']>> = { saved: [], refused: [] };
         for (const batch of bySize(sending, PASTE_BYTES)) {
-          const sent = await photoEditsApi.saveMany(batch);
+          const sent = await editStore.saveMany(batch);
           result.saved.push(...sent.saved);
           result.refused.push(...sent.refused);
         }
@@ -1628,7 +1674,7 @@ function Workbench({
     } finally {
       setPastingBusy(false);
     }
-  }, [chosen, choices, clip, file.key, fitted, history, markEdited, pasting, picks, queryClient, setClip, store]);
+  }, [chosen, choices, clip, editStore, file.key, fitted, history, markEdited, pasting, picks, queryClient, setClip, store]);
 
   // ---- leaving, moving, saving a copy ----
   const finish = useCallback(() => {
@@ -1819,9 +1865,17 @@ function Workbench({
         history.redo();
         return;
       }
+      if (mod && event.shiftKey && key === 's' && selection) {
+        // Sync settings: this photo's edits onto the photos chosen in the Library.
+        event.preventDefault();
+        const others = selection.filter((key) => key !== file.key);
+        if (!others.length) toast('Choose photos in the Library first, then sync this photo’s edits onto them.');
+        else startPasting({ kind: 'edits', from: file.originalName, fromKey: file.key, source: history.recipe }, undefined, others);
+        return;
+      }
       if (mod && key === 's') {
         event.preventDefault();
-        if (loaded) setSaveOpen(true);
+        if (loaded && editStore.id === 'album') setSaveOpen(true);
         return;
       }
       if (mod && event.shiftKey && key === 'n') {
@@ -1862,6 +1916,22 @@ function Workbench({
         setBefore((value) => !value);
         return;
       }
+      // The Library's cull keys, as in its grid; X stays portrait or landscape while cropping.
+      // Before the slider check: a slider keeps focus after a drag, and it takes no letters or digits.
+      if (cull && !pasting && !creating) {
+        const culled =
+          key === 'p' ? () => cull.flag(file.key, 1)
+          : key === 'x' && !cropping ? () => cull.flag(file.key, -1)
+          : key === 'u' ? () => cull.flag(file.key, 0)
+          : /^[0-5]$/.test(event.key) ? () => cull.rate(file.key, Number(event.key))
+          : key === 'g' ? finish
+          : null;
+        if (culled) {
+          event.preventDefault();
+          culled();
+          return;
+        }
+      }
       if (target?.matches('input[type=range]')) return;
       if (key === 'y') setSplit((value) => (value === null ? 0.5 : null));
       else if (event.key === 'ArrowRight' && !pasting) step(1);
@@ -1891,7 +1961,7 @@ function Workbench({
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, deleteSpot, dialogOpen, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, spotSel, startCreating, startPasting, step]);
+  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, cull, deleteSpot, dialogOpen, editStore.id, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, selection, spotSel, startCreating, startPasting, step]);
 
   // ---- what the bars say ----
   const shownSize = outputSize(recipe, original.width, original.height);
@@ -1907,8 +1977,8 @@ function Workbench({
   const aspectLabel = ASPECTS.find((a) => a.value === recipe.aspect)?.label ?? 'Free';
   const cropLabel = `${aspectLabel} · ${shownSize.width.toLocaleString()} × ${shownSize.height.toLocaleString()} px${recipe.angle ? ` · tilted ${recipe.angle > 0 ? '+' : ''}${recipe.angle.toFixed(1)}°` : ''}`;
   const status: Record<SaveState, string> = {
-    saved: 'Edits saved to Virgo · the photo changes only when you save over it',
-    pending: 'Edits saved to Virgo · the photo changes only when you save over it',
+    saved: editStore.keptText(openedEdit),
+    pending: editStore.keptText(openedEdit),
     saving: 'Saving your edit…',
     failed: 'Couldn’t save your edit. It will try again with your next change.',
     off: 'This server can’t keep edits yet: save a copy before you close.',
@@ -1936,9 +2006,12 @@ function Workbench({
         <SplitSquareHorizontal size={14} aria-hidden />
         Before
       </QuietButton>
-      <QuietButton onClick={() => setSaveOpen(true)} disabled={!loaded} title="Save (Ctrl S)">
-        Save…
-      </QuietButton>
+      {/* Saving goes into an album: for the Library's photos that is Send to Virgo, later (L3). */}
+      {editStore.id === 'album' && (
+        <QuietButton onClick={() => setSaveOpen(true)} disabled={!loaded} title="Save (Ctrl S)">
+          Save…
+        </QuietButton>
+      )}
       <QuietButton fill onClick={finish}>
         <Check size={14} aria-hidden />
         Done
@@ -1961,8 +2034,10 @@ function Workbench({
         : cropping
       ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['Enter', 'Done']]
       : presetsTool
-        ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], ['P', 'Back to Edit']]
-        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save']];
+        ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], cull ? ['Esc', 'Back to Edit'] : ['P', 'Back to Edit']]
+        : cull
+          ? [['\\', 'Before and after'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['P · X', 'Pick, reject'], ['1–5', 'Stars'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ...(selection?.length ? [['Ctrl Shift S', 'Sync settings'] as [string, string]] : []), ['G', 'Back to the grid']]
+          : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save']];
 
   const steps = [...history.steps].reverse();
   const stepValue = (label: string) => {
@@ -1995,6 +2070,7 @@ function Workbench({
       status={<span className={saveState === 'failed' || saveState === 'off' ? 'text-[#E09A6A]' : undefined}>{status[saveState]}</span>}
       hints={hints}
       picks={pasting ? picks : null}
+      flags={cull?.flags}
       onPick={onPick}
     >
       {presetsTool && !pasting ? (

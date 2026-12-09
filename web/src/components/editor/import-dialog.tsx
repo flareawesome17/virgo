@@ -6,6 +6,7 @@ import { readPresetFiles, type ImportResult, type ImportedPreset } from '@/lib/p
 import { groupSpec, type GroupKey } from '@/lib/photo-edit/presets';
 import { cn } from '@/lib/utils';
 import { FOCUS, QuietButton } from './edit-panels';
+import { useEditStore } from './edit-store';
 
 const labels = (keys: GroupKey[]) => keys.map((key) => groupSpec(key).label.toLowerCase()).join(', ');
 
@@ -36,6 +37,7 @@ export function ImportDialog({
   onImport: (presets: ImportedPreset[], group: string) => Promise<void>;
   onClose: () => void;
 }) {
+  const keptText = useEditStore().presets.keptText;
   const [reading, setReading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -106,8 +108,8 @@ export function ImportDialog({
           </button>
         </div>
         <p className="px-5 pb-3.5 leading-[19px] text-[#C9C5BF]">
-          Drop Lightroom presets here: <b>.xmp</b> files, older <b>.lrtemplate</b> files, or a <b>.zip</b> of them. They are read on this computer
-          and saved to your account, so they show in all your Virgo apps.
+          Drop Lightroom presets here: <b>.xmp</b> files, older <b>.lrtemplate</b> files, or a <b>.zip</b> of them. They are read on this computer.
+          {' '}{keptText}
         </p>
         <div
           onDragOver={(event) => {

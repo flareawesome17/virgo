@@ -7,7 +7,7 @@
  * few photos, so stepping back and forth doesn't find them again.
  */
 import { IS_DESKTOP } from '@/lib/desktop';
-import { MATTE_EDGE, MODELS, modelsBase, type ModelName } from './detect-models';
+import { MATTE_EDGE, MODELS, pageModelsBase, type ModelName } from './detect-models';
 import { matteSize } from './detect-math';
 import type { FindPhase, FromWorker, ToWorker } from './detect-protocol';
 import type { MatteImage } from './masks-raster';
@@ -169,7 +169,7 @@ class Finder {
         const input = pixels(source, spec.input, spec.input);
         const guide = spec.refine ? pixels(source, out.width, out.height) : undefined;
         this.waiting.set(id, { key, resolve, reject, ...out });
-        const message: ToWorker = { type: 'find', id, model, base: modelsBase(), input, guide, out };
+        const message: ToWorker = { type: 'find', id, model, base: pageModelsBase(), input, guide, out };
         worker.postMessage(message, guide ? [input.buffer, guide.buffer] : [input.buffer]);
       } catch (err) {
         reject(err instanceof Error ? err : new Error(String(err)));

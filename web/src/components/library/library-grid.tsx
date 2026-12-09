@@ -5,7 +5,7 @@
  * so 12,000 of them scroll as easily as 50.
  */
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Flag, ImageOff, Star, X } from 'lucide-react';
+import { Flag, ImageOff, SlidersHorizontal, Star, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { LibraryPhoto } from '@/lib/library/types';
 import { thumbUrl } from './library-api';
@@ -134,7 +134,7 @@ const Cell = memo(function Cell({
 }) {
   const { width } = cellSize(thumb);
   const height = Math.round(thumb / 1.5);
-  const status = [p.flag === 1 && 'picked', p.flag === -1 && 'rejected', p.rating && `${p.rating} stars`, p.label && `${p.label} label`]
+  const status = [p.flag === 1 && 'picked', p.flag === -1 && 'rejected', p.rating && `${p.rating} stars`, p.label && `${p.label} label`, p.edited && 'edited']
     .filter(Boolean).join(', ');
   return (
     <div
@@ -182,6 +182,11 @@ const Cell = memo(function Cell({
         )}
         {p.label && (
           <span className="absolute bottom-1 left-1 size-2.5 rounded-[2px]" style={{ background: LABEL_COLOURS[p.label] }} aria-hidden />
+        )}
+        {p.edited && (
+          <span className="absolute bottom-1 right-1 grid size-[16px] place-items-center rounded-[3px] bg-black/60" title="Edited">
+            <SlidersHorizontal size={10} strokeWidth={2.4} className="text-white" aria-hidden />
+          </span>
         )}
       </div>
       <div className="flex min-h-[14px] items-center gap-1.5 text-[11px] text-[#A19D97]">
