@@ -19,6 +19,7 @@ import { UploadReservationSweepService } from './upload-reservation-sweep.servic
 import { HeicConverter } from './heic/heic-converter.service';
 import { HeicSweepService } from './heic/heic-sweep.service';
 import { FilmShapeSweepService } from './film-shape-sweep.service';
+import { PhotoReplaceService } from './photo-replace.service';
 
 @Module({
   controllers: [StorageController],
@@ -27,6 +28,7 @@ import { FilmShapeSweepService } from './film-shape-sweep.service';
     UploadReservationSweepService,
     HeicConverter,
     HeicSweepService,
+    PhotoReplaceService,
     StorageConfig,
     StorageService,
     DownloadCacheService,

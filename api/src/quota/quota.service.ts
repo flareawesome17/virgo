@@ -36,6 +36,8 @@ export interface StoredFile {
   section_id: string | null;
   /** The client picked this one through the album's delivery link. */
   picked: boolean;
+  /** Times it was saved over in the editor (migration 134); 0 before that column. */
+  revision?: number;
 }
 
 export type StoredMediaKind = 'image' | 'video' | 'audio' | 'other';
@@ -789,7 +791,7 @@ export class QuotaService {
     const rows = await this.db.query<StoredFile>(
       `select key, size_bytes, content_type, scope, album_id, created_at,
               original_name, thumb_key, poster_key, proxy_key, display_widths, hls_prefix,
-              blur_data_url,
+              blur_data_url, revision,
               width_px, height_px,
               duration_ms, media_title, media_artist, processing_status,
               ${TAKEN_AT_TEXT_SQL} as taken_at,

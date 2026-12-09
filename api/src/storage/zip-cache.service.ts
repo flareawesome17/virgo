@@ -174,10 +174,17 @@ export class ZipCacheService implements OnModuleInit, OnModuleDestroy {
     return this.limit;
   }
 
-  /** Same album, same files, same zip. */
+  /**
+   * Same album, same files, same zip. The size is in it because a photo
+   * saved over in the editor keeps its key and name: without it, a zip built
+   * before the save would go on being served with the old picture inside.
+   */
   static idFor(zipName: string, files: readonly ZipFile[]): string {
     const h = createHash('sha256').update(zipName);
-    for (const f of files) h.update('\0').update(f.key).update('\0').update(f.name);
+    for (const f of files) {
+      h.update('\0').update(f.key).update('\0').update(f.name);
+      if (f.size !== undefined) h.update('\0').update(String(f.size));
+    }
     return h.digest('hex').slice(0, 40);
   }
 

@@ -885,13 +885,14 @@ export class AlbumShareService {
       position: string;
       section_id: string | null;
       picked: boolean;
+      revision: number;
     }>(
       // Numbered across everything the link shows before any filter or page
       // is applied, so a file's delivery name is the same on every tab, every
       // page and inside the zip.
       `with scoped as (
          select id, key, thumb_key, poster_key, proxy_key, display_widths, hls_prefix,
-                blur_data_url, content_type, size_bytes, created_at,
+                blur_data_url, content_type, size_bytes, created_at, revision,
                 original_name, width_px, height_px, duration_ms,
                 media_title, media_artist, processing_status,
                 ${TAKEN_AT_TEXT_SQL} as taken_at,
@@ -995,14 +996,20 @@ export class AlbumShareService {
     // viewing (viewingCopy).
     const downloadPath = (id: string) =>
       `/s/${encodeURIComponent(token)}/files/${encodeURIComponent(id)}/download`;
+    // A photo saved over in the editor gets new links (migration 134).
+    const revisions = shown.map((f) => f.revision);
     const [urls, thumbUrls, posterUrls] = await Promise.all([
       this.storage.mediaUrls(
         shown.map((f) => (portfolio ? null : f.key)),
         PUBLISHED_URL_TTL_SECONDS,
+        undefined,
+        revisions,
       ),
       this.storage.mediaUrls(
         shown.map((f) => f.thumb_key),
         PUBLISHED_URL_TTL_SECONDS,
+        undefined,
+        revisions,
       ),
       this.storage.mediaUrls(
         shown.map((f) => f.poster_key),
@@ -1042,6 +1049,7 @@ export class AlbumShareService {
           f.key,
           f.display_widths,
           PUBLISHED_URL_TTL_SECONDS,
+          f.revision,
         );
         const proxyUrl = this.mediaLink.url(f.proxy_key, PUBLISHED_URL_TTL_SECONDS);
         return {
