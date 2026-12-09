@@ -66,3 +66,21 @@
   background-size: calc(100% / 8) calc(100% / 6);
   background-position: -0.5px -0.5px;
 }
+
+/* A preset going on: the Applied mark pops in once, so a click visibly lands. */
+.presetApplied {
+  animation: preset-applied 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes preset-applied {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presetApplied {
+    animation: none;
+  }
+}
