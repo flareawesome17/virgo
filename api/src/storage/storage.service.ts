@@ -1410,6 +1410,12 @@ export class StorageService {
      * is opt-in rather than always on.
      */
     downloadAs?: string,
+    /**
+     * How many times the file was saved over in the editor (migration 134).
+     * Each one moves the signing time back a second, so the link changes
+     * with the bytes and nothing shows the old picture from its cache.
+     */
+    revision = 0,
   ): Promise<string | null> {
     if (!key || !this.client) return null;
 
@@ -1423,7 +1429,7 @@ export class StorageService {
     // Pinned to a window sized for this URL's lifetime: five minutes for a
     // one-hour download, six hours for a display link. See signingWindowFor.
     const windowMs = signingWindowFor(ttlSeconds) * 1000;
-    const signingDate = new Date(Math.floor(Date.now() / windowMs) * windowMs);
+    const signingDate = new Date(Math.floor(Date.now() / windowMs) * windowMs - (revision % 3600) * 1000);
 
     return getSignedUrl(
       this.client,
@@ -1551,6 +1557,51 @@ export class StorageService {
       new PutObjectCommand({ Bucket, Key: key, Body: body, ContentType: contentType }),
     );
     return { previousVersionId: head.VersionId ?? null, etag: normaliseEtag(put.ETag) };
+  }
+
+  /**
+   * Makes an older version of an object the current one again, by copying it
+   * over itself: for a swap whose row could not be updated, so the bytes go
+   * back to what the row describes.
+   */
+  async restoreVersion(key: string, versionId: string): Promise<void> {
+    const client = this.requireClient();
+    this.assertSafeKey(key);
+    const Bucket = this.config.bucketForKey(key);
+    await client.send(
+      new CopyObjectCommand({
+        Bucket,
+        Key: key,
+        CopySource: `${Bucket}/${encodeURIComponent(key)}?versionId=${encodeURIComponent(versionId)}`,
+      }),
+    );
+  }
+
+  /**
+   * An upload the caller minted and has not confirmed, as the bucket holds
+   * it: for a step that does something other than file it as a new photo
+   * (saving over an album photo, photo-replace.service.ts). Refused outside
+   * the caller's own prefix, as a confirm is; null when nothing is there.
+   */
+  async headUpload(
+    userId: string,
+    key: string,
+  ): Promise<{ size: number; contentType: string | null; versionId: string | null } | null> {
+    const client = this.requireClient();
+    this.assertOwned(userId, key);
+    try {
+      const head = await client.send(
+        new HeadObjectCommand({ Bucket: this.config.bucketForKey(key), Key: key }),
+      );
+      return {
+        size: head.ContentLength ?? 0,
+        contentType: head.ContentType ?? null,
+        versionId: head.VersionId ?? null,
+      };
+    } catch (err) {
+      if (httpStatusOf(err) === 404) return null;
+      throw err;
+    }
   }
 
   /**
@@ -1706,11 +1757,13 @@ export class StorageService {
     ttlSeconds: number = DOWNLOAD_URL_TTL_SECONDS,
     /** Per-key save-as names, positional. Omit for plain display URLs. */
     downloadAs?: (string | undefined)[],
+    /** Per-key revisions, positional; see mediaUrl. */
+    revisions?: (number | undefined)[],
   ): Promise<(string | null)[]> {
     // Signing is an HMAC, not a network call, so a few hundred at once is
     // cheap — this is concurrency for tidiness, not for throughput.
     return Promise.all(
-      keys.map((k, i) => this.mediaUrl(k, ttlSeconds, downloadAs?.[i])),
+      keys.map((k, i) => this.mediaUrl(k, ttlSeconds, downloadAs?.[i], revisions?.[i] ?? 0)),
     );
   }
 
@@ -2132,20 +2185,22 @@ export class StorageService {
     // What is shown gets display-length links, which hold one URL for six
     // hours so the browser and the phone can keep the picture; the download
     // link keeps its one hour, since that is the one that hands over the file.
+    const revisions = page.rows.map((row) => row.revision ?? 0);
     const [urls, thumbnailUrls, posterUrls, downloadUrls] = await Promise.all([
-      this.mediaUrls(page.rows.map((row) => row.key), DISPLAY_URL_TTL_SECONDS),
-      this.mediaUrls(page.rows.map((row) => row.thumb_key), DISPLAY_URL_TTL_SECONDS),
+      this.mediaUrls(page.rows.map((row) => row.key), DISPLAY_URL_TTL_SECONDS, undefined, revisions),
+      this.mediaUrls(page.rows.map((row) => row.thumb_key), DISPLAY_URL_TTL_SECONDS, undefined, revisions),
       this.mediaUrls(page.rows.map((row) => row.poster_key), DISPLAY_URL_TTL_SECONDS),
       mayDownload
         ? this.mediaUrls(
             page.rows.map((row) => row.key),
             DOWNLOAD_URL_TTL_SECONDS,
             names,
+            revisions,
           )
         : Promise.resolve(page.rows.map(() => null)),
     ]);
     const displaySources = page.rows.map((row) =>
-      this.mediaLink.displaySources(row.key, row.display_widths),
+      this.mediaLink.displaySources(row.key, row.display_widths, undefined, row.revision ?? 0),
     );
     const proxyUrls = page.rows.map((row) => this.mediaLink.url(row.proxy_key));
     return {

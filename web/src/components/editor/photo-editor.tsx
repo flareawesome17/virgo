@@ -14,7 +14,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bandage, Check, Crop, Layers, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ApiError, formatBytes, type StoredFile } from '@/api';
+import { ApiError, formatBytes, storageApi, type StoredFile } from '@/api';
 import { photoEditsApi, type LensChoice, type PhotoEdit } from '@/api/endpoints/photoEdits';
 import { handOver } from '@/components/media/save-button';
 import { useUploadQueue } from '@/components/upload/upload-provider';
@@ -605,6 +605,8 @@ function Workbench({
   const [newPresetOpen, setNewPresetOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // How much of a replacement has reached the bucket, 0–1, while it uploads.
+  const [uploaded, setUploaded] = useState<number | null>(null);
   const [saveState, setSaveState] = useState<SaveState>(keepsEdits ? 'saved' : 'off');
   const [problem, setProblem] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -1680,6 +1682,43 @@ function Workbench({
             blob = new Blob([joined.slice()], { type: 'image/jpeg' });
           }
         }
+        if (saveChoices.where === 'replace' && albumId) {
+          // The edits are about to be in the pixels, so the recipe must not
+          // follow: one still waiting to autosave would apply them twice the
+          // next time the photo opens. The server deletes the stored one.
+          const held = pendingRef.current;
+          pendingRef.current = null;
+          if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+          const name = `${file.originalName.replace(/\.[^.]+$/, '')}.jpg`;
+          setUploaded(0);
+          try {
+            await storageApi.uploadFile(new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() }), {
+              contentType: 'image/jpeg',
+              scope: 'albums',
+              albumId,
+              replacing: file.key,
+              onProgress: setUploaded,
+            });
+          } catch (error) {
+            // Nothing was replaced: the edits it held back are kept after all.
+            if (held) {
+              pendingRef.current = held;
+              sendRef.current();
+            }
+            throw error;
+          }
+          savedRef.current = freshRecipe();
+          store.delete(file.key);
+          markEdited(file.key, false);
+          queryClient.setQueryData<PhotoEdit>(photoEditKey(file.key), { key: file.key, recipe: null, updatedAt: null });
+          void queryClient.invalidateQueries({ queryKey: ['storage', 'files'] });
+          toast.success(`Saved over ${name}`, { description: `${formatBytes(blob.size)} · the original is deleted` });
+          setSaveOpen(false);
+          // Back to the album, where the new version now stands.
+          onClose();
+          return;
+        }
         const name = `${saveChoices.name}.jpg`;
         if (saveChoices.where === 'album' && albumId) {
           enqueue([new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() })], {
@@ -1701,9 +1740,10 @@ function Workbench({
           canvas.height = 0;
         }
         setExporting(false);
+        setUploaded(null);
       }
     },
-    [albumId, albumName, enqueue, file.key, loaded],
+    [albumId, albumName, enqueue, file.key, file.originalName, loaded, markEdited, onClose, queryClient, store],
   );
 
   const chooseTool = useCallback(
@@ -1867,8 +1907,8 @@ function Workbench({
   const aspectLabel = ASPECTS.find((a) => a.value === recipe.aspect)?.label ?? 'Free';
   const cropLabel = `${aspectLabel} · ${shownSize.width.toLocaleString()} × ${shownSize.height.toLocaleString()} px${recipe.angle ? ` · tilted ${recipe.angle > 0 ? '+' : ''}${recipe.angle.toFixed(1)}°` : ''}`;
   const status: Record<SaveState, string> = {
-    saved: 'Edits saved to Virgo · the original is never changed',
-    pending: 'Edits saved to Virgo · the original is never changed',
+    saved: 'Edits saved to Virgo · the photo changes only when you save over it',
+    pending: 'Edits saved to Virgo · the photo changes only when you save over it',
     saving: 'Saving your edit…',
     failed: 'Couldn’t save your edit. It will try again with your next change.',
     off: 'This server can’t keep edits yet: save a copy before you close.',
@@ -1896,8 +1936,8 @@ function Workbench({
         <SplitSquareHorizontal size={14} aria-hidden />
         Before
       </QuietButton>
-      <QuietButton onClick={() => setSaveOpen(true)} disabled={!loaded} title="Save a copy (Ctrl S)">
-        Save a copy…
+      <QuietButton onClick={() => setSaveOpen(true)} disabled={!loaded} title="Save (Ctrl S)">
+        Save…
       </QuietButton>
       <QuietButton fill onClick={finish}>
         <Check size={14} aria-hidden />
@@ -1922,7 +1962,7 @@ function Workbench({
       ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['Enter', 'Done']]
       : presetsTool
         ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], ['P', 'Back to Edit']]
-        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save a copy']];
+        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save']];
 
   const steps = [...history.steps].reverse();
   const stepValue = (label: string) => {
@@ -2274,6 +2314,8 @@ function Workbench({
       {saveOpen && (
         <SaveDialog
           albumName={albumId ? albumName ?? 'the album' : null}
+          canReplace={!!albumId && file.capabilities.delete}
+          progress={uploaded}
           defaultName={`${file.originalName.replace(/\.[^.]+$/, '')}-edit`}
           size={shownSize}
           saving={exporting}

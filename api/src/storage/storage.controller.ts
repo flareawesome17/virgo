@@ -28,11 +28,13 @@ import {
   ObjectKeyDto,
   ObjectKeysDto,
   PartUrlDto,
+  ReplacePhotoDto,
   StartMultipartDto,
   WipeStorageDto,
   ZipSelectionDto,
 } from './dto/storage.dto';
 import { StorageConfig } from './storage.config';
+import { PhotoReplaceService } from './photo-replace.service';
 import { StorageService } from './storage.service';
 import { ThumbnailsService } from './thumbnails.service';
 import { UploadHandoffService } from './upload-handoff.service';
@@ -57,6 +59,7 @@ export class StorageController {
     private readonly thumbs: ThumbnailsService,
     private readonly config: StorageConfig,
     private readonly handoffs: UploadHandoffService,
+    private readonly replacer: PhotoReplaceService,
   ) {}
 
   /**
@@ -316,6 +319,19 @@ export class StorageController {
     } catch (err) {
       this.logger.error(`Could not remove unusable profile photo ${key}: ${String(err)}`);
     }
+  }
+
+  /**
+   * Save in the photo editor: an upload, sent as any is but not confirmed,
+   * takes the place of an album photo, whose original is deleted. Answers as
+   * a confirm does. Each one decodes a photograph and makes its previews
+   * again before it answers, so it is held well below confirm's limit.
+   */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('replace')
+  replace(@CurrentUser('id') userId: string, @Body() dto: ReplacePhotoDto) {
+    return this.replacer.replace(userId, dto.key, dto.upload);
   }
 
   /** Objects this user has stored, optionally narrowed to one album. */

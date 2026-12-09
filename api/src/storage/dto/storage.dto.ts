@@ -144,6 +144,13 @@ export class ObjectKeyDto {
   key!: string;
 }
 
+/** Save in the photo editor: `upload` takes the place of the album photo `key`. */
+export class ReplacePhotoDto extends ObjectKeyDto {
+  @IsString()
+  @MaxLength(1024)
+  upload!: string;
+}
+
 export class ConfirmUploadDto extends ObjectKeyDto {
   /** Links the stored object to an album so album screens can list it. */
   @IsOptional()

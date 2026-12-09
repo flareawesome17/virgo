@@ -461,6 +461,19 @@ export const storageApi = {
     }
   },
 
+  /**
+   * Step 3 for an edited photo saved over its original: `upload` (sent as
+   * any upload is, not confirmed) takes the place of the album photo `key`.
+   * The key stays, with its comments, picks and links; the original's bytes
+   * are deleted. Only someone who may delete the photo may replace it.
+   */
+  replace(key: string, upload: string): Promise<{ exists: boolean; size: number; contentType?: string }> {
+    return api.post<{ exists: boolean; size: number; contentType?: string }>('/storage/replace', {
+      body: { key, upload },
+      timeoutMs: CONFIRM_TIMEOUT_MS,
+    });
+  },
+
   /** Objects the user has stored, optionally narrowed to one album. */
   async listFiles(
     params: {
@@ -567,6 +580,11 @@ export const storageApi = {
       albumId?: string;
       /** Called with 0-1 as bytes reach B2. Real progress, not simulated. */
       onProgress?: (fraction: number) => void;
+      /**
+       * The album photo this upload replaces (Save in the editor): it is
+       * swapped in under that key instead of being added as a new photo.
+       */
+      replacing?: string;
       /** Lets the caller cancel an upload in flight. */
       signal?: AbortSignal;
     },
@@ -613,13 +631,16 @@ export const storageApi = {
         throw error;
       }
       const stat = await withConfirmRetry(
-        () => this.confirm(done.key, options.albumId, file.name, lastModified),
+        () =>
+          options.replacing
+            ? this.replace(options.replacing, done.key)
+            : this.confirm(done.key, options.albumId, file.name, lastModified),
         { signal: options.signal },
       );
       if (!stat.exists) {
         throw new ApiError(0, 'Upload could not be verified. Please try again.');
       }
-      return { key: done.key, publicUrl: null, size: stat.size };
+      return { key: options.replacing ?? done.key, publicUrl: null, size: stat.size };
     }
 
     /**
@@ -677,7 +698,10 @@ export const storageApi = {
     // again rather than failing a file that arrived (confirm-retry.ts).
     const ticketKey = ticket.key;
     const stat = await withConfirmRetry(
-      () => this.confirm(ticketKey, options.albumId, file.name, lastModified),
+      () =>
+        options.replacing
+          ? this.replace(options.replacing, ticketKey)
+          : this.confirm(ticketKey, options.albumId, file.name, lastModified),
       { signal: options.signal },
     );
     if (!stat.exists) {
@@ -685,7 +709,8 @@ export const storageApi = {
     }
 
     return {
-      key: ticket.key,
+      // A replacement lives on under the photo it replaced.
+      key: options.replacing ?? ticket.key,
       publicUrl: ticket.publicUrl,
       size: stat.size,
     };

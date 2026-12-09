@@ -3,6 +3,7 @@ import type { ConfigService } from '@nestjs/config';
 import { WipeStorageDto } from './dto/storage.dto';
 import { StorageConfig } from './storage.config';
 import { StorageController } from './storage.controller';
+import type { PhotoReplaceService } from './photo-replace.service';
 import type { StorageService } from './storage.service';
 import type { ThumbnailsService } from './thumbnails.service';
 import type { UploadHandoffService } from './upload-handoff.service';
@@ -71,6 +72,7 @@ function controllerOver({
     thumbs as unknown as ThumbnailsService,
     config,
     handoffs as unknown as UploadHandoffService,
+    {} as unknown as PhotoReplaceService,
   );
   return { controller, storage, thumbs, handoffs };
 }
