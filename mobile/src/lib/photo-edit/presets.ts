@@ -10,6 +10,10 @@
  */
 
 import { crsDrawn, crsStart } from './crs';
+import { LENS_CHOICE_KEYS } from './lens';
+
+/** A photo's own lens choice: never kept in a preset or pasted, so each photo uses its own lens. */
+const OWN_LENS = new Set<string>(LENS_CHOICE_KEYS);
 import type { Mask } from './masks';
 import type { Spot } from './spots';
 import {
@@ -63,7 +67,7 @@ export const GROUPS: readonly GroupSpec[] = [
   { key: 'grading', label: 'Colour grading', detail: 'shadows, midtones, highlights', fields: [], drawn: true },
   { key: 'effects', label: 'Effects', detail: 'texture, clarity, dehaze, vignette, grain', fields: [], drawn: true },
   { key: 'detail', label: 'Detail', detail: 'sharpening and noise reduction', fields: [], drawn: true },
-  { key: 'optics', label: 'Optics', detail: 'fringes, distortion, lens vignetting', fields: [], drawn: true },
+  { key: 'optics', label: 'Optics', detail: 'lens corrections, fringes, distortion, lens vignetting', fields: [], drawn: true },
   { key: 'geometry', label: 'Geometry', detail: 'perspective and Upright', fields: [], drawn: true },
   { key: 'calibration', label: 'Calibration', detail: 'red, green, blue primaries', fields: [], drawn: true },
   { key: 'profile', label: 'Profile', detail: 'camera profile and look', fields: [], drawn: false },
@@ -154,6 +158,7 @@ export function settingsFrom(recipe: Recipe, groups: Iterable<GroupKey>): Preset
     }
   }
   for (const [name, value] of Object.entries(recipe.crs)) {
+    if (OWN_LENS.has(name)) continue;
     const group = crsGroup(name);
     if (group && chosen.includes(group)) crs[name] = Array.isArray(value) ? value.slice() : value;
   }
@@ -292,7 +297,7 @@ export function applyPreset(base: Recipe, settings: PresetSettings, choices: App
     if (isCrsGroup(key)) {
       // The whole group moves toward the preset's: a setting the preset
       // leaves out heads back to its start, as Lightroom's preset would put it.
-      const names = new Set([...Object.keys(base.crs), ...Object.keys(settings.crs)].filter((name) => crsGroup(name) === key));
+      const names = new Set([...Object.keys(base.crs), ...Object.keys(settings.crs)].filter((name) => crsGroup(name) === key && !OWN_LENS.has(name)));
       for (const name of names) {
         const mixed = mixCrs(name, base.crs[name], settings.crs[name], amount);
         if (mixed === undefined) delete result.crs[name];

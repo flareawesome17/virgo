@@ -57,3 +57,12 @@
   background: #eceae7;
   box-shadow: 0 0 0 2px #212121;
 }
+
+/* A grid over the picture while a distortion slider moves (lens corrections). */
+.lensGrid {
+  background-image:
+    linear-gradient(to right, rgba(236, 234, 231, 0.28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(236, 234, 231, 0.28) 1px, transparent 1px);
+  background-size: calc(100% / 8) calc(100% / 6);
+  background-position: -0.5px -0.5px;
+}

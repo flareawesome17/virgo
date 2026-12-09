@@ -346,3 +346,50 @@ describe('photo mattes (Phase 6b)', () => {
     await expect(service.matte('client', KEY, 'subject')).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
+
+describe('lens choices (Phase 7)', () => {
+  it('lists the person’s own choices, focal lengths as numbers', async () => {
+    const { service } = setup();
+    const db = (service as unknown as { db: { query: jest.Mock } }).db;
+    db.query.mockResolvedValueOnce([
+      { camera: 'sony|ilce-7m3', lens: 'Sony|FE 85mm f/1.8', focal: null },
+      { camera: 'canon|canon eos r6', lens: 'Canon|Canon RF 24-105mm f/4L IS USM', focal: '35' },
+    ]);
+    await expect(service.lensChoices('owner')).resolves.toEqual([
+      { camera: 'sony|ilce-7m3', lens: 'Sony|FE 85mm f/1.8', focal: null },
+      { camera: 'canon|canon eos r6', lens: 'Canon|Canon RF 24-105mm f/4L IS USM', focal: 35 },
+    ]);
+    expect(db.query.mock.calls[0][1]).toEqual(['owner', 200]);
+  });
+
+  it('keeps a choice for the camera, keyed to the person', async () => {
+    const { service, queries } = setup();
+    await expect(service.saveLensChoice('owner', 'sony|ilce-7m3', 'Helios|Helios 44-2 58mm f/2', 58)).resolves.toEqual({
+      camera: 'sony|ilce-7m3',
+      lens: 'Helios|Helios 44-2 58mm f/2',
+      focal: 58,
+    });
+    const insert = queries.find((q) => q.sql.includes('insert into photo_edit_lens_choices'));
+    expect(insert?.params).toEqual(['owner', 'sony|ilce-7m3', 'Helios|Helios 44-2 58mm f/2', 58]);
+  });
+
+  it('forgets a camera’s choice when the lens is null', async () => {
+    const { service, queries } = setup();
+    await expect(service.saveLensChoice('owner', 'sony|ilce-7m3', null, null)).resolves.toBeNull();
+    expect(queries.some((q) => q.sql.startsWith('delete from photo_edit_lens_choices'))).toBe(true);
+  });
+
+  it('refuses names that are not a camera or lens, and odd focal lengths', async () => {
+    const { service } = setup();
+    await expect(service.saveLensChoice('owner', 'x', 'Sony|FE', null)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.saveLensChoice('owner', 'sony|a7', 'no bar here', null)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.saveLensChoice('owner', 'sony|a7', 'Sony|FE 85mm', -5)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.saveLensChoice('owner', 'sony|a7', 'Sony|FE 85mm', 'fifty')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('keeps to 200 cameras a person', async () => {
+    const { service } = setup();
+    (service as unknown as { db: { queryOne: jest.Mock } }).db.queryOne.mockResolvedValueOnce({ count: '200' });
+    await expect(service.saveLensChoice('owner', 'sony|ilce-7m3', 'Sony|FE 85mm f/1.8', null)).rejects.toThrow('up to 200 cameras');
+  });
+});

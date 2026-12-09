@@ -39,6 +39,7 @@ import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFr
 import { MAX_MASKS, MAX_SAMPLES, maskUniforms, type Mask, type MaskUniforms } from './masks';
 import { drawShapes, maskSize, shapeKey, type MatteSet } from './masks-raster';
 import { countPixels, type Histogram } from './histogram';
+import { lensWarp, type LensProfile, type LensWarp } from './lens';
 import type { Recipe } from './recipe';
 import type { DeepPixels } from './source';
 import { MAX_SPOT_POINTS, spotPoints, spotsKey, type Pixels, type Spot } from './spots';
@@ -148,6 +149,11 @@ uniform mat3 uOutToCentred;
 uniform mat3 uCentredToSource;
 uniform vec2 uHalf;
 uniform float uBarrel;
+uniform vec4 uLensMain;
+uniform vec4 uLensPoly;
+uniform vec3 uLensRed;
+uniform vec3 uLensBlue;
+uniform vec4 uLensVig;
 uniform vec4 uTile;
 uniform vec3 uGains;
 uniform vec3 uBackground;
@@ -436,12 +442,30 @@ void main() {
   vec2 p = q.xy / q.z;
   float corner2 = dot(uHalf, uHalf);
   p *= 1.0 - uBarrel * dot(p, p) / corner2;
-  vec2 s = (uCentredToSource * vec3(p, 1.0)).xy;
+  // The lens profile (lens.ts): distortion for green, red and blue each a
+  // little nearer or further for the lateral colour.
+  vec2 pg = p;
+  vec2 pr = p;
+  vec2 pb = p;
+  bool lens = uLensMain.x > 0.0;
+  if (lens) {
+    vec2 pk = p * uLensMain.x;
+    float r = length(pk) * uLensMain.y;
+    pg = pk * (uLensPoly.x + r * (uLensPoly.y + r * (uLensPoly.z + r * (uLensPoly.w + r * uLensMain.z))));
+    float rd = length(pg) * uLensMain.y;
+    pr = pg * (uLensRed.x + rd * (uLensRed.y + rd * uLensRed.z));
+    pb = pg * (uLensBlue.x + rd * (uLensBlue.y + rd * uLensBlue.z));
+  }
+  vec2 s = (uCentredToSource * vec3(pg, 1.0)).xy;
   if (q.z <= 0.0 || s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0) {
     outColor = vec4(uBackground, 1.0);
     return;
   }
   vec3 src = texture(uSrc, s).rgb;
+  if (lens) {
+    src.r = texture(uSrc, (uCentredToSource * vec3(pr, 1.0)).xy).r;
+    src.b = texture(uSrc, (uCentredToSource * vec3(pb, 1.0)).xy).b;
+  }
   if (uDust.x > 0.5) {
     // Find dust: what stands out from its neighbourhood, white on black.
     float e = abs(plum(toLinear(src)) - plum(srcLod(s, uDust.z)));
@@ -482,6 +506,11 @@ void main() {
   vec3 c = detail(s, toLinear(src), vec3(mLook.y, mDetail.x, mDetail.y));
   c = uCalibration * (c * uGains);
   if (mLight2.z != 0.0 || mLight2.w != 0.0) c *= balance(mLight2.z, mLight2.w);
+  if (uLensMain.w != 0.0) {
+    float r2 = dot(pg, pg) * uLensVig.x * uLensVig.x;
+    float v = clamp(1.0 + r2 * (uLensVig.y + r2 * (uLensVig.z + r2 * uLensVig.w)), 0.05, 10.0);
+    c *= pow(v, -uLensMain.w);
+  }
   if (uLensVignette.x != 0.0) {
     float r = sqrt(dot(p, p) / corner2);
     c *= exp2(uLensVignette.x * pow(r, 2.0 + (uLensVignette.y - 0.5) * 4.0));
@@ -791,6 +820,8 @@ export class PhotoEngine {
   private maskKeys: string[] = [];
   /** The subject and sky found in this photo so far. */
   private mattes: MatteSet = {};
+  /** The photo's lens profile, if lens corrections found one (see lens.ts). */
+  private lensProfile: LensProfile | null = null;
   readonly maxTextureSize: number;
   /**
    * Whether this computer can draw into half-float textures, which a RAW's
@@ -1083,11 +1114,17 @@ export class PhotoEngine {
     gl.uniform1i(u('uBase'), 1);
     gl.uniform1i(u('uCurve'), 2);
 
-    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height);
+    const lens = before ? null : this.lensWarp(recipe);
+    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height, lens);
     gl.uniformMatrix3fv(u('uOutToCentred'), false, mat3ToGl(mapping.outToCentred));
     gl.uniformMatrix3fv(u('uCentredToSource'), false, mat3ToGl(mapping.centredToSource));
     gl.uniform2fv(u('uHalf'), mapping.half);
     gl.uniform1f(u('uBarrel'), mapping.barrel);
+    gl.uniform4f(u('uLensMain'), lens ? lens.fill : 0, lens?.g ?? 0, lens?.poly[4] ?? 0, lens?.vignettingAmount ?? 0);
+    gl.uniform4fv(u('uLensPoly'), lens ? lens.poly.slice(0, 4) : [1, 0, 0, 0]);
+    gl.uniform3fv(u('uLensRed'), lens?.red ?? [1, 0, 0]);
+    gl.uniform3fv(u('uLensBlue'), lens?.blue ?? [1, 0, 0]);
+    gl.uniform4f(u('uLensVig'), lens?.gv ?? 0, ...(lens?.vignetting ?? [0, 0, 0]));
     gl.uniform4f(u('uTile'), 0, 0, 1, 1);
     gl.uniform3fv(u('uGains'), gains);
     gl.uniform3fv(u('uBackground'), background);
@@ -1395,6 +1432,16 @@ export class PhotoEngine {
     return countPixels(pixels);
   }
 
+  /** The lens profile for this photo, or null; lens corrections draw it when the recipe turns them on. */
+  setLensProfile(profile: LensProfile | null): void {
+    this.lensProfile = profile;
+  }
+
+  /** The profile as this recipe draws it, or null. */
+  lensWarp(recipe: Recipe): LensWarp | null {
+    return lensWarp(this.lensProfile, recipe.crs, this.original.width, this.original.height);
+  }
+
   /**
    * The photograph's own colour (linear RGB, before any edit) under a point
    * of the picture as drawn with `geometry`, averaged over a small patch.
@@ -1403,7 +1450,7 @@ export class PhotoEngine {
   sourceColour(recipe: Recipe, geometry: Geometry, u: number, v: number): [number, number, number] | null {
     const picks = this.picks;
     if (!picks) return null;
-    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height);
+    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height, this.lensWarp(recipe));
     const [x, y] = sourcePoint(mapping, u, v);
     if (!(x >= 0 && y >= 0 && x <= 1 && y <= 1)) return null;
     const cx = Math.min(picks.width - 1, Math.floor(x * picks.width));

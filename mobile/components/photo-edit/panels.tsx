@@ -1,9 +1,10 @@
 /** Light, Colour and Effects: the editor's slider panels (boards 187–190). */
-import { Pressable, Text, View } from 'react-native';
-import { MonitorIcon, PipetteIcon, WandSparklesIcon } from 'lucide-react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
+import { ApertureIcon, MonitorIcon, PipetteIcon, WandSparklesIcon } from 'lucide-react-native';
+import { cameraName, isZoom, lensName, type LensLookup } from '@/src/lib/photo-edit/lens';
 import { COLOUR_SLIDERS, LIGHT_SLIDERS, formatSliderValue, type Recipe, type SliderKey, type SliderSpec } from '@/src/lib/photo-edit/recipe';
 import { MIXER_COLOURS, MIXER_SWATCH, crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
-import { changedGroups } from '@/src/lib/photo-edit/presets';
+import { changedGroups, crsGroup } from '@/src/lib/photo-edit/presets';
 import { EditSlider } from './EditSlider';
 import { Chip, ChipRow, Note, PanelHead, Segments, SmallButton } from './bits';
 import type { EditApi } from './edit-api';
@@ -215,14 +216,17 @@ const KEPT_LABELS: Partial<Record<string, string>> = {
   curve: 'curve',
   grading: 'grading',
   detail: 'sharpening',
-  optics: 'lens corrections',
+  optics: 'colour fringes and lens sliders',
   geometry: 'perspective',
   calibration: 'calibration',
   profile: 'profile',
 };
 
 export function keptFromComputer(recipe: Recipe): string[] {
+  // Lens corrections have their switch here; the rest of Optics doesn't.
+  const opticsBeyondLens = Object.keys(recipe.crs).some((name) => crsGroup(name) === 'optics' && !/^LensProfile/.test(name));
   const parts = changedGroups(recipe)
+    .filter((group) => group !== 'optics' || opticsBeyondLens)
     .map((group) => KEPT_LABELS[group])
     .filter((label): label is string => !!label);
   // Masks have their own tab here; Remove's spots don't.
@@ -231,7 +235,63 @@ export function keptFromComputer(recipe: Recipe): string[] {
   return parts;
 }
 
-export function EffectsPanel({ edit }: { edit: EditApi }) {
+/** What the Effects panel knows about the photo's lens. */
+export interface LensUi {
+  /** Null while the lens list and the photo's details load. */
+  lookup: LensLookup | null;
+  failed: boolean;
+}
+
+/** Lens corrections (board 198): the switch, the lens, and how much. */
+function LensCorrections({ edit, lens }: { edit: EditApi; lens: LensUi }) {
+  const on = crsNumber(edit.recipe.crs, 'LensProfileEnable') > 0;
+  const { lookup } = lens;
+  const profile = lookup?.profile ?? null;
+  const missing = lookup && lookup.profile === null ? (lookup as Extract<LensLookup, { profile: null }>) : null;
+  let line: string;
+  if (lens.failed) line = 'The lens list didn’t load. Check the connection.';
+  else if (!lookup) line = 'Finding the lens…';
+  else if (profile) {
+    const zoomed = isZoom(profile.lens) ? ` at ${Math.round(profile.focal)} mm` : '';
+    line = `${lensName(profile.lens)}${zoomed}`;
+  } else if (missing?.why === 'phone') line = 'A phone photo: phones correct their own lens.';
+  else if (missing?.why === 'no-data') line = 'This lens wasn’t measured at this setting.';
+  else line = missing?.camera ? `${cameraName(missing.camera)}: no lens in the photo’s details.` : 'No lens in the photo’s details.';
+  return (
+    <View style={{ marginBottom: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '600' }}>Lens corrections</Text>
+          <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18 }} numberOfLines={2}>
+            {line}
+          </Text>
+        </View>
+        <Switch
+          value={on}
+          onValueChange={(value) => {
+            const crs = { ...edit.recipe.crs };
+            if (value) crs.LensProfileEnable = 1;
+            else delete crs.LensProfileEnable;
+            edit.change({ ...edit.recipe, crs }, value ? 'Lens corrections on' : 'Lens corrections off');
+          }}
+          trackColor={{ true: EDITOR.accent }}
+          accessibilityLabel="Lens corrections"
+        />
+      </View>
+      {on && profile ? (
+        <>
+          <CrsSlider name="LensProfileDistortionScale" label="Distortion" edit={edit} />
+          <CrsSlider name="LensProfileVignettingScale" label="Vignetting" edit={edit} />
+        </>
+      ) : null}
+      {on && missing && missing.why !== 'phone' ? (
+        <Note icon={ApertureIcon}>Choose the lens on the computer once. This phone uses it from then on.</Note>
+      ) : null}
+    </View>
+  );
+}
+
+export function EffectsPanel({ edit, lens }: { edit: EditApi; lens?: LensUi }) {
   const kept = keptFromComputer(edit.recipe);
   const untouched = EFFECTS.every((name) => edit.recipe.crs[name] === undefined);
   return (
@@ -255,6 +315,7 @@ export function EffectsPanel({ edit }: { edit: EditApi }) {
           {kept.join(', ')}. Shown here and kept; change them on the computer.
         </Note>
       ) : null}
+      {lens ? <LensCorrections edit={edit} lens={lens} /> : null}
       {EFFECTS.map((name) => (
         <CrsSlider key={name} name={name} edit={edit} />
       ))}

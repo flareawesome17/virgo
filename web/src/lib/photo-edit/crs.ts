@@ -128,6 +128,10 @@ export const CRS_SPECS: readonly CrsSpec[] = [
   s('ColorNoiseReductionDetail', 'Detail', 'detail', 0, 100, { start: 50 }),
   s('ColorNoiseReductionSmoothness', 'Smoothness', 'detail', 0, 100, { start: 50 }),
   // Optics.
+  s('LensProfileEnable', 'Lens corrections', 'optics', 0, 1),
+  s('LensProfileDistortionScale', 'Profile distortion', 'optics', 0, 200, { start: 100 }),
+  s('LensProfileVignettingScale', 'Profile vignetting', 'optics', 0, 200, { start: 100 }),
+  s('LensProfileFocalLength', 'Focal length', 'optics', 1, 2000, { step: 0.1, start: 1, unit: ' mm' }),
   s('AutoLateralCA', 'Remove colour fringes', 'optics', 0, 1),
   s('DefringePurpleAmount', 'Purple fringes', 'optics', 0, 20),
   s('DefringePurpleHueLo', 'Purple hue from', 'optics', 0, 100, { start: 30 }),
@@ -135,8 +139,8 @@ export const CRS_SPECS: readonly CrsSpec[] = [
   s('DefringeGreenAmount', 'Green fringes', 'optics', 0, 20),
   s('DefringeGreenHueLo', 'Green hue from', 'optics', 0, 100, { start: 40 }),
   s('DefringeGreenHueHi', 'Green hue to', 'optics', 0, 100, { start: 60 }),
-  s('LensManualDistortionAmount', 'Distortion', 'optics', -100, 100),
-  s('VignetteAmount', 'Lens vignetting', 'optics', -100, 100),
+  s('LensManualDistortionAmount', 'Distortion by hand', 'optics', -100, 100),
+  s('VignetteAmount', 'Lens vignetting by hand', 'optics', -100, 100),
   s('VignetteMidpoint', 'Midpoint', 'optics', 0, 100, { start: 50 }),
   // Geometry.
   s('PerspectiveVertical', 'Vertical', 'geometry', -100, 100),
@@ -306,6 +310,8 @@ export function describeCrsChange(before: CrsSettings, after: CrsSettings): stri
       return channel ? `${channel} curve` : 'Curve';
     }
     const spec = SPEC_BY_NAME.get(name);
+    // A switch (0 or 1) reads as on or off.
+    if (spec && spec.min === 0 && spec.max === 1 && spec.step === 1) return `${spec.label} ${crsNumber(after, name) > 0 ? 'on' : 'off'}`;
     if (spec) return `${spec.label} ${formatCrs(spec, crsNumber(after, name))}`;
     return 'Kept settings';
   }

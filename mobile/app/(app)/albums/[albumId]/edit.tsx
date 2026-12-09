@@ -49,7 +49,9 @@ import {
 import { useEditHistory, type HistoryStore } from '@/src/lib/photo-edit/use-edit-history';
 import { usePhotoPresets } from '@/src/lib/photo-edit/use-photo-presets';
 import { autoLight } from '@/src/lib/photo-edit/auto';
-import { cameraDetails, withCameraDetails } from '@/src/lib/photo-edit/exif';
+import { cameraDetails, readCameraDetails, withCameraDetails } from '@/src/lib/photo-edit/exif';
+import { lensWarp, lookupLens, type CameraDetails, type LensLookup, type LensTable } from '@/src/lib/photo-edit/lens';
+import { loadLensTable, originalHead } from '@/src/lib/photo-edit/lens-table';
 import { crsNumber, crsSpec, crsStart, type MixerColour } from '@/src/lib/photo-edit/crs';
 import { mixerBands, neutralBalance, whiteBalanceGains } from '@/src/lib/photo-edit/develop';
 import { cropForAspect, fitCrop, flipCrop, outputSize, turnCrop, turnedSize, type Geometry } from '@/src/lib/photo-edit/geometry';
@@ -64,6 +66,7 @@ import {
   sameRecipe,
   type CropAspect,
   type CropRect,
+  type CrsSettings,
   type QuarterTurns,
   type Recipe,
 } from '@/src/lib/photo-edit/recipe';
@@ -347,6 +350,56 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
 
   // ---- what is on screen ----
   const [tab, setTab] = useState<Tab>('presets');
+
+  // ---- lens corrections (Phase 7, board 198) ----
+  // The copy edited here has no camera details, so they come from the
+  // original's first part, and only once lens corrections could matter.
+  const lensWanted = tab === 'effects' || crsNumber(history.recipe.crs, 'LensProfileEnable') > 0;
+  const [camera, setCamera] = useState<CameraDetails | null | undefined>(undefined);
+  const [lensTable, setLensTable] = useState<LensTable | null>(null);
+  const [lensFailed, setLensFailed] = useState(false);
+  useEffect(() => {
+    if (!lensWanted || camera !== undefined) return;
+    let live = true;
+    const source = file.downloadUrl ?? file.url;
+    void (source ? originalHead(source) : Promise.resolve(null)).then((head) => {
+      if (live) setCamera(head ? readCameraDetails(head) : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [lensWanted, camera, file.downloadUrl, file.url]);
+  useEffect(() => {
+    if (!lensWanted || lensTable) return;
+    let live = true;
+    loadLensTable().then(
+      (table) => live && setLensTable(table),
+      () => live && setLensFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [lensWanted, lensTable]);
+  const lensChoices = useQuery({
+    queryKey: ['photo-edits', 'lens-choices'],
+    queryFn: () => photoEditsApi.lensChoices(),
+    enabled: lensWanted,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const lensSetup = recipe.crs.LensProfileSetup;
+  const lensName = recipe.crs.LensProfileName;
+  const lensFocal = recipe.crs.LensProfileFocalLength;
+  const lensLookup: LensLookup | null = useMemo(() => {
+    if (!lensTable || camera === undefined) return null;
+    const own: CrsSettings = {};
+    if (lensSetup !== undefined) own.LensProfileSetup = lensSetup;
+    if (lensName !== undefined) own.LensProfileName = lensName;
+    if (lensFocal !== undefined) own.LensProfileFocalLength = lensFocal;
+    return lookupLens(lensTable, camera ?? {}, own, lensChoices.data ?? []);
+  }, [lensTable, camera, lensSetup, lensName, lensFocal, lensChoices.data]);
+  const lensProfile = lensLookup?.profile ?? null;
+
   const masksTab = tab === 'masks';
 
   // ---- masks: what is chosen, what is being made (6b) ----
@@ -369,6 +422,11 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   const mattes = photoMattes.mattes;
   const missing = missingMattes(recipe.masks, mattes);
   const [before, setBefore] = useState(false);
+  // What the lens profile does to the picture, for the mask overlay to find points as drawn.
+  const drawnLens = useMemo(
+    () => (before ? null : lensWarp(lensProfile, recipe.crs, original.width, original.height)),
+    [before, lensProfile, recipe.crs, original.width, original.height],
+  );
   const [stage, setStage] = useState<Size>({ width: 0, height: 0 });
   const [hint, setHint] = useState<string | null>(null);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -397,13 +455,14 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     if (!ready) return { picture: null, drawProblem: null };
     try {
       engine.setMattes(mattes);
+      engine.setLensProfile(lensProfile);
       return { picture: engine.picture(recipe, geometry, display, before, SURROUND, density, before ? -1 : overlayIndex), drawProblem: null };
     } catch (err) {
       return { picture: null, drawProblem: err instanceof Error ? err.message : 'This phone could not draw the photo.' };
     }
     // display is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, recipe, geometry, display.width, display.height, before, density, ready, mattes, overlayIndex]);
+  }, [engine, recipe, geometry, display.width, display.height, before, density, ready, mattes, overlayIndex, lensProfile]);
 
   useEffect(() => {
     if (tab === 'light' && !holdHintShown) {
@@ -486,7 +545,10 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   );
   const [presetSheet, setPresetSheet] = useState(false);
   const savePreset = async (name: string, parts: Parameters<typeof settingsFrom>[1]) => {
-    const made = await presets.create({ name, group: 'Yours', settings: settingsFrom(history.recipe, parts) as unknown as Record<string, unknown> });
+    const settings = settingsFrom(history.recipe, parts);
+    // As on the computer, a preset carries lens corrections only when asked, and the phone doesn't ask.
+    for (const key of Object.keys(settings.crs)) if (key.startsWith('LensProfile')) delete settings.crs[key];
+    const made = await presets.create({ name, group: 'Yours', settings: settings as unknown as Record<string, unknown> });
     recentPresets = [made.id, ...recentPresets].slice(0, 9);
     say(`Saved “${made.name}” to your presets`);
   };
@@ -852,6 +914,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
       if (!decoded) throw new Error('This phone could not read the original file.');
       const full = uprightOriginal(decoded, bytes, preview);
       engine.setMattes(mattes);
+      engine.setLensProfile(lensProfile);
       const made = await engine.saveJpeg(full, toSave, 95, (share) => setProgress({ label: 'Drawing', share }));
       const details = cameraDetails(bytes, made.width, made.height);
       const jpeg = details ? withCameraDetails(made.bytes, details) : made.bytes;
@@ -915,7 +978,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
           />
         );
       case 'effects':
-        return <EffectsPanel edit={edit} />;
+        return <EffectsPanel edit={edit} lens={{ lookup: lensLookup, failed: lensFailed }} />;
       case 'crop':
         return (
           <CropPanel
@@ -1024,6 +1087,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
                   <MaskOverlay
                     geometry={geometry}
                     crs={recipe.crs}
+                    lens={drawnLens}
                     original={original}
                     display={display}
                     part={creating ? null : selectedPart}

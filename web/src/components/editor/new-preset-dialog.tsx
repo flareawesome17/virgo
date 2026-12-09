@@ -21,7 +21,7 @@ export function NewPresetDialog({
   recipe: Recipe;
   groups: string[];
   defaultGroup: string;
-  onCreate: (name: string, group: string, parts: GroupKey[]) => Promise<void>;
+  onCreate: (name: string, group: string, parts: GroupKey[], withLens: boolean) => Promise<void>;
   onClose: () => void;
 }) {
   const changed = changedGroups(recipe);
@@ -31,6 +31,9 @@ export function NewPresetDialog({
   const [name, setName] = useState('');
   const [group, setGroup] = useState(defaultGroup);
   const [saving, setSaving] = useState(false);
+  // Off unless ticked: a preset turns lens corrections on, it never names one lens.
+  const lensOn = Number(recipe.crs.LensProfileEnable ?? 0) > 0;
+  const [withLens, setWithLens] = useState(false);
 
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
@@ -49,7 +52,7 @@ export function NewPresetDialog({
     if (!ready) return;
     setSaving(true);
     try {
-      await onCreate(name.trim(), group.trim(), GROUPS.map((g) => g.key).filter((key) => parts.has(key)));
+      await onCreate(name.trim(), group.trim(), GROUPS.map((g) => g.key).filter((key) => parts.has(key)), withLens && parts.has('optics'));
     } finally {
       setSaving(false);
     }
@@ -123,6 +126,15 @@ export function NewPresetDialog({
                 <span className="text-xs text-[#A19D97]">{changed.includes(group.key) ? 'changed' : 'as it comes'}</span>
               </label>
             ))}
+            {lensOn && parts.has('optics') && (
+              <label className="flex min-h-[26px] items-start gap-2 pl-6 text-[#C9C5BF]">
+                <input type="checkbox" checked={withLens} onChange={(event) => setWithLens(event.target.checked)} className="mt-[5px] accent-[#E09A6A]" />
+                <span className="flex flex-col">
+                  <span>Lens corrections</span>
+                  <span className="text-xs text-[#A19D97]">Turns them on for each photo, with that photo’s own lens.</span>
+                </span>
+              </label>
+            )}
           </fieldset>
         </div>
         <div className="mt-3 flex items-center gap-2 border-t border-[#303030] px-5 pb-4 pt-3.5">

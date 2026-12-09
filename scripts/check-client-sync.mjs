@@ -114,6 +114,8 @@ const SHARED_LIB = [
   'photo-edit/exif.ts',
   'photo-edit/auto.ts',
   'photo-edit/histogram.ts',
+  // Lens corrections: which lens, and where each pixel moves.
+  'photo-edit/lens.ts',
 ];
 
 function walk(dir, base = dir, out = []) {

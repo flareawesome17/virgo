@@ -49,6 +49,18 @@ export interface PhotoMatte {
   madeAt: string;
 }
 
+/**
+ * The lens a person chose for a camera whose photos do not say which lens
+ * took them, for lens corrections. Names as the editor's lens table writes
+ * them: camera "maker|model" in lower case, lens "Maker|Model".
+ */
+export interface LensChoice {
+  camera: string;
+  lens: string;
+  /** For a zoom, the focal length it was set to. */
+  focal: number | null;
+}
+
 export const photoEditsApi = {
   get(key: string): Promise<PhotoEdit> {
     return api.get<PhotoEdit>('/photo-edits', { query: { key } });
@@ -100,6 +112,18 @@ export const photoEditsApi = {
   /** Keeps what this computer's model found (base64 of a greyscale PNG). Owners and album managers only. */
   saveMatte(key: string, model: 'subject' | 'sky', png: string): Promise<{ key: string; model: string; madeAt: string }> {
     return api.post<{ key: string; model: string; madeAt: string }>('/photo-edits/matte', { body: { key, model, png } });
+  },
+
+  /** Every camera this person chose a lens for. */
+  async lensChoices(): Promise<LensChoice[]> {
+    const answer = await api.get<{ choices: LensChoice[] }>('/photo-edits/lens-choices');
+    return answer.choices;
+  },
+
+  /** Keeps the lens for a camera, or with `lens: null` forgets it. */
+  async saveLensChoice(camera: string, lens: string | null, focal: number | null = null): Promise<LensChoice | null> {
+    const answer = await api.post<{ choice: LensChoice | null }>('/photo-edits/lens-choices', { body: { camera, lens, focal } });
+    return answer.choice;
   },
 
   /** Back to the original. */

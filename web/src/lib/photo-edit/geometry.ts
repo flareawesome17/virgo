@@ -10,6 +10,7 @@
  * Coordinates are 0–1 with y down, the way the photograph is stored.
  */
 import type { CropAspect, CropRect, QuarterTurns } from './recipe';
+import { lensOutput, lensSource, type LensWarp } from './lens';
 
 /**
  * Width over height for a fixed aspect, turned to match the picture: 4:5 is
@@ -269,6 +270,7 @@ export function warpInUse(warp: Warp): boolean {
  *   outToCentred  finished picture (0–1) → the frame in centred units, before
  *                 the transform (projective, so divide by the third term)
  *   then Distortion, radially, about the centre
+ *   then the lens profile (lens.ts), radially too
  *   centredToSource  → the original photograph (0–1)
  *
  * `half` is the frame's half width and height in centred units, so the
@@ -280,9 +282,11 @@ export interface SourceMapping {
   half: [number, number];
   /** Distortion's strength: r → r · (1 − barrel · (r / corner)²). */
   barrel: number;
+  /** The lens profile's correction, or null. */
+  lens: LensWarp | null;
 }
 
-export function sourceMapping(geometry: Geometry, warp: Warp, width: number, height: number): SourceMapping {
+export function sourceMapping(geometry: Geometry, warp: Warp, width: number, height: number, lens: LensWarp | null = null): SourceMapping {
   const frame = turnedSize(width, height, geometry.turns);
   const { crop } = geometry;
   const outputToFramePx: Affine = {
@@ -304,6 +308,7 @@ export function sourceMapping(geometry: Geometry, warp: Warp, width: number, hei
     centredToSource,
     half: [frame.width / 2 / radius, frame.height / 2 / radius],
     barrel: (warp.distortion / 100) * BARREL,
+    lens,
   };
 }
 
@@ -316,6 +321,7 @@ export function sourcePoint(mapping: SourceMapping, u: number, v: number): [numb
     x *= factor;
     y *= factor;
   }
+  if (mapping.lens) [x, y] = lensSource(mapping.lens, x, y);
   return project(mapping.centredToSource, x, y);
 }
 
@@ -326,6 +332,11 @@ export function sourcePoint(mapping: SourceMapping, u: number, v: number): [numb
  */
 export function outputPoint(mapping: SourceMapping, x: number, y: number): [number, number] | null {
   let [px, py] = project(invert3(mapping.centredToSource), x, y);
+  if (mapping.lens) {
+    const back = lensOutput(mapping.lens, px, py);
+    if (!back) return null;
+    [px, py] = back;
+  }
   if (mapping.barrel !== 0) {
     // r · (1 − k r²) = target, solved for r by Newton's method from r = target.
     const corner2 = mapping.half[0] ** 2 + mapping.half[1] ** 2;

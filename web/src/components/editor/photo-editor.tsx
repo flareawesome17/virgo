@@ -15,7 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bandage, Check, Crop, Layers, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ApiError, formatBytes, type StoredFile } from '@/api';
-import { photoEditsApi, type PhotoEdit } from '@/api/endpoints/photoEdits';
+import { photoEditsApi, type LensChoice, type PhotoEdit } from '@/api/endpoints/photoEdits';
 import { handOver } from '@/components/media/save-button';
 import { useUploadQueue } from '@/components/upload/upload-provider';
 import { IS_DESKTOP, IS_WINDOWS } from '@/lib/desktop';
@@ -23,7 +23,9 @@ import { autoLight } from '@/lib/photo-edit/auto';
 import { crsNumber, crsSpec, normaliseCrs } from '@/lib/photo-edit/crs';
 import { mixerBands, neutralBalance, whiteBalanceGains } from '@/lib/photo-edit/develop';
 import { EditorUnsupported, PhotoEngine, type Histogram } from '@/lib/photo-edit/engine';
-import { cameraDetails, withCameraDetails } from '@/lib/photo-edit/exif';
+import { cameraDetails, readCameraDetails, withCameraDetails } from '@/lib/photo-edit/exif';
+import { cameraKey, lensKey, lensName as lensDisplayName, lensWarp, lookupLens, withoutLensChoice, type CameraDetails, type LensLookup, type LensRow, type LensTable } from '@/lib/photo-edit/lens';
+import { loadLensTable } from '@/lib/photo-edit/lens-table';
 import {
   cropForAspect,
   fitCrop,
@@ -99,6 +101,7 @@ import { AdjustPanel, type Picking } from './adjust-panel';
 import { MIXER_PREFIX, type CrsPatch, type MixerUi } from './develop-panels';
 import { ASPECTS, CropPanel, FOCUS, QuietButton } from './edit-panels';
 import { ImportDialog } from './import-dialog';
+import { LensPicker } from './lens-picker';
 import { MaskOverlay, type BrushSettings, type Creating } from './mask-overlay';
 import { MaskBar, MaskList, MaskPanel, brushSlider } from './masks-panel';
 import { NewPresetDialog } from './new-preset-dialog';
@@ -643,6 +646,75 @@ function Workbench({
   );
   const frame = turnedSize(original.width, original.height, recipe.turns);
 
+  // ---- lens corrections (Phase 7) ----
+  const [camera, setCamera] = useState<{ key: string; details: CameraDetails | null }>({ key: '', details: null });
+  const photoCamera = camera.key === file.key ? camera.details : null;
+  const [lensTable, setLensTable] = useState<LensTable | null>(null);
+  const [lensTableFailed, setLensTableFailed] = useState(false);
+  const [lensPickerOpen, setLensPickerOpen] = useState(false);
+  useEffect(() => {
+    if (!loaded || lensTable) return;
+    let live = true;
+    loadLensTable().then(
+      (table) => live && setLensTable(table),
+      () => live && setLensTableFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [loaded, lensTable]);
+  const lensChoices = useQuery({
+    queryKey: ['photo-edits', 'lens-choices'],
+    queryFn: () => photoEditsApi.lensChoices(),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const cameraChoices: readonly LensChoice[] = useMemo(() => lensChoices.data ?? [], [lensChoices.data]);
+  const lensSetup = recipe.crs.LensProfileSetup;
+  const lensName = recipe.crs.LensProfileName;
+  const lensFocal = recipe.crs.LensProfileFocalLength;
+  const lensLookup: LensLookup | null = useMemo(() => {
+    if (!lensTable || camera.key !== file.key) return null;
+    const own: CrsSettings = {};
+    if (lensSetup !== undefined) own.LensProfileSetup = lensSetup;
+    if (lensName !== undefined) own.LensProfileName = lensName;
+    if (lensFocal !== undefined) own.LensProfileFocalLength = lensFocal;
+    return lookupLens(lensTable, camera.details ?? {}, own, cameraChoices);
+  }, [lensTable, camera, file.key, lensSetup, lensName, lensFocal, cameraChoices]);
+  const lensProfile = lensLookup?.profile ?? null;
+
+  const lensRemembers = !!lensLookup && (lensLookup.profile ? lensLookup.profile.from === 'camera' : lensLookup.why !== 'phone') && !photoCamera?.lens;
+  const useLens = useCallback(
+    (lens: LensRow, focal: number | null) => {
+      setLensPickerOpen(false);
+      const key = lensKey(lens);
+      const base = draftRef.current ?? history.recipe;
+      const camera = photoCamera ? cameraKey(photoCamera) : null;
+      const forCamera = lensRemembers && !!camera;
+      // Kept for the camera, the lens is the camera's, and this photo finds it
+      // there as its other photos will; otherwise it is this photo's own.
+      const crs: CrsSettings = forCamera
+        ? withoutLensChoice({ ...base.crs, LensProfileEnable: 1 })
+        : { ...base.crs, LensProfileEnable: 1, LensProfileSetup: 'Custom', LensProfileName: key };
+      if (!forCamera && focal) crs.LensProfileFocalLength = focal;
+      else if (!forCamera) delete crs.LensProfileFocalLength;
+      history.commit({ ...base, crs: normaliseCrs(crs) }, `Lens: ${lensDisplayName(lens)}`);
+      setDraft(null);
+      if (forCamera && camera) {
+        const choice: LensChoice = { camera, lens: key, focal };
+        queryClient.setQueryData<LensChoice[]>(['photo-edits', 'lens-choices'], (was) => [choice, ...(was ?? []).filter((c) => c.camera !== camera)]);
+        photoEditsApi.saveLensChoice(camera, key, focal).then(
+          () => queryClient.invalidateQueries({ queryKey: ['photo-edits', 'lens-choices'] }),
+          (err: unknown) => {
+            void queryClient.invalidateQueries({ queryKey: ['photo-edits', 'lens-choices'] });
+            toast.error('Couldn’t keep the lens for this camera', { description: err instanceof Error ? err.message : undefined });
+          },
+        );
+      }
+    },
+    [history, setDraft, photoCamera, lensRemembers, queryClient],
+  );
+
   // ---- graphics and pixels ----
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -689,12 +761,16 @@ function Workbench({
             return;
           }
           made = { full: null, preview, original: blob, size: out.full, raw: true };
+          setCamera({ key: file.key, details: out.camera ?? null });
           const pixels: DeepPixels | undefined = out.deep ? { width: out.width, height: out.height, data: out.deep } : undefined;
           engine.setSource(preview, out.full, pixels);
           setLoaded(made);
           return;
         }
         const full = await decodePhoto(blob);
+        // The camera and lens, from the Exif at the start of the file.
+        const head = new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer());
+        setCamera({ key: file.key, details: readCameraDetails(head) });
         const engine = engineRef.current;
         if (controller.signal.aborted || !engine) {
           full.close();
@@ -764,6 +840,15 @@ function Workbench({
   const selectedPart = selectedMask?.parts.find((part) => part.id === maskSel.part) ?? null;
   const overlayId = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
   const overlayIndex = masksTool && overlayOn && overlayId ? view.masks.findIndex((mask) => mask.id === overlayId) : -1;
+  // What the lens profile does to this view, for the overlays to find points as the picture shows them.
+  // A grid over the picture while a distortion slider moves, to see lines come straight.
+  const lensDragging =
+    !!draft &&
+    ['LensProfileDistortionScale', 'LensManualDistortionAmount'].some((name) => draft.crs[name] !== history.recipe.crs[name]);
+  const drawnLens = useMemo(
+    () => (before ? null : lensWarp(lensProfile, view.crs, original.width, original.height)),
+    [before, lensProfile, view.crs, original.width, original.height],
+  );
 
   // ---- the subject and sky, found on this computer (Phase 4b) ----
   const [mattes, setMattes] = useState<{ key: string; set: MatteSet }>({ key: '', set: {} });
@@ -816,10 +901,11 @@ function Workbench({
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       engine.setMattes(photoMattes);
+      engine.setLensProfile(lensProfile);
       engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex, dust: dustShown });
     });
     return () => cancelAnimationFrame(frameId);
-  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown]);
+  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown, lensProfile]);
 
   // The histogram reads pixels back, which stalls the GPU: a little behind.
   useEffect(() => {
@@ -827,10 +913,11 @@ function Workbench({
     if (!engine || !loaded || problem) return;
     const timer = window.setTimeout(() => {
       engine.setMattes(photoMattes);
+      engine.setLensProfile(lensProfile);
       setHistogram(engine.histogram(view, before));
     }, draft || preview ? 140 : 40);
     return () => window.clearTimeout(timer);
-  }, [view, before, loaded, problem, draft, preview, photoMattes]);
+  }, [view, before, loaded, problem, draft, preview, photoMattes, lensProfile]);
 
   // ---- saving the recipe ----
   const savedRef = useRef<Recipe>(opened);
@@ -1335,9 +1422,12 @@ function Workbench({
   );
 
   const createPreset = useCallback(
-    async (name: string, group: string, parts: GroupKey[]) => {
+    async (name: string, group: string, parts: GroupKey[], withLens = false) => {
       try {
-        const made = await presets.create({ name, group, settings: settingsFrom(history.recipe, parts) as unknown as Record<string, unknown> });
+        const settings = settingsFrom(history.recipe, parts);
+        // Lens corrections go in only when asked: kept as "turn on", never as one lens.
+        if (!withLens) for (const key of Object.keys(settings.crs)) if (key.startsWith('LensProfile')) delete settings.crs[key];
+        const made = await presets.create({ name, group, settings: settings as unknown as Record<string, unknown> });
         setPresetUi((ui) => ({ ...ui, selectedId: made.id }));
         setNewPresetOpen(false);
         toast.success(`Saved “${made.name}” to ${made.group}`);
@@ -1502,7 +1592,12 @@ function Workbench({
       if (refused.length) {
         toast.warning(`Pasted onto ${done} photo${done === 1 ? '' : 's'}; ${refused.length} left as ${refused.length === 1 ? 'it was' : 'they were'}`, { description: refused[0] });
       } else {
-        toast.success(`Pasted onto ${done} photo${done === 1 ? '' : 's'}`, { description: 'Open one and press Ctrl Z to take it back.' });
+        const lensPasted = Number(compute(freshRecipe()).crs.LensProfileEnable ?? 0) > 0;
+        toast.success(`Pasted onto ${done} photo${done === 1 ? '' : 's'}`, {
+          description: lensPasted
+            ? 'Lens corrections use each photo’s own lens, or the one chosen for its camera. Open one and press Ctrl Z to take it back.'
+            : 'Open one and press Ctrl Z to take it back.',
+        });
       }
     } catch (err) {
       toast.error(done ? `Pasted onto ${done}, then stopped` : 'Couldn’t paste', { description: err instanceof Error ? err.message : undefined });
@@ -1925,6 +2020,9 @@ function Workbench({
         <div className="absolute inset-0 flex items-center justify-center" style={{ paddingBottom: cropping ? 28 : 0 }}>
           <div className="relative shadow-[0_8px_32px_rgba(0,0,0,0.5)]" style={{ width: display.width, height: display.height }}>
             <canvas ref={canvasRef} className={cn('block size-full', !loaded && 'opacity-0')} aria-label={before ? 'The photo before editing' : 'The edited photo'} role="img" />
+            {lensDragging && loaded && !cropping && (
+              <div aria-hidden className={cn('pointer-events-none absolute inset-0', styles.lensGrid)} />
+            )}
             {loaded && cropping && !problem && (
               <CropOverlay
                 crop={recipe.crop}
@@ -1976,6 +2074,7 @@ function Workbench({
               <RemoveOverlay
                 geometry={drawnGeometry}
                 crs={view.crs}
+                lens={drawnLens}
                 original={original}
                 display={display}
                 spots={view.spots}
@@ -1993,6 +2092,7 @@ function Workbench({
               <MaskOverlay
                 geometry={drawnGeometry}
                 crs={view.crs}
+                lens={drawnLens}
                 original={original}
                 display={display}
                 part={creating ? null : selectedPart}
@@ -2122,6 +2222,7 @@ function Workbench({
               recipe={recipe}
               histogram={histogram}
               details={details}
+              lens={{ lookup: lensLookup, failed: lensTableFailed, onChoose: () => setLensPickerOpen(true) }}
               picking={picking}
               mixer={mixerUi}
               onDraft={onSliderDraft}
@@ -2159,6 +2260,17 @@ function Workbench({
         />
       )}
       {importOpen && <ImportDialog groups={ownGroups} onImport={importPresets} onClose={() => setImportOpen(false)} />}
+      {lensPickerOpen && lensTable && (
+        <LensPicker
+          table={lensTable}
+          camera={lensLookup?.profile ? lensLookup.profile.camera : (lensLookup?.camera ?? null)}
+          details={photoCamera}
+          current={lensLookup?.profile ? lensKey(lensLookup.profile.lens) : null}
+          remembers={lensRemembers}
+          onUse={useLens}
+          onClose={() => setLensPickerOpen(false)}
+        />
+      )}
     </Shell>
   );
 }

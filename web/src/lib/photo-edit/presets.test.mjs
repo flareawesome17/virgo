@@ -166,13 +166,14 @@ describe('reading .xmp presets', () => {
       vibrance: 10,
       mono: false,
     });
-    assert.deepEqual(preset.now, ['light', 'whiteBalance', 'colour', 'curve', 'mixer', 'grading', 'effects']);
+    assert.deepEqual(preset.now, ['light', 'whiteBalance', 'colour', 'curve', 'mixer', 'grading', 'effects', 'optics']);
     assert.deepEqual(preset.later, ['profile'], 'only the camera profile is kept without being drawn');
     assert.equal(preset.settings.crs.Clarity2012, 8);
-    assert.equal(preset.settings.crs.LensProfileName, undefined);
-    assert.equal(preset.notes.length, 2, preset.notes.join(' | '));
-    assert.match(preset.notes[0], /lens profile/);
-    assert.match(preset.notes[1], /masks/);
+    assert.equal(preset.settings.crs.LensProfileEnable, 1, 'lens corrections come on');
+    assert.equal(preset.settings.crs.LensProfileName, undefined, 'but each photo finds its own lens');
+    assert.equal(preset.settings.crs.LensProfileSetup, undefined);
+    assert.equal(preset.notes.length, 1, preset.notes.join(' | '));
+    assert.match(preset.notes[0], /masks/);
   });
 
   it('refuses a profile', () => {
@@ -306,6 +307,7 @@ describe('applying presets', () => {
       ['Colour mixer', true],
       ['Colour grading', true],
       ['Effects', true],
+      ['Optics', true],
       ['Profile', false],
     ]);
     assert.equal(lines.find((l) => l.label === 'Profile').detail, 'Adobe Color');
@@ -352,5 +354,25 @@ describe('copying and pasting edits', () => {
     assert.deepEqual(settingsFrom(source, ['effects']).crs, { Clarity2012: 12 });
     assert.equal(crsGroup('ColorGradeShadowLum'), 'grading');
     assert.equal(crsGroup('Version'), null);
+  });
+});
+
+describe('lens corrections in presets and paste (Phase 7)', () => {
+  const withLens = (name, extra = {}) =>
+    normaliseRecipe({ ...freshRecipe(), crs: { LensProfileEnable: 1, LensProfileSetup: 'Custom', LensProfileName: name, LensProfileFocalLength: 35, ...extra } });
+
+  it('keeps "turn on, this much", never the photo’s own lens', () => {
+    const settings = settingsFrom(withLens('Sony|FE 85mm f/1.8', { LensProfileDistortionScale: 60 }), ['optics']);
+    assert.deepEqual(settings.crs, { LensProfileEnable: 1, LensProfileDistortionScale: 60 });
+  });
+
+  it('pastes onto a photo without taking away the lens chosen for it', () => {
+    const source = withLens('Sony|FE 85mm f/1.8', { LensProfileVignettingScale: 150 });
+    const target = withLens('Helios|Helios 44-2 58mm f/2');
+    const pasted = pasteGroups(target, source, ['optics']);
+    assert.equal(pasted.crs.LensProfileName, 'Helios|Helios 44-2 58mm f/2');
+    assert.equal(pasted.crs.LensProfileFocalLength, 35);
+    assert.equal(pasted.crs.LensProfileVignettingScale, 150);
+    assert.equal(pasted.crs.LensProfileEnable, 1);
   });
 });
