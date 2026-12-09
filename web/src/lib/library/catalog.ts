@@ -59,6 +59,12 @@ export function thumbPath(id: number): { dir: string; file: string } {
   return { dir, file: join(dir, `${id}.jpg`) };
 }
 
+/** The same thumbnail with the photo's edit on it (L2b), beside the plain one. */
+export function editedThumbPath(id: number): { dir: string; file: string } {
+  const { dir } = thumbPath(id);
+  return { dir, file: join(dir, `${id}.edit.jpg`) };
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS roots (
   id INTEGER PRIMARY KEY,
@@ -98,7 +104,9 @@ CREATE INDEX IF NOT EXISTS photos_unthumbed ON photos (thumb) WHERE thumb = 0;
 CREATE TABLE IF NOT EXISTS edits (
   photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
   recipe TEXT NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  -- The updated_at its edited grid thumbnail was made for (L2b).
+  thumb_for INTEGER
 );
 CREATE TABLE IF NOT EXISTS versions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -125,9 +133,10 @@ CREATE TABLE IF NOT EXISTS kept (
 /**
  * 1: L1, the cull. 2: L2a, edits, versions, lens choices, the presets kept
  * for offline, and xmp_develop (the sidecar holds develop settings Virgo
- * wrote, so a reset knows to take them out again).
+ * wrote, so a reset knows to take them out again). 3: L2b, edits.thumb_for
+ * (which edit the grid's edited thumbnail shows).
  */
-const VERSION = 2;
+const VERSION = 3;
 
 interface Held {
   db: Database;
@@ -153,6 +162,9 @@ function held(): Held {
   if (columns.length && !columns.includes('xmp_develop')) {
     db.exec('ALTER TABLE photos ADD COLUMN xmp_develop INTEGER NOT NULL DEFAULT 0');
   }
+  // And one from L2a has edits without thumb_for.
+  const editColumns = db.prepare("SELECT name FROM pragma_table_info('edits')").all().map((r) => String(r.name));
+  if (editColumns.length && !editColumns.includes('thumb_for')) db.exec('ALTER TABLE edits ADD COLUMN thumb_for INTEGER');
   db.exec(SCHEMA);
   db.exec(`PRAGMA user_version = ${VERSION}`);
   holder.__virgoLibraryCatalog = { db, statements: new Map() };
@@ -336,7 +348,8 @@ function chunks<T>(items: T[], size = 500): T[][] {
 
 const PHOTO_COLUMNS = `id, root_id, dir, name, size, mtime, taken, camera, lens, iso, shutter, aperture, focal,
   width, height, orientation, preview_width, preview_height, flag, rating, label, thumb, missing,
-  EXISTS (SELECT 1 FROM edits e WHERE e.photo_id = photos.id) AS edited`;
+  EXISTS (SELECT 1 FROM edits e WHERE e.photo_id = photos.id) AS edited,
+  (SELECT e.updated_at FROM edits e WHERE e.photo_id = photos.id AND e.thumb_for = e.updated_at) AS et`;
 
 function toPhoto(r: Row): LibraryPhoto {
   const turned = Number(r.orientation) >= 5;
@@ -365,6 +378,7 @@ function toPhoto(r: Row): LibraryPhoto {
     thumb: r.thumb === 1,
     missing: r.missing === 1,
     edited: Number(r.edited) === 1,
+    et: num(r.et),
   };
 }
 
@@ -578,6 +592,14 @@ export function saveEdits(items: { id: number; recipe: string | null }[]): Store
     }
   });
   return saved;
+}
+
+/**
+ * Marks the edited grid thumbnail as showing the edit saved at `updatedAt`;
+ * false when the edit has changed since (or gone), and the thumbnail is stale.
+ */
+export function setEditedThumb(id: number, updatedAt: number): boolean {
+  return Number(sql('UPDATE edits SET thumb_for = ? WHERE photo_id = ? AND updated_at = ?').run(updatedAt, id, updatedAt).changes) > 0;
 }
 
 export interface StoredVersion {

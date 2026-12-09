@@ -92,15 +92,47 @@ const EMPTY = `<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Virgo">
 `;
 
 /**
+ * Sets (or, with null, removes) one property that is a list, as Camera Raw
+ * writes its point curves: an element holding an rdf:Seq, one rdf:li each.
+ */
+function writeList(text: string, name: string, items: readonly string[] | null): string {
+  text = text.replace(new RegExp(`\\s*<${name}>\\s*<rdf:(Seq|Bag|Alt)>[\\s\\S]*?</rdf:\\1>\\s*</${name}>`), '');
+  if (!items) return text;
+
+  const open = text.match(/<rdf:Description\b[^>]*?(\/?)>/);
+  if (!open || open.index == null) return text;
+  const tag = open[0];
+  const selfClosing = open[1] === '/';
+  let head = tag.slice(0, tag.length - (selfClosing ? 2 : 1));
+  // Declared on this element or one around it (nothing else comes before the first description).
+  const prefix = name.split(':')[0];
+  if (!new RegExp(`\\sxmlns:${prefix}\\s*=`).test(text.slice(0, open.index) + head)) {
+    head += `\n    xmlns:${prefix}="${NAMESPACES[prefix]}"`;
+  }
+  const lis = items.map((item) => `\n     <rdf:li>${escape(item)}</rdf:li>`).join('');
+  const element = `\n   <${name}>\n    <rdf:Seq>${lis}\n    </rdf:Seq>\n   </${name}>`;
+  const replaced = selfClosing ? `${head}>${element}\n  </rdf:Description>` : `${head}>${element}`;
+  return text.slice(0, open.index) + replaced + text.slice(open.index + tag.length);
+}
+
+/** A Camera Raw setting: a value, a list (point curves), or null to take it out. */
+export type DevelopValue = string | readonly string[] | null;
+
+/**
  * The sidecar with these stars and label, starting from `existing` when there
  * is one; and with these Camera Raw settings (`crs:` names, null takes one
  * out) when `develop` is given. See xmp-develop.ts.
  */
-export function writeSidecar(existing: string | null, state: SidecarState, develop?: ReadonlyMap<string, string | null>): string {
+export function writeSidecar(existing: string | null, state: SidecarState, develop?: ReadonlyMap<string, DevelopValue>): string {
   let text = existing && /<rdf:Description\b/.test(existing) ? existing : EMPTY;
   text = writeProp(text, 'xmp:Rating', String(state.rating));
   text = writeProp(text, 'xmp:Label', state.label);
-  for (const [name, value] of develop ?? []) text = writeProp(text, `crs:${name}`, value);
+  for (const [name, value] of develop ?? []) {
+    // Either form may be there already, whichever this one is now.
+    const list = Array.isArray(value) ? (value as readonly string[]) : null;
+    text = writeList(text, `crs:${name}`, list);
+    text = writeProp(text, `crs:${name}`, list ? null : (value as string | null));
+  }
   return text;
 }
 

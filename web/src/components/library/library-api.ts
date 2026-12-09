@@ -74,4 +74,6 @@ export const libraryApi = {
 };
 
 export const previewUrl = (p: Pick<LibraryPhoto, 'id' | 'v'>) => `/desktop-library/preview/${p.id}?v=${p.v}`;
-export const thumbUrl = (p: Pick<LibraryPhoto, 'id' | 'v'>) => `/desktop-library/thumb/${p.id}?v=${p.v}`;
+/** The grid thumbnail; with the edit on it while the catalog says that one is current (`et`). */
+export const thumbUrl = (p: Pick<LibraryPhoto, 'id' | 'v'> & { et?: number | null }) =>
+  `/desktop-library/thumb/${p.id}?v=${p.v}${p.et ? `&e=${p.et}` : ''}`;

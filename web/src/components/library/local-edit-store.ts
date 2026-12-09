@@ -19,6 +19,7 @@ import { photoEditsApi, type LensChoice, type PasteResult, type PhotoEdit, type 
 import { photoPresetsApi, type NewPhotoPreset, type PhotoPreset } from '@/api/endpoints/photoPresets';
 import type { EditStore, OpenedEdit, PresetsBackend } from '@/components/editor/edit-store';
 import type { LibraryPhoto, LocalEdit, LocalVersion } from '@/lib/library/types';
+import { drawEditedThumbs } from './edited-thumbs';
 import { libraryApi, previewUrl, thumbUrl } from './library-api';
 
 const PREFIX = 'local:';
@@ -221,6 +222,7 @@ export const localEditStore: EditStore = {
   async save(key, recipe) {
     const { saved } = await libraryApi.saveEdits([{ id: localId(key), recipe }]);
     if (!saved[0]) throw new Error('This photo isn’t in the Library any more.');
+    drawEditedThumbs(saved);
     return toEdit(saved[0]);
   },
 
@@ -234,6 +236,7 @@ export const localEditStore: EditStore = {
 
   async saveMany(items): Promise<PasteResult> {
     const { saved } = await libraryApi.saveEdits(items.map((item) => ({ id: localId(item.key), recipe: item.recipe })));
+    drawEditedThumbs(saved);
     const done = new Set(saved.map((edit) => edit.id));
     return {
       saved: saved.map(toEdit),
@@ -270,6 +273,8 @@ export const localEditStore: EditStore = {
   sharesMattes: false,
 
   loadOriginal: (file: StoredFile, signal?: AbortSignal) => libraryApi.original(localId(file.key), signal),
+  // Read from the drive by the server itself, not sent back to it.
+  rawSource: (file: StoredFile) => ({ libraryId: localId(file.key) }),
 
   presets,
 

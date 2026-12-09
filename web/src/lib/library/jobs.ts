@@ -175,6 +175,11 @@ export function revision(): number {
   return state.revision;
 }
 
+/** Something the grid shows changed outside a scan (an edited thumbnail, L2b). */
+export function bumpRevision(): void {
+  state.revision += 1;
+}
+
 export function jobs(): LibraryJob[] {
   return state.jobs.map((j) => ({ ...j }));
 }

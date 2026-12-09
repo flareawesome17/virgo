@@ -1,0 +1,38 @@
+[package]
+name = "virgo-raw"
+version = "1.0.0"
+description = "Develops camera RAW files for the Virgo desktop app's photo editor"
+authors = ["Virgo"]
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+
+# A program of its own rather than part of the shell, for two reasons:
+# - The app's server (Node) runs it, one file at a time, so a RAW that
+#   crashes LibRaw ends that one run and nothing else.
+# - The page is served from a loopback address the webview treats as remote,
+#   so the page cannot call into the shell anyway; it asks the server.
+# It ships beside the app as a Tauri sidecar, like the Node runtime
+# (desktop/scripts/stage-web.mjs builds it and copies it into binaries/).
+
+[[bin]]
+name = "virgo-raw"
+path = "src/main.rs"
+
+[build-dependencies]
+cc = "1"
+
+# Deflate-compressed DNGs. Built from its own source on every platform, so
+# the program needs nothing from the system.
+[dependencies.libz-sys]
+version = "1"
+default-features = false
+features = ["static"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+# Speed, not size: this is the whole of the program's work.
+opt-level = 3
+panic = "abort"
+strip = true

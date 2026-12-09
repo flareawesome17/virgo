@@ -70,7 +70,9 @@ jobs:
       - name: Cache the Rust build
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          workspaces: desktop/src-tauri
+          workspaces: |
+            desktop/src-tauri
+            desktop/raw
           key: check-${{ matrix.name }}
 
       - name: Stage placeholders
@@ -88,4 +90,15 @@ jobs:
       # lock, which a dev build must not take), and a release is what ships.
       - name: Clippy (release)
         working-directory: desktop/src-tauri
+        run: cargo clippy --locked --release -- -D warnings
+
+      # The RAW decoder (desktop/raw) is a program of its own, with LibRaw's
+      # C++ compiled in, so it is built for real on each runner: a compiler
+      # problem on one platform shows here rather than in a release.
+      - name: RAW decoder — tests
+        working-directory: desktop/raw
+        run: cargo test --locked --release
+
+      - name: RAW decoder — clippy
+        working-directory: desktop/raw
         run: cargo clippy --locked --release -- -D warnings

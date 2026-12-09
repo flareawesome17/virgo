@@ -1,11 +1,15 @@
 /**
- * Camera RAW files in the editor (Phase 5b).
+ * Camera RAW files in the editor (Phase 5b; desktop only since L2b).
  *
- * LibRaw (compiled to WebAssembly, run in raw.worker.ts) develops the
- * sensor's data into linear sRGB at 16 bits. The sensor's white is placed a
- * stop above the screen's white, as a camera's own JPEG would be, and the
- * pixels go to the graphics card as half-floats, so the stop above white is
- * kept: Exposure −1 brings back a sky that looks blown at first.
+ * The desktop app's server develops them with virgo-raw (LibRaw, built into a
+ * program of its own: desktop/raw, run by native-raw.ts) into linear sRGB at
+ * 16 bits. The website has no RAW decoder; a RAW opened there says it opens
+ * in the desktop app.
+ *
+ * Here the sensor's white is placed a stop above the screen's white, as a
+ * camera's own JPEG would be, and the pixels go to the graphics card as
+ * half-floats, so the stop above white is kept: Exposure −1 brings back a sky
+ * that looks blown at first.
  *
  * The pixels are stored sRGB-encoded (the same curve carried on past 1.0),
  * so every shader reads them exactly as it reads a JPEG's.
@@ -104,32 +108,8 @@ export function rawTables(): RawTables {
   return tables;
 }
 
-/** The parts of LibRaw's interface used here (so tests can pass the real one). */
-export interface LibRawLike {
-  open(buffer: Uint8Array): void;
-  unpack(): void;
-  dcrawProcess(): void;
-  dcrawMakeMemImage(): { width: number; height: number; colors: number; bits: number; data: Uint8Array };
-  getIWidth(): number;
-  getIHeight(): number;
-  getFlip(): number;
-  setHalfSize(value: number): void;
-  setOutputBps(value: number): void;
-  setGamma(index: number, value: number): void;
-  setNoAutoBright(value: number): void;
-  setOutputColor(value: number): void;
-  setUseCameraWb(value: number): void;
-  setHighlight(value: number): void;
-  setBright(value: number): void;
-  dispose(): void;
-  /** What the file says about the camera and lens; read after open. */
-  getIParams?(): { make: string; model: string; normalized_make?: string; normalized_model?: string };
-  getLensInfo?(): { Lens: string; LensMake: string; FocalLengthIn35mmFormat: number };
-  getImgOther?(): { aperture: number; focal_len: number };
-}
-
 export interface DevelopOptions {
-  /** Half size: no demosaic, a quarter of the pixels; for editing. */
+  /** Half size: a quarter of the pixels, for editing. */
   half: boolean;
   /** The long edge to fit within, or 0 for as decoded. */
   maxEdge: number;
@@ -150,67 +130,30 @@ export interface Developed {
   camera?: CameraDetails;
 }
 
-/** The camera and lens LibRaw read from the file, or undefined when it read none. */
-export function rawCameraDetails(raw: LibRawLike): CameraDetails | undefined {
-  const details: CameraDetails = {};
-  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
-  const positive = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined);
-  try {
-    const params = raw.getIParams?.();
-    details.make = text(params?.make);
-    details.model = text(params?.model);
-    const lens = raw.getLensInfo?.();
-    details.lens = text(lens?.Lens);
-    details.lensMake = text(lens?.LensMake);
-    details.focal35 = positive(lens?.FocalLengthIn35mmFormat);
-    const other = raw.getImgOther?.();
-    details.focal = positive(other?.focal_len);
-    details.aperture = positive(other?.aperture);
-  } catch {
-    return undefined;
-  }
-  for (const key of Object.keys(details) as (keyof CameraDetails)[]) if (details[key] === undefined) delete details[key];
-  return Object.keys(details).length ? details : undefined;
+/** What virgo-raw says before its pixels (see native-raw.ts). */
+export interface DevelopedHeader {
+  width: number;
+  height: number;
+  colors: number;
+  full: { width: number; height: number };
+  camera?: CameraDetails;
 }
 
-/** LibRaw's orientation codes 5 and 6 are quarter turns. */
-function upright(width: number, height: number, flip: number): { width: number; height: number } {
-  return flip & 4 ? { width: height, height: width } : { width, height };
-}
-
-/** Develops `bytes` with `raw`, a LibRaw that is ready and is disposed of here. */
-export function developRaw(raw: LibRawLike, bytes: Uint8Array, options: DevelopOptions): Developed {
-  try {
-    raw.setHalfSize(0);
-    raw.open(bytes);
-    const full = upright(raw.getIWidth(), raw.getIHeight(), raw.getFlip());
-    const camera = rawCameraDetails(raw);
-    if (options.half) {
-      // Half size is decided when the file is opened.
-      raw.setHalfSize(1);
-      raw.open(bytes);
-    }
-    raw.setOutputBps(16);
-    raw.setGamma(0, 1);
-    raw.setGamma(1, 1);
-    raw.setNoAutoBright(1);
-    raw.setBright(1);
-    raw.setOutputColor(1);
-    raw.setUseCameraWb(1);
-    // Clip each channel at the sensor's white, so highlights stay neutral.
-    raw.setHighlight(0);
-    raw.unpack();
-    raw.dcrawProcess();
-    const image = raw.dcrawMakeMemImage();
-    if (image.bits !== 16 || (image.colors !== 3 && image.colors !== 1)) {
-      throw new Error('LibRaw gave back pixels it was not asked for.');
-    }
-    const source = new Uint16Array(image.data.buffer, image.data.byteOffset, image.width * image.height * image.colors);
-    const shrunk = shrink(source, image.width, image.height, image.colors, options.maxEdge);
-    return { width: shrunk.width, height: shrunk.height, full, ...pack(shrunk, image.colors, options), ...(camera ? { camera } : {}) };
-  } finally {
-    raw.dispose();
-  }
+/**
+ * The desktop server's answer as the editor's pixels: `bytes` holds
+ * width × height × colors 16-bit values, little-endian.
+ */
+export function readDeveloped(header: DevelopedHeader, bytes: ArrayBuffer, options: Pick<DevelopOptions, 'deep' | 'rgba'>): Developed {
+  const count = header.width * header.height * header.colors;
+  if (bytes.byteLength !== count * 2) throw new Error('This RAW file could not be opened.');
+  const plane = { data: new Uint16Array(bytes), width: header.width, height: header.height };
+  return {
+    width: header.width,
+    height: header.height,
+    full: header.full,
+    ...pack(plane, header.colors, options),
+    ...(header.camera ? { camera: header.camera } : {}),
+  };
 }
 
 interface Plane {
@@ -219,38 +162,7 @@ interface Plane {
   height: number;
 }
 
-/** Box-averages `data` down so its long edge fits `maxEdge`. */
-export function shrink(data: Uint16Array, width: number, height: number, colors: number, maxEdge: number): Plane {
-  const long = Math.max(width, height);
-  if (!maxEdge || long <= maxEdge) return { data, width, height };
-  const factor = maxEdge / long;
-  const outW = Math.max(1, Math.round(width * factor));
-  const outH = Math.max(1, Math.round(height * factor));
-  const out = new Uint16Array(outW * outH * colors);
-  const sums = new Float64Array(outW * colors);
-  const xFrom = new Int32Array(outW + 1);
-  for (let x = 0; x <= outW; x++) xFrom[x] = Math.min(width, Math.round((x * width) / outW));
-  for (let oy = 0; oy < outH; oy++) {
-    const y0 = Math.round((oy * height) / outH);
-    const y1 = Math.max(y0 + 1, Math.round(((oy + 1) * height) / outH));
-    sums.fill(0);
-    for (let y = y0; y < y1; y++) {
-      const row = y * width * colors;
-      for (let ox = 0; ox < outW; ox++) {
-        for (let x = xFrom[ox]; x < Math.max(xFrom[ox] + 1, xFrom[ox + 1]); x++) {
-          for (let c = 0; c < colors; c++) sums[ox * colors + c] += data[row + x * colors + c];
-        }
-      }
-    }
-    for (let ox = 0; ox < outW; ox++) {
-      const count = (y1 - y0) * Math.max(1, xFrom[ox + 1] - xFrom[ox]);
-      for (let c = 0; c < colors; c++) out[(oy * outW + ox) * colors + c] = Math.round(sums[ox * colors + c] / count);
-    }
-  }
-  return { data: out, width: outW, height: outH };
-}
-
-function pack(plane: Plane, colors: number, options: DevelopOptions): Pick<Developed, 'deep' | 'rgba'> {
+function pack(plane: Plane, colors: number, options: Pick<DevelopOptions, 'deep' | 'rgba'>): Pick<Developed, 'deep' | 'rgba'> {
   const { half, byte } = rawTables();
   const pixels = plane.width * plane.height;
   const deep = options.deep ? new Uint16Array(pixels * 4) : undefined;
@@ -277,15 +189,11 @@ function pack(plane: Plane, colors: number, options: DevelopOptions): Pick<Devel
   return { deep, rgba };
 }
 
-/** What a LibRaw error means to the person editing. */
-export function rawProblem(err: unknown): string {
-  const code = typeof err === 'object' && err && 'code' in err ? Number((err as { code: unknown }).code) : NaN;
+/** What a LibRaw error code (virgo-raw's) means to the person editing. */
+export function rawProblem(code: number): string {
   // LIBRAW_FILE_UNSUPPORTED, LIBRAW_UNSUFFICIENT_MEMORY or LIBRAW_TOO_BIG, LIBRAW_DATA_ERROR, LIBRAW_IO_ERROR.
   if (code === -2) return 'This camera’s RAW files can’t be opened in the editor yet.';
   if (code === -100007 || code === -100012) return 'This RAW file is too big to open on this computer.';
   if (code === -100008 || code === -100009) return 'This RAW file looks damaged; it could not be read.';
-  if (err instanceof RangeError || (err instanceof Error && /memory|allocate/i.test(err.message))) {
-    return 'This RAW file is too big to open on this computer.';
-  }
   return 'This RAW file could not be opened.';
 }

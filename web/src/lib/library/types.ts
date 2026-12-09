@@ -34,6 +34,11 @@ export interface LibraryPhoto {
   missing: boolean;
   /** Has an edit in the catalog (L2a). */
   edited: boolean;
+  /**
+   * The edit the grid thumbnail with edits shows (its updated_at), when that
+   * is the photo's edit now; null shows the plain one. L2b.
+   */
+  et: number | null;
 }
 
 export interface LibraryFolder {

@@ -10,8 +10,8 @@
  */
 import { requestBlob } from '@/api/client';
 import type { StoredFile } from '@/api';
-import { isRawType, rawTypeForName, type Developed, type DevelopOptions } from './raw';
-import type { FromRawWorker, ToRawWorker } from './raw-protocol';
+import { IS_DESKTOP } from '@/lib/desktop';
+import { isRawType, rawTypeForName, readDeveloped, type Developed, type DevelopedHeader, type DevelopOptions } from './raw';
 
 /** Set after the bucket refuses once, so later photos skip straight to the API. */
 let bucketRefusesPages = false;
@@ -80,40 +80,33 @@ export interface DeepPixels {
   data: Uint16Array;
 }
 
-/** Develops a RAW file in a worker of its own; see raw.ts. */
-export function developRawBlob(blob: Blob, options: DevelopOptions, signal?: AbortSignal): Promise<Developed> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./raw.worker.ts', import.meta.url), { type: 'module', name: 'virgo-raw' });
-    const stop = () => {
-      worker.terminate();
-      reject(signal?.reason ?? new DOMException('Stopped', 'AbortError'));
-    };
-    if (signal?.aborted) return stop();
-    signal?.addEventListener('abort', stop, { once: true });
-    const end = () => {
-      signal?.removeEventListener('abort', stop);
-      worker.terminate();
-    };
-    worker.onmessage = (event: MessageEvent<FromRawWorker>) => {
-      end();
-      const message = event.data;
-      if (message.type === 'failed') reject(new Error(message.message));
-      else resolve(message);
-    };
-    worker.onerror = (event) => {
-      event.preventDefault();
-      end();
-      reject(new Error('This RAW file could not be opened.'));
-    };
-    blob.arrayBuffer().then(
-      (bytes) => {
-        const message: ToRawWorker = { bytes, options };
-        worker.postMessage(message, [bytes]);
-      },
-      (err) => {
-        end();
-        reject(err);
-      },
-    );
-  });
+/** Said where a RAW can't be developed: anywhere but the desktop app. */
+export const RAW_NEEDS_DESKTOP = 'RAW files are edited in the Virgo desktop app. Open this photo there, or edit a JPEG of it here.';
+
+/** Where the desktop server reads a RAW from: a Library photo on this computer, or bytes the page holds. */
+export type RawSource = { libraryId: number } | { blob: Blob };
+
+/**
+ * Develops a RAW file in the desktop app, where the app's server runs the RAW
+ * decoder (app/desktop-editor/develop; see raw.ts). The website has none.
+ */
+export async function developRaw(source: RawSource, options: DevelopOptions, signal?: AbortSignal): Promise<Developed> {
+  if (!IS_DESKTOP) throw new Error(RAW_NEEDS_DESKTOP);
+  const query = new URLSearchParams({ half: options.half ? '1' : '0', edge: String(options.maxEdge) });
+  const headers = { 'X-Virgo-Library': '1' };
+  const response =
+    'libraryId' in source
+      ? await fetch(`/desktop-editor/develop?id=${source.libraryId}&${query}`, { headers, signal, cache: 'no-store' })
+      : await fetch(`/desktop-editor/develop?${query}`, { method: 'POST', body: source.blob, headers, signal, cache: 'no-store' });
+  if (!response.ok) {
+    const said = (await response.json().catch(() => null)) as { message?: unknown } | null;
+    throw new Error(typeof said?.message === 'string' ? said.message : 'This RAW file could not be opened.');
+  }
+  let header: DevelopedHeader;
+  try {
+    header = JSON.parse(decodeURIComponent(response.headers.get('X-Virgo-Raw') ?? '')) as DevelopedHeader;
+  } catch {
+    throw new Error('This RAW file could not be opened.');
+  }
+  return readDeveloped(header, await response.arrayBuffer(), options);
 }

@@ -80,6 +80,29 @@ test('an L1 catalog opens with the new column, its cull as it was', () => {
   assert.equal(catalog.photos(1)[0].edited, true);
 });
 
+test('the grid shows an edited thumbnail only while it shows the edit there is now (L2b)', () => {
+  const folder = join(base, 'shoot-thumbs');
+  mkdirSync(folder, { recursive: true });
+  const root = catalog.addRoot({ path: folder, name: 'Shoot T', exclude: [], writeXmp: false, copyTo: null });
+  const p = photoIn(root, 'DSC_0900.NEF');
+  assert.equal(p.et, null);
+  const [first] = catalog.saveEdits([{ id: p.id, recipe: JSON.stringify(edited({ exposure: 0.5 })) }]);
+  // Drawn for this edit: shown.
+  assert.equal(catalog.setEditedThumb(p.id, first.updatedAt), true);
+  assert.equal(catalog.photos(root)[0].et, first.updatedAt);
+  // The edit changes: the old thumbnail stops being shown, and one drawn for the old edit is refused.
+  const [second] = catalog.saveEdits([{ id: p.id, recipe: JSON.stringify(edited({ exposure: 0.9 })) }]);
+  assert.equal(catalog.photos(root)[0].et, null);
+  assert.equal(catalog.setEditedThumb(p.id, first.updatedAt), false);
+  assert.equal(catalog.setEditedThumb(p.id, second.updatedAt), true);
+  assert.equal(catalog.photos(root)[0].et, second.updatedAt);
+  // Reset: the plain one again.
+  catalog.saveEdits([{ id: p.id, recipe: null }]);
+  assert.equal(catalog.photos(root)[0].et, null);
+  assert.equal(catalog.setEditedThumb(p.id, second.updatedAt), false);
+  assert.match(catalog.editedThumbPath(p.id).file, /\.edit\.jpg$/);
+});
+
 test('edits are saved, looked up and taken off again', () => {
   const folder = join(base, 'shoot-a');
   mkdirSync(folder, { recursive: true });
@@ -194,6 +217,41 @@ test('the edit goes into the sidecar beside Lightroom’s other settings, and co
   assert.doesNotMatch(reset, /crs:Exposure2012|crs:HasSettings|crs:ParametricDarks|crs:HasCrop/);
   assert.match(reset, /crs:WhiteBalance="As Shot"/);
   assert.match(reset, /xmp:Rating="3"/);
+});
+
+test('point curves and lens corrections go into the sidecar as Camera Raw writes them (L2b)', () => {
+  const recipe = normaliseRecipe(edited({
+    crs: { ToneCurvePV2012: [0, 20, 128, 140, 255, 240], ToneCurvePV2012Red: [0, 0, 64, 80, 255, 255], LensProfileEnable: 1 },
+  }));
+  const props = developProps(recipe);
+  assert.deepEqual(props.get('ToneCurvePV2012'), ['0, 20', '128, 140', '255, 240']);
+  assert.equal(props.get('ToneCurveName2012'), 'Custom');
+  assert.equal(props.get('LensProfileSetup'), 'LensDefaults');
+  // No white balance: Virgo's is a shift, Camera Raw's a Kelvin.
+  assert.equal(props.get('Temperature') ?? null, null);
+
+  // Onto a self-closing description, as a fresh sidecar has.
+  const fresh = writeSidecar(null, { rating: 0, label: null }, props);
+  assert.match(fresh, /<crs:ToneCurvePV2012>\s*<rdf:Seq>\s*<rdf:li>0, 20<\/rdf:li>\s*<rdf:li>128, 140<\/rdf:li>\s*<rdf:li>255, 240<\/rdf:li>\s*<\/rdf:Seq>\s*<\/crs:ToneCurvePV2012>/);
+  assert.match(fresh, /<\/rdf:Description>/);
+  assert.match(fresh, /xmlns:crs="http:\/\/ns\.adobe\.com\/camera-raw-settings\/1\.0\/"/);
+  assert.match(fresh, /crs:LensProfileEnable="1"/);
+  assert.match(fresh, /crs:LensProfileSetup="LensDefaults"/);
+
+  // Beside Lightroom's own, and read back.
+  const written = writeSidecar(LIGHTROOM, { rating: 3, label: null }, props);
+  assert.equal((written.match(/<crs:ToneCurvePV2012>/g) ?? []).length, 1);
+  const back = recipeFromSidecar(written);
+  assert.deepEqual(back.crs.ToneCurvePV2012, [0, 20, 128, 140, 255, 240]);
+  assert.deepEqual(back.crs.ToneCurvePV2012Red, [0, 0, 64, 80, 255, 255]);
+  assert.equal(back.crs.LensProfileEnable, 1);
+
+  // Written again, still once; a reset takes them out.
+  const again = writeSidecar(written, { rating: 3, label: null }, props);
+  assert.equal((again.match(/<crs:ToneCurvePV2012>/g) ?? []).length, 1);
+  const reset = writeSidecar(again, { rating: 3, label: null }, developProps(null));
+  assert.doesNotMatch(reset, /ToneCurvePV2012|ToneCurveName2012|LensProfileSetup|LensProfileEnable/);
+  assert.match(reset, /crs:WhiteBalance="As Shot"/);
 });
 
 test('turned photos keep their crop out of the sidecar', () => {

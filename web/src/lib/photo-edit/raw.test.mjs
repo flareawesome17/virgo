@@ -1,30 +1,34 @@
 // Run: node --experimental-strip-types --no-warnings --import ./src/lib/photo-edit/test-hooks.mjs --test src/lib/photo-edit/raw.test.mjs
+//
+// Developing needs the desktop app's RAW decoder, built from desktop/raw:
+// set VIRGO_RAW_BIN to it (cargo build --release there, then
+// desktop/raw/target/release/virgo-raw). Without it those tests are skipped.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { LibRaw } from '@colorhythm/libraw-wasm';
 import { makeDng } from './raw-fixture.mjs';
+import { DecoderFailed, developNative } from './native-raw.ts';
 import {
   RAW_ACCEPT,
   RAW_LIFT_EV,
-  developRaw,
   fromHalf,
   isRawType,
   rawProblem,
   rawTables,
   rawTypeForName,
-  shrink,
+  readDeveloped,
   toHalf,
 } from './raw.ts';
 
-async function libraw() {
-  await LibRaw.initialize();
-  const raw = new LibRaw();
-  while (raw.status !== 'ready') await new Promise((resolve) => setTimeout(resolve, 0));
-  return raw;
-}
+const BIN = process.env.VIRGO_RAW_BIN;
+const noDecoder = !BIN || !existsSync(BIN) ? 'VIRGO_RAW_BIN is not set to a built virgo-raw' : false;
 
-const develop = async (dng, options) =>
-  developRaw(await libraw(), dng, { half: false, maxEdge: 0, deep: true, rgba: true, ...options });
+/** As the editor gets it: the desktop server's answer, read on the page. */
+async function develop(dng, options) {
+  const o = { half: false, maxEdge: 0, deep: true, rgba: true, ...options };
+  const out = await developNative({ body: new Blob([dng]).stream() }, o, new AbortController().signal);
+  return readDeveloped(out.header, await new Response(out.pixels).arrayBuffer(), o);
+}
 
 /** Pixel (x, y) of a developed picture: the half-floats as numbers, and the 8-bit copy. */
 function at(out, x, y) {
@@ -78,30 +82,52 @@ describe('half-floats', () => {
   });
 });
 
-describe('shrink', () => {
-  it('averages boxes and keeps an even picture even', () => {
-    const data = new Uint16Array(8 * 4 * 3).fill(1000);
-    const out = shrink(data, 8, 4, 3, 4);
-    assert.equal(out.width, 4);
-    assert.equal(out.height, 2);
-    assert.ok(out.data.every((v) => v === 1000));
+describe('reading what the desktop server sends', () => {
+  it('packs 16-bit pixels into half-floats and 8 bits', () => {
+    const data = new Uint16Array([0, 32768, 65535, 65535, 65535, 65535]);
+    const out = readDeveloped({ width: 2, height: 1, colors: 3, full: { width: 4, height: 2 } }, data.buffer, { deep: true, rgba: true });
+    assert.deepEqual(out.full, { width: 4, height: 2 });
+    assert.deepEqual(Array.from(out.rgba), [0, 255, 255, 255, 255, 255, 255, 255]);
+    assert.ok(Math.abs(fromHalf(out.deep[1]) - 1) < 2e-3);
+    assert.equal(out.deep[3], toHalf(1));
+    assert.equal(out.camera, undefined);
   });
 
-  it('averages a checkerboard to grey', () => {
-    const data = new Uint16Array(4 * 4);
-    for (let i = 0; i < data.length; i++) data[i] = ((i % 4) + Math.floor(i / 4)) % 2 ? 2000 : 0;
-    const out = shrink(data, 4, 4, 1, 2);
-    assert.deepEqual(Array.from(out.data), [1000, 1000, 1000, 1000]);
+  it('spreads a grey picture over red, green and blue', () => {
+    const data = new Uint16Array([1000, 2000]);
+    const out = readDeveloped({ width: 2, height: 1, colors: 1, full: { width: 2, height: 1 }, camera: { make: 'Leica' } }, data.buffer, { deep: false, rgba: true });
+    assert.equal(out.deep, undefined);
+    assert.equal(out.rgba[0], out.rgba[1]);
+    assert.equal(out.rgba[1], out.rgba[2]);
+    assert.deepEqual(out.camera, { make: 'Leica' });
   });
 
-  it('leaves a small enough picture as it is', () => {
-    const data = new Uint16Array(6);
-    assert.equal(shrink(data, 2, 1, 3, 0).data, data);
-    assert.equal(shrink(data, 2, 1, 3, 4).data, data);
+  it('refuses pixels that are not all there', () => {
+    assert.throws(() => readDeveloped({ width: 2, height: 2, colors: 3, full: { width: 2, height: 2 } }, new ArrayBuffer(10), { deep: true, rgba: false }));
+  });
+
+  it('says what LibRaw’s errors mean', () => {
+    assert.equal(rawProblem(-2), 'This camera’s RAW files can’t be opened in the editor yet.');
+    assert.equal(rawProblem(-100007), 'This RAW file is too big to open on this computer.');
+    assert.equal(rawProblem(-100009), 'This RAW file looks damaged; it could not be read.');
+    assert.equal(rawProblem(0), 'This RAW file could not be opened.');
+  });
+
+  it('says the decoder is missing when this copy of the app has none', async () => {
+    const was = process.env.VIRGO_RAW_BIN;
+    delete process.env.VIRGO_RAW_BIN;
+    try {
+      await assert.rejects(
+        developNative({ body: new Blob([makeDng()]).stream() }, { half: false, maxEdge: 0 }, new AbortController().signal),
+        (err) => err instanceof DecoderFailed && err.status === 503,
+      );
+    } finally {
+      if (was !== undefined) process.env.VIRGO_RAW_BIN = was;
+    }
   });
 });
 
-describe('developing a DNG', () => {
+describe('developing a DNG with virgo-raw', { skip: noDecoder }, () => {
   it('comes out the right way up, red square at the top left', async () => {
     const out = await develop(makeDng());
     assert.equal(out.width, 64);
@@ -161,20 +187,24 @@ describe('developing a DNG', () => {
   });
 
   it('says plainly when a file is not a RAW it can read', async () => {
-    const options = { half: true, maxEdge: 0, deep: false, rgba: true };
     const problem = async (bytes) => {
-      const raw = await libraw();
       try {
-        developRaw(raw, bytes, options);
+        await develop(bytes, { half: true });
       } catch (err) {
-        return rawProblem(err);
+        assert.ok(err instanceof DecoderFailed, String(err));
+        return err.message;
       }
       return 'opened';
     };
     assert.equal(await problem(new Uint8Array(4096)), 'This camera’s RAW files can’t be opened in the editor yet.');
     // Cut short: LibRaw reads past the end.
     assert.equal(await problem(new TextEncoder().encode('too short')), 'This RAW file looks damaged; it could not be read.');
-    assert.equal(rawProblem(new RangeError('Array buffer allocation failed')), 'This RAW file is too big to open on this computer.');
-    assert.equal(rawProblem(new Error('?')), 'This RAW file could not be opened.');
+  });
+
+  it('stops the decoder when the editor stops asking', async () => {
+    const controller = new AbortController();
+    const running = developNative({ body: new Blob([makeDng({ width: 640, height: 480 })]).stream() }, { half: false, maxEdge: 0 }, controller.signal);
+    controller.abort();
+    await assert.rejects(running, (err) => err instanceof DecoderFailed && err.status === 499);
   });
 });
