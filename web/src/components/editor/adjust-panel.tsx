@@ -165,7 +165,6 @@ export function AdjustPanel({
           <ResetLink label={`Reset ${title}`} onClick={() => onResetGroup(group, `Reset ${title}`)} />
         </Section>
       ))}
-      <p className="mt-auto border-t border-[#303030] px-3.5 py-3 text-xs leading-[17px] text-[#A19D97]">Masks come in the next update.</p>
     </>
   );
 }

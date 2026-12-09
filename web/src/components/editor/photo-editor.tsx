@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Crop, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
+import { ArrowLeft, Check, Crop, Layers, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ApiError, formatBytes, type StoredFile } from '@/api';
 import { photoEditsApi, type PhotoEdit } from '@/api/endpoints/photoEdits';
@@ -35,6 +35,19 @@ import {
 } from '@/lib/photo-edit/geometry';
 import type { ImportedPreset } from '@/lib/photo-edit/lightroom';
 import {
+  BRUSH_DEFAULTS,
+  MAX_MASKS,
+  MAX_PARTS,
+  MAX_SAMPLES,
+  maskName,
+  newId,
+  type LocalKey,
+  type Mask,
+  type MaskPart,
+  type PartKind,
+  type PartMode,
+} from '@/lib/photo-edit/masks';
+import {
   APPLY_DEFAULTS,
   applyPreset,
   changedGroups,
@@ -51,7 +64,9 @@ import {
   freshRecipe,
   isDefaultRecipe,
   normaliseRecipe,
+  recipeBytes,
   sameRecipe,
+  MAX_RECIPE_BYTES,
   type CropAspect,
   type CropRect,
   type CrsSettings,
@@ -66,6 +81,8 @@ import { AdjustPanel, type Picking } from './adjust-panel';
 import { MIXER_PREFIX, type CrsPatch, type MixerUi } from './develop-panels';
 import { ASPECTS, CropPanel, FOCUS, QuietButton } from './edit-panels';
 import { ImportDialog } from './import-dialog';
+import { MaskOverlay, type BrushSettings, type Creating } from './mask-overlay';
+import { MaskBar, MaskList, MaskPanel, brushSlider } from './masks-panel';
 import { NewPresetDialog } from './new-preset-dialog';
 import { PastePanel } from './paste-panel';
 import { PresetDetail, PresetList } from './preset-panels';
@@ -88,10 +105,12 @@ const AUTOSAVE_MS = 800;
 /** Photos asked about, and pasted onto, per request. */
 const LOOKUP_CHUNK = 500;
 const PASTE_CHUNK = 200;
+/** Recipes sent per paste request: under the API's 100 KB body, with room for the keys. */
+const PASTE_BYTES = 80_000;
 
 const photoEditKey = (key: string) => ['photo-edit', key] as const;
 
-type Tool = 'edit' | 'crop' | 'presets';
+type Tool = 'edit' | 'crop' | 'masks' | 'presets';
 
 /** Edits copied from one photo, waiting to be pasted. */
 interface Clip {
@@ -279,9 +298,19 @@ function Opening({ file }: { file: StoredFile }) {
   );
 }
 
+/** What to do while a part is being made; the first is also said over the picture. */
+const CREATING_HINTS: Record<PartKind, [string, string][]> = {
+  linear: [['Drag', 'From where it is full to where it fades out'], ['Esc', 'Cancel']],
+  radial: [['Drag', 'From the middle outward'], ['Shift', 'A circle'], ['Esc', 'Cancel']],
+  brush: [['Paint', 'Where it should apply'], ['Alt', 'Erase'], ['[ ]', 'Brush size'], ['Esc', 'Stop']],
+  colour: [['Click', 'A colour in the photo'], ['Esc', 'Cancel']],
+  brightness: [['Click', 'A brightness in the photo'], ['Esc', 'Cancel']],
+};
+
 const TOOLS = [
   ['edit', 'Edit', SlidersHorizontal],
   ['crop', 'Crop', Crop],
+  ['masks', 'Masks', Layers],
   ['presets', 'Presets', Library],
 ] as const;
 
@@ -457,6 +486,25 @@ interface Applied {
 /** Paste to many: from copied edits (or this photo's), or from a preset. */
 type Pasting = { kind: 'edits'; from: string; fromKey: string; source: Recipe } | { kind: 'preset'; preset: Preset };
 
+/** `items` in runs whose JSON stays under `bytes`; one item larger than that goes alone. */
+function bySize<T>(items: readonly T[], bytes: number): T[][] {
+  const runs: T[][] = [];
+  let run: T[] = [];
+  let size = 0;
+  for (const item of items) {
+    const weight = recipeBytes(item) + 1;
+    if (run.length && size + weight > bytes) {
+      runs.push(run);
+      run = [];
+      size = 0;
+    }
+    run.push(item);
+    size += weight;
+  }
+  if (run.length) runs.push(run);
+  return runs;
+}
+
 function chunks<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
@@ -523,6 +571,11 @@ function Workbench({
   const [pastingBusy, setPastingBusy] = useState(false);
   const [picking, setPicking] = useState<Picking>(null);
   const [mixerUi, setMixerUi] = useState<MixerUi>({ mode: 'hue', colour: 'Orange' });
+  // The Masks tool: the chosen mask and part, a part being made, the overlay and the brush.
+  const [maskSel, setMaskSel] = useState<{ mask: string | null; part: string | null }>({ mask: null, part: null });
+  const [creating, setCreating] = useState<(Creating & { mask: string | null; newId: string; name: string }) | null>(null);
+  const [overlayOn, setOverlayOn] = useState(true);
+  const [brush, setBrush] = useState<BrushSettings>({ ...BRUSH_DEFAULTS, erase: false });
   const dialogOpen = saveOpen || newPresetOpen || importOpen;
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -635,6 +688,11 @@ function Workbench({
   const fit = Math.min(room.width / drawnSize.width, room.height / drawnSize.height);
   const display = { width: Math.max(1, Math.floor(drawnSize.width * fit)), height: Math.max(1, Math.floor(drawnSize.height * fit)) };
   const splitShown = split !== null && !before && !cropping ? split : null;
+  const masksTool = tool === 'masks';
+  const selectedMask = view.masks.find((mask) => mask.id === maskSel.mask) ?? null;
+  const selectedPart = selectedMask?.parts.find((part) => part.id === maskSel.part) ?? null;
+  const overlayId = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
+  const overlayIndex = masksTool && overlayOn && overlayId ? view.masks.findIndex((mask) => mask.id === overlayId) : -1;
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -646,10 +704,10 @@ function Workbench({
       const height = Math.max(1, Math.round(display.height * dpr));
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
-      engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined });
+      engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex });
     });
     return () => cancelAnimationFrame(frameId);
-  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown]);
+  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown, overlayIndex]);
 
   // The histogram reads pixels back, which stalls the GPU: a little behind.
   useEffect(() => {
@@ -767,6 +825,128 @@ function Workbench({
     next.crs = Object.fromEntries(Object.entries(current.crs).filter(([name]) => crsGroup(name) === 'profile'));
     history.commit(next, 'Reset');
   }, [history]);
+
+  // ---- masks ----
+  /** A part made or moved on the picture: into the mask being made, or the chosen one. */
+  const placePart = useCallback(
+    (part: MaskPart, phase: 'draft' | 'commit') => {
+      const current = history.recipe;
+      const target = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
+      if (!target) return;
+      const exists = current.masks.some((mask) => mask.id === target);
+      const masks: Mask[] = exists
+        ? current.masks.map((mask) =>
+            mask.id !== target
+              ? mask
+              : {
+                  ...mask,
+                  parts: mask.parts.some((p) => p.id === part.id)
+                    ? mask.parts.map((p) => (p.id === part.id ? part : p))
+                    : [...mask.parts, part].slice(0, MAX_PARTS),
+                },
+          )
+        : [...current.masks, { id: target, name: creating?.name ?? 'Mask', parts: [part], invert: false, amount: 100, off: false, adjust: {} }];
+      const next = { ...current, masks };
+      if (phase === 'draft') {
+        setDraft(next);
+        return;
+      }
+      setDraft(null);
+      if (recipeBytes(next) > MAX_RECIPE_BYTES) {
+        toast('This photo’s masks are as detailed as an edit can be', { description: 'Erase or remove a brush, or use a gradient or range instead.' });
+        return;
+      }
+      history.commit(next);
+      setMaskSel({ mask: target, part: part.id });
+      setCreating(null);
+    },
+    [creating, history, maskSel.mask, setDraft],
+  );
+
+  /** A click on the picture for a colour or brightness range. */
+  const pickRange = useCallback(
+    (u: number, v: number, add: boolean) => {
+      const engine = engineRef.current;
+      const linear = engine?.sourceColour(history.recipe, drawnGeometry, u, v);
+      if (!linear) return;
+      const srgb = linear.map((c) => Number((c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055).toFixed(3))) as [number, number, number];
+      const mode: PartMode = creating?.mode ?? 'add';
+      const kind = creating ? creating.kind : selectedPart?.kind;
+      if (kind === 'colour') {
+        placePart(
+          !creating && selectedPart?.kind === 'colour'
+            ? { ...selectedPart, samples: add ? [...selectedPart.samples, srgb].slice(-MAX_SAMPLES) : [srgb] }
+            : { id: newId(), kind: 'colour', mode, samples: [srgb], refine: 50 },
+          'commit',
+        );
+      } else if (kind === 'brightness') {
+        const y = Math.round((0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2]) * 100);
+        const lo = Math.max(0, y - 15);
+        const hi = Math.min(100, y + 15);
+        placePart(
+          !creating && selectedPart?.kind === 'brightness' ? { ...selectedPart, lo, hi } : { id: newId(), kind: 'brightness', mode, lo, hi, smooth: 30 },
+          'commit',
+        );
+      }
+    },
+    [creating, drawnGeometry, history.recipe, placePart, selectedPart],
+  );
+
+  /** The chosen mask, changed while one of its sliders moves. */
+  const draftMask = useCallback(
+    (mask: Mask) => {
+      const base = draftRef.current ?? history.recipe;
+      setDraft({ ...base, masks: base.masks.map((m) => (m.id === mask.id ? mask : m)) });
+    },
+    [history, setDraft],
+  );
+  const onMaskAdjust = useCallback(
+    (key: LocalKey, value: number) => {
+      const base = draftRef.current ?? history.recipe;
+      const mask = base.masks.find((m) => m.id === maskSel.mask);
+      if (!mask) return;
+      const adjust = { ...mask.adjust, [key]: value };
+      if (value === 0) delete adjust[key];
+      draftMask({ ...mask, adjust });
+    },
+    [draftMask, history, maskSel.mask],
+  );
+  const commitMasks = useCallback(
+    (masks: Mask[], label?: string) => {
+      setDraft(null);
+      history.commit({ ...history.recipe, masks }, label);
+    },
+    [history, setDraft],
+  );
+  const changeMask = useCallback(
+    (id: string, change: (mask: Mask) => Mask, label?: string) => commitMasks(history.recipe.masks.map((m) => (m.id === id ? change(m) : m)), label),
+    [commitMasks, history.recipe.masks],
+  );
+  const duplicateMask = useCallback(() => {
+    const masks = history.recipe.masks;
+    const at = masks.findIndex((m) => m.id === maskSel.mask);
+    if (at < 0) return;
+    if (masks.length >= MAX_MASKS) {
+      toast('A photo can have 8 masks. Delete one to make another.');
+      return;
+    }
+    const copy: Mask = { ...structuredClone(masks[at]), id: newId(), name: `${masks[at].name} copy`.slice(0, 60) };
+    copy.parts = copy.parts.map((part) => ({ ...part, id: newId() }));
+    commitMasks([...masks.slice(0, at + 1), copy, ...masks.slice(at + 1)]);
+    setMaskSel({ mask: copy.id, part: null });
+  }, [commitMasks, history.recipe.masks, maskSel.mask]);
+  /** Delete: the chosen part, or the whole mask when it is the last part or none is chosen. */
+  const removeChosen = useCallback(() => {
+    const mask = history.recipe.masks.find((m) => m.id === maskSel.mask);
+    if (!mask) return;
+    if (maskSel.part && mask.parts.length > 1) {
+      changeMask(mask.id, (m) => ({ ...m, parts: m.parts.filter((p) => p.id !== maskSel.part) }));
+      setMaskSel({ mask: mask.id, part: null });
+      return;
+    }
+    commitMasks(history.recipe.masks.filter((m) => m.id !== mask.id));
+    setMaskSel({ mask: null, part: null });
+  }, [changeMask, commitMasks, history.recipe.masks, maskSel]);
 
   // ---- pickers: white balance (W) and the targeted colour drag (T) ----
   const mixerDragRef = useRef<{ y: number; label: string; names: { name: string; weight: number; start: number }[] } | null>(null);
@@ -1095,9 +1275,13 @@ function Workbench({
           const now = compute(was);
           return { key, was, now };
         });
-        const result = await photoEditsApi.saveMany(
-          items.map(({ key, now }) => ({ key, recipe: isDefaultRecipe(now) ? null : (now as unknown as Record<string, unknown>) })),
-        );
+        const sending = items.map(({ key, now }) => ({ key, recipe: isDefaultRecipe(now) ? null : (now as unknown as Record<string, unknown>) }));
+        const result: Awaited<ReturnType<typeof photoEditsApi.saveMany>> = { saved: [], refused: [] };
+        for (const batch of bySize(sending, PASTE_BYTES)) {
+          const sent = await photoEditsApi.saveMany(batch);
+          result.saved.push(...sent.saved);
+          result.refused.push(...sent.refused);
+        }
         const saved = new Set(result.saved.map((edit) => edit.key));
         for (const item of items) {
           if (!saved.has(item.key)) continue;
@@ -1198,9 +1382,26 @@ function Workbench({
       commitDraft();
       setHover(null);
       setPicking(null);
+      setCreating(null);
       setTool(next);
     },
     [commitDraft, setTool],
+  );
+
+  /** Starts making a part: a new mask, or one more part of `target`. */
+  const startCreating = useCallback(
+    (kind: PartKind, mode: PartMode = 'add', target: string | null = null) => {
+      const masks = history.recipe.masks;
+      if (!target && masks.length >= MAX_MASKS) {
+        toast('A photo can have 8 masks. Delete one to add another.');
+        return;
+      }
+      if (tool !== 'masks') chooseTool('masks');
+      else commitDraft();
+      setCreating({ kind, mode, mask: target, newId: newId(), name: maskName(masks, kind) });
+      if (!target) setMaskSel({ mask: null, part: null });
+    },
+    [chooseTool, commitDraft, history.recipe.masks, tool],
   );
 
   // ---- keys ----
@@ -1255,7 +1456,8 @@ function Workbench({
         event.preventDefault();
         if (picking) setPicking(null);
         else if (pasting) setPasting(null);
-        else if (cropping || presetsTool) chooseTool('edit');
+        else if (creating) setCreating(null);
+        else if (cropping || presetsTool || masksTool) chooseTool('edit');
         else finish();
         return;
       }
@@ -1270,14 +1472,22 @@ function Workbench({
       else if (event.key === 'ArrowLeft' && !pasting) step(-1);
       else if (key === 'r' && !pasting) chooseTool(cropping ? 'edit' : 'crop');
       else if (key === 'p' && !pasting) chooseTool(presetsTool ? 'edit' : 'presets');
-      else if (key === 'w' && !cropping && !presetsTool && !pasting) setPicking((value) => (value === 'whiteBalance' ? null : 'whiteBalance'));
-      else if (key === 't' && !cropping && !presetsTool && !pasting) setPicking((value) => (value === 'mixer' ? null : 'mixer'));
+      else if (key === 'w' && !cropping && !presetsTool && !masksTool && !pasting) setPicking((value) => (value === 'whiteBalance' ? null : 'whiteBalance'));
+      else if (key === 't' && !cropping && !presetsTool && !masksTool && !pasting) setPicking((value) => (value === 'mixer' ? null : 'mixer'));
       else if (key === 'x' && cropping) onSwap();
+      else if (key === 'm' && !pasting) startCreating(event.shiftKey ? 'radial' : 'linear');
+      else if (key === 'k' && !pasting) startCreating('brush');
+      else if (key === 's' && event.shiftKey && !pasting) toast('Subject masks come in the next update.');
+      else if (key === 'o' && masksTool) setOverlayOn((on) => !on);
+      else if ((event.key === 'Delete' || event.key === 'Backspace') && masksTool && !creating) removeChosen();
+      else if ((event.key === '[' || event.key === ']') && masksTool) {
+        setBrush((b) => ({ ...b, size: brushSlider.toSize(Math.max(0, Math.min(100, brushSlider.fromSize(b.size) + (event.key === ']' ? 5 : -5)))) }));
+      }
       else if (event.key === 'Enter' && cropping) chooseTool('edit');
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [chooseTool, clip, commitDraft, copyEdits, cropping, dialogOpen, file.key, file.originalName, finish, history, loaded, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, startPasting, step]);
+  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, dialogOpen, file.key, file.originalName, finish, history, loaded, masksTool, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, startCreating, startPasting, step]);
 
   // ---- what the bars say ----
   const shownSize = outputSize(recipe, original.width, original.height);
@@ -1336,11 +1546,15 @@ function Workbench({
       ? [['Click', 'Something that should be grey or white'], ['W · Esc', 'Stop']]
       : picking === 'mixer'
         ? [['Drag up or down', 'On a colour to change it'], ['T · Esc', 'Stop']]
+        : masksTool && creating
+          ? CREATING_HINTS[creating.kind]
+          : masksTool
+            ? [['M', 'Linear'], ['Shift M', 'Radial'], ['K', 'Brush'], ['O', 'Overlay'], ['[ ]', 'Brush size'], ['Delete', 'Remove the chosen part'], ['Ctrl Z', 'Undo'], ['Esc', 'Back to Edit']]
         : cropping
       ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['Enter', 'Done']]
       : presetsTool
         ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], ['P', 'Back to Edit']]
-        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save a copy']];
+        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save a copy']];
 
   const steps = [...history.steps].reverse();
   const stepValue = (label: string) => {
@@ -1390,6 +1604,21 @@ function Workbench({
           onImport={() => setImportOpen(true)}
           onRename={(preset, name) => void renamePreset(preset, name)}
           onDelete={(gone, what) => void deletePresets(gone, what)}
+        />
+      ) : masksTool && !pasting ? (
+        <MaskList
+          masks={view.masks}
+          aspect={original.width / Math.max(1, original.height)}
+          selected={creating ? null : maskSel.mask}
+          part={creating ? null : maskSel.part}
+          creating={creating}
+          onSelect={(mask, part) => {
+            commitDraft();
+            setCreating(null);
+            setMaskSel({ mask, part });
+          }}
+          onToggle={(id) => changeMask(id, (m) => ({ ...m, off: !m.off }))}
+          onAdd={(kind) => (creating?.kind === kind && !creating.mask ? setCreating(null) : startCreating(kind))}
         />
       ) : (
         !cropping && (
@@ -1489,8 +1718,29 @@ function Workbench({
                 onPointerCancel={onPickUp}
               />
             )}
+            {masksTool && loaded && !problem && !before && !pasting && (
+              <MaskOverlay
+                geometry={drawnGeometry}
+                crs={view.crs}
+                original={original}
+                display={display}
+                part={creating ? null : selectedPart}
+                creating={creating}
+                brush={brush}
+                onShape={placePart}
+                onPick={pickRange}
+              />
+            )}
           </div>
         </div>
+        {masksTool && loaded && !problem && !pasting && (
+          <MaskBar overlay={overlayOn} onOverlay={setOverlayOn} mask={creating ? null : selectedMask} onPart={(kind, mode) => selectedMask && startCreating(kind, mode, selectedMask.id)} />
+        )}
+        {masksTool && creating && loaded && !problem && (
+          <div className="pointer-events-none absolute left-1/2 top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#141414]/90 px-2.5 py-1 text-xs">
+            {CREATING_HINTS[creating.kind][0][0]} {CREATING_HINTS[creating.kind][0][1].replace(/^./, (c) => c.toLowerCase())}
+          </div>
+        )}
         {picking && !cropping && loaded && !problem && (
           <div className="pointer-events-none absolute left-1/2 top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#141414]/90 px-2.5 py-1 text-xs">
             {picking === 'whiteBalance' ? 'Click something that should be grey or white' : 'Drag up or down on a colour to change it'}
@@ -1517,6 +1767,29 @@ function Workbench({
           onPaste={() => void runPaste()}
           onCancel={() => setPasting(null)}
           onPickAll={() => setPicks(new Set(files.map((f) => f.key).filter((key) => pasting?.kind !== 'edits' || key !== pasting.fromKey)))}
+        />
+      ) : masksTool ? (
+        <MaskPanel
+          mask={creating ? null : selectedMask}
+          part={creating ? null : selectedPart}
+          brush={brush}
+          onBrush={setBrush}
+          onDraft={draftMask}
+          onCommit={commitDraft}
+          onAdjustDraft={onMaskAdjust}
+          onRename={(name) => selectedMask && changeMask(selectedMask.id, (m) => ({ ...m, name }))}
+          onDuplicate={duplicateMask}
+          onDelete={() => {
+            if (!selectedMask) return;
+            commitMasks(history.recipe.masks.filter((m) => m.id !== selectedMask.id));
+            setMaskSel({ mask: null, part: null });
+          }}
+          onRemovePart={(id) => {
+            if (!selectedMask) return;
+            changeMask(selectedMask.id, (m) => ({ ...m, parts: m.parts.filter((p) => p.id !== id) }));
+            setMaskSel({ mask: selectedMask.id, part: null });
+          }}
+          onResetSliders={() => selectedMask && changeMask(selectedMask.id, (m) => ({ ...m, adjust: {} }), `Reset ${selectedMask.name}`)}
         />
       ) : presetsTool ? (
         <PresetDetail

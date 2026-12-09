@@ -1,8 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 
-/** The most one preset's settings may weigh as JSON. A full import is under 8 KB. */
-export const MAX_SETTINGS_BYTES = 24_576;
+/** The most one preset's settings may weigh as JSON. A full import is under 8 KB; brush masks can add up to a recipe's 64 KB. */
+export const MAX_SETTINGS_BYTES = 81_920;
 /** The most its source note may weigh. */
 export const MAX_SOURCE_BYTES = 4_096;
 /** Presets one person may keep. Lightroom packs run to a few hundred. */

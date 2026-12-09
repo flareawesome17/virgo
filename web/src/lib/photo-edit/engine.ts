@@ -18,6 +18,11 @@
  *             and Saturation; black and white; colour grading; then the
  *             vignette and grain over the finished picture.
  *
+ * Masks (masks.ts) weigh each pixel up to eight times: their brushes and
+ * gradients are drawn into one layer each of a texture array, their colour
+ * and brightness ranges are read from the pixel itself, and each mask's
+ * sliders are added to the photo's own in proportion.
+ *
  * The base is always built from the same small copy, whatever size is being
  * drawn, so the editor's preview and a saved full-size copy agree.
  *
@@ -30,6 +35,8 @@ import { calibrationMatrix, effectsFrom, gradingFrom, mixerFrom, needsNeighbours
 
 export { whiteBalanceGains };
 import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFrom } from './geometry';
+import { MAX_MASKS, MAX_SAMPLES, maskUniforms, type Mask, type MaskUniforms } from './masks';
+import { drawShapes, maskSize, shapeKey } from './masks-raster';
 import type { Recipe } from './recipe';
 
 /** Long edge of the brightness base. */
@@ -180,6 +187,19 @@ uniform vec3 uGrain;
 uniform vec2 uOutPx;
 uniform float uRenderScale;
 
+uniform lowp sampler2DArray uMasks;
+uniform int uMaskCount;
+uniform vec4 uMaskInfo[${MAX_MASKS}];
+uniform vec4 uMaskLight[${MAX_MASKS}];
+uniform vec4 uMaskLight2[${MAX_MASKS}];
+uniform vec4 uMaskLook[${MAX_MASKS}];
+uniform vec4 uMaskDetail[${MAX_MASKS}];
+uniform vec4 uMaskBright[${MAX_MASKS}];
+uniform vec4 uMaskColour[${MAX_MASKS}];
+uniform vec3 uMaskSamples[${MAX_MASKS * MAX_SAMPLES}];
+uniform int uOverlay;
+uniform vec3 uOverlayColour;
+
 const float GAMMA = 2.2;
 const float CENTRES[9] = float[9](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 270.0, 300.0, 360.0);
 
@@ -254,12 +274,18 @@ vec3 srcAt(vec2 uv) { return toLinear(texture(uSrc, uv).rgb); }
 vec3 srcLod(vec2 uv, float lod) { return toLinear(textureLod(uSrc, uv, lod).rgb); }
 float plum(vec3 c) { return pow(max(lum(c), 0.0), 1.0 / GAMMA); }
 
-/** Noise, colour noise, fringes, texture and sharpening: what needs the neighbours. */
-vec3 detail(vec2 s, vec3 c) {
+/**
+ * Noise, colour noise, fringes, texture and sharpening: what needs the
+ * neighbours. Local is what masks add here: texture, sharpening, noise.
+ */
+vec3 detail(vec2 s, vec3 c, vec3 local) {
   float l = max(lum(c), 1e-6);
-  if (uNoise.x > 0.0) {
-    float r = max(1.0, 1.5 * uSrcScale * (1.0 + uNoise.x));
-    float sigma = mix(0.02, 0.18, uNoise.x) * (1.0 - 0.6 * uNoise.z);
+  float noiseAmount = clamp(uNoise.x + local.z, 0.0, 1.0);
+  float textureAmount = clamp(uTexture + local.x, -1.0, 1.0);
+  float sharpenAmount = clamp(uSharpen.x + local.y, 0.0, 1.5);
+  if (noiseAmount > 0.0) {
+    float r = max(1.0, 1.5 * uSrcScale * (1.0 + noiseAmount));
+    float sigma = mix(0.02, 0.18, noiseAmount) * (1.0 - 0.6 * uNoise.z);
     float pl = pow(l, 1.0 / GAMMA);
     float wsum = 1.0 + uNoise.y * 3.0;
     float acc = pl * wsum;
@@ -298,7 +324,7 @@ vec3 detail(vec2 s, vec3 c) {
     float green = max(uFringe.y, uFringe.z * 0.6) * inBand(h, uFringeHues.z, uFringeHues.w);
     c = mix(c, vec3(l), clamp((purple + green) * near * smoothstep(0.1, 0.3, satOf(p)), 0.0, 1.0));
   }
-  if (uTexture != 0.0) {
+  if (textureAmount != 0.0) {
     float r = max(1.0, 3.0 * uSrcScale);
     float lod = clamp(log2(r) - 0.5, 0.0, uMaxLod);
     float lb = 0.0;
@@ -308,11 +334,11 @@ vec3 detail(vec2 s, vec3 c) {
     lb += lum(srcLod(s + vec2(-r, -r) * uTexel, lod));
     lb *= 0.25;
     float d = log2(l) - log2(max(lb, 1e-5));
-    float nl = l * exp2(clamp(uTexture * (uTexture > 0.0 ? 0.9 : 0.7) * d, -1.5, 1.5));
+    float nl = l * exp2(clamp(textureAmount * (textureAmount > 0.0 ? 0.9 : 0.7) * d, -1.5, 1.5));
     c *= nl / l;
     l = nl;
   }
-  if (uSharpen.x > 0.0) {
+  if (sharpenAmount > 0.0) {
     float r = max(0.6, uSharpen.y * uSrcScale);
     float pl = pow(l, 1.0 / GAMMA);
     float b = pl * 4.0;
@@ -328,7 +354,7 @@ vec3 detail(vec2 s, vec3 c) {
     // Low Detail damps the big differences that turn into halos.
     d *= mix(1.0 / (1.0 + abs(d) * 25.0), 1.0, uSharpen.z);
     float mask = uSharpen.w > 0.0 ? smoothstep(uSharpen.w * 0.08, uSharpen.w * 0.08 + 0.04, grad) : 1.0;
-    float nl = pow(max(pl + d * uSharpen.x * 1.6 * mask, 0.0), GAMMA);
+    float nl = pow(max(pl + d * sharpenAmount * 1.6 * mask, 0.0), GAMMA);
     c *= nl / l;
   }
   return c;
@@ -355,6 +381,49 @@ float curveAt(float x, int channel) {
   return texture(uCurve, vec2(u, 0.5))[channel] + max(x - 1.0, 0.0);
 }
 
+/** Brightness, red against green, yellow against blue; as masks.ts measures colours. */
+vec3 opponent(vec3 c) { return vec3(lum(c) * 0.5, c.r - c.g, (c.r + c.g) * 0.5 - c.b); }
+
+/** How much a range part takes a pixel, folded into the mask's base and product as its mode says. */
+void foldRange(float r, float mode, inout float base, inout float product) {
+  if (mode < 1.5) base = max(base, r);
+  else if (mode < 2.5) product *= r;
+  else product *= 1.0 - r;
+}
+
+/** How much mask i covers source point s, whose own colour is srgb; before its Amount. See coverage() in masks.ts. */
+float maskCover(int i, vec2 s, vec3 srgb) {
+  vec4 info = uMaskInfo[i];
+  vec4 det = uMaskDetail[i];
+  vec4 shape = det.z + det.w > 0.5 ? textureLod(uMasks, vec3(s, float(i)), 0.0) : vec4(0.0);
+  float base = det.z > 0.5 ? shape.r : 0.0;
+  float product = 1.0 - shape.g;
+  vec4 br = uMaskBright[i];
+  if (br.w > 0.5) {
+    float y = lum(srgb);
+    foldRange(smoothstep(br.x - br.z, br.x, y) * (1.0 - smoothstep(br.y, br.y + br.z, y)), br.w, base, product);
+  }
+  vec4 co = uMaskColour[i];
+  if (co.x > 0.5) {
+    vec3 here = opponent(srgb);
+    float r = 0.0;
+    for (int j = 0; j < ${MAX_SAMPLES}; j++) {
+      if (float(j) >= co.z) break;
+      float d = length(here - opponent(uMaskSamples[i * ${MAX_SAMPLES} + j]));
+      r = max(r, 1.0 - smoothstep(co.y * 0.4, co.y, d));
+    }
+    foldRange(r, co.x, base, product);
+  }
+  float m = (info.z > 0.5 ? base : 1.0) * product;
+  return info.y > 0.5 ? 1.0 - m : m;
+}
+
+/** White balance gains, as whiteBalanceGains in develop.ts. */
+vec3 balance(float t, float m) {
+  vec3 g = exp2(vec3(0.45 * t, -0.3 * m, -0.45 * t));
+  return g / lum(g);
+}
+
 void main() {
   vec2 o = uTile.xy + vUv * uTile.zw;
   vec3 q = uOutToCentred * vec3(o, 1.0);
@@ -372,27 +441,54 @@ void main() {
     return;
   }
 
-  vec3 c = detail(s, toLinear(src));
+  // What the masks add here, each weighed by how much of the pixel it covers.
+  vec4 mLight = vec4(0.0);
+  vec4 mLight2 = vec4(0.0);
+  vec4 mLook = vec4(0.0);
+  vec2 mDetail = vec2(0.0);
+  float overlay = 0.0;
+  for (int i = 0; i < ${MAX_MASKS}; i++) {
+    if (i >= uMaskCount) break;
+    float cover = maskCover(i, s, src);
+    float w = cover * uMaskInfo[i].x;
+    mLight += w * uMaskLight[i];
+    mLight2 += w * uMaskLight2[i];
+    mLook += w * uMaskLook[i];
+    mDetail += w * uMaskDetail[i].xy;
+    if (i == uOverlay) overlay = cover;
+  }
+  float exposure = uExposure + mLight.x;
+  float contrast = clamp(uContrast + mLight.y, -1.0, 1.0);
+  float highlights = uHighlights + mLight.z;
+  float shadows = uShadows + mLight.w;
+  float whites = uWhites + mLight2.x;
+  float blacks = uBlacks + mLight2.y;
+  float saturation = uSaturation + mLook.x;
+  float clarity = uClarity + mLook.z;
+  float dehaze = clamp(uDehaze + mLook.w, -1.0, 1.0);
+
+  vec3 c = detail(s, toLinear(src), vec3(mLook.y, mDetail.x, mDetail.y));
   c = uCalibration * (c * uGains);
+  if (mLight2.z != 0.0 || mLight2.w != 0.0) c *= balance(mLight2.z, mLight2.w);
   if (uLensVignette.x != 0.0) {
     float r = sqrt(dot(p, p) / corner2);
     c *= exp2(uLensVignette.x * pow(r, 2.0 + (uLensVignette.y - 0.5) * 4.0));
   }
-  c *= exp2(uExposure);
+  c *= exp2(exposure);
 
   vec4 baseTex = texture(uBase, s);
-  if (uDehaze > 0.0) {
-    float dark = baseTex.b * baseTex.b * exp2(uExposure);
-    float t = 1.0 - uDehaze * 0.85 * clamp(dark, 0.0, 0.95);
+  if (dehaze > 0.0) {
+    float dark = baseTex.b * baseTex.b * exp2(exposure);
+    float t = 1.0 - dehaze * 0.85 * clamp(dark, 0.0, 0.95);
     c = max(c - 0.9 * (1.0 - t), 0.0) / max(t, 0.15);
-  } else if (uDehaze < 0.0) {
-    float t = 1.0 + uDehaze * 0.5;
+  } else if (dehaze < 0.0) {
+    float t = 1.0 + dehaze * 0.5;
     c = c * t + 0.75 * (1.0 - t);
   }
 
   float L = max(lum(c), 1e-6);
   float logL = log2(L);
-  float base = unpack(baseTex) * ${LOG_SPAN.toFixed(1)} + (${LOG_FLOOR.toFixed(1)}) + uExposure;
+  float base = unpack(baseTex) * ${LOG_SPAN.toFixed(1)} + (${LOG_FLOOR.toFixed(1)}) + exposure;
   // Edge-aware: a pixel far brighter or darker than its blurred surroundings
   // sits at an edge (sky beside a dark subject), and leaning on the blur
   // there paints a glow along it. So the blur counts less the more the pixel
@@ -405,13 +501,13 @@ void main() {
   float shadowZone = 1.0 - smoothstep(-5.0, 0.5, z);
   float highlightZone = smoothstep(-1.0, 2.5, z);
   // Clarity: the pixel's difference from its neighbourhood, mostly in the midtones.
-  float local = logL + uClarity * 0.6 * (logL - base) * exp(-z * z / 8.0);
-  float lifted = exp2(local + uShadows * 1.8 * shadowZone + uHighlights * 1.4 * highlightZone);
+  float local = logL + clarity * 0.6 * (logL - base) * exp(-z * z / 8.0);
+  float lifted = exp2(local + shadows * 1.8 * shadowZone + highlights * 1.4 * highlightZone);
 
   float x = pow(lifted, 1.0 / 2.2);
-  x += uBlacks * 0.12 * (1.0 - smoothstep(0.0, 0.5, x));
-  x += uWhites * 0.18 * smoothstep(0.35, 1.0, x);
-  x = contrastCurve(max(x, 0.0), uContrast);
+  x += blacks * 0.12 * (1.0 - smoothstep(0.0, 0.5, x));
+  x += whites * 0.18 * smoothstep(0.35, 1.0, x);
+  x = contrastCurve(max(x, 0.0), contrast);
   c *= pow(x, 2.2) / L;
 
   if (uShadowTint != 0.0) {
@@ -444,7 +540,7 @@ void main() {
   float lo = min(c.r, min(c.g, c.b));
   float sat = hi > 1e-6 ? (hi - lo) / hi : 0.0;
   float vib = uVibrance > 0.0 ? uVibrance * (1.0 - sat) : uVibrance;
-  c = l + (c - l) * max(1.0 + uSaturation + vib, 0.0);
+  c = l + (c - l) * max(1.0 + saturation + vib, 0.0);
   if (uMono > 0.5) {
     float grey = lum(c);
     if (uMixOn > 0.5) {
@@ -503,7 +599,10 @@ void main() {
     c = linear(pc);
   }
 
-  outColor = vec4(toSrgb(softClip(c)), 1.0);
+  vec3 shown = toSrgb(softClip(c));
+  // The chosen mask, tinted over the picture while it is being made.
+  if (uOverlay >= 0) shown = mix(shown, uOverlayColour, overlay * 0.55);
+  outColor = vec4(shown, 1.0);
 }`;
 
 interface Program {
@@ -544,6 +643,14 @@ function curveKey(recipe: Recipe): string {
   return JSON.stringify(parts);
 }
 
+/** Whether any shown mask reads the neighbours (texture, sharpening, noise). */
+function masksNeedNeighbours(masks: readonly Mask[]): boolean {
+  return masks.some((mask) => !mask.off && ['texture', 'sharpness', 'noise'].some((key) => (mask.adjust[key as 'texture'] ?? 0) !== 0));
+}
+
+/** The overlay's colour, linear-light sRGB of a warm red. */
+const OVERLAY_COLOUR: [number, number, number] = [0.92, 0.22, 0.2];
+
 export class PhotoEngine {
   private readonly gl: WebGL2RenderingContext;
   private readonly luma: Program;
@@ -562,6 +669,12 @@ export class PhotoEngine {
   private curveBaked = '';
   /** A small copy of the photograph, linear RGB, for the colour pickers. */
   private picks: { data: Float32Array; width: number; height: number } | null = null;
+  /** The masks' brushes and gradients, one layer a shown mask; see masks-raster.ts. */
+  private maskArray: WebGLTexture | null = null;
+  private maskLayers = 0;
+  private maskLayerSize: Size = { width: 8, height: 8 };
+  /** What each layer holds, so it is drawn again only when its shapes change. */
+  private maskKeys: string[] = [];
   readonly maxTextureSize: number;
   lost = false;
 
@@ -680,6 +793,8 @@ export class PhotoEngine {
     this.baseB = this.target(width, height);
     this.baseKey = '';
     this.picks = pickCopy(preview);
+    this.maskLayerSize = maskSize(original.width, original.height);
+    this.maskKeys = [];
   }
 
   get hasSource(): boolean {
@@ -741,6 +856,45 @@ export class PhotoEngine {
     return this.curve;
   }
 
+  /**
+   * The masks' layers, drawn for the masks that show, with the shader's
+   * numbers for them. A layer is drawn again only when its shapes change.
+   */
+  private prepareMasks(masks: readonly Mask[]): MaskUniforms {
+    const { gl } = this;
+    const uniforms = maskUniforms(masks);
+    const needed = Math.max(1, uniforms.count);
+    if (!this.maskArray || needed > this.maskLayers) {
+      if (this.maskArray) gl.deleteTexture(this.maskArray);
+      const texture = gl.createTexture();
+      if (!texture) throw new EditorUnsupported();
+      this.maskArray = texture;
+      this.maskLayers = Math.max(needed, Math.min(MAX_MASKS, this.maskLayers * 2 || 1));
+      this.maskKeys = [];
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+      const { width, height } = this.maskLayerSize;
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, width, height, this.maskLayers, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.maskArray);
+    uniforms.slots.forEach((index, slot) => {
+      const mask = masks[index];
+      if (uniforms.detail[slot * 4 + 2] + uniforms.detail[slot * 4 + 3] === 0) return;
+      const { width, height } = this.maskLayerSize;
+      const key = `${width}x${height}:${shapeKey(mask)}`;
+      if (this.maskKeys[slot] === key) return;
+      const { layer } = drawShapes(mask, width, height);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot, width, height, 1, gl.RGBA, gl.UNSIGNED_BYTE, layer);
+      this.maskKeys[slot] = key;
+    });
+    return uniforms;
+  }
+
   private setDevelop(
     recipe: Recipe,
     geometry: Geometry,
@@ -749,12 +903,29 @@ export class PhotoEngine {
     background: [number, number, number],
     /** The whole finished picture's size in pixels, as this render draws it. */
     render: Size,
+    /** Which of recipe.masks to tint over the picture; -1 for none. */
+    overlay = -1,
   ): (name: string) => WebGLUniformLocation | null {
     const { gl } = this;
     const gains = whiteBalanceGains(recipe.temp, recipe.tint);
     this.buildBase(gains);
     const curve = curvesInUse(recipe.crs) ? this.curveTexture(recipe) : null;
+    const masks = this.prepareMasks(recipe.masks);
     const u = this.use(this.develop);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.maskArray);
+    gl.uniform1i(u('uMasks'), 3);
+    gl.uniform1i(u('uMaskCount'), masks.count);
+    gl.uniform4fv(u('uMaskInfo'), masks.info);
+    gl.uniform4fv(u('uMaskLight'), masks.light);
+    gl.uniform4fv(u('uMaskLight2'), masks.light2);
+    gl.uniform4fv(u('uMaskLook'), masks.look);
+    gl.uniform4fv(u('uMaskDetail'), masks.detail);
+    gl.uniform4fv(u('uMaskBright'), masks.brightness);
+    gl.uniform4fv(u('uMaskColour'), masks.colour);
+    gl.uniform3fv(u('uMaskSamples'), masks.samples);
+    gl.uniform1i(u('uOverlay'), overlay >= 0 ? masks.slots.indexOf(overlay) : -1);
+    gl.uniform3fv(u('uOverlayColour'), OVERLAY_COLOUR);
     this.bind(0, source.texture);
     this.bind(1, this.baseA!.texture);
     this.bind(2, curve ?? this.baseA!.texture);
@@ -829,17 +1000,19 @@ export class PhotoEngine {
    */
   draw(
     recipe: Recipe,
-    { before = false, geometry = recipe, background = [0.1, 0.1, 0.1], split }: {
+    { before = false, geometry = recipe, background = [0.1, 0.1, 0.1], split, overlay = -1 }: {
       before?: boolean;
       geometry?: Geometry;
       background?: [number, number, number];
       split?: number;
+      /** Which of recipe.masks to tint red, as the Masks tool's overlay shows it. */
+      overlay?: number;
     } = {},
   ): void {
     if (!this.preview || this.lost) return;
     const { gl } = this;
     const { width, height } = this.canvas;
-    this.setDevelop(recipe, geometry, this.previewSource(), before, background, { width, height });
+    this.setDevelop(recipe, geometry, this.previewSource(), before, background, { width, height }, overlay);
     this.pass(null, width, height);
     if (split === undefined || before || split <= 0) return;
     gl.enable(gl.SCISSOR_TEST);
@@ -914,7 +1087,7 @@ export class PhotoEngine {
     // fine detail breaks into jagged noise; detail settings read the smaller
     // levels too.
     const sourceScale = (factor * full.width) / this.original.width;
-    const mipmaps = sourceScale < 0.8 || needsNeighbours(effectsFrom(recipe.crs));
+    const mipmaps = sourceScale < 0.8 || needsNeighbours(effectsFrom(recipe.crs)) || masksNeedNeighbours(recipe.masks);
     const texture = this.texture(full.width, full.height, full, mipmaps);
     const tile = Math.min(EXPORT_TILE, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number);
     const target = this.target(tile, tile);
@@ -948,12 +1121,15 @@ export class PhotoEngine {
     const { gl } = this;
     if (this.preview) gl.deleteTexture(this.preview);
     if (this.curve) gl.deleteTexture(this.curve);
+    if (this.maskArray) gl.deleteTexture(this.maskArray);
     this.dropTarget(this.baseA);
     this.dropTarget(this.baseB);
     this.dropTarget(this.histogramTarget);
     for (const { program } of [this.luma, this.blur, this.develop]) gl.deleteProgram(program);
     this.preview = null;
     this.curve = null;
+    this.maskArray = null;
+    this.maskKeys = [];
     this.picks = null;
     // Not loseContext(): React mounts twice in development, and the second
     // engine gets the same canvas, whose context would then be dead. The
