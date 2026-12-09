@@ -56,11 +56,15 @@ const IDENTIFIER = 'ph.virgo.desktop';
  */
 function modelsDir(): string {
   if (process.env.VIRGO_EDITOR_MODELS_DIR) return process.env.VIRGO_EDITOR_MODELS_DIR;
+  // The environment before homedir(): Next's file tracer works out homedir()
+  // at build time and walks this folder on the build machine (library
+  // catalog.ts has the story).
+  const home = process.env.USERPROFILE || process.env.HOME || homedir();
   if (process.platform === 'win32') {
-    return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), IDENTIFIER, 'editor-models');
+    return join(process.env.LOCALAPPDATA || join(home, 'AppData', 'Local'), IDENTIFIER, 'editor-models');
   }
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', IDENTIFIER, 'editor-models');
-  return join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), IDENTIFIER, 'editor-models');
+  if (process.platform === 'darwin') return join(home, 'Library', 'Caches', IDENTIFIER, 'editor-models');
+  return join(process.env.XDG_CACHE_HOME || join(home, '.cache'), IDENTIFIER, 'editor-models');
 }
 
 let runtime: Runtime | null = null;

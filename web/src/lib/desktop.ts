@@ -57,14 +57,20 @@ interface OpenerPlugin {
   revealItemInDir?: (path: string) => Promise<void>;
 }
 
+interface DialogPlugin {
+  open?: (options: { directory?: boolean; multiple?: boolean; title?: string; defaultPath?: string }) => Promise<string | string[] | null>;
+}
+
 interface TauriGlobal {
   window?: { getCurrentWindow?: () => DesktopWindow };
   opener?: OpenerPlugin;
+  dialog?: DialogPlugin;
 }
 
 type DesktopGlobals = {
   __TAURI__?: TauriGlobal;
   __TAURI_PLUGIN_OPENER__?: OpenerPlugin;
+  __TAURI_PLUGIN_DIALOG__?: DialogPlugin;
 };
 
 function globals(): DesktopGlobals | null {
@@ -85,6 +91,26 @@ export function revealInFolder(path: string): Promise<void> {
   const reveal = g?.__TAURI__?.opener?.revealItemInDir ?? g?.__TAURI_PLUGIN_OPENER__?.revealItemInDir;
   if (!reveal) return Promise.reject(new Error('The desktop bridge is unavailable.'));
   return reveal(path);
+}
+
+/**
+ * The system's folder picker, for adding a shoot to the Library. Resolves to
+ * the chosen folder, or null if the person closed it. Null as well where there
+ * is no shell to ask (a browser in development): the Library then takes a typed
+ * path instead.
+ */
+export async function pickFolder(title: string): Promise<string | null> {
+  const g = globals();
+  const open = g?.__TAURI__?.dialog?.open ?? g?.__TAURI_PLUGIN_DIALOG__?.open;
+  if (!open) return null;
+  const picked = await open({ directory: true, multiple: false, title });
+  return typeof picked === 'string' ? picked : null;
+}
+
+/** Whether pickFolder can show the system's picker here. */
+export function canPickFolder(): boolean {
+  const g = globals();
+  return !!(g?.__TAURI__?.dialog?.open ?? g?.__TAURI_PLUGIN_DIALOG__?.open);
 }
 
 /** The fragment the shell looks for before it lets a link load in the window. */

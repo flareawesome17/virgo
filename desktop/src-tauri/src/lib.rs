@@ -1057,6 +1057,7 @@ pub fn run() {
         // others shows in the system's notification centre. The web client asks
         // through the standard Notification API, which this plugin provides.
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Built here rather than by Tauri from the config, which is the
             // only way to attach what happens to links and downloads. The

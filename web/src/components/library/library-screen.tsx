@@ -1,0 +1,770 @@
+'use client';
+
+/**
+ * The Library (desktop app only): a shoot's RAWs straight from the drive they
+ * are on, culled with the keys photographers already know from Lightroom.
+ * Everything here works offline; it talks only to the app's own local server.
+ */
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { toast } from 'sonner';
+import {
+  ArrowLeft, Clock, Columns2, FolderSearch, LayoutGrid, Loader2, Maximize2, Plus, Search, Undo2,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { FOCUS, QuietButton } from '@/components/editor/edit-panels';
+import { pickFolder, canPickFolder, revealInFolder } from '@/lib/desktop';
+import type { Flag, LibraryPhoto, LibraryRoot } from '@/lib/library/types';
+import { LABELS } from '@/lib/library/xmp';
+import {
+  burstAround, countText, flagCounts, inSource, NO_FILTERS, timeLeftText, timeText, visiblePhotos,
+  type FlagFilter, type Filters, type Source,
+} from '@/lib/library/view';
+import { libraryApi } from './library-api';
+import { useLibrary, type CullChange } from './use-library';
+import { LibraryGrid } from './library-grid';
+import { Filmstrip, Flash, LibraryCompare, LibraryLoupe, NO_ZOOM, usePrefetch, type Zoom } from './library-loupe';
+import { PhotoPanel, SourcesPanel } from './library-panels';
+import { AddShootDialog } from './add-shoot-dialog';
+import { PreviewMaker } from './preview-maker';
+
+type View = 'grid' | 'loupe' | 'compare';
+
+const THUMB_KEY = 'virgo.library.thumb';
+const SOURCE_KEY = 'virgo.library.source';
+
+function typing(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+}
+
+export function LibraryScreen() {
+  const lib = useLibrary();
+  const all = useMemo(() => lib.photos ?? [], [lib.photos]);
+  const roots = useMemo(() => lib.roots ?? [], [lib.roots]);
+
+  const [chosenSource, setSource] = useState<Source>(() => {
+    try {
+      const s = typeof window === 'undefined' ? null : (JSON.parse(localStorage.getItem(SOURCE_KEY) ?? 'null') as Source | null);
+      if (s && (s.kind === 'all' || s.kind === 'picks' || s.kind === 'root')) return s;
+    } catch {
+      // A source from an older version: start at all photos.
+    }
+    return { kind: 'all' };
+  });
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [view, setView] = useState<View>('grid');
+  // The photo in hand, and where it was in the list: if a filter drops it
+  // (picking with Unflagged on), the one that takes its place is current.
+  const [at, setAt] = useState<{ id: number | null; index: number }>({ id: null, index: 0 });
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const anchor = useRef<number | null>(null);
+  const [columns, setColumns] = useState(6);
+  // Read during the first render: it only shows once the photos have loaded, so
+  // the server's render (a spinner) never differs from the page's.
+  const [thumb, setThumb] = useState(() => {
+    const t = typeof window === 'undefined' ? 0 : Number(localStorage.getItem(THUMB_KEY));
+    return t >= 90 && t <= 320 ? t : 150;
+  });
+  const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
+  const [flash, setFlash] = useState<{ text: string; key: number } | null>(null);
+  const [capsLock, setCapsLock] = useState(false);
+  const [adding, setAdding] = useState<{ path: string | null } | null>(null);
+  const [menu, setMenu] = useState<{ root: LibraryRoot; x: number; y: number } | null>(null);
+  const [removing, setRemoving] = useState<LibraryRoot | null>(null);
+  const [keeperId, setKeeperId] = useState<number | null>(null);
+
+  useEffect(() => localStorage.setItem(THUMB_KEY, String(thumb)), [thumb]);
+  useEffect(() => localStorage.setItem(SOURCE_KEY, JSON.stringify(chosenSource)), [chosenSource]);
+
+  // A folder taken out since it was chosen: land somewhere that exists.
+  const source = useMemo<Source>(() => {
+    const gone = chosenSource.kind === 'root' && lib.roots && !lib.roots.some((r) => r.id === chosenSource.root);
+    if (!gone || !lib.roots) return chosenSource;
+    return lib.roots.length === 1 ? { kind: 'root', root: lib.roots[0].id, dir: null } : { kind: 'all' };
+  }, [chosenSource, lib.roots]);
+
+  const visible = useMemo(() => visiblePhotos(all, source, filters), [all, source, filters]);
+  const counts = useMemo(() => flagCounts(all, source, filters), [all, source, filters]);
+  const indexOf = useMemo(() => new Map(visible.map((p, i) => [p.id, i])), [visible]);
+  // Files moved or deleted outside Virgo: out of the grid, their cull kept in case they come back.
+  const missingHere = useMemo(() => all.filter((p) => p.missing && inSource(p, source)).length, [all, source]);
+
+  const currentIndex = at.id != null && indexOf.has(at.id)
+    ? indexOf.get(at.id)!
+    : visible.length ? Math.min(at.index, visible.length - 1) : -1;
+  const current = currentIndex >= 0 ? visible[currentIndex] : null;
+  const currentId = current?.id ?? null;
+  const setCurrentId = useCallback(
+    (id: number) => setAt({ id, index: indexOf.get(id) ?? 0 }),
+    [indexOf],
+  );
+
+  // ---------------------------------------------------------------- thumbnails
+
+  const maker = useRef<PreviewMaker | null>(null);
+  const { thumbMade } = lib;
+  useEffect(() => {
+    maker.current = new PreviewMaker(thumbMade);
+    return () => maker.current?.stop();
+  }, [thumbMade]);
+  const online = useMemo(() => new Set(roots.filter((r) => r.online).map((r) => r.id)), [roots]);
+  useEffect(() => {
+    // In the order the grid shows them, the rest of the library after.
+    const shownFirst = new Set(visible.map((p) => p.id));
+    const wanted = [...visible, ...all.filter((p) => !shownFirst.has(p.id))]
+      .filter((p) => !p.thumb && p.pw && p.ph && !p.missing && online.has(p.root))
+      .map((p) => ({ id: p.id, v: p.v, width: p.pw!, height: p.ph! }));
+    maker.current?.want(wanted);
+  }, [all, visible, online]);
+  const onShowing = useCallback((ids: number[]) => maker.current?.showing(ids), []);
+
+  // ---------------------------------------------------------------- moving
+
+  const go = useCallback((id: number, { extend = false } = {}) => {
+    setCurrentId(id);
+    setZoom(NO_ZOOM);
+    if (extend && anchor.current != null) {
+      const a = indexOf.get(anchor.current) ?? 0;
+      const b = indexOf.get(id) ?? 0;
+      setSelected(new Set(visible.slice(Math.min(a, b), Math.max(a, b) + 1).map((p) => p.id)));
+    } else {
+      anchor.current = id;
+      setSelected(new Set([id]));
+    }
+  }, [indexOf, setCurrentId, visible]);
+
+  const step = useCallback((by: number, opts?: { extend?: boolean }) => {
+    if (!visible.length) return;
+    const at = Math.max(0, Math.min(visible.length - 1, (currentIndex < 0 ? 0 : currentIndex) + by));
+    go(visible[at].id, opts);
+  }, [currentIndex, go, visible]);
+
+  const pick = useCallback((id: number, event: MouseEvent) => {
+    if (event.button !== 0) return;
+    if (event.shiftKey) return go(id, { extend: true });
+    if (event.ctrlKey || event.metaKey) {
+      setCurrentId(id);
+      anchor.current = id;
+      setSelected((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      return;
+    }
+    go(id);
+  }, [go, setCurrentId]);
+
+  // ---------------------------------------------------------------- compare
+
+  const burst = useMemo(() => {
+    if (view !== 'compare' || currentIndex < 0) return [];
+    if (selected.size > 1) return visible.filter((p) => selected.has(p.id));
+    const keeperIndex = keeperId != null ? indexOf.get(keeperId) ?? currentIndex : currentIndex;
+    return burstAround(visible, keeperIndex);
+    // Fixed when compare opens and as the keeper changes, not as the candidate moves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, keeperId, selected, visible]);
+  const keeper = burst.find((p) => p.id === keeperId) ?? null;
+  const candidate = current && current.id !== keeperId ? current : null;
+
+  const openCompare = useCallback(() => {
+    if (!current) return;
+    const group = selected.size > 1 ? visible.filter((p) => selected.has(p.id)) : burstAround(visible, currentIndex);
+    const first = group[0]?.id === current.id || selected.size <= 1 ? current : group[0];
+    setKeeperId(first.id);
+    const other = group.find((p) => p.id !== first.id);
+    if (other) setCurrentId(other.id);
+    setZoom(NO_ZOOM);
+    setView('compare');
+  }, [current, currentIndex, selected, setCurrentId, visible]);
+
+  const stepBurst = useCallback((by: number) => {
+    const others = burst.filter((p) => p.id !== keeperId);
+    if (!others.length) return;
+    const at = others.findIndex((p) => p.id === currentId);
+    const next = others[Math.max(0, Math.min(others.length - 1, (at < 0 ? 0 : at) + by))];
+    setCurrentId(next.id);
+  }, [burst, currentId, keeperId, setCurrentId]);
+
+  // ---------------------------------------------------------------- culling
+
+  const showFlash = useCallback((text: string) => {
+    setFlash({ text, key: Date.now() });
+  }, []);
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 700);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  /** The photos a key acts on: the selection in the grid, the photo in view elsewhere. */
+  const targets = useCallback((): number[] => {
+    if (!current) return [];
+    if (view === 'grid' && selected.size > 1 && selected.has(current.id)) return [...selected];
+    return [current.id];
+  }, [current, selected, view]);
+
+  const cull = useCallback((patch: CullChange, label: string, ids = targets(), { advance = capsLock } = {}) => {
+    if (!ids.length) return;
+    lib.change([{ ids, patch }], label);
+    if (view !== 'grid') showFlash(advance && view === 'loupe' ? `${label} · next photo` : label);
+    if (advance && ids.length === 1) {
+      if (view === 'compare') stepBurst(1);
+      else step(1);
+    }
+  }, [capsLock, lib, showFlash, step, stepBurst, targets, view]);
+
+  const setFlag = useCallback((flag: Flag, ids?: number[]) => {
+    cull({ flag }, flag === 1 ? 'Picked' : flag === -1 ? 'Rejected' : 'Unflagged', ids);
+  }, [cull]);
+
+  const keepOne = useCallback(() => {
+    if (!keeper) return;
+    const rest = burst.filter((p) => p.id !== keeper.id).map((p) => p.id);
+    lib.change([{ ids: [keeper.id], patch: { flag: 1 } }, { ids: rest, patch: { flag: -1 } }], 'Picked the keeper');
+    showFlash(`Picked the keeper · ${rest.length} rejected`);
+  }, [burst, keeper, lib, showFlash]);
+
+  const undo = useCallback(() => {
+    const what = lib.undo();
+    if (what) toast(`Undid “${what}”`, { id: 'library-undo', duration: 2500 });
+  }, [lib]);
+
+  // ---------------------------------------------------------------- keys
+
+  const dialogOpen = !!adding || !!removing || !!menu;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      setCapsLock(e.getModifierState?.('CapsLock') ?? false);
+      if (dialogOpen || typing(e.target) || e.altKey) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      let handled = true;
+      if (mod) {
+        if (key === 'z' && !e.shiftKey) undo();
+        else if (key === 'a' && view === 'grid') setSelected(new Set(visible.map((p) => p.id)));
+        else if (key === 'd' && view === 'grid') setSelected(current ? new Set([current.id]) : new Set());
+        else handled = false;
+      } else if (key === 'p') setFlag(1);
+      else if (key === 'x') setFlag(-1);
+      else if (key === 'u') setFlag(0);
+      else if (/^[0-5]$/.test(key)) cull({ rating: Number(key) }, key === '0' ? 'No stars' : `${key} star${key === '1' ? '' : 's'}`);
+      else if (/^[6-9]$/.test(key)) {
+        const label = LABELS[Number(key) - 6];
+        const off = current?.label === label;
+        cull({ label: off ? null : label }, off ? 'No label' : label, undefined, { advance: false });
+      } else if (key === 'g' || (key === 'escape' && view !== 'grid')) {
+        setView('grid');
+        setZoom(NO_ZOOM);
+      } else if (key === 'escape') setSelected(current ? new Set([current.id]) : new Set());
+      else if ((key === 'e' || key === 'enter') && current) {
+        setView('loupe');
+        setZoom(NO_ZOOM);
+      } else if (key === 'c' && current) openCompare();
+      else if (key === 'z' && view !== 'grid') setZoom((z) => (z.on ? NO_ZOOM : { on: true, x: 0.5, y: 0.5 }));
+      else if (key === 'arrowright' || key === 'arrowleft') {
+        const by = key === 'arrowright' ? 1 : -1;
+        if (view === 'compare') stepBurst(by);
+        else step(by, { extend: e.shiftKey && view === 'grid' });
+      }
+      else if (key === 'arrowdown' && view === 'grid') step(columns, { extend: e.shiftKey });
+      else if (key === 'arrowup' && view === 'grid') step(-columns, { extend: e.shiftKey });
+      else if (key === 'arrowup' && view === 'compare' && candidate) {
+        setKeeperId(candidate.id);
+        stepBurst(1);
+      } else handled = false;
+      if (handled) e.preventDefault();
+    };
+    const onCaps = (e: KeyboardEvent) => setCapsLock(e.getModifierState?.('CapsLock') ?? false);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onCaps);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onCaps);
+    };
+  }, [candidate, columns, cull, current, dialogOpen, openCompare, setFlag, step, stepBurst, undo, view, visible]);
+
+  // The next photos' previews, so moving on is instant.
+  const ahead = useMemo(
+    () => (view === 'grid' || currentIndex < 0 ? [] : visible.slice(currentIndex + 1, currentIndex + 3)),
+    [currentIndex, view, visible],
+  );
+  usePrefetch(ahead);
+
+  // ---------------------------------------------------------------- folders
+
+  const startAdd = useCallback(async () => {
+    if (!canPickFolder()) return setAdding({ path: null });
+    const path = await pickFolder('Choose the folder with the shoot');
+    if (path) setAdding({ path });
+  }, []);
+
+  const added = useCallback((id: number, name: string) => {
+    setAdding(null);
+    setSource({ kind: 'root', root: id, dir: null });
+    setFilters(NO_FILTERS);
+    toast.success(`Adding “${name}”. You can start culling as the photos come in.`, { duration: 5000 });
+    void lib.afterAdd();
+  }, [lib]);
+
+  // ---------------------------------------------------------------- reading out
+
+  const sourceName = source.kind === 'all'
+    ? 'All photos'
+    : source.kind === 'picks'
+      ? 'Picks'
+      : (() => {
+        const r = roots.find((x) => x.id === source.root);
+        return source.dir ? source.dir.split('/').pop() ?? source.dir : r?.name ?? 'Library';
+      })();
+  const rootOf = (p: LibraryPhoto) => roots.find((r) => r.id === p.root);
+  const folderName = current ? (current.dir ? current.dir.split('/').pop() ?? current.dir : rootOf(current)?.name ?? null) : null;
+
+  const picks = counts.picks;
+  const progress = useProgress(lib.status, lib.previewsFrom, all, online);
+
+  if (lib.failed) {
+    return (
+      <Shell>
+        <div className="grid flex-1 place-items-center px-6 text-center">
+          <div className="flex max-w-sm flex-col items-center gap-3">
+            <p className="text-[#C9C5BF]">{lib.failed}</p>
+            <QuietButton onClick={() => void lib.reload()}>Try again</QuietButton>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (!lib.roots || !lib.photos) {
+    return (
+      <Shell>
+        <div className="grid flex-1 place-items-center"><Loader2 className="animate-spin text-[#E09A6A]" aria-label="Opening the Library" /></div>
+      </Shell>
+    );
+  }
+
+  const hints: [string, string][] = view === 'grid'
+    ? [['P', 'Pick'], ['X', 'Reject'], ['U', 'Unflag'], ['1–5', 'Stars'], ['6–9', 'Colour'], ['Caps Lock', `Move on after each${capsLock ? ': on' : ''}`], ['E', 'Loupe'], ['C', 'Compare'], ['Ctrl Z', 'Undo']]
+    : view === 'loupe'
+      ? [['P', 'Pick'], ['X', 'Reject'], ['U', 'Unflag'], ['1–5', 'Stars'], ['Caps Lock', `Move on after each${capsLock ? ': on' : ''}`], ['Z', 'Zoom to 100%'], ['← →', 'Previous, next'], ['G', 'Grid']]
+      : [['← →', 'Next in the burst'], ['↑', 'Make this the keeper'], ['P', 'Pick'], ['X', 'Reject'], ['Z', 'Zoom both to 100%'], ['Esc', 'Back to the grid']];
+
+  return (
+    <Shell>
+      {/* The bar */}
+      <header className="flex min-h-12 flex-wrap items-center gap-2.5 border-b border-[#303030] py-2 pl-4 pr-3.5">
+        <Link href="/" className={cn('flex items-center gap-1.5 font-medium text-[#A19D97] hover:text-[#ECEAE7]', FOCUS)}>
+          <ArrowLeft size={14} aria-hidden />Virgo
+        </Link>
+        <span className="text-[#454545]">/</span>
+        <h1 className="text-sm font-semibold">{sourceName}</h1>
+        <span className="text-xs tabular-nums text-[#A19D97]">
+          {view === 'compare' && burst.length ? `Burst of ${burst.length}` : view === 'loupe' && current ? `${countText(currentIndex + 1)} of ${countText(visible.length)}` : `${countText(counts.all)} photo${counts.all === 1 ? '' : 's'}`}
+        </span>
+        <span className="flex-1" />
+        <nav aria-label="Views" className="flex gap-0.5 rounded-[9px] bg-[#212121] p-[3px]">
+          {([['grid', 'Grid', LayoutGrid, 'G'], ['loupe', 'Loupe', Maximize2, 'E'], ['compare', 'Compare', Columns2, 'C']] as const).map(([v, label, Icon, key]) => (
+            <button
+              key={v}
+              type="button"
+              aria-current={view === v ? 'page' : undefined}
+              title={`${label} (${key})`}
+              disabled={!current && v !== 'grid'}
+              onClick={() => {
+                if (v === 'compare') return openCompare();
+                setView(v);
+                setZoom(NO_ZOOM);
+              }}
+              className={cn('flex h-7 items-center gap-1.5 rounded-[7px] pl-[9px] pr-[11px] font-semibold disabled:opacity-35', FOCUS, view === v ? 'bg-[#2A2A2A] text-[#ECEAE7]' : 'text-[#A19D97] hover:text-[#ECEAE7]')}
+            >
+              <Icon size={14} className={view === v ? 'text-[#E09A6A]' : undefined} aria-hidden />
+              {label}
+            </button>
+          ))}
+        </nav>
+        <span className="flex-1" />
+        <QuietButton onClick={undo} label="Undo (Ctrl Z)"><Undo2 size={14} aria-hidden /></QuietButton>
+        <QuietButton onClick={() => void startAdd()}><Plus size={14} aria-hidden />Add photos</QuietButton>
+      </header>
+
+      {progress && (
+        <div className="flex items-center gap-2.5 border-b border-[#303030] bg-[#1E1C1A] px-3.5 py-2" role="status">
+          <Clock size={14} className="shrink-0 text-[#E09A6A]" aria-hidden />
+          <span className="flex-none font-semibold">{progress.title}</span>
+          {progress.share != null && (
+            <div className="h-1.5 w-full max-w-[260px] flex-1 overflow-hidden rounded-full bg-[#454545]">
+              <div className="h-full bg-[#E09A6A] transition-[width] duration-500" style={{ width: `${Math.round(progress.share * 100)}%` }} />
+            </div>
+          )}
+          <span className="min-w-0 truncate text-xs tabular-nums text-[#A19D97]">{progress.detail}</span>
+        </div>
+      )}
+
+      {view === 'grid' && roots.length > 0 && (
+        <FilterBar filters={filters} counts={counts} onFilters={setFilters} />
+      )}
+
+      <div className="relative flex min-h-0 flex-1">
+        {view !== 'compare' && (
+          <aside className="w-60 flex-none overflow-y-auto border-r border-[#303030]">
+            <SourcesPanel
+              roots={roots}
+              photos={all}
+              source={source}
+              onSource={(s) => {
+                setSource(s);
+                setView('grid');
+              }}
+              onAdd={() => void startAdd()}
+              onRootMenu={(root, el) => {
+                const r = el.getBoundingClientRect();
+                setMenu({ root, x: r.right, y: r.bottom });
+              }}
+            />
+          </aside>
+        )}
+
+        <main className="flex min-w-0 flex-1 flex-col">
+          {roots.length === 0 ? (
+            <Welcome onAdd={() => void startAdd()} />
+          ) : view === 'grid' ? (
+            visible.length === 0 ? (
+              <Nothing source={source} filters={filters} onClear={() => setFilters(NO_FILTERS)} scanning={lib.status.jobs.some((j) => j.kind === 'scan')} />
+            ) : (
+              <>
+                <LibraryGrid
+                  photos={visible}
+                  currentId={currentId}
+                  selected={selected}
+                  thumb={thumb}
+                  onPick={pick}
+                  onOpen={(id) => {
+                    go(id);
+                    setView('loupe');
+                  }}
+                  onShowing={onShowing}
+                  onColumns={setColumns}
+                />
+                <div className="flex items-center gap-3 border-t border-[#303030] px-3.5 py-2 text-xs text-[#A19D97]">
+                  <span className="min-w-0 truncate">
+                    {selected.size > 1 ? `${countText(selected.size)} selected` : current ? [folderName, timeText(current.taken)].filter(Boolean).join(' · ') : ''}
+                  </span>
+                  {missingHere > 0 && (
+                    <span className="truncate text-[#E8B27A]" title="Moved, renamed or deleted outside Virgo. Put a file back and its stars and picks come back with it.">
+                      {countText(missingHere)} {missingHere === 1 ? 'photo isn’t' : 'photos aren’t'} where {missingHere === 1 ? 'it was' : 'they were'}
+                    </span>
+                  )}
+                  <span className="flex-1" />
+                  <label className="flex items-center gap-2">
+                    Thumbnail size
+                    <input type="range" min={90} max={320} step={10} value={thumb} onChange={(e) => setThumb(Number(e.target.value))} className="w-[120px] accent-[#E09A6A]" />
+                  </label>
+                </div>
+              </>
+            )
+          ) : current && view === 'loupe' ? (
+            <>
+              <LibraryLoupe photo={current} zoom={zoom} onZoom={setZoom} flash={flash} />
+              <Filmstrip photos={visible} currentId={current.id} onGo={(id) => go(id)} />
+            </>
+          ) : current && keeper ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2.5 border-b border-[#303030] px-4 py-2.5 text-xs text-[#A19D97]">
+                <span>Zoom and move together. The keeper is on the left; the right one changes as you go through the burst.</span>
+                <span className="flex-1" />
+                <QuietButton onClick={() => candidate && setKeeperId(candidate.id)} disabled={!candidate}>Make the right one the keeper</QuietButton>
+                <QuietButton onClick={keepOne} disabled={burst.length < 2}>Pick the keeper, reject the rest</QuietButton>
+              </div>
+              <div className="relative flex min-h-0 flex-1">
+                <LibraryCompare
+                  keeper={keeper}
+                  candidate={candidate}
+                  zoom={zoom}
+                  onZoom={setZoom}
+                  onPick={(p) => setFlag(p.flag === 1 ? 0 : 1, [p.id])}
+                  onReject={(p) => setFlag(p.flag === -1 ? 0 : -1, [p.id])}
+                />
+                {flash && <Flash key={flash.key} text={flash.text} />}
+              </div>
+              <Filmstrip photos={burst} currentId={current.id} marked={keeper.id} onGo={(id) => (id === keeper.id ? undefined : setCurrentId(id))} />
+            </>
+          ) : (
+            <div className="grid flex-1 place-items-center text-sm text-[#A19D97]">Choose a photo in the grid first.</div>
+          )}
+        </main>
+
+        {view !== 'compare' && roots.length > 0 && (
+          <aside className="w-[280px] flex-none overflow-y-auto border-l border-[#303030] bg-[#212121]">
+            <PhotoPanel
+              photo={current}
+              count={view === 'grid' ? selected.size : 1}
+              folderName={folderName}
+              onFlag={(flag) => setFlag(flag)}
+              onRating={(n) => cull({ rating: n }, n ? `${n} star${n === 1 ? '' : 's'}` : 'No stars', undefined, { advance: false })}
+              onLabel={(label) => cull({ label }, label ?? 'No label', undefined, { advance: false })}
+            />
+          </aside>
+        )}
+
+        {menu && (
+          <RootMenu
+            menu={menu}
+            onClose={() => setMenu(null)}
+            onReveal={() => void revealInFolder(menu.root.path).catch(() => toast.error('That folder couldn’t be shown.'))}
+            onRescan={() => {
+              void libraryApi.rescan(menu.root.id);
+              toast(`Looking for new photos in “${menu.root.name}”`, { duration: 2500 });
+            }}
+            onRemove={() => setRemoving(menu.root)}
+          />
+        )}
+        {removing && (
+          <RemoveDialog
+            root={removing}
+            onClose={() => setRemoving(null)}
+            onRemove={async () => {
+              await lib.removeRoot(removing.id);
+              setRemoving(null);
+              toast(`“${removing.name}” is out of the library. Its files are where they were.`);
+            }}
+          />
+        )}
+        {adding && <AddShootDialog initialPath={adding.path} onClose={() => setAdding(null)} onAdded={added} />}
+      </div>
+
+      <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#303030] px-3.5 py-1.5 text-xs text-[#A19D97]">
+        {hints.map(([k, label]) => (
+          <span key={k} className="flex items-center gap-1.5">
+            <kbd className="rounded bg-[#2A2A2A] px-1.5 py-px font-sans text-[11px] font-semibold text-[#C9C5BF]">{k}</kbd>{label}
+          </span>
+        ))}
+        <span className="flex-1" />
+        <span>Culling works offline{picks ? ` · ${countText(picks)} pick${picks === 1 ? '' : 's'} here` : ''}</span>
+      </footer>
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-[#1A1A1A] text-[13px] text-[#ECEAE7]" style={{ colorScheme: 'dark' }}>
+      {children}
+    </div>
+  );
+}
+
+
+const FLAG_CHIPS: [FlagFilter, string][] = [['all', 'All'], ['picks', 'Picks'], ['unflagged', 'Unflagged'], ['rejected', 'Rejected']];
+
+function FilterBar({
+  filters, counts, onFilters,
+}: {
+  filters: Filters;
+  counts: Record<FlagFilter, number>;
+  onFilters: (f: Filters) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-[#303030] px-3.5 py-2.5">
+      {FLAG_CHIPS.map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={filters.flag === key}
+          onClick={() => onFilters({ ...filters, flag: key })}
+          className={cn('h-7 rounded-full px-3 font-semibold tabular-nums', FOCUS, filters.flag === key ? 'bg-[#ECEAE7] text-[#161616]' : 'bg-[#2A2A2A] text-[#C9C5BF] hover:text-[#ECEAE7]')}
+        >
+          {label} {countText(counts[key])}
+        </button>
+      ))}
+      <span className="mx-1 h-[18px] w-px bg-[#303030]" />
+      <select
+        aria-label="Stars"
+        value={filters.minStars}
+        onChange={(e) => onFilters({ ...filters, minStars: Number(e.target.value) })}
+        className={cn('h-7 rounded-full bg-[#2A2A2A] px-3 font-semibold text-[#C9C5BF]', FOCUS)}
+      >
+        <option value={0}>Any stars</option>
+        {[1, 2, 3, 4].map((n) => <option key={n} value={n}>★ {n} and up</option>)}
+        <option value={5}>★ 5</option>
+      </select>
+      <span className="flex-1" />
+      <label className="flex h-7 w-[220px] items-center gap-2 rounded-[7px] bg-[#2A2A2A] px-2.5 text-[#A19D97] focus-within:ring-2 focus-within:ring-[#E09A6A]/70">
+        <Search size={14} aria-hidden />
+        <input
+          value={filters.search}
+          onChange={(e) => onFilters({ ...filters, search: e.target.value })}
+          onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget.blur(), onFilters({ ...filters, search: '' }))}
+          placeholder="Find by name, camera, lens"
+          aria-label="Find by name, camera or lens"
+          className="min-w-0 flex-1 bg-transparent text-[#ECEAE7] outline-none placeholder:text-[#A19D97]"
+        />
+      </label>
+      <select
+        aria-label="Order"
+        value={filters.sort}
+        onChange={(e) => onFilters({ ...filters, sort: e.target.value as Filters['sort'] })}
+        className={cn('h-7 rounded-[7px] bg-[#2A2A2A] px-2.5 font-semibold text-[#C9C5BF]', FOCUS)}
+      >
+        <option value="taken">Capture time</option>
+        <option value="name">File name</option>
+      </select>
+    </div>
+  );
+}
+
+function Welcome({ onAdd }: { onAdd: () => void }) {
+  return (
+    <div className="grid flex-1 place-items-center px-6">
+      <div className="flex max-w-md flex-col items-center gap-3 text-center">
+        <FolderSearch size={30} className="text-[#E09A6A]" aria-hidden />
+        <h2 className="text-lg font-bold">Bring in a shoot</h2>
+        <p className="leading-5 text-[#C9C5BF]">
+          Choose the folder with your RAWs. They stay where they are, on this computer or a drive, and
+          you can cull thousands of them with the keys you know, with or without the internet.
+        </p>
+        <QuietButton fill onClick={onAdd}><Plus size={14} aria-hidden />Add a shoot</QuietButton>
+      </div>
+    </div>
+  );
+}
+
+function Nothing({ source, filters, onClear, scanning }: { source: Source; filters: Filters; onClear: () => void; scanning: boolean }) {
+  const filtered = filters.flag !== 'all' || filters.minStars > 0 || filters.search.trim();
+  return (
+    <div className="grid flex-1 place-items-center px-6 text-center text-[#C9C5BF]">
+      <div className="flex max-w-sm flex-col items-center gap-3">
+        {filtered ? (
+          <>
+            <p>No photos here match these filters.</p>
+            <QuietButton onClick={onClear}>Show all</QuietButton>
+          </>
+        ) : scanning ? (
+          <p className="flex items-center gap-2"><Loader2 size={14} className="animate-spin" aria-hidden />Finding the photos…</p>
+        ) : source.kind === 'picks' ? (
+          <p>No picks yet. Press P on a photo to pick it.</p>
+        ) : (
+          <p>There are no photos in this folder.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RootMenu({
+  menu, onClose, onReveal, onRescan, onRemove,
+}: {
+  menu: { root: LibraryRoot; x: number; y: number };
+  onClose: () => void;
+  onReveal: () => void;
+  onRescan: () => void;
+  onRemove: () => void;
+}) {
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [onClose]);
+  const item = (label: string, run: () => void, danger = false) => (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={() => {
+        onClose();
+        run();
+      }}
+      className={cn('flex h-8 w-full items-center rounded-md px-2.5 text-left font-medium hover:bg-[#333333]', danger ? 'text-[#E8A39A]' : 'text-[#ECEAE7]', FOCUS)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <>
+      <div className="fixed inset-0 z-30" onMouseDown={onClose} aria-hidden />
+      <div
+        role="menu"
+        aria-label={menu.root.name}
+        className="fixed z-40 w-56 rounded-[10px] bg-[#262321] p-1 shadow-[0_0_0_1px_#3A3431,0_18px_48px_rgba(0,0,0,.6)]"
+        style={{ left: Math.max(8, menu.x - 224), top: menu.y + 4 }}
+      >
+        {menu.root.online && item(navigator.platform.startsWith('Mac') ? 'Show in Finder' : 'Show in Explorer', onReveal)}
+        {menu.root.online && item('Look for new photos', onRescan)}
+        {item('Take out of the library…', onRemove, true)}
+      </div>
+    </>
+  );
+}
+
+function RemoveDialog({ root, onClose, onRemove }: { root: LibraryRoot; onClose: () => void; onRemove: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="absolute inset-0 z-30 flex items-start justify-center bg-[rgba(10,8,7,.62)] px-4 py-16">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" className="flex w-full max-w-[440px] flex-col gap-3 rounded-xl bg-[#262321] p-[18px] shadow-[0_0_0_1px_#3A3431,0_18px_48px_rgba(0,0,0,.6)]">
+        <h2 id="remove-title" className="text-[17px] font-bold">Take “{root.name}” out of the library?</h2>
+        <p className="leading-5 text-[#C9C5BF]">
+          Its {countText(root.count)} photos stay on the drive, untouched. Their picks, stars and labels here are
+          forgotten; stars already written to .xmp files stay in those files.
+        </p>
+        <div className="flex justify-end gap-2 pt-1">
+          <QuietButton onClick={onClose} disabled={busy}>Keep it</QuietButton>
+          <QuietButton
+            fill
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void onRemove().catch(() => {
+                setBusy(false);
+                toast.error('It couldn’t be taken out. Try again.');
+              });
+            }}
+          >
+            Take it out
+          </QuietButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The bar under the header: reading a folder, making previews, copying to a backup. */
+function useProgress(
+  status: { jobs: { kind: string; rootName: string; done: number; total: number; bytesDone?: number; bytesTotal?: number; error?: string }[]; thumbsLeft: number },
+  from: { at: number; left: number } | null,
+  all: LibraryPhoto[],
+  online: Set<number>,
+): { title: string; detail: string; share: number | null } | null {
+  const withPreviews = useMemo(() => all.filter((p) => p.pw && !p.missing && online.has(p.root)).length, [all, online]);
+  const scan = status.jobs.find((j) => j.kind === 'scan');
+  const copy = status.jobs.find((j) => j.kind === 'copy');
+  const left = status.thumbsLeft;
+  const done = Math.max(0, withPreviews - left);
+
+  if (scan) {
+    return {
+      title: `Reading “${scan.rootName}”`,
+      detail: scan.total ? `${countText(scan.done)} of ${countText(scan.total)} · you can cull while it works` : 'Finding the photos…',
+      share: scan.total ? scan.done / scan.total : null,
+    };
+  }
+  if (left > 0 && withPreviews > 0) {
+    const eta = from ? timeLeftText(from.left - left, from.left, from.at) : null;
+    return {
+      title: 'Making previews',
+      detail: [`${countText(done)} of ${countText(withPreviews)}`, eta, 'you can cull while it works'].filter(Boolean).join(' · '),
+      share: done / withPreviews,
+    };
+  }
+  if (copy) {
+    if (copy.error) return { title: `The backup copy of “${copy.rootName}” stopped`, detail: copy.error, share: null };
+    const share = copy.bytesTotal ? (copy.bytesDone ?? 0) / copy.bytesTotal : copy.total ? copy.done / copy.total : 0;
+    return {
+      title: `Copying “${copy.rootName}” to the backup`,
+      detail: `${Math.round(share * 100)}% · ${countText(copy.done)} of ${countText(copy.total)} files`,
+      share,
+    };
+  }
+  return null;
+}

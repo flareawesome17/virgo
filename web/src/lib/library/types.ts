@@ -1,0 +1,91 @@
+/**
+ * What the Library page and the app's local server say to each other.
+ * Shared by both sides; nothing here touches the disk.
+ */
+
+export type Flag = -1 | 0 | 1;
+
+export interface LibraryPhoto {
+  id: number;
+  root: number;
+  /** The folder inside the shoot, with forward slashes; '' for the top. */
+  dir: string;
+  name: string;
+  size: number;
+  /** Changes when the file does: part of every preview's address. */
+  v: number;
+  /** Local time as the camera recorded it. */
+  taken: string | null;
+  camera: string | null;
+  lens: string | null;
+  iso: number | null;
+  shutter: number | null;
+  aperture: number | null;
+  focal: number | null;
+  width: number | null;
+  height: number | null;
+  /** The embedded preview's size, already the right way up; null without one. */
+  pw: number | null;
+  ph: number | null;
+  flag: Flag;
+  rating: number;
+  label: string | null;
+  thumb: boolean;
+  missing: boolean;
+}
+
+export interface LibraryFolder {
+  dir: string;
+  count: number;
+}
+
+export interface LibraryRoot {
+  id: number;
+  path: string;
+  name: string;
+  count: number;
+  /** Its drive is plugged in and the folder is there. */
+  online: boolean;
+  writeXmp: boolean;
+  folders: LibraryFolder[];
+  scannedAt: number | null;
+}
+
+export interface LibraryJob {
+  kind: 'scan' | 'copy';
+  root: number;
+  rootName: string;
+  done: number;
+  total: number;
+  /** Copies count bytes too, which is what their time left goes by. */
+  bytesDone?: number;
+  bytesTotal?: number;
+  error?: string;
+}
+
+export interface LibraryStatus {
+  /** Changes whenever a scan changes the catalog; the photos list carries the one it was read at. */
+  revision: number;
+  jobs: LibraryJob[];
+  /** Photos still waiting for a thumbnail, across the whole library. */
+  thumbsLeft: number;
+}
+
+/** What a folder holds, before it is added. */
+export interface FolderInspection {
+  path: string;
+  name: string;
+  files: number;
+  bytes: number;
+  cameras: string[];
+  folders: { dir: string; files: number }[];
+  /** Already in the library, as this root. */
+  existing: number | null;
+}
+
+export interface PhotoChange {
+  ids: number[];
+  flag?: Flag;
+  rating?: number;
+  label?: string | null;
+}

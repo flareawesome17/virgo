@@ -83,6 +83,11 @@ tauri-plugin-notification = "2.4"
 # launch now focuses the window that is already there and exits.
 tauri-plugin-single-instance = "2"
 
+# The system's folder picker, for adding a shoot to the Library. Only its open
+# dialog is granted (capabilities/library.json), and only for folders: the page
+# gets back a path it then asks the local server to read, and nothing more.
+tauri-plugin-dialog = "2"
+
 # Nothing else. The Node process is started with std::process::Command and the
 # webview is moved with `eval`, so neither tauri-plugin-shell nor
 # tauri-plugin-http is pulled in.
