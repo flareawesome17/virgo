@@ -17,7 +17,7 @@ import { DesktopUpdateBanner } from '@/components/desktop-update-banner';
  * the window has no frame of its own. Anywhere but the desktop app there is
  * no Library.
  */
-export const metadata = { ...appMetadata, title: 'Library · Virgo' };
+export const metadata = { ...appMetadata, title: 'Photo editor · Virgo' };
 export const viewport = appViewport;
 
 export default function LibraryLayout({ children }: { children: ReactNode }) {

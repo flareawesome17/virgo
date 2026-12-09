@@ -3,11 +3,11 @@ import {
   BriefcaseBusiness,
   CalendarDays,
   FolderOpen,
-  HardDrive,
   Home,
   Images,
   LayoutGrid,
   MessageCircle,
+  SlidersHorizontal,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -65,8 +65,9 @@ export const NAV: { heading?: string; items: NavItem[] }[] = [
       { href: '/workspaces', label: 'Workspaces', icon: FolderOpen, badge: 'invitations' },
       // Every album across every workspace.
       { href: '/albums', label: 'Albums', icon: Images },
-      // RAWs on this computer, culled and edited offline. The desktop app only.
-      ...(IS_DESKTOP ? [{ href: '/library', label: 'Library', icon: HardDrive }] : []),
+      // Photos on this computer, RAWs included, culled and edited offline:
+      // the Library. Named for what people come to do there. Desktop only.
+      ...(IS_DESKTOP ? [{ href: '/library', label: 'Photo editor', icon: SlidersHorizontal }] : []),
       { href: '/schedule', label: 'Schedule', icon: CalendarDays, badge: 'eventInvites' },
       // What the work earned and cost. Only the account's own.
       { href: '/money', label: 'Money', icon: Wallet },

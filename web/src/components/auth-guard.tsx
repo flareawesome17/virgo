@@ -71,7 +71,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
             <p className="mt-4 text-sm text-muted-foreground">
               Your photos on this computer still work.{' '}
               <Link href="/library" className="font-semibold text-primary underline-offset-4 hover:underline">
-                Open the Library
+                Open the Photo editor
               </Link>
             </p>
           )}
