@@ -1378,14 +1378,36 @@ function Workbench({
   }, [history]);
 
   // Presets: click to apply, Amount to redo it stronger or softer.
+  /**
+   * Whether a preset, applied now at this amount, would leave the photo as it
+   * is: it is already on. Worked out from the recipe rather than remembered,
+   * so it still holds after the editor is reopened.
+   */
+  const isOn = useCallback(
+    (preset: Preset) => sameRecipe(fitted(applyPreset(presetBase, preset.settings, { ...choices, amount: presetUi.amount / 100 })), history.recipe),
+    [choices, fitted, history.recipe, presetBase, presetUi.amount],
+  );
+  const onPresetId = appliedNow?.preset.id ?? (selected && isOn(selected) ? selected.id : null);
   const applyOne = useCallback(
     (preset: Preset, amountPercent = presetUi.amount) => {
       commitDraft();
       const base = presetBase;
       const result = fitted(applyPreset(base, preset.settings, { ...choices, amount: amountPercent / 100 }));
+      if (sameRecipe(result, history.recipe)) {
+        setApplied({ preset, base, result });
+        setPresetUi((ui) => ({ ...ui, selectedId: preset.id }));
+        toast(`“${preset.name}” is already on this photo`, { id: 'preset-applied', duration: 5000 });
+        return;
+      }
       history.commit(result, amountPercent === 100 ? `Preset ${preset.name}` : `Preset ${preset.name} ${amountPercent}%`);
       setApplied({ preset, base, result });
       setPresetUi((ui) => ({ ...ui, selectedId: preset.id }));
+      // One toast at a time, so clicking down the list replaces it rather than stacking.
+      toast.success(`Applied “${preset.name}”`, {
+        id: 'preset-applied',
+        duration: 5000,
+        action: { label: 'Undo', onClick: () => history.undo() },
+      });
     },
     [choices, commitDraft, fitted, history, presetBase, presetUi.amount, setPresetUi],
   );
@@ -1939,7 +1961,7 @@ function Workbench({
         <PresetList
           presets={presets.presets}
           status={presets.status}
-          appliedId={appliedNow?.preset.id ?? null}
+          appliedId={onPresetId}
           selectedId={presetUi.selectedId}
           amount={presetUi.amount}
           onAmountDraft={onAmountDraft}
@@ -2124,7 +2146,15 @@ function Workbench({
         )}
         {presetsTool && hover && loaded && !problem && (
           <div className="pointer-events-none absolute left-1/2 top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#141414]/90 px-2.5 py-1 text-xs">
-            Previewing <b>{hover.name}</b> · click to apply
+            {isOn(hover) ? (
+              <>
+                <b>{hover.name}</b> is on this photo
+              </>
+            ) : (
+              <>
+                Previewing <b>{hover.name}</b> · click to apply
+              </>
+            )}
           </div>
         )}
         {!loaded && !problem && <div className="absolute inset-0"><Opening file={file} /></div>}
@@ -2195,6 +2225,7 @@ function Workbench({
       ) : presetsTool ? (
         <PresetDetail
           preset={shownPreset}
+          applied={!!shownPreset && isOn(shownPreset)}
           histogram={histogram}
           details={details}
           choices={choices}
