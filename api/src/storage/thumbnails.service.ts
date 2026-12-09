@@ -7,7 +7,7 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import sharp, { type Metadata } from 'sharp';
 import { DatabaseService } from '../database/database.service';
 import { blurDataUrl } from './blur';
-import { takenAtFromExif, takenAtFromHead } from './capture-time';
+import { parseWallClock, takenAtFromExif, takenAtFromHead } from './capture-time';
 import { gifFirstFrame, gifShape } from './gif';
 import { HeicConverter } from './heic/heic-converter.service';
 import { isHeifType } from './heic/jpeg-metadata';
@@ -17,6 +17,8 @@ import {
   displayKeyFor,
 } from './media-link.service';
 import { Semaphore } from './semaphore';
+import { MAX_RAW_SOURCE_BYTES, rawStill } from './raw/raw-preview';
+import { isRawType } from './raw/raw-types';
 import { MAX_COVER_BYTES } from './storage.config';
 import { StorageService } from './storage.service';
 
@@ -512,7 +514,9 @@ export class ThumbnailsService implements OnModuleInit {
     options: GenerateOptions = {},
   ): Promise<string | null> {
     if (!contentType?.startsWith('image/')) return null;
-    if (sizeBytes > (options.maxSourceBytes ?? MAX_SOURCE_BYTES)) {
+    // A RAW is read only for the JPEG inside it, so it may be bigger; see raw-preview.ts.
+    const sourceCap = isRawType(contentType) ? MAX_RAW_SOURCE_BYTES : MAX_SOURCE_BYTES;
+    if (sizeBytes > (options.maxSourceBytes ?? sourceCap)) {
       // Too big to decode, but not too big to date: the grid still needs to
       // know which day it belongs under.
       const takenAt = await this.storage
@@ -539,7 +543,7 @@ export class ThumbnailsService implements OnModuleInit {
       contentType = prepared.contentType;
       sizeBytes = prepared.sizeBytes;
 
-      const { source, metadata, pixels, decoded, width, height } = await this.decode(
+      const { source, metadata, pixels, decoded, width, height, drawn, takenAt: shot } = await this.decode(
         key,
         contentType,
         options.stillDecodeTimeoutMs,
@@ -547,8 +551,9 @@ export class ThumbnailsService implements OnModuleInit {
       );
       // From the original, since a decoded still carries no EXIF. sharp
       // reports it for most formats; a TIFF keeps it in its own directories
-      // instead, which the header reader covers.
-      const takenAt = takenAtFromExif(metadata.exif) ?? takenAtFromHead(source);
+      // instead, which the header reader covers — and a RAW that is not a
+      // TIFF (CR3, RAF, ORF) has its clock read by LibRaw.
+      const takenAt = takenAtFromExif(metadata.exif) ?? takenAtFromHead(source) ?? shot ?? null;
       let thumbKey: string | null = null;
 
       if (!existing.thumbKey) {
@@ -565,8 +570,8 @@ export class ThumbnailsService implements OnModuleInit {
         displayWidths =
           contentType === 'image/gif'
             ? []
-            : await this.createDisplayCopies(key, pixels, width, height, sizeBytes, {
-                keepLarger: !DRAWABLE_FORMATS.has(metadata.format ?? ''),
+            : await this.createDisplayCopies(key, pixels, drawn?.width ?? width, drawn?.height ?? height, sizeBytes, {
+                keepLarger: !!drawn || !DRAWABLE_FORMATS.has(metadata.format ?? ''),
               });
       }
 
@@ -721,7 +726,7 @@ export class ThumbnailsService implements OnModuleInit {
       throw new Error(`${key} is ${contentType ?? 'of no type'}, not a photograph`);
     }
 
-    const { metadata, pixels, decoded, width, height } = await this.decode(
+    const { metadata, pixels, decoded, width, height, drawn } = await this.decode(
       key,
       contentType,
       options.stillDecodeTimeoutMs,
@@ -737,8 +742,8 @@ export class ThumbnailsService implements OnModuleInit {
     const widths =
       contentType === 'image/gif'
         ? []
-        : ((await this.createDisplayCopies(key, pixels, width, height, sizeBytes, {
-            keepLarger: !DRAWABLE_FORMATS.has(metadata.format ?? ''),
+        : ((await this.createDisplayCopies(key, pixels, drawn?.width ?? width, drawn?.height ?? height, sizeBytes, {
+            keepLarger: !!drawn || !DRAWABLE_FORMATS.has(metadata.format ?? ''),
           })) ?? []);
     const blur = file.blurDataUrl ? null : await blurDataUrl(pixels);
 
@@ -783,6 +788,10 @@ export class ThumbnailsService implements OnModuleInit {
    * whose thumbnail cannot move is cut to its first frame before sharp is
    * asked anything about it, because opening one costs a scan of every frame
    * in it. `width` and `height` are upright, EXIF orientation applied.
+   *
+   * A camera RAW is drawn from the JPEG stored inside it (raw-preview.ts):
+   * `pixels` is that, upright, `drawn` its size, and `width` and `height`
+   * the developed photograph's, which is what the row records.
    */
   private async decode(
     key: string,
@@ -796,8 +805,24 @@ export class ThumbnailsService implements OnModuleInit {
     decoded: Metadata;
     width: number | undefined;
     height: number | undefined;
+    drawn?: { width: number; height: number };
+    takenAt?: string | null;
   }> {
     const source = given ?? (await this.readAll(key));
+    if (isRawType(contentType)) {
+      const still = await rawStill(source);
+      const metadata = await sharp(still.jpeg, { failOn: 'none' }).metadata();
+      return {
+        source,
+        metadata,
+        pixels: still.jpeg,
+        decoded: metadata,
+        width: still.full.width,
+        height: still.full.height,
+        drawn: { width: still.width, height: still.height },
+        takenAt: still.shot ? parseWallClock(still.shot) : null,
+      };
+    }
     const decodable = contentType === 'image/gif' ? gifToDecode(source, true) : source;
     // A HEIC's header past libheif's default limits, or no iPhone photo gets
     // as far as ffmpeg either: see readHeicHeader.

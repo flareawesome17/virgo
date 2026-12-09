@@ -298,6 +298,7 @@ export {
   kindOf,
   displaySourceAtLeast,
   displaySrcSet,
+  drawableUrl,
   largestDisplaySource,
   longEdgeToCover,
   originalForDetail,

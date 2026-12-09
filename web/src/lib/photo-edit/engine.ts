@@ -38,6 +38,8 @@ import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFr
 import { MAX_MASKS, MAX_SAMPLES, maskUniforms, type Mask, type MaskUniforms } from './masks';
 import { drawShapes, maskSize, shapeKey, type MatteSet } from './masks-raster';
 import type { Recipe } from './recipe';
+import type { DeepPixels } from './source';
+import { MAX_SPOT_POINTS, spotPoints, spotsKey, type Pixels, type Spot } from './spots';
 
 /** Long edge of the brightness base. */
 const BASE_EDGE = 160;
@@ -47,6 +49,12 @@ const HISTOGRAM_EDGE = 256;
 const PICK_EDGE = 384;
 /** Largest square drawn at once when saving. */
 const EXPORT_TILE = 2048;
+/** Long side of the heal field (see FIELD). */
+const FIELD_EDGE = 256;
+/** Largest square of a spot drawn at once. */
+const PATCH_EDGE = 1024;
+/** Find dust compares each pixel with the photograph blurred over this much of its long side. */
+const DUST_REACH = 0.004;
 /** How much of the base is the blurred neighbourhood rather than the pixel itself. */
 const LOCALITY = 0.65;
 /** How far, in stops, a pixel may differ from its neighbourhood before it stops leaning on it. */
@@ -105,11 +113,15 @@ vec4 pack(float v) {
 float unpack(vec4 p) { return p.r + p.g / 255.0; }
 `;
 
+// Passes drawn into a texture place their pixels by gl_FragCoord, not vUv:
+// vUv runs top-down for the canvas, which would store the texture upside
+// down against the photograph's own coordinates.
 const LUMA = `${COMMON}
 uniform sampler2D uSrc;
 uniform vec3 uGains;
+uniform vec2 uOutPx;
 void main() {
-  vec3 c = toLinear(texture(uSrc, vUv).rgb) * uGains;
+  vec3 c = toLinear(texture(uSrc, gl_FragCoord.xy / uOutPx).rgb) * uGains;
   float l = log2(max(lum(c), 1e-5));
   vec4 p = pack((l - (${LOG_FLOOR.toFixed(1)})) / ${LOG_SPAN.toFixed(1)});
   // The dark channel, square-rooted so 8 bits keep the deep end.
@@ -122,13 +134,14 @@ uniform sampler2D uTex;
 uniform vec2 uStep;
 uniform float uWeights[9];
 void main() {
-  vec4 t = texture(uTex, vUv);
+  vec2 uv = gl_FragCoord.xy / vec2(textureSize(uTex, 0));
+  vec4 t = texture(uTex, uv);
   float v = unpack(t) * uWeights[0];
   float d = t.b * uWeights[0];
   for (int i = 1; i < 9; i++) {
     vec2 o = uStep * float(i);
-    vec4 a = texture(uTex, vUv + o);
-    vec4 b = texture(uTex, vUv - o);
+    vec4 a = texture(uTex, uv + o);
+    vec4 b = texture(uTex, uv - o);
     v += (unpack(a) + unpack(b)) * uWeights[i];
     d += (a.b + b.b) * uWeights[i];
   }
@@ -156,6 +169,7 @@ uniform float uVibrance;
 uniform float uSaturation;
 uniform float uMono;
 uniform float uBypass;
+uniform vec3 uDust;
 
 uniform vec2 uTexel;
 uniform float uSrcScale;
@@ -436,6 +450,12 @@ void main() {
     return;
   }
   vec3 src = texture(uSrc, s).rgb;
+  if (uDust.x > 0.5) {
+    // Find dust: what stands out from its neighbourhood, white on black.
+    float e = abs(plum(toLinear(src)) - plum(srcLod(s, uDust.z)));
+    outColor = vec4(vec3(clamp(e * uDust.y, 0.0, 1.0)), 1.0);
+    return;
+  }
   if (uBypass > 0.5) {
     outColor = vec4(src, 1.0);
     return;
@@ -605,6 +625,97 @@ void main() {
   outColor = vec4(shown, 1.0);
 }`;
 
+/** A spot's shape (spots.ts): distance to its dot or stroke, in pixels of uPx. */
+const SPOT_SHAPE = `
+uniform vec2 uPoints[${MAX_SPOT_POINTS}];
+uniform int uCount;
+uniform vec2 uPx;
+uniform float uRadius;
+uniform float uFeather;
+float spotDistance(vec2 uv) {
+  vec2 p = uv * uPx;
+  vec2 a = uPoints[0] * uPx;
+  float d = length(p - a);
+  for (int i = 1; i < ${MAX_SPOT_POINTS}; i++) {
+    if (i >= uCount) break;
+    vec2 b = uPoints[i] * uPx;
+    vec2 ab = b - a;
+    float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+    d = min(d, length(p - a - ab * t));
+    a = b;
+  }
+  return d;
+}
+float spotAlpha(vec2 uv) {
+  return 1.0 - smoothstep(uRadius * (1.0 - max(uFeather, 0.04)), uRadius, spotDistance(uv));
+}
+`;
+
+/**
+ * Heal, step 1: what the spot's surroundings need added to the source's to
+ * match, around (not inside) the spot, at most FIELD_EDGE on a side. Its
+ * mipmaps then spread that inward (a push-pull fill), so the patch takes the
+ * colour of the ring round it.
+ */
+const FIELD = `${COMMON}
+uniform sampler2D uCur;
+uniform vec4 uBox;
+uniform vec2 uFieldPx;
+uniform vec2 uOffset;
+uniform float uEncode;
+${SPOT_SHAPE}
+vec3 soft(vec2 uv, vec2 h) {
+  return 0.25 * (textureLod(uCur, uv + vec2(h.x, h.y), 0.0).rgb + textureLod(uCur, uv + vec2(-h.x, h.y), 0.0).rgb
+    + textureLod(uCur, uv + vec2(h.x, -h.y), 0.0).rgb + textureLod(uCur, uv - h, 0.0).rgb);
+}
+void main() {
+  vec2 uv = uBox.xy + gl_FragCoord.xy / uFieldPx * uBox.zw;
+  vec2 src = uv + uOffset;
+  bool outside = spotDistance(uv) >= uRadius && all(greaterThanEqual(src, vec2(0.0))) && all(lessThanEqual(src, vec2(1.0)))
+    && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+  if (!outside) {
+    outColor = vec4(0.0);
+    return;
+  }
+  vec2 h = uBox.zw / uFieldPx * 0.25;
+  vec3 d = soft(uv, h) - soft(src, h);
+  outColor = uEncode > 0.5 ? vec4(clamp(d * 0.5 + 0.5, 0.0, 1.0), 1.0) : vec4(d, 1.0);
+}`;
+
+/** Heal or clone, step 2: the spot's pixels, drawn into a patch the size of its box. */
+const PATCH = `${COMMON}
+uniform sampler2D uCur;
+uniform sampler2D uField;
+uniform vec2 uOrigin;
+uniform vec2 uOffset;
+uniform vec4 uBox;
+uniform vec2 uFieldScale;
+uniform float uLod;
+uniform float uHeal;
+uniform float uOpacity;
+uniform float uEncode;
+uniform float uTop;
+${SPOT_SHAPE}
+void main() {
+  vec2 uv = (uOrigin + gl_FragCoord.xy) / uPx;
+  vec3 cur = textureLod(uCur, uv, 0.0).rgb;
+  float a = spotAlpha(uv) * uOpacity;
+  if (a <= 0.0) {
+    outColor = vec4(cur, 1.0);
+    return;
+  }
+  vec3 src = textureLod(uCur, uv + uOffset, 0.0).rgb;
+  if (uHeal > 0.5) {
+    vec2 f = (uv - uBox.xy) / uBox.zw * uFieldScale;
+    vec4 acc = vec4(0.0);
+    for (int i = 0; i < 4; i++) acc += textureLod(uField, f, uLod + float(i));
+    vec3 d = acc.a > 1e-5 ? acc.rgb / acc.a : vec3(uEncode > 0.5 ? 0.5 : 0.0);
+    if (uEncode > 0.5) d = d * 2.0 - 1.0;
+    src = clamp(src + d, 0.0, uTop);
+  }
+  outColor = vec4(mix(cur, src, a), 1.0);
+}`;
+
 interface Program {
   program: WebGLProgram;
   uniforms: Map<string, WebGLUniformLocation | null>;
@@ -656,6 +767,8 @@ export class PhotoEngine {
   private readonly luma: Program;
   private readonly blur: Program;
   private readonly develop: Program;
+  private readonly fieldProgram: Program;
+  private readonly patchProgram: Program;
   private readonly triangle: WebGLVertexArrayObject;
   private preview: WebGLTexture | null = null;
   private previewSize: Size = { width: 1, height: 1 };
@@ -664,6 +777,15 @@ export class PhotoEngine {
   private baseB: Target | null = null;
   /** The white balance the base was built for; it is rebuilt when that changes. */
   private baseKey = '';
+  /** The preview with the recipe's spots applied (see retouch), and which spots. */
+  private retouched: Target | null = null;
+  private retouchKey = '';
+  private field: Target | null = null;
+  /** The heal field is 8-bit, its differences stored around one half. */
+  private fieldEncoded = false;
+  private patch: Target | null = null;
+  /** The source is a RAW's half-floats (see raw.ts), and so are the textures drawn from it. */
+  private deep = false;
   private histogramTarget: Target | null = null;
   private curve: WebGLTexture | null = null;
   private curveBaked = '';
@@ -678,6 +800,11 @@ export class PhotoEngine {
   /** The subject and sky found in this photo so far. */
   private mattes: MatteSet = {};
   readonly maxTextureSize: number;
+  /**
+   * Whether this computer can draw into half-float textures, which a RAW's
+   * pixels above white need; without it a RAW is opened clipped, at 8 bits.
+   */
+  readonly canDrawDeep: boolean;
   lost = false;
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -692,9 +819,12 @@ export class PhotoEngine {
     if (!gl) throw new EditorUnsupported();
     this.gl = gl;
     this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    this.canDrawDeep = gl.getExtension('EXT_color_buffer_float') !== null;
     this.luma = this.compile(LUMA);
     this.blur = this.compile(BLUR);
     this.develop = this.compile(DEVELOP);
+    this.fieldProgram = this.compile(FIELD);
+    this.patchProgram = this.compile(PATCH);
 
     const vao = gl.createVertexArray();
     const buffer = gl.createBuffer();
@@ -739,14 +869,19 @@ export class PhotoEngine {
     };
   }
 
-  private texture(width: number, height: number, source?: ImageBitmap, mipmaps = false): WebGLTexture {
+  private texture(width: number, height: number, source?: ImageBitmap | DeepPixels, mipmaps = false, deep = false): WebGLTexture {
     const { gl } = this;
     const texture = gl.createTexture();
     if (!texture) throw new EditorUnsupported();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    if (source) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    if (source && 'data' in source) {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, source.width, source.height, 0, gl.RGBA, gl.HALF_FLOAT, source.data);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    } else if (source) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    else if (deep) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -760,9 +895,9 @@ export class PhotoEngine {
     return texture;
   }
 
-  private target(width: number, height: number): Target {
+  private target(width: number, height: number, deep = false): Target {
     const { gl } = this;
-    const texture = this.texture(width, height);
+    const texture = this.texture(width, height, undefined, false, deep);
     const framebuffer = gl.createFramebuffer();
     if (!framebuffer) throw new EditorUnsupported();
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
@@ -780,12 +915,23 @@ export class PhotoEngine {
   /**
    * The photograph to edit: `preview` is drawn while editing; `original` is
    * the full photograph's size, which crops and saved copies are measured in.
+   * A RAW passes its half-floats as `deep` (drawn in place of `preview`,
+   * which the pickers still read); see raw.ts.
    */
-  setSource(preview: ImageBitmap, original: Size): void {
+  setSource(preview: ImageBitmap, original: Size, deep?: DeepPixels): void {
+    if (deep && !this.canDrawDeep) throw new Error('This computer can’t draw a RAW’s full range.');
     if (this.preview) this.gl.deleteTexture(this.preview);
     this.dropTarget(this.baseA);
     this.dropTarget(this.baseB);
-    this.preview = this.texture(preview.width, preview.height, preview, true);
+    this.dropTarget(this.retouched);
+    this.retouched = null;
+    this.retouchKey = '';
+    if (this.deep !== !!deep) {
+      this.dropTarget(this.patch);
+      this.patch = null;
+    }
+    this.deep = !!deep;
+    this.preview = this.texture(preview.width, preview.height, deep ?? preview, true);
     this.previewSize = { width: preview.width, height: preview.height };
     this.original = { width: original.width, height: original.height };
     const factor = BASE_EDGE / Math.max(preview.width, preview.height);
@@ -822,14 +968,15 @@ export class PhotoEngine {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  private buildBase(gains: [number, number, number]): void {
-    const key = gains.map((g) => g.toFixed(5)).join();
-    if (key === this.baseKey || !this.preview || !this.baseA || !this.baseB) return;
+  private buildBase(gains: [number, number, number], source: WebGLTexture, sourceKey: string): void {
+    const key = `${gains.map((g) => g.toFixed(5)).join()}|${sourceKey}`;
+    if (key === this.baseKey || !this.baseA || !this.baseB) return;
     const { gl } = this;
     let u = this.use(this.luma);
-    this.bind(0, this.preview);
+    this.bind(0, source);
     gl.uniform1i(u('uSrc'), 0);
     gl.uniform3fv(u('uGains'), gains);
+    gl.uniform2f(u('uOutPx'), this.baseA.width, this.baseA.height);
     this.pass(this.baseA, this.baseA.width, this.baseA.height);
 
     u = this.use(this.blur);
@@ -913,10 +1060,13 @@ export class PhotoEngine {
     render: Size,
     /** Which of recipe.masks to tint over the picture; -1 for none. */
     overlay = -1,
+    /** Find dust's sensitivity, 0–100; undefined draws the picture. */
+    dust?: number,
   ): (name: string) => WebGLUniformLocation | null {
     const { gl } = this;
     const gains = whiteBalanceGains(recipe.temp, recipe.tint);
-    this.buildBase(gains);
+    const small = this.previewSource(recipe.spots);
+    this.buildBase(gains, small.texture, this.retouchKey);
     const curve = curvesInUse(recipe.crs) ? this.curveTexture(recipe) : null;
     const masks = this.prepareMasks(recipe.masks);
     const u = this.use(this.develop);
@@ -959,6 +1109,11 @@ export class PhotoEngine {
     gl.uniform1f(u('uSaturation'), recipe.saturation / 100);
     gl.uniform1f(u('uMono'), recipe.mono ? 1 : 0);
     gl.uniform1f(u('uBypass'), before ? 1 : 0);
+    if (dust === undefined) gl.uniform3f(u('uDust'), 0, 0, 0);
+    else {
+      const reach = Math.max(1, DUST_REACH * Math.max(source.width, source.height));
+      gl.uniform3f(u('uDust'), 1, 3 * Math.pow(2, (Math.min(100, Math.max(0, dust)) / 100) * 5), Math.log2(reach));
+    }
 
     const effects = effectsFrom(recipe.crs);
     gl.uniform2f(u('uTexel'), 1 / source.width, 1 / source.height);
@@ -997,8 +1152,204 @@ export class PhotoEngine {
     return u;
   }
 
-  private previewSource(): { texture: WebGLTexture; width: number; height: number; mipmaps: boolean } {
-    return { texture: this.preview!, ...this.previewSize, mipmaps: true };
+  /** The preview to draw from: the photograph, with `spots` taken away. */
+  private previewSource(spots: readonly Spot[]): { texture: WebGLTexture; width: number; height: number; mipmaps: boolean } {
+    const texture = this.retouch(spots);
+    return { texture, ...this.previewSize, mipmaps: true };
+  }
+
+  /**
+   * The preview with the spots applied, made again only when they change.
+   * Spots are drawn in order, each onto the result of those before it.
+   */
+  private retouch(spots: readonly Spot[]): WebGLTexture {
+    const key = spotsKey(spots);
+    if (!key) {
+      this.retouchKey = '';
+      return this.preview!;
+    }
+    if (this.retouched && key === this.retouchKey) return this.retouched.texture;
+    const { gl } = this;
+    const { width, height } = this.previewSize;
+    if (!this.retouched) this.retouched = this.target(width, height, this.deep);
+    const read = gl.createFramebuffer();
+    if (!read) throw new EditorUnsupported();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, read);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.preview!, 0);
+    gl.bindTexture(gl.TEXTURE_2D, this.retouched.texture);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(read);
+    this.applySpots(this.retouched.texture, width, height, spots);
+    gl.bindTexture(gl.TEXTURE_2D, this.retouched.texture);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    this.retouchKey = key;
+    return this.retouched.texture;
+  }
+
+  /** The heal field's target: half-float where the browser can draw into one. */
+  private fieldTarget(): Target {
+    if (this.field) return this.field;
+    const { gl } = this;
+    const levels = Math.log2(FIELD_EDGE) + 1;
+    const make = (format: number): Target | null => {
+      const texture = gl.createTexture();
+      const framebuffer = gl.createFramebuffer();
+      if (!texture || !framebuffer) throw new EditorUnsupported();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, levels, format, FIELD_EDGE, FIELD_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (complete) return { texture, framebuffer, width: FIELD_EDGE, height: FIELD_EDGE };
+      gl.deleteFramebuffer(framebuffer);
+      gl.deleteTexture(texture);
+      return null;
+    };
+    const float = gl.getExtension('EXT_color_buffer_float') ? make(gl.RGBA16F) : null;
+    this.fieldEncoded = !float;
+    this.field = float ?? make(gl.RGBA8);
+    if (!this.field) throw new EditorUnsupported();
+    return this.field;
+  }
+
+  /**
+   * Heals or clones each spot into `texture` (`width` × `height`, the
+   * photograph at any size), in place: each spot is drawn into a patch from
+   * the texture as it stands, then copied back over its box.
+   */
+  private applySpots(texture: WebGLTexture, width: number, height: number, spots: readonly Spot[]): void {
+    const { gl } = this;
+    const field = this.fieldTarget();
+    if (!this.patch) this.patch = this.target(PATCH_EDGE, PATCH_EDGE, this.deep);
+    const patch = this.patch;
+    const long = Math.max(width, height);
+    const points = new Float32Array(MAX_SPOT_POINTS * 2);
+    for (const spot of spots) {
+      const pts = spotPoints(spot);
+      const count = Math.min(MAX_SPOT_POINTS, Math.floor(pts.length / 2));
+      if (!count) continue;
+      points.fill(0);
+      points.set(pts.slice(0, count * 2));
+      const radius = Math.max(0.5, spot.size * long);
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < count; i++) {
+        minX = Math.min(minX, pts[i * 2] * width);
+        maxX = Math.max(maxX, pts[i * 2] * width);
+        minY = Math.min(minY, pts[i * 2 + 1] * height);
+        maxY = Math.max(maxY, pts[i * 2 + 1] * height);
+      }
+      const pad = radius + 2;
+      const x0 = Math.max(0, Math.floor(minX - pad));
+      const y0 = Math.max(0, Math.floor(minY - pad));
+      const x1 = Math.min(width, Math.ceil(maxX + pad));
+      const y1 = Math.min(height, Math.ceil(maxY + pad));
+      if (x1 <= x0 || y1 <= y0) continue;
+      const shape = (u: (name: string) => WebGLUniformLocation | null) => {
+        gl.uniform2fv(u('uPoints'), points);
+        gl.uniform1i(u('uCount'), count);
+        gl.uniform2f(u('uPx'), width, height);
+        gl.uniform1f(u('uRadius'), radius);
+        gl.uniform1f(u('uFeather'), spot.feather / 100);
+      };
+      const heal = spot.kind === 'heal';
+      // The field covers the spot and a ring as wide as the spot round it.
+      const ring = radius + 2;
+      const fx = x0 - ring;
+      const fy = y0 - ring;
+      const fwPx = x1 - x0 + ring * 2;
+      const fhPx = y1 - y0 + ring * 2;
+      const scale = Math.min(1, FIELD_EDGE / Math.max(fwPx, fhPx));
+      const fw = Math.max(1, Math.round(fwPx * scale));
+      const fh = Math.max(1, Math.round(fhPx * scale));
+      const box = [fx / width, fy / height, fwPx / width, fhPx / height] as const;
+      if (heal) {
+        const u = this.use(this.fieldProgram);
+        this.bind(0, texture);
+        gl.uniform1i(u('uCur'), 0);
+        shape(u);
+        gl.uniform4f(u('uBox'), ...box);
+        gl.uniform2f(u('uFieldPx'), fw, fh);
+        gl.uniform2f(u('uOffset'), spot.dx, spot.dy);
+        gl.uniform1f(u('uEncode'), this.fieldEncoded ? 1 : 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, field.framebuffer);
+        gl.viewport(0, 0, FIELD_EDGE, FIELD_EDGE);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        this.pass(field, fw, fh);
+        gl.bindTexture(gl.TEXTURE_2D, field.texture);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
+      const u = this.use(this.patchProgram);
+      this.bind(0, texture);
+      this.bind(1, field.texture);
+      gl.uniform1i(u('uCur'), 0);
+      gl.uniform1i(u('uField'), 1);
+      shape(u);
+      gl.uniform2f(u('uOffset'), spot.dx, spot.dy);
+      gl.uniform4f(u('uBox'), ...box);
+      gl.uniform2f(u('uFieldScale'), fw / FIELD_EDGE, fh / FIELD_EDGE);
+      gl.uniform1f(u('uLod'), Math.max(0, Math.log2(Math.max(1, radius * scale)) - 1.5));
+      gl.uniform1f(u('uHeal'), heal ? 1 : 0);
+      gl.uniform1f(u('uOpacity'), spot.opacity / 100);
+      gl.uniform1f(u('uEncode'), this.fieldEncoded ? 1 : 0);
+      gl.uniform1f(u('uTop'), this.deep ? 65504 : 1);
+      for (let ty = y0; ty < y1; ty += PATCH_EDGE) {
+        for (let tx = x0; tx < x1; tx += PATCH_EDGE) {
+          const tw = Math.min(PATCH_EDGE, x1 - tx);
+          const th = Math.min(PATCH_EDGE, y1 - ty);
+          gl.uniform2f(u('uOrigin'), tx, ty);
+          this.pass(patch, tw, th);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, tx, ty, 0, 0, tw, th);
+        }
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  /**
+   * Part of the photograph as Remove sees it, with `spots` taken away, in
+   * the preview's pixels: `box` is 0–1 of the width and height, [x0, y0,
+   * x1, y1]. For choosing where a new spot takes its pixels from.
+   */
+  retouchedPixels(spots: readonly Spot[], box: readonly [number, number, number, number]): { pixels: Pixels; left: number; top: number; width: number; height: number } | null {
+    if (!this.preview || this.lost) return null;
+    const { gl } = this;
+    const texture = this.retouch(spots);
+    const { width, height } = this.previewSize;
+    const left = Math.max(0, Math.min(width - 1, Math.floor(box[0] * width)));
+    const top = Math.max(0, Math.min(height - 1, Math.floor(box[1] * height)));
+    const right = Math.max(left + 1, Math.min(width, Math.ceil(box[2] * width)));
+    const bottom = Math.max(top + 1, Math.min(height, Math.ceil(box[3] * height)));
+    const w = right - left;
+    const h = bottom - top;
+    const data = new Uint8Array(w * h * 4);
+    const read = gl.createFramebuffer();
+    if (!read) return null;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, read);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    // Texture rows run from the top of the photograph, so this is top row first.
+    if (this.deep) {
+      // Half-floats read back as floats; the search for a source wants 8 bits.
+      const floats = new Float32Array(w * h * 4);
+      gl.readPixels(left, top, w, h, gl.RGBA, gl.FLOAT, floats);
+      for (let i = 0; i < floats.length; i++) data[i] = Math.round(Math.min(1, Math.max(0, floats[i])) * 255);
+    } else {
+      gl.readPixels(left, top, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(read);
+    return { pixels: { data, width: w, height: h }, left, top, width, height };
   }
 
   /**
@@ -1008,24 +1359,26 @@ export class PhotoEngine {
    */
   draw(
     recipe: Recipe,
-    { before = false, geometry = recipe, background = [0.1, 0.1, 0.1], split, overlay = -1 }: {
+    { before = false, geometry = recipe, background = [0.1, 0.1, 0.1], split, overlay = -1, dust }: {
       before?: boolean;
       geometry?: Geometry;
       background?: [number, number, number];
       split?: number;
       /** Which of recipe.masks to tint red, as the Masks tool's overlay shows it. */
       overlay?: number;
+      /** Find dust: the photograph as spots on black, at this sensitivity (0–100). */
+      dust?: number;
     } = {},
   ): void {
     if (!this.preview || this.lost) return;
     const { gl } = this;
     const { width, height } = this.canvas;
-    this.setDevelop(recipe, geometry, this.previewSource(), before, background, { width, height }, overlay);
+    this.setDevelop(recipe, geometry, this.previewSource(recipe.spots), before, background, { width, height }, overlay, dust);
     this.pass(null, width, height);
-    if (split === undefined || before || split <= 0) return;
+    if (split === undefined || before || split <= 0 || dust !== undefined) return;
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(0, 0, Math.round(width * Math.min(1, split)), height);
-    this.setDevelop(recipe, geometry, this.previewSource(), true, background, { width, height });
+    this.setDevelop(recipe, geometry, this.previewSource(recipe.spots), true, background, { width, height });
     this.pass(null, width, height);
     gl.disable(gl.SCISSOR_TEST);
   }
@@ -1042,7 +1395,7 @@ export class PhotoEngine {
       this.dropTarget(this.histogramTarget);
       this.histogramTarget = this.target(width, height);
     }
-    this.setDevelop(recipe, recipe, this.previewSource(), before, [0, 0, 0], { width, height });
+    this.setDevelop(recipe, recipe, this.previewSource(recipe.spots), before, [0, 0, 0], { width, height });
     this.pass(this.histogramTarget, width, height);
     const pixels = new Uint8Array(width * height * 4);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -1082,9 +1435,11 @@ export class PhotoEngine {
 
   /**
    * The finished picture at full size (or scaled so its long edge is
-   * `longEdge`), drawn from `full` — the whole original, decoded.
+   * `longEdge`), drawn from `full` — the whole original, decoded (a RAW's
+   * as half-floats when it was opened that way).
    */
-  renderFull(full: ImageBitmap, recipe: Recipe, longEdge?: number): ImageData {
+  renderFull(full: ImageBitmap | DeepPixels, recipe: Recipe, longEdge?: number): ImageData {
+    if ('data' in full !== this.deep) throw new Error('The saved copy was drawn from the wrong kind of pixels.');
     if (!this.preview || this.lost) throw new Error('The editor lost its graphics. Close it and open the photo again.');
     const { gl } = this;
     const size = outputSize(recipe, this.original.width, this.original.height);
@@ -1097,6 +1452,13 @@ export class PhotoEngine {
     const sourceScale = (factor * full.width) / this.original.width;
     const mipmaps = sourceScale < 0.8 || needsNeighbours(effectsFrom(recipe.crs)) || masksNeedNeighbours(recipe.masks);
     const texture = this.texture(full.width, full.height, full, mipmaps);
+    if (recipe.spots.length) {
+      this.applySpots(texture, full.width, full.height, recipe.spots);
+      if (mipmaps) {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
+    }
     const tile = Math.min(EXPORT_TILE, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number);
     const target = this.target(tile, tile);
     const out = new ImageData(width, height);
@@ -1133,7 +1495,14 @@ export class PhotoEngine {
     this.dropTarget(this.baseA);
     this.dropTarget(this.baseB);
     this.dropTarget(this.histogramTarget);
-    for (const { program } of [this.luma, this.blur, this.develop]) gl.deleteProgram(program);
+    this.dropTarget(this.retouched);
+    this.dropTarget(this.field);
+    this.dropTarget(this.patch);
+    this.retouched = null;
+    this.field = null;
+    this.patch = null;
+    this.retouchKey = '';
+    for (const { program } of [this.luma, this.blur, this.develop, this.fieldProgram, this.patchProgram]) gl.deleteProgram(program);
     this.preview = null;
     this.curve = null;
     this.maskArray = null;

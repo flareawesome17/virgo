@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { RAW_CONTENT_TYPES, RAW_EXTENSION_BY_CONTENT_TYPE } from './raw/raw-types';
 
 /** Scopes map to folders. Anything not listed is rejected. */
 export const UPLOAD_SCOPES = [
@@ -40,6 +41,9 @@ export const ALLOWED_CONTENT_TYPES = [
   'audio/flac',
   'audio/ogg',
   'application/pdf',
+  // Camera RAWs, for the desktop editor; never a cover or a profile photo.
+  // Everything shown of one is made from the JPEG inside it (raw-preview.ts).
+  ...RAW_CONTENT_TYPES,
 ] as const;
 
 export const EXTENSION_BY_CONTENT_TYPE: Record<string, string> = {
@@ -61,6 +65,7 @@ export const EXTENSION_BY_CONTENT_TYPE: Record<string, string> = {
   'audio/flac': 'flac',
   'audio/ogg': 'ogg',
   'application/pdf': 'pdf',
+  ...RAW_EXTENSION_BY_CONTENT_TYPE,
 };
 
 /** 500 MB. Videos are the reason this is not smaller. */

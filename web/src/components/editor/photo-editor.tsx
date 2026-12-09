@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Crop, Layers, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
+import { ArrowLeft, Bandage, Check, Crop, Layers, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ApiError, formatBytes, type StoredFile } from '@/api';
 import { photoEditsApi, type PhotoEdit } from '@/api/endpoints/photoEdits';
@@ -80,7 +80,18 @@ import {
   type Recipe,
   type SliderKey,
 } from '@/lib/photo-edit/recipe';
-import { decodePhoto, loadOriginal, previewOf } from '@/lib/photo-edit/source';
+import { decodePhoto, developRawBlob, isRawFile, loadOriginal, previewOf, type DeepPixels } from '@/lib/photo-edit/source';
+import {
+  MAX_SPOTS,
+  fallbackSource,
+  makeSpot,
+  searchBox,
+  sizeFromSteps,
+  sourcesIn,
+  stepsFromSize,
+  type Spot,
+  type SpotKind,
+} from '@/lib/photo-edit/spots';
 import { cn } from '@/lib/utils';
 import { CropOverlay } from './crop-overlay';
 import { AdjustPanel, type Picking } from './adjust-panel';
@@ -92,6 +103,8 @@ import { MaskBar, MaskList, MaskPanel, brushSlider } from './masks-panel';
 import { NewPresetDialog } from './new-preset-dialog';
 import { PastePanel } from './paste-panel';
 import { PresetDetail, PresetList } from './preset-panels';
+import { RemoveOverlay } from './remove-overlay';
+import { REMOVE_BRUSH, RemovePanel, type RemoveBrush } from './remove-panel';
 import { SaveDialog, type SaveChoices } from './save-dialog';
 import styles from './editor.module.css';
 import { recordElsewhere, useEditHistory, type HistoryStore } from './use-edit-history';
@@ -117,7 +130,7 @@ const PASTE_BYTES = 80_000;
 
 const photoEditKey = (key: string) => ['photo-edit', key] as const;
 
-type Tool = 'edit' | 'crop' | 'masks' | 'presets';
+type Tool = 'edit' | 'crop' | 'remove' | 'masks' | 'presets';
 
 /** Edits copied from one photo, waiting to be pasted. */
 interface Clip {
@@ -292,6 +305,7 @@ function Message({ children }: { children: ReactNode }) {
 }
 
 function Opening({ file }: { file: StoredFile }) {
+  const raw = isRawFile(file);
   return (
     <div className="relative grid h-full place-items-center">
       {file.blurDataUrl && (
@@ -299,7 +313,7 @@ function Opening({ file }: { file: StoredFile }) {
       )}
       <span className="relative inline-flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5 text-xs text-[#ECEAE7]">
         <Loader2 size={14} className="animate-spin" aria-hidden />
-        Opening the original…
+        {raw ? 'Developing the RAW…' : 'Opening the original…'}
       </span>
     </div>
   );
@@ -317,6 +331,7 @@ const CREATING_HINTS: Record<MadeKind, [string, string][]> = {
 const TOOLS = [
   ['edit', 'Edit', SlidersHorizontal],
   ['crop', 'Crop', Crop],
+  ['remove', 'Remove', Bandage],
   ['masks', 'Masks', Layers],
   ['presets', 'Presets', Library],
 ] as const;
@@ -479,7 +494,27 @@ function Filmstrip({
   );
 }
 
-type Loaded = { full: ImageBitmap; preview: ImageBitmap; original: Blob };
+/**
+ * The photo as opened. A RAW keeps no full-size pixels while editing — it is
+ * developed again, at full size, when a copy is saved — so `full` is null
+ * and `size` says how big it develops.
+ */
+type Loaded = { full: ImageBitmap | null; preview: ImageBitmap; original: Blob; size: { width: number; height: number }; raw: boolean };
+
+/** The full-size pixels a copy is drawn from: the decoded JPEG, or the RAW developed again. */
+async function fullPixels(loaded: Loaded, engine: PhotoEngine): Promise<{ pixels: ImageBitmap | DeepPixels; done: () => void }> {
+  if (!loaded.raw) {
+    const full = loaded.full!;
+    if (Math.max(full.width, full.height) <= engine.maxTextureSize) return { pixels: full, done: () => {} };
+    const smaller = await previewOf(full, engine.maxTextureSize);
+    return { pixels: smaller, done: () => smaller.close() };
+  }
+  const deep = engine.canDrawDeep;
+  const out = await developRawBlob(loaded.original, { half: false, maxEdge: engine.maxTextureSize, deep, rgba: !deep });
+  if (out.deep) return { pixels: { width: out.width, height: out.height, data: out.deep }, done: () => {} };
+  const bitmap = await createImageBitmap(new ImageData(out.rgba!, out.width, out.height));
+  return { pixels: bitmap, done: () => bitmap.close() };
+}
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'failed' | 'off';
 
@@ -583,6 +618,12 @@ function Workbench({
   const [creating, setCreating] = useState<(Creating & { mask: string | null; newId: string; name: string }) | null>(null);
   const [overlayOn, setOverlayOn] = useState(true);
   const [brush, setBrush] = useState<BrushSettings>({ ...BRUSH_DEFAULTS, erase: false });
+  // The Remove tool: the chosen spot, the brush new spots are made with, and Find dust.
+  const [spotSel, setSpotSel] = useState<string | null>(null);
+  const [removeBrush, setRemoveBrush] = useState<RemoveBrush>(REMOVE_BRUSH);
+  const [dust, setDust] = useState<number | null>(null);
+  /** The places tried for a spot's source, best first; "/" moves to the next. */
+  const sourcesRef = useRef<{ id: string; choices: [number, number][]; at: number } | null>(null);
   const dialogOpen = saveOpen || newPresetOpen || importOpen;
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -595,7 +636,7 @@ function Workbench({
   const original = useMemo(
     () =>
       loaded
-        ? { width: loaded.full.width, height: loaded.full.height }
+        ? loaded.size
         : { width: file.width ?? 3, height: file.height ?? 2 },
     [loaded, file.width, file.height],
   );
@@ -632,6 +673,26 @@ function Workbench({
     (async () => {
       try {
         const blob = await loadOriginal(file, controller.signal);
+        if (isRawFile(file)) {
+          const engine = engineRef.current;
+          if (!engine) return;
+          const deep = engine.canDrawDeep;
+          const out = await developRawBlob(
+            blob,
+            { half: true, maxEdge: Math.min(PREVIEW_EDGE, engine.maxTextureSize), deep, rgba: true },
+            controller.signal,
+          );
+          const preview = await createImageBitmap(new ImageData(out.rgba!, out.width, out.height));
+          if (controller.signal.aborted || engine !== engineRef.current) {
+            preview.close();
+            return;
+          }
+          made = { full: null, preview, original: blob, size: out.full, raw: true };
+          const pixels: DeepPixels | undefined = out.deep ? { width: out.width, height: out.height, data: out.deep } : undefined;
+          engine.setSource(preview, out.full, pixels);
+          setLoaded(made);
+          return;
+        }
         const full = await decodePhoto(blob);
         const engine = engineRef.current;
         if (controller.signal.aborted || !engine) {
@@ -639,8 +700,8 @@ function Workbench({
           return;
         }
         const preview = await previewOf(full, Math.min(PREVIEW_EDGE, engine.maxTextureSize));
-        made = { full, preview, original: blob };
-        engine.setSource(preview, { width: full.width, height: full.height });
+        made = { full, preview, original: blob, size: { width: full.width, height: full.height }, raw: false };
+        engine.setSource(preview, made.size);
         setLoaded(made);
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -651,7 +712,7 @@ function Workbench({
       controller.abort();
       if (made) {
         if (made.preview !== made.full) made.preview.close();
-        made.full.close();
+        made.full?.close();
       }
     };
   }, [file]);
@@ -696,6 +757,8 @@ function Workbench({
   const display = { width: Math.max(1, Math.floor(drawnSize.width * fit)), height: Math.max(1, Math.floor(drawnSize.height * fit)) };
   const splitShown = split !== null && !before && !cropping ? split : null;
   const masksTool = tool === 'masks';
+  const removeTool = tool === 'remove';
+  const dustShown = removeTool && dust !== null && !before ? dust : undefined;
   const selectedMask = view.masks.find((mask) => mask.id === maskSel.mask) ?? null;
   const selectedPart = selectedMask?.parts.find((part) => part.id === maskSel.part) ?? null;
   const overlayId = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
@@ -748,10 +811,10 @@ function Workbench({
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       engine.setMattes(photoMattes);
-      engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex });
+      engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex, dust: dustShown });
     });
     return () => cancelAnimationFrame(frameId);
-  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown, overlayIndex, photoMattes]);
+  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown]);
 
   // The histogram reads pixels back, which stalls the GPU: a little behind.
   useEffect(() => {
@@ -994,6 +1057,96 @@ function Workbench({
     commitMasks(history.recipe.masks.filter((m) => m.id !== mask.id));
     setMaskSel({ mask: null, part: null });
   }, [changeMask, commitMasks, history.recipe.masks, maskSel]);
+
+  // ---- Remove: spots healed or cloned away ----
+  /** Where `spot` could take its pixels from, best first, looking at the photo with `under` already applied. */
+  const spotSources = useCallback(
+    (spot: Spot, under: readonly Spot[]): [number, number][] => {
+      const aspect = original.width / Math.max(1, original.height);
+      const region = engineRef.current?.retouchedPixels(under, searchBox(spot, aspect));
+      const found = region ? sourcesIn(region, spot) : [];
+      return found.length ? found : [fallbackSource(spot, aspect)];
+    },
+    [original],
+  );
+  const commitSpots = useCallback(
+    (spots: Spot[], label?: string) => {
+      setDraft(null);
+      history.commit({ ...history.recipe, spots }, label);
+    },
+    [history, setDraft],
+  );
+  /** A click or a stroke on the picture: a new spot, with the best source found for it. */
+  const makeSpotAt = useCallback(
+    (points: number[]) => {
+      commitDraft();
+      const current = history.recipe;
+      if (current.spots.length >= MAX_SPOTS) {
+        toast(`A photo can have ${MAX_SPOTS} spots. Delete one to add another.`);
+        return;
+      }
+      const made = makeSpot(points, removeBrush, original.width / Math.max(1, original.height));
+      const choices = spotSources(made, current.spots);
+      const spot: Spot = { ...made, dx: choices[0][0], dy: choices[0][1] };
+      const next = { ...current, spots: [...current.spots, spot] };
+      if (recipeBytes(next) > MAX_RECIPE_BYTES) {
+        toast('This photo’s edit is as detailed as an edit can be', { description: 'Delete a spot, or a brush in a mask, to add another.' });
+        return;
+      }
+      history.commit(next);
+      setSpotSel(spot.id);
+      sourcesRef.current = { id: spot.id, choices, at: 0 };
+    },
+    [commitDraft, history, original, removeBrush, spotSources],
+  );
+  /** A spot moved or its source dragged, or one of its sliders moving. */
+  const changeSpot = useCallback(
+    (spot: Spot, phase: 'draft' | 'commit') => {
+      const base = draftRef.current ?? history.recipe;
+      const next = { ...base, spots: base.spots.map((s) => (s.id === spot.id ? spot : s)) };
+      if (phase === 'draft') {
+        setDraft(next);
+        return;
+      }
+      setDraft(null);
+      history.commit(next);
+      sourcesRef.current = null;
+    },
+    [history, setDraft],
+  );
+  const deleteSpot = useCallback(
+    (id: string) => {
+      commitSpots(history.recipe.spots.filter((s) => s.id !== id));
+      setSpotSel((now) => (now === id ? null : now));
+    },
+    [commitSpots, history.recipe.spots],
+  );
+  const setSpotKind = useCallback(
+    (kind: SpotKind) => {
+      setRemoveBrush((b) => ({ ...b, kind }));
+      const spot = history.recipe.spots.find((s) => s.id === spotSel);
+      if (spot && spot.kind !== kind) commitSpots(history.recipe.spots.map((s) => (s.id === spot.id ? { ...s, kind } : s)));
+    },
+    [commitSpots, history.recipe.spots, spotSel],
+  );
+  /** "/": the chosen spot takes from the next best place. */
+  const newSource = useCallback(() => {
+    commitDraft();
+    const spots = history.recipe.spots;
+    const index = spots.findIndex((s) => s.id === spotSel);
+    if (index < 0) return;
+    const spot = spots[index];
+    const kept = sourcesRef.current;
+    let memo = kept && kept.id === spot.id ? kept : null;
+    if (!memo) {
+      const choices = spotSources(spot, spots.slice(0, index));
+      memo = { id: spot.id, choices, at: choices.findIndex(([dx, dy]) => Math.abs(dx - spot.dx) < 1e-4 && Math.abs(dy - spot.dy) < 1e-4) };
+    }
+    const at = (memo.at + 1) % memo.choices.length;
+    sourcesRef.current = { ...memo, at };
+    const [dx, dy] = memo.choices[at];
+    commitSpots(spots.map((s) => (s.id === spot.id ? { ...s, dx, dy } : s)), 'New source');
+  }, [commitDraft, commitSpots, history.recipe.spots, spotSel, spotSources]);
 
   // ---- pickers: white balance (W) and the targeted colour drag (T) ----
   const mixerDragRef = useRef<{ y: number; label: string; names: { name: string; weight: number; start: number }[] } | null>(null);
@@ -1245,7 +1398,7 @@ function Workbench({
   // Copy and paste.
   const copyEdits = useCallback(() => {
     commitDraft();
-    const groups = clip?.groups ?? new Set(changedGroups(history.recipe).filter((key) => key !== 'crop'));
+    const groups = clip?.groups ?? new Set(changedGroups(history.recipe).filter((key) => key !== 'crop' && key !== 'spots'));
     setClip({ from: file.originalName, key: file.key, recipe: history.recipe, groups });
     toast.success(`Copied the edits of ${file.originalName}`, { description: 'Ctrl V pastes them onto another photo.' });
   }, [clip?.groups, commitDraft, file.key, file.originalName, history.recipe, setClip]);
@@ -1260,14 +1413,15 @@ function Workbench({
   }, [clip, commitDraft, fitted, history]);
 
   const startPasting = useCallback(
-    (next: Pasting) => {
+    (next: Pasting, only?: readonly GroupKey[]) => {
       commitDraft();
       if (!keepsEdits) {
         toast.error('This server can’t keep edits yet, so pasting onto other photos isn’t possible.');
         return;
       }
       const available = next.kind === 'edits' ? changedGroups(next.source) : next.preset.settings.groups;
-      const wanted = next.kind === 'edits' && clip ? clip.groups : new Set(available.filter((key) => key !== 'crop'));
+      // Crop and spots start off: they rarely fit another photo.
+      const wanted = only ? new Set(only) : next.kind === 'edits' && clip ? clip.groups : new Set(available.filter((key) => key !== 'crop' && key !== 'spots'));
       setChosen(new Set(available.filter((key) => wanted.has(key))));
       setPicks(new Set());
       setAnchor(null);
@@ -1380,12 +1534,13 @@ function Workbench({
         const found: MatteSet = {};
         for (const model of needed) found[model] = await maskFinder().find(file.key, model, loaded.preview);
         engine.setMattes(found);
-        const source =
-          Math.max(loaded.full.width, loaded.full.height) > engine.maxTextureSize
-            ? await previewOf(loaded.full, engine.maxTextureSize)
-            : loaded.full;
-        const image = engine.renderFull(source, recipeRef.current, saveChoices.longEdge ?? undefined);
-        if (source !== loaded.full) source.close();
+        const source = await fullPixels(loaded, engine);
+        let image: ImageData;
+        try {
+          image = engine.renderFull(source.pixels, recipeRef.current, saveChoices.longEdge ?? undefined);
+        } finally {
+          source.done();
+        }
         canvas = document.createElement('canvas');
         canvas.width = image.width;
         canvas.height = image.height;
@@ -1535,7 +1690,8 @@ function Workbench({
         if (picking) setPicking(null);
         else if (pasting) setPasting(null);
         else if (creating) setCreating(null);
-        else if (cropping || presetsTool || masksTool) chooseTool('edit');
+        else if (removeTool && spotSel) setSpotSel(null);
+        else if (cropping || presetsTool || masksTool || removeTool) chooseTool('edit');
         else finish();
         return;
       }
@@ -1550,8 +1706,16 @@ function Workbench({
       else if (event.key === 'ArrowLeft' && !pasting) step(-1);
       else if (key === 'r' && !pasting) chooseTool(cropping ? 'edit' : 'crop');
       else if (key === 'p' && !pasting) chooseTool(presetsTool ? 'edit' : 'presets');
-      else if (key === 'w' && !cropping && !presetsTool && !masksTool && !pasting) setPicking((value) => (value === 'whiteBalance' ? null : 'whiteBalance'));
-      else if (key === 't' && !cropping && !presetsTool && !masksTool && !pasting) setPicking((value) => (value === 'mixer' ? null : 'mixer'));
+      else if (key === 'q' && !pasting) chooseTool(removeTool ? 'edit' : 'remove');
+      else if (event.key === '/' && removeTool) {
+        event.preventDefault();
+        newSource();
+      } else if ((event.key === 'Delete' || event.key === 'Backspace') && removeTool && spotSel) deleteSpot(spotSel);
+      else if ((event.key === '[' || event.key === ']') && removeTool) {
+        setRemoveBrush((b) => ({ ...b, size: Number(sizeFromSteps(Math.max(1, Math.min(100, stepsFromSize(b.size) + (event.key === ']' ? 5 : -5)))).toFixed(5)) }));
+      }
+      else if (key === 'w' && !cropping && !presetsTool && !masksTool && !removeTool && !pasting) setPicking((value) => (value === 'whiteBalance' ? null : 'whiteBalance'));
+      else if (key === 't' && !cropping && !presetsTool && !masksTool && !removeTool && !pasting) setPicking((value) => (value === 'mixer' ? null : 'mixer'));
       else if (key === 'x' && cropping) onSwap();
       else if (key === 'm' && !pasting) startCreating(event.shiftKey ? 'radial' : 'linear');
       else if (key === 'k' && !pasting) startCreating('brush');
@@ -1565,14 +1729,16 @@ function Workbench({
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, dialogOpen, file.key, file.originalName, finish, history, loaded, masksTool, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, startCreating, startPasting, step]);
+  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, deleteSpot, dialogOpen, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, spotSel, startCreating, startPasting, step]);
 
   // ---- what the bars say ----
   const shownSize = outputSize(recipe, original.width, original.height);
+  // A RAW is named by its extension ("RAW CR3"), not "X-CANON-CR3".
+  const rawExt = isRawFile(file) ? (file.originalName.match(/\.([a-z0-9]+)$/i)?.[1]?.toUpperCase() ?? '') : null;
   const details = [
     `${original.width.toLocaleString()} × ${original.height.toLocaleString()}`,
     formatBytes(file.sizeBytes),
-    file.contentType?.replace('image/', '').toUpperCase(),
+    rawExt !== null ? `RAW ${rawExt}`.trim() : file.contentType?.replace('image/', '').toUpperCase(),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -1626,13 +1792,15 @@ function Workbench({
         ? [['Drag up or down', 'On a colour to change it'], ['T · Esc', 'Stop']]
         : masksTool && creating
           ? CREATING_HINTS[creating.kind]
+          : removeTool
+            ? [['Click', 'A spot to remove'], ['Paint', 'Over a stray thing'], ['Q', 'Back to Edit'], ['[ ]', 'Brush size'], ['/', 'New source'], ['Del', 'Delete the selected spot'], ['Ctrl Z', 'Undo']]
           : masksTool
             ? [['M', 'Linear'], ['Shift M', 'Radial'], ['K', 'Brush'], ['O', 'Overlay'], ['[ ]', 'Brush size'], ['Delete', 'Remove the chosen part'], ['Ctrl Z', 'Undo'], ['Esc', 'Back to Edit']]
         : cropping
       ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['Enter', 'Done']]
       : presetsTool
         ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], ['P', 'Back to Edit']]
-        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save a copy']];
+        : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save a copy']];
 
   const steps = [...history.steps].reverse();
   const stepValue = (label: string) => {
@@ -1799,6 +1967,23 @@ function Workbench({
                 onPointerCancel={onPickUp}
               />
             )}
+            {removeTool && loaded && !problem && !before && !pasting && (
+              <RemoveOverlay
+                geometry={drawnGeometry}
+                crs={view.crs}
+                original={original}
+                display={display}
+                spots={view.spots}
+                selected={spotSel}
+                brush={removeBrush}
+                onSelect={(id) => {
+                  commitDraft();
+                  setSpotSel(id);
+                }}
+                onMake={makeSpotAt}
+                onChange={changeSpot}
+              />
+            )}
             {masksTool && loaded && !problem && !before && !pasting && (
               <MaskOverlay
                 geometry={drawnGeometry}
@@ -1820,6 +2005,11 @@ function Workbench({
         {masksTool && creating && loaded && !problem && (
           <div className="pointer-events-none absolute left-1/2 top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#141414]/90 px-2.5 py-1 text-xs">
             {CREATING_HINTS[creating.kind][0][0]} {CREATING_HINTS[creating.kind][0][1].replace(/^./, (c) => c.toLowerCase())}
+          </div>
+        )}
+        {removeTool && dustShown !== undefined && loaded && !problem && (
+          <div className="pointer-events-none absolute left-1/2 top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#141414]/90 px-2.5 py-1 text-xs">
+            Find dust · click each ring to heal it
           </div>
         )}
         {picking && !cropping && loaded && !problem && (
@@ -1873,6 +2063,29 @@ function Workbench({
             setMaskSel({ mask: selectedMask.id, part: null });
           }}
           onResetSliders={() => selectedMask && changeMask(selectedMask.id, (m) => ({ ...m, adjust: {} }), `Reset ${selectedMask.name}`)}
+        />
+      ) : removeTool ? (
+        <RemovePanel
+          brush={removeBrush}
+          onBrush={setRemoveBrush}
+          spots={view.spots}
+          selected={spotSel}
+          onSelect={(id) => {
+            commitDraft();
+            setSpotSel(id);
+          }}
+          onSpotDraft={(spot) => changeSpot(spot, 'draft')}
+          onCommit={commitDraft}
+          onKind={setSpotKind}
+          onDelete={deleteSpot}
+          onClear={() => {
+            commitSpots([], 'Remove all spots');
+            setSpotSel(null);
+          }}
+          dust={dust}
+          onDust={setDust}
+          onPasteMany={() => startPasting({ kind: 'edits', from: file.originalName, fromKey: file.key, source: history.recipe }, ['spots'])}
+          canPasteMany={files.length > 1 && keepsEdits}
         />
       ) : presetsTool ? (
         <PresetDetail

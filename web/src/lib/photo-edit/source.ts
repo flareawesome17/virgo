@@ -10,6 +10,8 @@
  */
 import { requestBlob } from '@/api/client';
 import type { StoredFile } from '@/api';
+import { isRawType, rawTypeForName, type Developed, type DevelopOptions } from './raw';
+import type { FromRawWorker, ToRawWorker } from './raw-protocol';
 
 /** Set after the bucket refuses once, so later photos skip straight to the API. */
 let bucketRefusesPages = false;
@@ -63,5 +65,55 @@ export async function previewOf(bitmap: ImageBitmap, longEdge: number): Promise<
     resizeHeight: Math.max(1, Math.round(bitmap.height * factor)),
     resizeQuality: 'high',
     premultiplyAlpha: 'none',
+  });
+}
+
+/** A camera RAW file, by its stored type or, failing that, its name. */
+export function isRawFile(file: Pick<StoredFile, 'contentType' | 'originalName' | 'key'>): boolean {
+  return isRawType(file.contentType) || rawTypeForName(file.originalName) !== null || rawTypeForName(file.key) !== null;
+}
+
+/** Half-float pixels (RGBA, sRGB-encoded, may pass 1.0) for the engine. */
+export interface DeepPixels {
+  width: number;
+  height: number;
+  data: Uint16Array;
+}
+
+/** Develops a RAW file in a worker of its own; see raw.ts. */
+export function developRawBlob(blob: Blob, options: DevelopOptions, signal?: AbortSignal): Promise<Developed> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./raw.worker.ts', import.meta.url), { type: 'module', name: 'virgo-raw' });
+    const stop = () => {
+      worker.terminate();
+      reject(signal?.reason ?? new DOMException('Stopped', 'AbortError'));
+    };
+    if (signal?.aborted) return stop();
+    signal?.addEventListener('abort', stop, { once: true });
+    const end = () => {
+      signal?.removeEventListener('abort', stop);
+      worker.terminate();
+    };
+    worker.onmessage = (event: MessageEvent<FromRawWorker>) => {
+      end();
+      const message = event.data;
+      if (message.type === 'failed') reject(new Error(message.message));
+      else resolve(message);
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      end();
+      reject(new Error('This RAW file could not be opened.'));
+    };
+    blob.arrayBuffer().then(
+      (bytes) => {
+        const message: ToRawWorker = { bytes, options };
+        worker.postMessage(message, [bytes]);
+      },
+      (err) => {
+        end();
+        reject(err);
+      },
+    );
   });
 }

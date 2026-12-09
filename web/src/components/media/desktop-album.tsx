@@ -3,7 +3,7 @@
 
 import { useEffect, useEffectEvent, type CSSProperties, type ReactNode } from 'react';
 import { FileText, ImageIcon, Link2, MoreHorizontal, Music, Upload } from 'lucide-react';
-import { formatBytes, kindOf, type Album, type AlbumSection, type StoredFile } from '@/api';
+import { drawableUrl, formatBytes, kindOf, type Album, type AlbumSection, type StoredFile } from '@/api';
 import { PageHeader } from '@/components/app-shell';
 import { HintBar, Panel, StatusDot } from '@/components/kit';
 import { Button } from '@/components/ui/button';
@@ -64,7 +64,7 @@ function arrivedSpan(files: readonly StoredFile[]): string {
 /** A file as a small square: its picture, or the glyph for its kind. */
 function Thumb({ file, className, style }: { file: StoredFile; className?: string; style?: CSSProperties }) {
   const kind = kindOf(file.contentType);
-  const still = kind === 'video' ? file.posterUrl : kind === 'image' ? (file.thumbnailUrl ?? file.url) : null;
+  const still = kind === 'video' ? file.posterUrl : kind === 'image' ? (file.thumbnailUrl ?? drawableUrl(file)) : null;
   return (
     <span
       className={cn('grid place-items-center overflow-hidden bg-muted text-muted-foreground', className)}

@@ -4,6 +4,7 @@ import { useCallback, useRef, useState, type DragEvent, type ReactNode } from 'r
 import { CloudUpload } from 'lucide-react';
 import { toast } from 'sonner';
 import { contentTypeForName } from '@/api';
+import { RAW_ACCEPT, rawTypeForName } from '@/lib/photo-edit/raw';
 import { cn } from '@/lib/utils';
 import { useUploadQueue, type UploadTarget } from '@/components/upload/upload-provider';
 
@@ -19,7 +20,7 @@ const CLUTTER = /^(\..*|thumbs\.db|desktop\.ini|.*\.(xmp|aae|thm|lrv|db|ini))$/i
 
 function isMedia(file: File): boolean {
   if (CLUTTER.test(file.name)) return false;
-  const type = file.type || contentTypeForName(file.name);
+  const type = rawTypeForName(file.name) ?? (file.type || contentTypeForName(file.name));
   return MEDIA_PREFIXES.some((prefix) => type.startsWith(prefix));
 }
 
@@ -166,7 +167,8 @@ export function UploadDropzone({
         ref={filesInput}
         type="file"
         multiple
-        accept="image/*,video/*,audio/*"
+        // Pickers rarely count camera RAWs as image/*, so they are named.
+        accept={`image/*,video/*,audio/*,${RAW_ACCEPT}`}
         className="sr-only"
         tabIndex={-1}
         aria-hidden

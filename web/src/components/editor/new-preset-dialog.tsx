@@ -9,7 +9,7 @@ import { FOCUS, QuietButton } from './edit-panels';
 
 /**
  * Save these edits as a preset: a name, a group, and which parts of the edit
- * it carries. Crop starts off, since a crop rarely fits another photo.
+ * it carries. Crop and spots start off, since they rarely fit another photo.
  */
 export function NewPresetDialog({
   recipe,
@@ -27,7 +27,7 @@ export function NewPresetDialog({
   const changed = changedGroups(recipe);
   const laterHere = new Set(Object.keys(recipe.crs).map(crsGroup));
   const offered = GROUPS.filter((group) => group.drawn || laterHere.has(group.key));
-  const [parts, setParts] = useState<Set<GroupKey>>(() => new Set(changed.filter((key) => key !== 'crop')));
+  const [parts, setParts] = useState<Set<GroupKey>>(() => new Set(changed.filter((key) => key !== 'crop' && key !== 'spots')));
   const [name, setName] = useState('');
   const [group, setGroup] = useState(defaultGroup);
   const [saving, setSaving] = useState(false);

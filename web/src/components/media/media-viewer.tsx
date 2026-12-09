@@ -13,7 +13,7 @@ import {
   type WheelEvent,
 } from 'react';
 import { ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
-import { displaySrcSet, formatBytes, kindOf, largestDisplaySource, originalForDetail, type StoredFile } from '@/api';
+import { displaySrcSet, drawableUrl, formatBytes, kindOf, largestDisplaySource, originalForDetail, type StoredFile } from '@/api';
 import { takenLabel, typeLabel, uploadedLabel, whenLabel } from '@/components/media/media-labels';
 import { SaveButton } from '@/components/media/save-button';
 import { VideoPlayer } from '@/components/media/video-player';
@@ -181,7 +181,7 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete, on
       // camera files nobody had asked to see yet. Chosen the way the viewer
       // will choose it, from the same `srcset` and `sizes`, so the copy
       // fetched is the one drawn and not merely the widest.
-      const source = largestDisplaySource(near) ?? near.url;
+      const source = largestDisplaySource(near) ?? drawableUrl(near);
       if (!source) continue;
       const image = new Image();
       const { srcSet, sizes } = zoomedSources(near, 1);
@@ -196,7 +196,7 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete, on
   if (!file) return null;
   const copiesFailed = copiesFailedKey === file.key;
   const sources = copiesFailed ? {} : zoomedSources(file, zoom);
-  const imageSrc = (copiesFailed ? file.url : (largestDisplaySource(file) ?? file.url)) ?? undefined;
+  const imageSrc = (copiesFailed ? drawableUrl(file) : (largestDisplaySource(file) ?? drawableUrl(file))) ?? undefined;
   const loaded = loadedKey === file.key;
   const onWheel = (event: WheelEvent) => {
     if (kind !== 'image') return;
@@ -391,7 +391,7 @@ const Strip = memo(function Strip({ files, currentKey, onChoose, className }: { 
       <span aria-hidden className="w-1/2 shrink-0" />
       {files.map((item, index) => {
         const current = item.key === currentKey;
-        const picture = item.thumbnailUrl ?? item.url;
+        const picture = item.thumbnailUrl ?? drawableUrl(item);
         return (
           <button key={item.key} type="button" onClick={() => onChoose(index)} aria-label={`View ${item.originalName}`} aria-current={current ? 'true' : undefined} className={cn('shrink-0 overflow-hidden rounded-md transition-[opacity,transform] active:scale-95', FOCUS, current ? 'size-[60px] ring-2 ring-foreground' : 'size-11 opacity-60 hover:opacity-100')}>
             {/* A film here is its poster or the video icon: its url is the film itself, which an img cannot draw. */}
