@@ -14,6 +14,7 @@ import {
   readPresetSettings,
   settingsFrom,
 } from './presets.ts';
+import { crsDrawn } from './crs.ts';
 import { freshRecipe, normaliseRecipe, sameRecipe } from './recipe.ts';
 import { unzip } from './zip.ts';
 
@@ -165,8 +166,8 @@ describe('reading .xmp presets', () => {
       vibrance: 10,
       mono: false,
     });
-    assert.deepEqual(preset.now, ['light', 'whiteBalance', 'colour']);
-    assert.deepEqual(preset.later, ['curve', 'mixer', 'grading', 'effects', 'profile']);
+    assert.deepEqual(preset.now, ['light', 'whiteBalance', 'colour', 'curve', 'mixer', 'grading', 'effects']);
+    assert.deepEqual(preset.later, ['profile'], 'only the camera profile is kept without being drawn');
     assert.equal(preset.settings.crs.Clarity2012, 8);
     assert.equal(preset.settings.crs.LensProfileName, undefined);
     assert.equal(preset.notes.length, 2, preset.notes.join(' | '));
@@ -196,7 +197,8 @@ describe('reading .lrtemplate presets', () => {
     assert.equal(preset.settings.values.contrast, -20);
     assert.equal(preset.settings.values.temp, kelvinToTemp(6500));
     assert.equal(preset.settings.values.tint, 10);
-    assert.deepEqual(preset.later, ['curve']);
+    assert.ok(preset.now.includes('curve'));
+    assert.deepEqual(preset.later, []);
     assert.match(preset.notes.join(' '), /raw photos/);
   });
 
@@ -300,10 +302,10 @@ describe('applying presets', () => {
       ['Light', true],
       ['White balance', true],
       ['Colour', true],
-      ['Curve', false],
-      ['Colour mixer', false],
-      ['Colour grading', false],
-      ['Effects', false],
+      ['Curve', true],
+      ['Colour mixer', true],
+      ['Colour grading', true],
+      ['Effects', true],
       ['Profile', false],
     ]);
     assert.equal(lines.find((l) => l.label === 'Profile').detail, 'Adobe Color');
@@ -314,7 +316,7 @@ describe('applying presets', () => {
       assert.ok(p.settings.groups.length > 0, p.name);
       const result = applyPreset(freshRecipe(), p.settings);
       assert.ok(!sameRecipe(result, freshRecipe()), p.name);
-      assert.deepEqual(result.crs, {});
+      for (const name of Object.keys(result.crs)) assert.ok(crsDrawn(name), `${p.name}: ${name}`);
     }
   });
 });

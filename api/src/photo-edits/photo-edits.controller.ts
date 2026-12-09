@@ -5,6 +5,9 @@ import {
   Get,
   HttpCode,
   Logger,
+  Param,
+  ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Res,
@@ -16,6 +19,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsObject,
+  IsOptional,
   IsString,
   MaxLength,
   ValidateNested,
@@ -39,6 +43,17 @@ class LookupPhotoEditsDto {
   @IsString({ each: true })
   @MaxLength(1024, { each: true })
   keys!: string[];
+}
+
+class AddVersionDto {
+  @IsString() @MaxLength(1024) key!: string;
+  @IsString() @MaxLength(400) name!: string;
+  @IsObject() recipe!: Record<string, unknown>;
+}
+
+class UpdateVersionDto {
+  @IsOptional() @IsString() @MaxLength(400) name?: string;
+  @IsOptional() @IsObject() recipe?: Record<string, unknown>;
 }
 
 class PasteItemDto {
@@ -103,6 +118,37 @@ export class PhotoEditsController {
   @Delete()
   async reset(@CurrentUser('id') userId: string, @Query() query: PhotoKeyQuery): Promise<void> {
     await this.edits.reset(userId, query.key);
+  }
+
+  /** A photo's saved versions. */
+  @Get('versions')
+  versions(@CurrentUser('id') userId: string, @Query() query: PhotoKeyQuery) {
+    return this.edits.versions(userId, query.key);
+  }
+
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Post('versions')
+  addVersion(@CurrentUser('id') userId: string, @Body() dto: AddVersionDto) {
+    return this.edits.addVersion(userId, dto.key, dto.name, dto.recipe);
+  }
+
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Patch('versions/:id')
+  updateVersion(
+    @CurrentUser('id') userId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateVersionDto,
+  ) {
+    return this.edits.updateVersion(userId, id, dto);
+  }
+
+  @HttpCode(204)
+  @Delete('versions/:id')
+  async deleteVersion(
+    @CurrentUser('id') userId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.edits.deleteVersion(userId, id);
   }
 
   /**

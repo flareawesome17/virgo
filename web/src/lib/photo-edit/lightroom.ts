@@ -3,20 +3,23 @@
  * packs of either, on this computer.
  *
  * Both formats are a list of Camera Raw settings by name (`Exposure2012`,
- * `ToneCurvePV2012`, `ColorGradeMidtoneHue`…). Settings the editor draws
- * become recipe fields; the rest are kept under their Camera Raw names for
- * the panels still to come. What can't come across at all (masks, spot
- * removal, Adobe's lens and camera profiles) is said in one sentence each,
- * for the import report.
+ * `ToneCurvePV2012`, `ColorGradeMidtoneHue`…). Light, white balance,
+ * colour and crop become recipe fields; the later panels keep their Camera
+ * Raw names, which the editor draws as they are. A few are kept without
+ * being drawn (automatic Upright, a camera profile), and what can't come
+ * across at all (masks, spot removal, Adobe's lens profiles) is said in one
+ * sentence each, for the import report.
  *
  * The look is close to Lightroom's, not identical: Adobe's maths is not
  * published.
  */
 
+import { crsDrawn } from './crs';
 import {
   PRESET_VERSION,
   crsGroup,
   groupSpec,
+  isCrsGroup,
   readPresetSettings,
   type GroupKey,
   type PresetSettings,
@@ -36,7 +39,7 @@ export interface ImportedPreset {
   settings: PresetSettings;
   /** Groups the editor draws today. */
   now: GroupKey[];
-  /** Groups kept for the panels still to come. */
+  /** Groups with settings kept but not drawn yet. */
   later: GroupKey[];
   /** What could not be carried over, one sentence each. */
   notes: string[];
@@ -485,7 +488,7 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
     }
   }
 
-  // Everything else, kept for the panels still to come.
+  // The later panels, by their Camera Raw names.
   let lensProfile = false;
   for (const [key, value] of Object.entries(s)) {
     if (/^LensProfile/.test(key)) {
@@ -493,11 +496,14 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
       continue;
     }
     const group = crsGroup(key);
-    if (!group || groupSpec(group).drawn) continue;
+    if (!group || !isCrsGroup(group)) continue;
     crs[key] = value;
     groups.add(group);
   }
   if (lensProfile) notes.push('Asks for a lens profile. Lens profiles are left out; everything else is kept.');
+  if (typeof s.PerspectiveUpright === 'number' && s.PerspectiveUpright > 0) {
+    notes.push('Uses automatic Upright, which is kept but not drawn yet. Its other perspective settings are.');
+  }
 
   const profile = parsed.look?.name ?? (typeof s.CameraProfile === 'string' ? s.CameraProfile : null);
   if (profile) {
@@ -528,10 +534,26 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
     file,
     kind,
     settings,
-    now: settings.groups.filter((key) => groupSpec(key).drawn),
-    later: settings.groups.filter((key) => !groupSpec(key).drawn),
+    ...splitDrawn(settings),
     notes,
   };
+}
+
+/** Which of a preset's groups the editor draws, and which it only keeps (some or all). */
+function splitDrawn(settings: PresetSettings): { now: GroupKey[]; later: GroupKey[] } {
+  const now: GroupKey[] = [];
+  const later: GroupKey[] = [];
+  for (const key of settings.groups) {
+    const spec = groupSpec(key);
+    if (!isCrsGroup(key)) {
+      (spec.drawn ? now : later).push(key);
+      continue;
+    }
+    const names = Object.keys(settings.crs).filter((name) => crsGroup(name) === key);
+    if (spec.drawn && (names.length === 0 || names.some(crsDrawn))) now.push(key);
+    if (!spec.drawn || names.some((name) => !crsDrawn(name))) later.push(key);
+  }
+  return { now, later };
 }
 
 // ---------------------------------------------------------------- files

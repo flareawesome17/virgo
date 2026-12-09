@@ -4,28 +4,40 @@
  * WebGL2, three steps per frame:
  *
  *   1. luma   The photograph's brightness, small (BASE_EDGE on the long side),
- *             as log2 luminance. Shadows and Highlights act on this rather
- *             than on each pixel, so a dark coat in a bright room is treated
- *             as part of the room and keeps its texture.
+ *             as log2 luminance, with its darkest channel beside it. Shadows,
+ *             Highlights and Clarity act on this rather than on each pixel, so
+ *             a dark coat in a bright room is treated as part of the room and
+ *             keeps its texture; Dehaze reads the haze from the dark channel.
  *   2. blur   That, blurred, in two passes.
- *   3. develop Every pixel of the result: where it comes from (crop, turns,
- *             straighten, as one matrix), then white balance, exposure, the
- *             local Shadows/Highlights from the blurred base, Whites, Blacks
- *             and Contrast on brightness alone (so they never shift hue), then
- *             Vibrance, Saturation and black and white.
+ *   3. develop Every pixel of the result, in Lightroom's order:
+ *             where it comes from (crop, straighten, perspective, distortion);
+ *             detail read from its neighbours (noise, colour noise, fringes,
+ *             texture, sharpening); white balance, calibration, lens
+ *             vignetting, exposure, dehaze; the local tones and clarity;
+ *             Whites, Blacks, Contrast; the curve; the colour mixer; Vibrance
+ *             and Saturation; black and white; colour grading; then the
+ *             vignette and grain over the finished picture.
  *
  * The base is always built from the same small copy, whatever size is being
  * drawn, so the editor's preview and a saved full-size copy agree.
  *
  * Arithmetic happens in linear light; the photograph is taken to be sRGB.
+ * Curves, the mixer and grading work on a perceptual copy (gamma 2.2), as the
+ * sliders are judged by eye.
  */
-import { type Geometry, outputSize, outputToSource, toMat3 } from './geometry';
+import { CURVE_SIZE, bakeCurves, curvesInUse } from './curve';
+import { calibrationMatrix, effectsFrom, gradingFrom, mixerFrom, needsNeighbours, whiteBalanceGains } from './develop';
+
+export { whiteBalanceGains };
+import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFrom } from './geometry';
 import type { Recipe } from './recipe';
 
 /** Long edge of the brightness base. */
 const BASE_EDGE = 160;
 /** Long edge of the copy the histogram is counted on. */
 const HISTOGRAM_EDGE = 256;
+/** Long edge of the copy kept on the CPU, for the colour pickers. */
+const PICK_EDGE = 384;
 /** Largest square drawn at once when saving. */
 const EXPORT_TILE = 2048;
 /** How much of the base is the blurred neighbourhood rather than the pixel itself. */
@@ -68,6 +80,7 @@ void main() {
 
 const COMMON = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 vUv;
 out vec4 outColor;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -91,7 +104,10 @@ uniform vec3 uGains;
 void main() {
   vec3 c = toLinear(texture(uSrc, vUv).rgb) * uGains;
   float l = log2(max(lum(c), 1e-5));
-  outColor = pack((l - (${LOG_FLOOR.toFixed(1)})) / ${LOG_SPAN.toFixed(1)});
+  vec4 p = pack((l - (${LOG_FLOOR.toFixed(1)})) / ${LOG_SPAN.toFixed(1)});
+  // The dark channel, square-rooted so 8 bits keep the deep end.
+  float dark = sqrt(clamp(min(c.r, min(c.g, c.b)), 0.0, 1.0));
+  outColor = vec4(p.rg, dark, 1.0);
 }`;
 
 const BLUR = `${COMMON}
@@ -99,18 +115,27 @@ uniform sampler2D uTex;
 uniform vec2 uStep;
 uniform float uWeights[9];
 void main() {
-  float v = unpack(texture(uTex, vUv)) * uWeights[0];
+  vec4 t = texture(uTex, vUv);
+  float v = unpack(t) * uWeights[0];
+  float d = t.b * uWeights[0];
   for (int i = 1; i < 9; i++) {
     vec2 o = uStep * float(i);
-    v += (unpack(texture(uTex, vUv + o)) + unpack(texture(uTex, vUv - o))) * uWeights[i];
+    vec4 a = texture(uTex, vUv + o);
+    vec4 b = texture(uTex, vUv - o);
+    v += (unpack(a) + unpack(b)) * uWeights[i];
+    d += (a.b + b.b) * uWeights[i];
   }
-  outColor = pack(v);
+  outColor = vec4(pack(v).rg, d, 1.0);
 }`;
 
 const DEVELOP = `${COMMON}
 uniform sampler2D uSrc;
 uniform sampler2D uBase;
-uniform mat3 uGeom;
+uniform sampler2D uCurve;
+uniform mat3 uOutToCentred;
+uniform mat3 uCentredToSource;
+uniform vec2 uHalf;
+uniform float uBarrel;
 uniform vec4 uTile;
 uniform vec3 uGains;
 uniform vec3 uBackground;
@@ -124,6 +149,190 @@ uniform float uVibrance;
 uniform float uSaturation;
 uniform float uMono;
 uniform float uBypass;
+
+uniform vec2 uTexel;
+uniform float uSrcScale;
+uniform float uMaxLod;
+uniform vec4 uSharpen;
+uniform vec3 uNoise;
+uniform vec3 uColourNoise;
+uniform float uTexture;
+uniform vec3 uFringe;
+uniform vec4 uFringeHues;
+
+uniform mat3 uCalibration;
+uniform float uShadowTint;
+uniform vec2 uLensVignette;
+uniform float uDehaze;
+uniform float uClarity;
+uniform float uCurveOn;
+uniform float uMixHue[8];
+uniform float uMixSat[8];
+uniform float uMixLum[8];
+uniform float uGrey[8];
+uniform float uMixOn;
+uniform vec3 uGrade[4];
+uniform vec3 uGradeShape;
+uniform vec4 uVignette;
+uniform float uVignetteHighlights;
+uniform float uOutAspect;
+uniform vec3 uGrain;
+uniform vec2 uOutPx;
+uniform float uRenderScale;
+
+const float GAMMA = 2.2;
+const float CENTRES[9] = float[9](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 270.0, 300.0, 360.0);
+
+vec3 perceptual(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / GAMMA)); }
+vec3 linear(vec3 p) { return pow(max(p, 0.0), vec3(GAMMA)); }
+
+float hueOf(vec3 p) {
+  float hi = max(p.r, max(p.g, p.b));
+  float lo = min(p.r, min(p.g, p.b));
+  float d = hi - lo;
+  if (d < 1e-5) return 0.0;
+  float h;
+  if (hi == p.r) h = mod((p.g - p.b) / d, 6.0);
+  else if (hi == p.g) h = (p.b - p.r) / d + 2.0;
+  else h = (p.r - p.g) / d + 4.0;
+  return h * 60.0;
+}
+
+float satOf(vec3 p) {
+  float hi = max(p.r, max(p.g, p.b));
+  float lo = min(p.r, min(p.g, p.b));
+  return hi > 1e-5 ? (hi - lo) / hi : 0.0;
+}
+
+/** p turned about the grey axis; positive turns red toward yellow. */
+vec3 turnHue(vec3 p, float radians) {
+  vec3 k = vec3(0.57735027);
+  float c = cos(radians);
+  float s = sin(radians);
+  return p * c + cross(k, p) * s + k * dot(k, p) * (1.0 - c);
+}
+
+/** The two mixer colours either side of a hue, and how far between. */
+void bands(float h, out int a, out int b, out float t) {
+  a = 0; b = 1; t = 0.0;
+  for (int i = 0; i < 8; i++) {
+    if (h >= CENTRES[i] && h < CENTRES[i + 1]) {
+      a = i;
+      b = (i + 1) % 8;
+      t = (h - CENTRES[i]) / (CENTRES[i + 1] - CENTRES[i]);
+      return;
+    }
+  }
+}
+
+/** 1 inside a hue band [from, to] (degrees), easing off over 15° each side. */
+float inBand(float h, float from, float to) {
+  return smoothstep(from - 15.0, from, h) * (1.0 - smoothstep(to, to + 15.0, h));
+}
+
+vec3 hueColour(float radians) {
+  float h = radians / 6.2831853 * 6.0;
+  return clamp(abs(mod(h + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+}
+
+float hash(vec2 p) {
+  uvec2 q = uvec2(ivec2(floor(p)) + 65536);
+  uint h = (q.x * 1597334677u) ^ (q.y * 3812015801u);
+  h = (h ^ (h >> 16u)) * 2246822519u;
+  h ^= h >> 13u;
+  return float(h) / 4294967295.0 * 2.0 - 1.0;
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+vec3 srcAt(vec2 uv) { return toLinear(texture(uSrc, uv).rgb); }
+vec3 srcLod(vec2 uv, float lod) { return toLinear(textureLod(uSrc, uv, lod).rgb); }
+float plum(vec3 c) { return pow(max(lum(c), 0.0), 1.0 / GAMMA); }
+
+/** Noise, colour noise, fringes, texture and sharpening: what needs the neighbours. */
+vec3 detail(vec2 s, vec3 c) {
+  float l = max(lum(c), 1e-6);
+  if (uNoise.x > 0.0) {
+    float r = max(1.0, 1.5 * uSrcScale * (1.0 + uNoise.x));
+    float sigma = mix(0.02, 0.18, uNoise.x) * (1.0 - 0.6 * uNoise.z);
+    float pl = pow(l, 1.0 / GAMMA);
+    float wsum = 1.0 + uNoise.y * 3.0;
+    float acc = pl * wsum;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.7853982;
+      float q = plum(srcAt(s + vec2(cos(a), sin(a)) * r * uTexel));
+      float w = exp(-(q - pl) * (q - pl) / (2.0 * sigma * sigma));
+      acc += q * w;
+      wsum += w;
+    }
+    float nl = max(pow(acc / wsum, GAMMA), 1e-6);
+    c *= nl / l;
+    l = nl;
+  }
+  if (uColourNoise.x > 0.0) {
+    float lod = clamp(log2(max(1.0, (2.0 + 10.0 * uColourNoise.x) * uSrcScale)), 0.0, uMaxLod);
+    vec3 b = srcLod(s, lod);
+    vec3 here = c / l;
+    vec3 near = b / max(lum(b), 1e-6);
+    float keep = uColourNoise.y * smoothstep(0.15, 0.6, length(here - near));
+    float amount = uColourNoise.x * (1.0 - keep) * mix(0.75, 1.0, uColourNoise.z);
+    c = l * mix(here, near, amount);
+  }
+  if (uFringe.x + uFringe.y + uFringe.z > 0.0) {
+    float r = max(1.0, 2.0 * uSrcScale);
+    float pl = pow(l, 1.0 / GAMMA);
+    float edge = 0.0;
+    edge = max(edge, abs(plum(srcAt(s + vec2(r, 0.0) * uTexel)) - pl));
+    edge = max(edge, abs(plum(srcAt(s - vec2(r, 0.0) * uTexel)) - pl));
+    edge = max(edge, abs(plum(srcAt(s + vec2(0.0, r) * uTexel)) - pl));
+    edge = max(edge, abs(plum(srcAt(s - vec2(0.0, r) * uTexel)) - pl));
+    float near = smoothstep(0.06, 0.22, edge);
+    vec3 p = perceptual(c);
+    float h = hueOf(p);
+    float purple = max(uFringe.x, uFringe.z * 0.6) * inBand(h, uFringeHues.x, uFringeHues.y);
+    float green = max(uFringe.y, uFringe.z * 0.6) * inBand(h, uFringeHues.z, uFringeHues.w);
+    c = mix(c, vec3(l), clamp((purple + green) * near * smoothstep(0.1, 0.3, satOf(p)), 0.0, 1.0));
+  }
+  if (uTexture != 0.0) {
+    float r = max(1.0, 3.0 * uSrcScale);
+    float lod = clamp(log2(r) - 0.5, 0.0, uMaxLod);
+    float lb = 0.0;
+    lb += lum(srcLod(s + vec2(r, r) * uTexel, lod));
+    lb += lum(srcLod(s + vec2(-r, r) * uTexel, lod));
+    lb += lum(srcLod(s + vec2(r, -r) * uTexel, lod));
+    lb += lum(srcLod(s + vec2(-r, -r) * uTexel, lod));
+    lb *= 0.25;
+    float d = log2(l) - log2(max(lb, 1e-5));
+    float nl = l * exp2(clamp(uTexture * (uTexture > 0.0 ? 0.9 : 0.7) * d, -1.5, 1.5));
+    c *= nl / l;
+    l = nl;
+  }
+  if (uSharpen.x > 0.0) {
+    float r = max(0.6, uSharpen.y * uSrcScale);
+    float pl = pow(l, 1.0 / GAMMA);
+    float b = pl * 4.0;
+    float grad = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.7853982;
+      float q = plum(srcAt(s + vec2(cos(a), sin(a)) * r * uTexel));
+      b += q * ((i % 2 == 0) ? 2.0 : 1.0);
+      grad = max(grad, abs(q - pl));
+    }
+    b /= 16.0;
+    float d = pl - b;
+    // Low Detail damps the big differences that turn into halos.
+    d *= mix(1.0 / (1.0 + abs(d) * 25.0), 1.0, uSharpen.z);
+    float mask = uSharpen.w > 0.0 ? smoothstep(uSharpen.w * 0.08, uSharpen.w * 0.08 + 0.04, grad) : 1.0;
+    float nl = pow(max(pl + d * uSharpen.x * 1.6 * mask, 0.0), GAMMA);
+    c *= nl / l;
+  }
+  return c;
+}
 
 float contrastCurve(float x, float k) {
   if (x > 1.0 || k == 0.0) return x;
@@ -141,10 +350,19 @@ vec3 softClip(vec3 c) {
   return l + (c - l) * ((1.0 - l) / (m - l));
 }
 
+float curveAt(float x, int channel) {
+  float u = clamp(x, 0.0, 1.0) * ${((CURVE_SIZE - 1) / CURVE_SIZE).toFixed(6)} + ${(0.5 / CURVE_SIZE).toFixed(6)};
+  return texture(uCurve, vec2(u, 0.5))[channel] + max(x - 1.0, 0.0);
+}
+
 void main() {
   vec2 o = uTile.xy + vUv * uTile.zw;
-  vec2 s = (uGeom * vec3(o, 1.0)).xy;
-  if (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0) {
+  vec3 q = uOutToCentred * vec3(o, 1.0);
+  vec2 p = q.xy / q.z;
+  float corner2 = dot(uHalf, uHalf);
+  p *= 1.0 - uBarrel * dot(p, p) / corner2;
+  vec2 s = (uCentredToSource * vec3(p, 1.0)).xy;
+  if (q.z <= 0.0 || s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0) {
     outColor = vec4(uBackground, 1.0);
     return;
   }
@@ -154,10 +372,27 @@ void main() {
     return;
   }
 
-  vec3 c = toLinear(src) * uGains * exp2(uExposure);
+  vec3 c = detail(s, toLinear(src));
+  c = uCalibration * (c * uGains);
+  if (uLensVignette.x != 0.0) {
+    float r = sqrt(dot(p, p) / corner2);
+    c *= exp2(uLensVignette.x * pow(r, 2.0 + (uLensVignette.y - 0.5) * 4.0));
+  }
+  c *= exp2(uExposure);
+
+  vec4 baseTex = texture(uBase, s);
+  if (uDehaze > 0.0) {
+    float dark = baseTex.b * baseTex.b * exp2(uExposure);
+    float t = 1.0 - uDehaze * 0.85 * clamp(dark, 0.0, 0.95);
+    c = max(c - 0.9 * (1.0 - t), 0.0) / max(t, 0.15);
+  } else if (uDehaze < 0.0) {
+    float t = 1.0 + uDehaze * 0.5;
+    c = c * t + 0.75 * (1.0 - t);
+  }
+
   float L = max(lum(c), 1e-6);
   float logL = log2(L);
-  float base = unpack(texture(uBase, s)) * ${LOG_SPAN.toFixed(1)} + (${LOG_FLOOR.toFixed(1)}) + uExposure;
+  float base = unpack(baseTex) * ${LOG_SPAN.toFixed(1)} + (${LOG_FLOOR.toFixed(1)}) + uExposure;
   // Edge-aware: a pixel far brighter or darker than its blurred surroundings
   // sits at an edge (sky beside a dark subject), and leaning on the blur
   // there paints a glow along it. So the blur counts less the more the pixel
@@ -169,7 +404,9 @@ void main() {
   float z = base + 2.47;
   float shadowZone = 1.0 - smoothstep(-5.0, 0.5, z);
   float highlightZone = smoothstep(-1.0, 2.5, z);
-  float lifted = exp2(logL + uShadows * 1.8 * shadowZone + uHighlights * 1.4 * highlightZone);
+  // Clarity: the pixel's difference from its neighbourhood, mostly in the midtones.
+  float local = logL + uClarity * 0.6 * (logL - base) * exp(-z * z / 8.0);
+  float lifted = exp2(local + uShadows * 1.8 * shadowZone + uHighlights * 1.4 * highlightZone);
 
   float x = pow(lifted, 1.0 / 2.2);
   x += uBlacks * 0.12 * (1.0 - smoothstep(0.0, 0.5, x));
@@ -177,13 +414,94 @@ void main() {
   x = contrastCurve(max(x, 0.0), uContrast);
   c *= pow(x, 2.2) / L;
 
+  if (uShadowTint != 0.0) {
+    c.g *= exp2(-uShadowTint * 0.3 * (1.0 - smoothstep(0.0, 0.35, plum(c))));
+  }
+
+  if (uCurveOn > 0.5) {
+    vec3 pc = perceptual(c);
+    c = linear(vec3(curveAt(pc.r, 0), curveAt(pc.g, 1), curveAt(pc.b, 2)));
+  }
+
+  if (uMixOn > 0.5 && uMono < 0.5) {
+    vec3 pc = perceptual(c);
+    float sat = satOf(pc);
+    int a; int b; float t;
+    bands(hueOf(pc), a, b, t);
+    float hs = mix(uMixHue[a], uMixHue[b], t);
+    float ss = mix(uMixSat[a], uMixSat[b], t);
+    float ls = mix(uMixLum[a], uMixLum[b], t);
+    float coloured = smoothstep(0.02, 0.2, sat);
+    pc = turnHue(pc, hs * 0.5236 * coloured);
+    float g = lum(pc);
+    pc = g + (pc - g) * max(1.0 + ss * coloured, 0.0);
+    pc *= exp2(ls * 0.9 * sat);
+    c = linear(pc);
+  }
+
   float l = lum(c);
   float hi = max(c.r, max(c.g, c.b));
   float lo = min(c.r, min(c.g, c.b));
   float sat = hi > 1e-6 ? (hi - lo) / hi : 0.0;
   float vib = uVibrance > 0.0 ? uVibrance * (1.0 - sat) : uVibrance;
   c = l + (c - l) * max(1.0 + uSaturation + vib, 0.0);
-  if (uMono > 0.5) c = vec3(l);
+  if (uMono > 0.5) {
+    float grey = lum(c);
+    if (uMixOn > 0.5) {
+      vec3 pc = perceptual(c);
+      int a; int b; float t;
+      bands(hueOf(pc), a, b, t);
+      grey *= exp2(mix(uGrey[a], uGrey[b], t) * 1.2 * satOf(pc));
+    }
+    c = vec3(grey);
+  }
+
+  if (uGradeShape.z > 0.5) {
+    vec3 pc = perceptual(c);
+    float y = clamp(lum(pc), 0.0, 1.0);
+    float split = 0.5 - uGradeShape.y * 0.25;
+    float w = 0.2 + uGradeShape.x * 0.45;
+    float sw = 1.0 - smoothstep(0.0, split + w * 0.5, y);
+    float hw = smoothstep(split - w * 0.5, 1.0, y);
+    float weights[4] = float[4](sw, clamp(1.0 - sw - hw, 0.0, 1.0), hw, 1.0);
+    for (int i = 0; i < 4; i++) {
+      vec3 zone = uGrade[i];
+      if (zone.y > 0.0) {
+        vec3 tint = hueColour(zone.x);
+        pc += weights[i] * zone.y * 0.22 * (tint - lum(tint));
+      }
+      pc *= 1.0 + weights[i] * zone.z * 0.35;
+    }
+    c = linear(pc);
+  }
+
+  if (uVignette.x != 0.0) {
+    vec2 e = (o - 0.5) * 2.0;
+    vec2 round_ = e * (uOutAspect > 1.0 ? vec2(1.0, 1.0 / uOutAspect) : vec2(uOutAspect, 1.0));
+    float rnd = uVignette.z;
+    vec2 v = rnd > 0.0 ? mix(e, round_ * 1.2, rnd) : e;
+    float n = 2.0 + max(-rnd, 0.0) * 6.0;
+    float d = pow(pow(abs(v.x), n) + pow(abs(v.y), n), 1.0 / n);
+    float from = 0.25 + uVignette.y * 0.9;
+    float amount = smoothstep(from, from + 0.08 + uVignette.w, d);
+    if (uVignette.x < 0.0) {
+      float bright = smoothstep(0.5, 1.0, lum(c)) * uVignetteHighlights;
+      c *= mix(1.0, exp2(uVignette.x * 2.5 * amount), 1.0 - bright);
+    } else {
+      c = mix(c, vec3(1.0), uVignette.x * 0.85 * amount);
+    }
+  }
+
+  if (uGrain.x > 0.0) {
+    vec2 px = o * uOutPx;
+    float cell = max(0.8, uGrain.y * uRenderScale);
+    float n1 = noise(px / cell);
+    float n2 = noise(px / (cell * 0.5) + 17.0);
+    float n = mix(n1, (n1 + n2) * 0.7, uGrain.z);
+    vec3 pc = perceptual(c);
+    pc += n * uGrain.x * 0.12 * (1.0 - abs(lum(pc) * 2.0 - 1.0) * 0.6);
+    c = linear(pc);
+  }
 
   outColor = vec4(toSrgb(softClip(c)), 1.0);
 }`;
@@ -200,17 +518,6 @@ interface Target {
   height: number;
 }
 
-/** White balance as per-channel gains, brightness kept. */
-export function whiteBalanceGains(temp: number, tint: number): [number, number, number] {
-  const t = temp / 100;
-  const m = tint / 100;
-  const r = 2 ** (0.45 * t);
-  const g = 2 ** (-0.3 * m);
-  const b = 2 ** (-0.45 * t);
-  const brightness = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return [r / brightness, g / brightness, b / brightness];
-}
-
 function gaussianWeights(sigma: number, taps: number): Float32Array {
   const weights = new Float32Array(taps);
   let sum = 0;
@@ -224,6 +531,19 @@ function gaussianWeights(sigma: number, taps: number): Float32Array {
 
 const BLUR_WEIGHTS = gaussianWeights(3.5, 9);
 
+/** Row-major to the column-major order uniformMatrix3fv takes. */
+function columns(m: readonly number[]): Float32Array {
+  return new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+}
+
+function curveKey(recipe: Recipe): string {
+  const parts: unknown[] = [];
+  for (const [name, value] of Object.entries(recipe.crs)) {
+    if (/^(ToneCurvePV2012|Parametric)/.test(name)) parts.push(name, value);
+  }
+  return JSON.stringify(parts);
+}
+
 export class PhotoEngine {
   private readonly gl: WebGL2RenderingContext;
   private readonly luma: Program;
@@ -231,12 +551,17 @@ export class PhotoEngine {
   private readonly develop: Program;
   private readonly triangle: WebGLVertexArrayObject;
   private preview: WebGLTexture | null = null;
+  private previewSize: Size = { width: 1, height: 1 };
   private original: Size = { width: 1, height: 1 };
   private baseA: Target | null = null;
   private baseB: Target | null = null;
   /** The white balance the base was built for; it is rebuilt when that changes. */
   private baseKey = '';
   private histogramTarget: Target | null = null;
+  private curve: WebGLTexture | null = null;
+  private curveBaked = '';
+  /** A small copy of the photograph, linear RGB, for the colour pickers. */
+  private picks: { data: Float32Array; width: number; height: number } | null = null;
   readonly maxTextureSize: number;
   lost = false;
 
@@ -346,6 +671,7 @@ export class PhotoEngine {
     this.dropTarget(this.baseA);
     this.dropTarget(this.baseB);
     this.preview = this.texture(preview.width, preview.height, preview, true);
+    this.previewSize = { width: preview.width, height: preview.height };
     this.original = { width: original.width, height: original.height };
     const factor = BASE_EDGE / Math.max(preview.width, preview.height);
     const width = Math.max(4, Math.round(preview.width * factor));
@@ -353,6 +679,7 @@ export class PhotoEngine {
     this.baseA = this.target(width, height);
     this.baseB = this.target(width, height);
     this.baseKey = '';
+    this.picks = pickCopy(preview);
   }
 
   get hasSource(): boolean {
@@ -394,22 +721,52 @@ export class PhotoEngine {
     this.baseKey = key;
   }
 
+  /** The curve table for this recipe, baked again only when the curve changed. */
+  private curveTexture(recipe: Recipe): WebGLTexture {
+    const { gl } = this;
+    const key = curveKey(recipe);
+    if (this.curve && key === this.curveBaked) return this.curve;
+    if (!this.curve) {
+      const texture = gl.createTexture();
+      if (!texture) throw new EditorUnsupported();
+      this.curve = texture;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.curve);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, CURVE_SIZE, 1, 0, gl.RGBA, gl.FLOAT, bakeCurves(recipe.crs));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    this.curveBaked = key;
+    return this.curve;
+  }
+
   private setDevelop(
     recipe: Recipe,
     geometry: Geometry,
-    source: WebGLTexture,
+    source: { texture: WebGLTexture; width: number; height: number; mipmaps: boolean },
     before: boolean,
     background: [number, number, number],
+    /** The whole finished picture's size in pixels, as this render draws it. */
+    render: Size,
   ): (name: string) => WebGLUniformLocation | null {
     const { gl } = this;
     const gains = whiteBalanceGains(recipe.temp, recipe.tint);
     this.buildBase(gains);
+    const curve = curvesInUse(recipe.crs) ? this.curveTexture(recipe) : null;
     const u = this.use(this.develop);
-    this.bind(0, source);
+    this.bind(0, source.texture);
     this.bind(1, this.baseA!.texture);
+    this.bind(2, curve ?? this.baseA!.texture);
     gl.uniform1i(u('uSrc'), 0);
     gl.uniform1i(u('uBase'), 1);
-    gl.uniformMatrix3fv(u('uGeom'), false, toMat3(outputToSource(geometry, this.original.width, this.original.height)));
+    gl.uniform1i(u('uCurve'), 2);
+
+    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height);
+    gl.uniformMatrix3fv(u('uOutToCentred'), false, mat3ToGl(mapping.outToCentred));
+    gl.uniformMatrix3fv(u('uCentredToSource'), false, mat3ToGl(mapping.centredToSource));
+    gl.uniform2fv(u('uHalf'), mapping.half);
+    gl.uniform1f(u('uBarrel'), mapping.barrel);
     gl.uniform4f(u('uTile'), 0, 0, 1, 1);
     gl.uniform3fv(u('uGains'), gains);
     gl.uniform3fv(u('uBackground'), background);
@@ -423,7 +780,46 @@ export class PhotoEngine {
     gl.uniform1f(u('uSaturation'), recipe.saturation / 100);
     gl.uniform1f(u('uMono'), recipe.mono ? 1 : 0);
     gl.uniform1f(u('uBypass'), before ? 1 : 0);
+
+    const effects = effectsFrom(recipe.crs);
+    gl.uniform2f(u('uTexel'), 1 / source.width, 1 / source.height);
+    gl.uniform1f(u('uSrcScale'), source.width / this.original.width);
+    gl.uniform1f(u('uMaxLod'), source.mipmaps ? Math.floor(Math.log2(Math.max(source.width, source.height))) : 0);
+    gl.uniform4fv(u('uSharpen'), effects.sharpen);
+    gl.uniform3fv(u('uNoise'), effects.noise);
+    gl.uniform3fv(u('uColourNoise'), effects.colourNoise);
+    gl.uniform1f(u('uTexture'), effects.texture);
+    gl.uniform3fv(u('uFringe'), effects.fringe);
+    gl.uniform4fv(u('uFringeHues'), effects.fringeHues);
+
+    const calibration = calibrationMatrix(recipe.crs);
+    gl.uniformMatrix3fv(u('uCalibration'), false, columns(calibration));
+    gl.uniform1f(u('uShadowTint'), effects.shadowTint);
+    gl.uniform2fv(u('uLensVignette'), effects.lensVignette);
+    gl.uniform1f(u('uDehaze'), effects.dehaze);
+    gl.uniform1f(u('uClarity'), effects.clarity);
+    gl.uniform1f(u('uCurveOn'), curve ? 1 : 0);
+    const mixer = mixerFrom(recipe.crs);
+    gl.uniform1fv(u('uMixHue'), mixer.hue);
+    gl.uniform1fv(u('uMixSat'), mixer.saturation);
+    gl.uniform1fv(u('uMixLum'), mixer.luminance);
+    gl.uniform1fv(u('uGrey'), mixer.grey);
+    gl.uniform1f(u('uMixOn'), mixer.inUse ? 1 : 0);
+    const grading = gradingFrom(recipe.crs);
+    gl.uniform3fv(u('uGrade'), grading.zones);
+    gl.uniform3f(u('uGradeShape'), grading.blending, grading.balance, grading.inUse ? 1 : 0);
+    gl.uniform4fv(u('uVignette'), effects.vignette);
+    gl.uniform1f(u('uVignetteHighlights'), effects.vignetteHighlights);
+    const size = outputSize(geometry, this.original.width, this.original.height);
+    gl.uniform1f(u('uOutAspect'), size.width / size.height);
+    gl.uniform3fv(u('uGrain'), effects.grain);
+    gl.uniform2f(u('uOutPx'), render.width, render.height);
+    gl.uniform1f(u('uRenderScale'), render.width / size.width);
     return u;
+  }
+
+  private previewSource(): { texture: WebGLTexture; width: number; height: number; mipmaps: boolean } {
+    return { texture: this.preview!, ...this.previewSize, mipmaps: true };
   }
 
   /**
@@ -443,12 +839,12 @@ export class PhotoEngine {
     if (!this.preview || this.lost) return;
     const { gl } = this;
     const { width, height } = this.canvas;
-    this.setDevelop(recipe, geometry, this.preview, before, background);
+    this.setDevelop(recipe, geometry, this.previewSource(), before, background, { width, height });
     this.pass(null, width, height);
     if (split === undefined || before || split <= 0) return;
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(0, 0, Math.round(width * Math.min(1, split)), height);
-    this.setDevelop(recipe, geometry, this.preview, true, background);
+    this.setDevelop(recipe, geometry, this.previewSource(), true, background, { width, height });
     this.pass(null, width, height);
     gl.disable(gl.SCISSOR_TEST);
   }
@@ -465,12 +861,42 @@ export class PhotoEngine {
       this.dropTarget(this.histogramTarget);
       this.histogramTarget = this.target(width, height);
     }
-    this.setDevelop(recipe, recipe, this.preview, before, [0, 0, 0]);
+    this.setDevelop(recipe, recipe, this.previewSource(), before, [0, 0, 0], { width, height });
     this.pass(this.histogramTarget, width, height);
     const pixels = new Uint8Array(width * height * 4);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return countPixels(pixels);
+  }
+
+  /**
+   * The photograph's own colour (linear RGB, before any edit) under a point
+   * of the picture as drawn with `geometry`, averaged over a small patch.
+   * Null off the picture. For the white balance and colour pickers.
+   */
+  sourceColour(recipe: Recipe, geometry: Geometry, u: number, v: number): [number, number, number] | null {
+    const picks = this.picks;
+    if (!picks) return null;
+    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height);
+    const [x, y] = sourcePoint(mapping, u, v);
+    if (!(x >= 0 && y >= 0 && x <= 1 && y <= 1)) return null;
+    const cx = Math.min(picks.width - 1, Math.floor(x * picks.width));
+    const cy = Math.min(picks.height - 1, Math.floor(y * picks.height));
+    const sum: [number, number, number] = [0, 0, 0];
+    let count = 0;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const px = cx + dx;
+        const py = cy + dy;
+        if (px < 0 || py < 0 || px >= picks.width || py >= picks.height) continue;
+        const i = (py * picks.width + px) * 3;
+        sum[0] += picks.data[i];
+        sum[1] += picks.data[i + 1];
+        sum[2] += picks.data[i + 2];
+        count++;
+      }
+    }
+    return count ? [sum[0] / count, sum[1] / count, sum[2] / count] : null;
   }
 
   /**
@@ -485,15 +911,17 @@ export class PhotoEngine {
     const width = Math.max(1, Math.round(size.width * factor));
     const height = Math.max(1, Math.round(size.height * factor));
     // A copy much smaller than the original reads a smaller level of it, or
-    // fine detail breaks into jagged noise.
+    // fine detail breaks into jagged noise; detail settings read the smaller
+    // levels too.
     const sourceScale = (factor * full.width) / this.original.width;
-    const texture = this.texture(full.width, full.height, full, sourceScale < 0.8);
+    const mipmaps = sourceScale < 0.8 || needsNeighbours(effectsFrom(recipe.crs));
+    const texture = this.texture(full.width, full.height, full, mipmaps);
     const tile = Math.min(EXPORT_TILE, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number);
     const target = this.target(tile, tile);
     const out = new ImageData(width, height);
     const buffer = new Uint8Array(tile * tile * 4);
     try {
-      const u = this.setDevelop(recipe, recipe, texture, false, [0, 0, 0]);
+      const u = this.setDevelop(recipe, recipe, { texture, width: full.width, height: full.height, mipmaps }, false, [0, 0, 0], { width, height });
       for (let y0 = 0; y0 < height; y0 += tile) {
         for (let x0 = 0; x0 < width; x0 += tile) {
           const tw = Math.min(tile, width - x0);
@@ -519,15 +947,42 @@ export class PhotoEngine {
   dispose(): void {
     const { gl } = this;
     if (this.preview) gl.deleteTexture(this.preview);
+    if (this.curve) gl.deleteTexture(this.curve);
     this.dropTarget(this.baseA);
     this.dropTarget(this.baseB);
     this.dropTarget(this.histogramTarget);
     for (const { program } of [this.luma, this.blur, this.develop]) gl.deleteProgram(program);
     this.preview = null;
+    this.curve = null;
+    this.picks = null;
     // Not loseContext(): React mounts twice in development, and the second
     // engine gets the same canvas, whose context would then be dead. The
     // browser frees the context with the canvas.
   }
+}
+
+/** A small linear-RGB copy of the photograph, read on the CPU by the pickers. */
+function pickCopy(bitmap: ImageBitmap): { data: Float32Array; width: number; height: number } | null {
+  const factor = Math.min(1, PICK_EDGE / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * factor));
+  const height = Math.max(1, Math.round(bitmap.height * factor));
+  const canvas =
+    typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : Object.assign(document.createElement('canvas'), { width, height });
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  if (!context) return null;
+  context.drawImage(bitmap, 0, 0, width, height);
+  const rgba = context.getImageData(0, 0, width, height).data;
+  const data = new Float32Array(width * height * 3);
+  const linear = (v: number) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
+    data[j] = linear(rgba[i]);
+    data[j + 1] = linear(rgba[i + 1]);
+    data[j + 2] = linear(rgba[i + 2]);
+  }
+  return { data, width, height };
 }
 
 export function countPixels(rgba: Uint8Array): Histogram {

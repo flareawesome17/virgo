@@ -15,11 +15,47 @@ export const MAX_RECIPE_BYTES = 16_384;
 export const MAX_LOOKUP_KEYS = 500;
 /** Photos one paste may change. */
 export const MAX_PASTE = 200;
+/** Versions one photo may keep. */
+export const MAX_VERSIONS = 50;
+/** The longest a version's name may be. */
+export const MAX_VERSION_NAME = 80;
 
 export interface PhotoEdit {
   key: string;
   recipe: Record<string, unknown> | null;
   updatedAt: string | null;
+}
+
+/** A named snapshot of a photo's edit. */
+export interface PhotoEditVersion {
+  id: string;
+  key: string;
+  name: string;
+  recipe: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface VersionRow {
+  id: string;
+  key: string;
+  name: string;
+  recipe: Record<string, unknown>;
+  created_at: Date;
+  updated_at: Date;
+}
+
+const VERSION_COLUMNS = 'id, key, name, recipe, created_at, updated_at';
+
+function versionOf(row: VersionRow): PhotoEditVersion {
+  return {
+    id: row.id,
+    key: row.key,
+    name: row.name,
+    recipe: row.recipe,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+  };
 }
 
 interface FileRow {
@@ -174,6 +210,70 @@ export class PhotoEditsService {
     await this.db.query('delete from photo_edits where key = $1', [key]);
   }
 
+  /** A photo's saved versions, oldest first. */
+  async versions(userId: string, key: string): Promise<PhotoEditVersion[]> {
+    await this.assertPhoto(userId, key, 'download');
+    const rows = await this.db.query<VersionRow>(
+      `select ${VERSION_COLUMNS} from photo_edit_versions where key = $1 order by created_at, id`,
+      [key],
+    );
+    return rows.map(versionOf);
+  }
+
+  /** Keeps a recipe under a name: "Save this as a version". */
+  async addVersion(userId: string, key: string, name: unknown, recipe: unknown): Promise<PhotoEditVersion> {
+    const cleanName = checkVersionName(name);
+    const checked = checkRecipe(recipe);
+    await this.assertPhoto(userId, key, 'manage');
+    // The count and the insert in one statement, so two quick saves cannot pass 50 together.
+    const row = await this.db.queryOne<VersionRow>(
+      `insert into photo_edit_versions (key, name, recipe, created_by)
+       select $1, $2, $3::jsonb, $4
+        where (select count(*) from photo_edit_versions where key = $1) < $5
+       returning ${VERSION_COLUMNS}`,
+      [key, cleanName, JSON.stringify(checked), userId, MAX_VERSIONS],
+    );
+    if (!row) {
+      throw new BadRequestException(`A photo can keep up to ${MAX_VERSIONS} versions. Delete one to save another.`);
+    }
+    return versionOf(row);
+  }
+
+  /** Renames a version, or replaces its recipe with the current edit. */
+  async updateVersion(
+    userId: string,
+    id: string,
+    changes: { name?: unknown; recipe?: unknown },
+  ): Promise<PhotoEditVersion> {
+    const name = changes.name === undefined ? null : checkVersionName(changes.name);
+    const recipe = changes.recipe === undefined ? null : checkRecipe(changes.recipe);
+    if (name === null && recipe === null) throw new BadRequestException('Nothing to change.');
+    await this.assertVersion(userId, id);
+    const row = await this.db.queryOne<VersionRow>(
+      `update photo_edit_versions
+          set name = coalesce($2, name),
+              recipe = coalesce($3::jsonb, recipe),
+              updated_at = now()
+        where id = $1
+       returning ${VERSION_COLUMNS}`,
+      [id, name, recipe === null ? null : JSON.stringify(recipe)],
+    );
+    if (!row) throw new NotFoundException('That version is gone.');
+    return versionOf(row);
+  }
+
+  async deleteVersion(userId: string, id: string): Promise<void> {
+    await this.assertVersion(userId, id);
+    await this.db.query('delete from photo_edit_versions where id = $1', [id]);
+  }
+
+  /** A version whose photo the caller may change. */
+  private async assertVersion(userId: string, id: string): Promise<void> {
+    const version = await this.db.queryOne<{ key: string }>('select key from photo_edit_versions where id = $1', [id]);
+    if (!version) throw new NotFoundException('That version is gone.');
+    await this.assertPhoto(userId, version.key, 'manage');
+  }
+
   /**
    * The original's bytes, for an editor that cannot read the storage link
    * itself.
@@ -257,6 +357,16 @@ export class PhotoEditsService {
     }
     return file;
   }
+}
+
+/** A version's name, trimmed: 1 to 80 characters. */
+export function checkVersionName(name: unknown): string {
+  const clean = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
+  if (!clean) throw new BadRequestException('Give the version a name.');
+  if ([...clean].length > MAX_VERSION_NAME) {
+    throw new BadRequestException(`Keep a version's name to ${MAX_VERSION_NAME} characters.`);
+  }
+  return clean;
 }
 
 /**
