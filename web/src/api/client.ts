@@ -306,11 +306,11 @@ async function send(
   }
 }
 
-export async function request<T>(
-  method: Method,
-  path: string,
-  options: RequestOptions = {},
-): Promise<T> {
+/**
+ * Sends a request with the session's access token, refreshing it once and
+ * trying again if the server says it has expired.
+ */
+async function sendSignedIn(method: Method, path: string, options: RequestOptions): Promise<Response> {
   // Tokens live in localStorage. On a fresh page load a route's query can fire
   // before anything has read them, which would send no Authorization header and
   // draw a 401 — clearing a session that was actually fine. hydrateTokens is
@@ -339,6 +339,15 @@ export async function request<T>(
       throw new ApiError(0, 'Could not reach the server.');
     }
   }
+  return response;
+}
+
+export async function request<T>(
+  method: Method,
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const response = await sendSignedIn(method, path, options);
 
   let body: unknown;
   try {
@@ -378,6 +387,34 @@ export async function request<T>(
   }
 
   return body as T;
+}
+
+/**
+ * A GET whose answer is a file rather than JSON: the photo editor reads an
+ * original through the API when the bucket will not hand it to the page.
+ * Errors still arrive as JSON and become the usual ApiError.
+ */
+export async function requestBlob(path: string, options: RequestOptions = {}): Promise<Blob> {
+  const response = await sendSignedIn('GET', path, options);
+  if (!response.ok) {
+    let body: unknown = null;
+    try {
+      body = await parseBody(response);
+    } catch {
+      // The connection went with the error; its status says enough.
+    }
+    const fallback = `Request failed (${response.status})`;
+    throw new ApiError(
+      response.status,
+      body instanceof NotJson || body === null ? fallback : extractMessage(body, fallback),
+      body,
+    );
+  }
+  try {
+    return await response.blob();
+  } catch (err) {
+    throw new ApiError(0, 'Could not reach the server.', err);
+  }
 }
 
 export const api = {
