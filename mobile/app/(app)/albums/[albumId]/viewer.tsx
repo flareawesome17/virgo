@@ -41,11 +41,16 @@ import {
   HeartIcon,
   InfoIcon,
   Share2Icon,
+  SlidersHorizontalIcon,
   Trash2Icon,
   XIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { photoEditsApi, type PhotoEdit } from '@/src/api/endpoints/photoEdits';
+import { editedLookupKey, handToEditor, phoneCanEdit, photoEditKey } from '@/src/lib/photo-edit/editor-handoff';
+import { copyEdits, pasted, useEditClip } from '@/src/lib/photo-edit/edit-clipboard';
+import { isDefaultRecipe, normaliseRecipe } from '@/src/lib/photo-edit/recipe';
 import { useAlbum, useAlbumFiles, useAuth, useUpdateAlbum, usageQueryKey } from '@/src/hooks';
 import { ActionSheet } from '@/components/WorkspaceBits';
 import {
@@ -57,7 +62,7 @@ import {
   type StoredFile,
 } from '@/src/api';
 
-for (const Icon of [CheckIcon, DownloadIcon, HeartIcon, InfoIcon, Share2Icon, Trash2Icon, XIcon]) {
+for (const Icon of [CheckIcon, DownloadIcon, HeartIcon, InfoIcon, Share2Icon, SlidersHorizontalIcon, Trash2Icon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -518,6 +523,62 @@ export default function PhotoViewerScreen() {
   /** Saved to this phone before, by this app — see saved-to-device.ts. */
   const photoSaved = useSavedToDevice(photo?.key);
 
+  // ---- edits (Phase 6a): which photos have one, Edit, Copy and Paste ----
+  // Looked up a hundred photos at a time around the one showing, for the
+  // people who can edit them.
+  const editChunk = Math.floor(currentIndex / 100) * 100;
+  const editKeys = photos
+    .slice(editChunk, editChunk + 100)
+    .filter((item) => item.capabilities.manage)
+    .map((item) => item.key);
+  const editedQuery = useQuery({
+    queryKey: editedLookupKey(editKeys),
+    queryFn: () => photoEditsApi.lookup(editKeys),
+    enabled: editKeys.length > 0,
+    staleTime: 30_000,
+  });
+  const edited = new Set(
+    (editedQuery.data ?? []).filter((row) => row.recipe && !isDefaultRecipe(normaliseRecipe(row.recipe))).map((row) => row.key),
+  );
+  const photoEdited = !!photo && edited.has(photo.key);
+  const canEdit = !!photo && phoneCanEdit(photo);
+  const clip = useEditClip();
+  const openEditor = () => {
+    if (!photo || !canEdit) return;
+    handToEditor({ file: photo, albumId, albumName: album?.name ?? null });
+    router.push(`/albums/${albumId}/edit?key=${encodeURIComponent(photo.key)}`);
+  };
+  const editOf = async (key: string) => normaliseRecipe((await queryClient.fetchQuery({ queryKey: photoEditKey(key), queryFn: () => photoEditsApi.get(key), staleTime: 0 })).recipe);
+  const copyPhotoEdits = async () => {
+    if (!photo) return;
+    try {
+      const recipe = await editOf(photo.key);
+      if (isDefaultRecipe(recipe)) {
+        Alert.alert('Nothing to copy', 'This photo has no edits yet.');
+        return;
+      }
+      copyEdits(photo.originalName, photo.key, recipe);
+      void Haptics.selectionAsync();
+    } catch {
+      Alert.alert('Couldn’t copy the edits', 'Check your connection and try again.');
+    }
+  };
+  const pastePhotoEdits = async () => {
+    if (!photo || !clip) return;
+    const key = photo.key;
+    try {
+      const next = pasted(await editOf(key), clip);
+      const saved: PhotoEdit | void = isDefaultRecipe(next)
+        ? await photoEditsApi.reset(key)
+        : await photoEditsApi.save(key, next as unknown as Record<string, unknown>);
+      queryClient.setQueryData<PhotoEdit>(photoEditKey(key), (saved as PhotoEdit | undefined) ?? { key, recipe: null, updatedAt: null });
+      void queryClient.invalidateQueries({ queryKey: ['photo-edits-lookup'] });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {
+      Alert.alert('Couldn’t paste the edits', 'Check your connection and try again.');
+    }
+  };
+
   /**
    * When a finger last came down on one of the bars. On Android the photo
    * underneath sees the same tap as the button on the bar, so pressing Save
@@ -764,6 +825,8 @@ export default function PhotoViewerScreen() {
   const holdActions = [
     ...(canShare ? [{ label: 'Share this photo', onPress: () => void sharePhoto() }] : []),
     ...(photo?.capabilities.download ? [{ label: photoSaved ? 'Save it to this phone again' : 'Save it to this phone', onPress: () => void savePhoto() }] : []),
+    ...(canEdit ? [{ label: 'Copy edits', onPress: () => void copyPhotoEdits() }] : []),
+    ...(canEdit && clip && clip.key !== photo?.key ? [{ label: `Paste edits from ${clip.from}`, onPress: () => void pastePhotoEdits() }] : []),
     ...(isOwner ? [{ label: 'Make it the album’s cover', onPress: makeCover }] : []),
     { label: 'See its details', onPress: openInfo },
   ];
@@ -902,6 +965,7 @@ export default function PhotoViewerScreen() {
               </Text>
               <Text className="text-white/60 text-[12px] leading-4">
                 {currentIndex + 1} of {filesQuery.counts.image}
+                {photoEdited ? ' · Edited' : ''}
               </Text>
             </View>
             {/* The client's pick, which this screen never showed. */}
@@ -1046,6 +1110,11 @@ export default function PhotoViewerScreen() {
                 ) : (
                   <DownloadIcon size={22} color="#fff" />
                 )}
+              </Action>
+            )}
+            {canEdit && (
+              <Action onPress={openEditor} label="Edit">
+                <SlidersHorizontalIcon size={22} color="#fff" />
               </Action>
             )}
             <Action onPress={() => setShowInfo((value) => !value)} label="Info" active={showInfo}>

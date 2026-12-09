@@ -1,0 +1,272 @@
+/** Light, Colour and Effects: the editor's slider panels (boards 187–190). */
+import { Pressable, Text, View } from 'react-native';
+import { AlertTriangleIcon, MonitorIcon, PipetteIcon, WandSparklesIcon } from 'lucide-react-native';
+import { COLOUR_SLIDERS, LIGHT_SLIDERS, formatSliderValue, type Recipe, type SliderKey, type SliderSpec } from '@/src/lib/photo-edit/recipe';
+import { MIXER_COLOURS, MIXER_SWATCH, crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
+import { changedGroups } from '@/src/lib/photo-edit/presets';
+import { hasFoundParts } from '@/src/lib/photo-edit/skia-masks';
+import { EditSlider } from './EditSlider';
+import { Chip, ChipRow, Note, PanelHead, Segments, SmallButton } from './bits';
+import type { EditApi } from './edit-api';
+import { EDITOR, TRACKS } from './theme';
+
+function RecipeSlider({ spec, edit, track }: { spec: SliderSpec; edit: EditApi; track?: readonly string[] }) {
+  return (
+    <EditSlider
+      label={spec.label}
+      value={edit.recipe[spec.key] as number}
+      min={spec.min}
+      max={spec.max}
+      step={spec.step}
+      format={(value) => formatSliderValue(spec, value)}
+      track={track}
+      onDraft={(value) => edit.patch({ [spec.key]: value } as Partial<Recipe>)}
+      onCommit={() => edit.commit()}
+    />
+  );
+}
+
+function CrsSlider({ name, edit, label, track }: { name: string; edit: EditApi; label?: string; track?: readonly string[] }) {
+  const spec = crsSpec(name);
+  if (!spec) return null;
+  return (
+    <EditSlider
+      label={label ?? spec.label}
+      value={crsNumber(edit.recipe.crs, name)}
+      min={spec.min}
+      max={spec.max}
+      step={spec.step}
+      start={spec.start}
+      format={(value) => formatCrs(spec, value)}
+      track={track}
+      onDraft={(value) => edit.patchCrs({ [name]: value })}
+      onCommit={() => edit.commit()}
+    />
+  );
+}
+
+const LIGHT_KEYS = LIGHT_SLIDERS.map((spec) => spec.key);
+
+function resetKeys(edit: EditApi, keys: readonly SliderKey[], label: string) {
+  const next = { ...edit.recipe };
+  for (const key of keys) (next as Record<SliderKey, number>)[key] = 0;
+  edit.change(next, label);
+}
+
+export function LightPanel({ edit, onAuto }: { edit: EditApi; onAuto: () => void }) {
+  const untouched = LIGHT_KEYS.every((key) => edit.recipe[key] === 0);
+  return (
+    <View>
+      <PanelHead title="Light">
+        <SmallButton label="Auto" icon={WandSparklesIcon} onPress={onAuto} accessibilityLabel="Auto: set the light for this photo" />
+        <SmallButton label="Reset" onPress={() => resetKeys(edit, LIGHT_KEYS, 'Reset light')} disabled={untouched} accessibilityLabel="Reset the light" />
+      </PanelHead>
+      {LIGHT_SLIDERS.map((spec) => (
+        <RecipeSlider key={spec.key} spec={spec} edit={edit} />
+      ))}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- colour
+
+export type ColourMode = 'balance' | 'mixer';
+
+const MIXER_TRACKS: Record<'hue' | 'sat' | 'lum', (colour: MixerColour) => readonly string[]> = {
+  hue: (colour) => {
+    const i = MIXER_COLOURS.indexOf(colour);
+    const before = MIXER_COLOURS[(i + MIXER_COLOURS.length - 1) % MIXER_COLOURS.length];
+    const after = MIXER_COLOURS[(i + 1) % MIXER_COLOURS.length];
+    return [MIXER_SWATCH[before], MIXER_SWATCH[colour], MIXER_SWATCH[after]];
+  },
+  sat: (colour) => ['#9A8F86', MIXER_SWATCH[colour]],
+  lum: (colour) => ['#2A2018', MIXER_SWATCH[colour], '#F5EBDD'],
+};
+
+/** Orange is most skin: the one line the mixer says about a colour. */
+const MIXER_HINTS: Partial<Record<MixerColour, string>> = {
+  Orange: 'Orange is most skin. Lifting it brightens faces without touching the sky.',
+  Blue: 'Blue is most sky and water.',
+  Green: 'Green is most leaves and grass.',
+};
+
+export function ColourPanel({
+  edit,
+  mode,
+  onMode,
+  balance,
+  onBalance,
+  picking,
+  onPicking,
+  mixerColour,
+  onMixerColour,
+}: {
+  edit: EditApi;
+  mode: ColourMode;
+  onMode: (mode: ColourMode) => void;
+  /** Which chip the white balance matches. */
+  balance: 'shot' | 'auto' | 'custom';
+  onBalance: (choice: 'shot' | 'auto') => void;
+  picking: boolean;
+  onPicking: (on: boolean) => void;
+  mixerColour: MixerColour;
+  onMixerColour: (colour: MixerColour) => void;
+}) {
+  const mono = edit.recipe.mono;
+  return (
+    <View>
+      <PanelHead title="Colour">
+        <Segments
+          value={mode}
+          options={[
+            ['balance', 'Balance'],
+            ['mixer', 'Mixer'],
+          ]}
+          onChange={onMode}
+        />
+      </PanelHead>
+      {mode === 'balance' ? (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <ChipRow>
+                <Chip label="As shot" on={balance === 'shot'} onPress={() => onBalance('shot')} />
+                <Chip label="Auto" on={balance === 'auto'} onPress={() => onBalance('auto')} />
+                {balance === 'custom' && <Chip label="Custom" on onPress={() => {}} />}
+              </ChipRow>
+            </View>
+            <Pressable
+              onPress={() => onPicking(!picking)}
+              accessibilityRole="button"
+              accessibilityLabel="Tap something grey in the photo"
+              accessibilityState={{ selected: picking }}
+              style={{
+                width: 40,
+                height: 32,
+                marginBottom: 8,
+                marginLeft: 4,
+                borderRadius: 999,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: picking ? '#FFFFFF' : EDITOR.raised,
+              }}
+            >
+              <PipetteIcon size={16} color={picking ? EDITOR.panel : '#FFFFFF'} />
+            </Pressable>
+          </View>
+          {COLOUR_SLIDERS.map((spec) => (
+            <RecipeSlider key={spec.key} spec={spec} edit={edit} track={spec.key === 'temp' ? TRACKS.temp : spec.key === 'tint' ? TRACKS.tint : undefined} />
+          ))}
+          <View style={{ paddingTop: 12, flexDirection: 'row' }}>
+            <Chip label="Black and white" on={mono} onPress={() => edit.change({ ...edit.recipe, mono: !mono }, mono ? 'Colour' : 'Black & white')} />
+          </View>
+        </>
+      ) : (
+        <>
+          <View accessibilityRole="radiogroup" accessibilityLabel="Colour" style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 6, paddingBottom: 10, paddingHorizontal: 2 }}>
+            {MIXER_COLOURS.map((colour) => {
+              const on = colour === mixerColour;
+              return (
+                <Pressable
+                  key={colour}
+                  onPress={() => onMixerColour(colour)}
+                  accessibilityRole="radio"
+                  accessibilityLabel={colour}
+                  accessibilityState={{ checked: on }}
+                  hitSlop={4}
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    backgroundColor: MIXER_SWATCH[colour],
+                    borderWidth: on ? 3 : 0,
+                    borderColor: EDITOR.panel,
+                    outlineColor: '#FFFFFF',
+                    outlineWidth: on ? 2 : 0,
+                    outlineStyle: 'solid',
+                  }}
+                />
+              );
+            })}
+          </View>
+          {mono ? (
+            <CrsSlider name={`GrayMixer${mixerColour}`} edit={edit} track={['#1E1E1E', '#F0F0F0']} />
+          ) : (
+            <>
+              <CrsSlider name={`HueAdjustment${mixerColour}`} edit={edit} track={MIXER_TRACKS.hue(mixerColour)} />
+              <CrsSlider name={`SaturationAdjustment${mixerColour}`} edit={edit} label={`${mixerColour} saturation`} track={MIXER_TRACKS.sat(mixerColour)} />
+              <CrsSlider name={`LuminanceAdjustment${mixerColour}`} edit={edit} label={`${mixerColour} luminance`} track={MIXER_TRACKS.lum(mixerColour)} />
+            </>
+          )}
+          <Text style={{ color: EDITOR.muted, fontSize: 12, lineHeight: 17, paddingTop: 8 }}>
+            {MIXER_HINTS[mixerColour] ? `${MIXER_HINTS[mixerColour]} ` : ''}Or drag up or down on a colour in the photo.
+          </Text>
+        </>
+      )}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- effects
+
+const EFFECTS = ['Texture', 'Clarity2012', 'Dehaze', 'PostCropVignetteAmount', 'GrainAmount'] as const;
+
+/** Parts of an edit the phone draws but has no panel for (the computer's, or a preset's). */
+const KEPT_LABELS: Partial<Record<string, string>> = {
+  curve: 'curve',
+  grading: 'grading',
+  detail: 'sharpening',
+  optics: 'lens corrections',
+  geometry: 'perspective',
+  calibration: 'calibration',
+  profile: 'profile',
+};
+
+export function keptFromComputer(recipe: Recipe): string[] {
+  const parts = changedGroups(recipe)
+    .map((group) => KEPT_LABELS[group])
+    .filter((label): label is string => !!label);
+  const masks = recipe.masks.length;
+  const spots = recipe.spots.length;
+  if (masks) parts.push(masks === 1 ? '1 mask' : `${masks} masks`);
+  if (spots) parts.push(spots === 1 ? '1 spot' : `${spots} spots`);
+  return parts;
+}
+
+export function EffectsPanel({ edit }: { edit: EditApi }) {
+  const kept = keptFromComputer(edit.recipe);
+  const untouched = EFFECTS.every((name) => edit.recipe.crs[name] === undefined);
+  const found = hasFoundParts(edit.recipe.masks);
+  return (
+    <View>
+      <PanelHead title="Effects">
+        <SmallButton
+          label="Reset"
+          disabled={untouched}
+          accessibilityLabel="Reset the effects"
+          onPress={() => {
+            const crs = { ...edit.recipe.crs };
+            for (const name of EFFECTS) delete crs[name];
+            edit.change({ ...edit.recipe, crs }, 'Reset effects');
+          }}
+        />
+      </PanelHead>
+      {found ? (
+        <Note icon={AlertTriangleIcon} tone="warning">
+          <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Made on the computer: </Text>
+          a Subject, Sky or Background mask. It is kept, but this phone can’t show it yet, so the photo here isn’t quite what it will be. Save the
+          copy on the computer.
+        </Note>
+      ) : kept.length > 0 ? (
+        <Note icon={MonitorIcon}>
+          {/* From the computer, or from a preset: either way the phone has no panel for them. */}
+          <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Also in this edit: </Text>
+          {kept.join(', ')}. Shown here and kept; change them on the computer.
+        </Note>
+      ) : null}
+      {EFFECTS.map((name) => (
+        <CrsSlider key={name} name={name} edit={edit} />
+      ))}
+    </View>
+  );
+}

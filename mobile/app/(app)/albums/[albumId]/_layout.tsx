@@ -9,6 +9,9 @@ export default function AlbumMediaLayout() {
           dragged down to close, the photo leaves downwards on its own, which
           a sideways slide of the whole screen then contradicted. */}
       <Stack.Screen name="viewer" options={{ animation: 'fade' }} />
+      {/* Full screen and dark like the viewer it opens from; a drag down
+          would throw away a crop being dragged, so it doesn't close that way. */}
+      <Stack.Screen name="edit" options={{ animation: 'fade', gestureEnabled: false }} />
       <Stack.Screen name="videos" />
       <Stack.Screen name="audio" />
     </Stack>

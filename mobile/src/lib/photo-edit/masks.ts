@@ -1,0 +1,547 @@
+/**
+ * Masks: local adjustments painted, dragged or picked onto part of a photo
+ * (board 178).
+ *
+ * A mask is a list of parts (a brush, a linear or radial gradient, a colour
+ * or brightness range, or the subject, sky or background found on this
+ * computer), each adding to the mask, taking away from it, or
+ * keeping it only where the part is. The mask carries its own Light, Colour,
+ * Effects and Detail sliders, added to the photo's own where the mask is.
+ *
+ * Shapes are kept in the photograph's own coordinates (0–1 of the original,
+ * y down, before turns and crops), the way Lightroom keeps them, so cropping
+ * or turning the photo later leaves a mask on what it was drawn on.
+ *
+ * Pure data and arithmetic, so it can be checked in tests; masks-raster.ts
+ * draws the shapes, the engine blends them.
+ */
+
+export const MAX_MASKS = 8;
+export const MAX_PARTS = 8;
+export const MAX_SAMPLES = 5;
+const MAX_STROKES = 400;
+/** Characters of one stroke's points: about 3,000 points. */
+const MAX_POINTS_TEXT = 16_384;
+
+export type PartMode = 'add' | 'subtract' | 'intersect';
+export type PartKind = 'brush' | 'linear' | 'radial' | 'colour' | 'brightness' | DetectedKind;
+/** Parts found in the photo by a model on this computer; background is the subject turned around. */
+export type DetectedKind = 'subject' | 'sky' | 'background';
+/** Parts made on the picture by hand: dragged, painted or picked. */
+export type MadeKind = Exclude<PartKind, DetectedKind>;
+
+/** One brush stroke. Points are packed; see packPoints. */
+export interface Stroke {
+  /** Radius, a fraction of the photograph's longer side. */
+  size: number;
+  /** 0 hard edge to 100 soft. */
+  feather: number;
+  /** How much one pass lays down, 1–100. */
+  flow: number;
+  /** Takes away from the brush instead of adding. */
+  erase: boolean;
+  points: string;
+}
+
+interface PartBase {
+  id: string;
+  mode: PartMode;
+}
+
+/** Full at the start line, fading to nothing at the end line. */
+export interface LinearPart extends PartBase {
+  kind: 'linear';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** An ellipse, full inside and fading at its edge. Radii are fractions of the longer side. */
+export interface RadialPart extends PartBase {
+  kind: 'radial';
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  /** Radians, in the photograph's pixels; positive turns clockwise. */
+  angle: number;
+  feather: number;
+}
+
+export interface BrushPart extends PartBase {
+  kind: 'brush';
+  strokes: Stroke[];
+}
+
+/** Colours picked from the photo; Refine widens or narrows what counts as the same. */
+export interface ColourPart extends PartBase {
+  kind: 'colour';
+  /** The photograph's own colours, gamma-encoded RGB 0–1. */
+  samples: [number, number, number][];
+  refine: number;
+}
+
+/** A band of brightness, 0–100 of the photograph's own. */
+export interface BrightnessPart extends PartBase {
+  kind: 'brightness';
+  lo: number;
+  hi: number;
+  /** How softly it fades past each end, 0–100. */
+  smooth: number;
+}
+
+/**
+ * The subject, sky or background, found again on each photo it is on: only
+ * which one is kept, never its pixels, so a preset or a paste carries it to
+ * other photos and it fits each.
+ */
+export interface DetectedPart extends PartBase {
+  kind: DetectedKind;
+}
+
+export type MaskPart = LinearPart | RadialPart | BrushPart | ColourPart | BrightnessPart | DetectedPart;
+
+export type LocalKey =
+  | 'exposure'
+  | 'contrast'
+  | 'highlights'
+  | 'shadows'
+  | 'whites'
+  | 'blacks'
+  | 'temp'
+  | 'tint'
+  | 'saturation'
+  | 'texture'
+  | 'clarity'
+  | 'dehaze'
+  | 'sharpness'
+  | 'noise';
+
+/** A mask's sliders; one left out is at 0. */
+export type LocalAdjust = Partial<Record<LocalKey, number>>;
+
+export interface Mask {
+  id: string;
+  name: string;
+  parts: MaskPart[];
+  invert: boolean;
+  /** How strongly the sliders apply, 0–100. */
+  amount: number;
+  /** Hidden with the eye: kept, but not drawn. */
+  off: boolean;
+  adjust: LocalAdjust;
+}
+
+export interface LocalSpec {
+  key: LocalKey;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  group: 'light' | 'colour' | 'effects' | 'detail';
+  track?: string;
+}
+
+export const LOCAL_SLIDERS: readonly LocalSpec[] = [
+  { key: 'exposure', label: 'Exposure', min: -4, max: 4, step: 0.05, group: 'light' },
+  { key: 'contrast', label: 'Contrast', min: -100, max: 100, step: 1, group: 'light' },
+  { key: 'highlights', label: 'Highlights', min: -100, max: 100, step: 1, group: 'light' },
+  { key: 'shadows', label: 'Shadows', min: -100, max: 100, step: 1, group: 'light' },
+  { key: 'whites', label: 'Whites', min: -100, max: 100, step: 1, group: 'light' },
+  { key: 'blacks', label: 'Blacks', min: -100, max: 100, step: 1, group: 'light' },
+  { key: 'temp', label: 'Temp', min: -100, max: 100, step: 1, group: 'colour', track: 'linear-gradient(90deg, #4D7DD8, #D8D3C4, #E0B24D)' },
+  { key: 'tint', label: 'Tint', min: -100, max: 100, step: 1, group: 'colour', track: 'linear-gradient(90deg, #5DB35D, #D8D3C4, #C85DC0)' },
+  { key: 'saturation', label: 'Saturation', min: -100, max: 100, step: 1, group: 'colour' },
+  { key: 'texture', label: 'Texture', min: -100, max: 100, step: 1, group: 'effects' },
+  { key: 'clarity', label: 'Clarity', min: -100, max: 100, step: 1, group: 'effects' },
+  { key: 'dehaze', label: 'Dehaze', min: -100, max: 100, step: 1, group: 'effects' },
+  { key: 'sharpness', label: 'Sharpness', min: -100, max: 100, step: 1, group: 'detail' },
+  { key: 'noise', label: 'Noise', min: -100, max: 100, step: 1, group: 'detail' },
+];
+
+const LOCAL_KEYS = new Set<string>(LOCAL_SLIDERS.map((spec) => spec.key));
+
+export const PART_NAMES: Record<PartKind, string> = {
+  brush: 'Brush',
+  linear: 'Linear gradient',
+  radial: 'Radial gradient',
+  colour: 'Colour range',
+  brightness: 'Brightness range',
+  subject: 'Subject',
+  sky: 'Sky',
+  background: 'Background',
+};
+
+export const BRUSH_DEFAULTS = { size: 0.04, feather: 60, flow: 60 };
+
+export function isGeometric(part: MaskPart): part is LinearPart | RadialPart | BrushPart {
+  return part.kind === 'brush' || part.kind === 'linear' || part.kind === 'radial';
+}
+
+export function isDetected(part: MaskPart): part is DetectedPart {
+  return isDetectedKind(part.kind);
+}
+
+export function isDetectedKind(kind: PartKind): kind is DetectedKind {
+  return kind === 'subject' || kind === 'sky' || kind === 'background';
+}
+
+/** Drawn into the mask's layer (shapes and found parts), rather than worked out per pixel from its colour. */
+export function isDrawn(part: MaskPart): part is LinearPart | RadialPart | BrushPart | DetectedPart {
+  return isGeometric(part) || isDetected(part);
+}
+
+/** Parts a mask has one of at most: the ranges, and each found part. */
+export function isSingle(kind: PartKind): boolean {
+  return kind === 'colour' || kind === 'brightness' || isDetectedKind(kind);
+}
+
+/** The model a found part needs: the background is the subject's. */
+export function modelFor(kind: DetectedKind): 'subject' | 'sky' {
+  return kind === 'sky' ? 'sky' : 'subject';
+}
+
+export function newId(): string {
+  return Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+}
+
+// ---------------------------------------------------------------- points
+
+/** Brush points as text: x and y in 0–65535, two bytes each, base64. */
+export function packPoints(points: readonly number[]): string {
+  const bytes = new Uint8Array(points.length * 2);
+  for (let i = 0; i < points.length; i++) {
+    const q = Math.round(Math.min(1, Math.max(0, points[i])) * 65535);
+    bytes[i * 2] = q >> 8;
+    bytes[i * 2 + 1] = q & 255;
+  }
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 4096) text += String.fromCharCode(...bytes.subarray(i, i + 4096));
+  return btoa(text);
+}
+
+export function unpackPoints(packed: string): number[] {
+  let text: string;
+  try {
+    text = atob(packed);
+  } catch {
+    return [];
+  }
+  const count = Math.floor(text.length / 4) * 2;
+  const points = new Array<number>(count);
+  for (let i = 0; i < count; i++) points[i] = ((text.charCodeAt(i * 2) << 8) | text.charCodeAt(i * 2 + 1)) / 65535;
+  return points;
+}
+
+// ---------------------------------------------------------------- reading
+
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const unit = (v: unknown, fallback: number) => clamp(num(v, fallback), -1, 2);
+const round = (v: number, places = 4) => Number(v.toFixed(places));
+
+function idFrom(value: unknown): string {
+  return typeof value === 'string' && /^[a-z0-9]{1,16}$/i.test(value) ? value : newId();
+}
+
+function modeFrom(value: unknown, kind: PartKind): PartMode {
+  if (value === 'subtract') return 'subtract';
+  if (value === 'intersect' && (kind === 'colour' || kind === 'brightness')) return 'intersect';
+  return 'add';
+}
+
+function partFrom(value: unknown): MaskPart | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const kind = raw.kind;
+  const base = { id: idFrom(raw.id), mode: modeFrom(raw.mode, kind as PartKind) };
+  switch (kind) {
+    case 'linear': {
+      const part: LinearPart = { ...base, kind, x0: round(unit(raw.x0, 0.5)), y0: round(unit(raw.y0, 0.3)), x1: round(unit(raw.x1, 0.5)), y1: round(unit(raw.y1, 0.7)) };
+      if (Math.hypot(part.x1 - part.x0, part.y1 - part.y0) < 1e-4) part.y1 = round(part.y0 + 0.01);
+      return part;
+    }
+    case 'radial':
+      return {
+        ...base,
+        kind,
+        cx: round(unit(raw.cx, 0.5)),
+        cy: round(unit(raw.cy, 0.5)),
+        rx: round(clamp(num(raw.rx, 0.2), 0.002, 2)),
+        ry: round(clamp(num(raw.ry, 0.2), 0.002, 2)),
+        angle: round(clamp(num(raw.angle, 0), -Math.PI, Math.PI)),
+        feather: Math.round(clamp(num(raw.feather, 50), 0, 100)),
+      };
+    case 'brush': {
+      const strokes: Stroke[] = [];
+      for (const s of Array.isArray(raw.strokes) ? raw.strokes.slice(0, MAX_STROKES) : []) {
+        if (!s || typeof s !== 'object') continue;
+        const stroke = s as Record<string, unknown>;
+        if (typeof stroke.points !== 'string' || !stroke.points || stroke.points.length > MAX_POINTS_TEXT) continue;
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(stroke.points)) continue;
+        strokes.push({
+          size: round(clamp(num(stroke.size, BRUSH_DEFAULTS.size), 0.001, 0.5)),
+          feather: Math.round(clamp(num(stroke.feather, BRUSH_DEFAULTS.feather), 0, 100)),
+          flow: Math.round(clamp(num(stroke.flow, BRUSH_DEFAULTS.flow), 1, 100)),
+          erase: stroke.erase === true,
+          points: stroke.points,
+        });
+      }
+      return { ...base, kind, strokes };
+    }
+    case 'colour': {
+      const samples: [number, number, number][] = [];
+      for (const s of Array.isArray(raw.samples) ? raw.samples.slice(0, MAX_SAMPLES) : []) {
+        if (Array.isArray(s) && s.length === 3 && s.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+          samples.push(s.map((n: number) => round(clamp(n, 0, 1), 3)) as [number, number, number]);
+        }
+      }
+      if (!samples.length) return null;
+      return { ...base, kind, samples, refine: Math.round(clamp(num(raw.refine, 50), 0, 100)) };
+    }
+    case 'brightness': {
+      const lo = Math.round(clamp(num(raw.lo, 0), 0, 100));
+      const hi = Math.round(clamp(num(raw.hi, 100), 0, 100));
+      return { ...base, kind, lo: Math.min(lo, hi), hi: Math.max(lo, hi), smooth: Math.round(clamp(num(raw.smooth, 30), 0, 100)) };
+    }
+    case 'subject':
+    case 'sky':
+    case 'background':
+      return { ...base, kind };
+    default:
+      return null;
+  }
+}
+
+function adjustFrom(value: unknown): LocalAdjust {
+  const adjust: LocalAdjust = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return adjust;
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!LOCAL_KEYS.has(key)) continue;
+    const spec = LOCAL_SLIDERS.find((s) => s.key === key)!;
+    const v = clamp(num(raw, 0), spec.min, spec.max);
+    if (v !== 0) adjust[key as LocalKey] = spec.step < 1 ? round(v, 2) : Math.round(v);
+  }
+  return adjust;
+}
+
+/** Masks from anywhere: capped, clamped, and the unreadable dropped. */
+export function normaliseMasks(value: unknown): Mask[] {
+  if (!Array.isArray(value)) return [];
+  const masks: Mask[] = [];
+  const ids = new Set<string>();
+  for (const item of value) {
+    if (masks.length >= MAX_MASKS) break;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    // One colour range and one brightness range a mask: a second of either
+    // is the first one widened, which Refine and the range handles already do.
+    // A second subject, sky or background would be the same pixels again.
+    const singles = new Set<PartKind>();
+    const parts = (Array.isArray(raw.parts) ? raw.parts.slice(0, MAX_PARTS) : [])
+      .map(partFrom)
+      .filter((p): p is MaskPart => {
+        if (!p) return false;
+        if (!isSingle(p.kind)) return true;
+        if (singles.has(p.kind)) return false;
+        singles.add(p.kind);
+        return true;
+      });
+    if (!parts.length) continue;
+    let id = idFrom(raw.id);
+    while (ids.has(id)) id = newId();
+    ids.add(id);
+    const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 60) : `Mask ${masks.length + 1}`;
+    masks.push({
+      id,
+      name,
+      parts,
+      invert: raw.invert === true,
+      amount: Math.round(clamp(num(raw.amount, 100), 0, 100)),
+      off: raw.off === true,
+      adjust: adjustFrom(raw.adjust),
+    });
+  }
+  return masks;
+}
+
+export function sameMasks(a: readonly Mask[], b: readonly Mask[]): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** A mask's name from what it was made with: "Linear gradient 2". */
+export function maskName(masks: readonly Mask[], kind: PartKind): string {
+  const stem = PART_NAMES[kind];
+  const taken = new Set(masks.map((m) => m.name));
+  if (!taken.has(stem)) return stem;
+  for (let n = 2; ; n++) if (!taken.has(`${stem} ${n}`)) return `${stem} ${n}`;
+}
+
+// ---------------------------------------------------------------- shader numbers
+
+export const MASK_MODE = { none: 0, add: 1, intersect: 2, subtract: 3 } as const;
+
+export interface MaskUniforms {
+  count: number;
+  /** Which recipe mask each slot draws. */
+  slots: number[];
+  /** amount 0–1, invert, has an adding part, unused */
+  info: Float32Array;
+  /** exposure (stops), contrast, highlights, shadows (÷100) */
+  light: Float32Array;
+  /** whites, blacks, temp, tint (÷100) */
+  light2: Float32Array;
+  /** saturation, texture, clarity, dehaze (÷100) */
+  look: Float32Array;
+  /** sharpness, noise (÷100), drawn adds, drawn subtracts */
+  detail: Float32Array;
+  /** lo, hi, falloff (0–1), mode */
+  brightness: Float32Array;
+  /** mode, radius, sample count, unused */
+  colour: Float32Array;
+  /** MAX_MASKS × MAX_SAMPLES colours */
+  samples: Float32Array;
+}
+
+/** A mask's numbers for the shader. Masks hidden with the eye are left out. */
+export function maskUniforms(masks: readonly Mask[]): MaskUniforms {
+  const out: MaskUniforms = {
+    count: 0,
+    slots: [],
+    info: new Float32Array(MAX_MASKS * 4),
+    light: new Float32Array(MAX_MASKS * 4),
+    light2: new Float32Array(MAX_MASKS * 4),
+    look: new Float32Array(MAX_MASKS * 4),
+    detail: new Float32Array(MAX_MASKS * 4),
+    brightness: new Float32Array(MAX_MASKS * 4),
+    colour: new Float32Array(MAX_MASKS * 4),
+    samples: new Float32Array(MAX_MASKS * MAX_SAMPLES * 3),
+  };
+  masks.forEach((mask, index) => {
+    if (mask.off || out.count >= MAX_MASKS) return;
+    const i = out.count++;
+    out.slots.push(index);
+    const a = (key: LocalKey) => mask.adjust[key] ?? 0;
+    const adds = mask.parts.some((p) => p.mode === 'add');
+    out.info.set([mask.amount / 100, mask.invert ? 1 : 0, adds ? 1 : 0, 0], i * 4);
+    out.light.set([a('exposure'), a('contrast') / 100, a('highlights') / 100, a('shadows') / 100], i * 4);
+    out.light2.set([a('whites') / 100, a('blacks') / 100, a('temp') / 100, a('tint') / 100], i * 4);
+    out.look.set([a('saturation') / 100, a('texture') / 100, a('clarity') / 100, a('dehaze') / 100], i * 4);
+    const geoAdd = mask.parts.some((p) => isDrawn(p) && p.mode === 'add');
+    const geoSub = mask.parts.some((p) => isDrawn(p) && p.mode === 'subtract');
+    out.detail.set([a('sharpness') / 100, a('noise') / 100, geoAdd ? 1 : 0, geoSub ? 1 : 0], i * 4);
+    const brightness = mask.parts.find((p): p is BrightnessPart => p.kind === 'brightness');
+    if (brightness) {
+      out.brightness.set([brightness.lo / 100, brightness.hi / 100, 0.01 + (brightness.smooth / 100) * 0.3, MASK_MODE[brightness.mode]], i * 4);
+    }
+    const colour = mask.parts.find((p): p is ColourPart => p.kind === 'colour');
+    if (colour) {
+      out.colour.set([MASK_MODE[colour.mode], 0.03 + (colour.refine / 100) * 0.27, colour.samples.length, 0], i * 4);
+      colour.samples.forEach((s, j) => out.samples.set(s, (i * MAX_SAMPLES + j) * 3));
+    }
+  });
+  return out;
+}
+
+/**
+ * The same sum the shader makes for one pixel: how much of `mask` covers it,
+ * given what its shapes and found parts cover (`adds`, `subtracts`, 0–1) and how much each
+ * range takes it. For tests, and the reason the shader is shaped as it is.
+ */
+export function coverage(
+  mask: Pick<Mask, 'invert' | 'amount' | 'parts'>,
+  shapes: { adds: number; subtracts: number },
+  ranges: { colour?: number; brightness?: number } = {},
+): number {
+  const rangeAdds: number[] = [];
+  let m = 1;
+  for (const part of mask.parts) {
+    if (part.kind !== 'colour' && part.kind !== 'brightness') continue;
+    const r = (part.kind === 'colour' ? ranges.colour : ranges.brightness) ?? 0;
+    if (part.mode === 'add') rangeAdds.push(r);
+    else if (part.mode === 'intersect') m *= r;
+    else m *= 1 - r;
+  }
+  const adds = mask.parts.some((p) => p.mode === 'add');
+  const geoAdd = mask.parts.some((p) => isDrawn(p) && p.mode === 'add') ? shapes.adds : 0;
+  const base = adds ? Math.max(geoAdd, ...rangeAdds) : 1;
+  m *= base * (1 - shapes.subtracts);
+  if (mask.invert) m = 1 - m;
+  return m * (mask.amount / 100);
+}
+
+const luma = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
+/** Brightness, red against green, yellow against blue: what "the same colour" is measured in. */
+function opponent(c: readonly number[]): [number, number, number] {
+  return [luma(c) * 0.5, c[0] - c[1], (c[0] + c[1]) * 0.5 - c[2]];
+}
+
+/** How much a brightness range takes a pixel of the photograph's own colour (gamma-encoded RGB). */
+export function brightnessRange(part: Pick<BrightnessPart, 'lo' | 'hi' | 'smooth'>, rgb: readonly number[]): number {
+  const smoothstep = (e0: number, e1: number, x: number) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const y = luma(rgb);
+  const f = 0.01 + (part.smooth / 100) * 0.3;
+  return smoothstep(part.lo / 100 - f, part.lo / 100, y) * (1 - smoothstep(part.hi / 100, part.hi / 100 + f, y));
+}
+
+/** How much a colour range takes a pixel: by its nearest sample. */
+export function colourRange(part: Pick<ColourPart, 'samples' | 'refine'>, rgb: readonly number[]): number {
+  const radius = 0.03 + (part.refine / 100) * 0.27;
+  const here = opponent(rgb);
+  let best = 0;
+  for (const sample of part.samples) {
+    const there = opponent(sample);
+    const d = Math.hypot(here[0] - there[0], here[1] - there[1], here[2] - there[2]);
+    const t = clamp((d - radius * 0.4) / (radius * 0.6), 0, 1);
+    best = Math.max(best, 1 - t * t * (3 - 2 * t));
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- history
+
+function formatLocal(spec: LocalSpec, value: number): string {
+  const digits = spec.step < 0.1 ? 2 : 0;
+  const shown = value.toFixed(digits);
+  if (Number(shown) === 0) return (0).toFixed(digits);
+  return value > 0 ? `+${shown}` : shown;
+}
+
+/** What the history list calls a change to the masks. */
+export function describeMaskChange(before: readonly Mask[], after: readonly Mask[]): string {
+  if (after.length > before.length) {
+    const added = after.find((m) => !before.some((b) => b.id === m.id));
+    return added ? `New mask: ${added.name}` : 'New mask';
+  }
+  if (after.length < before.length) {
+    const gone = before.find((m) => !after.some((a) => a.id === m.id));
+    return gone ? `Delete mask: ${gone.name}` : 'Delete mask';
+  }
+  for (let i = 0; i < after.length; i++) {
+    const a = before[i];
+    const b = after[i];
+    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    if (a.id !== b.id) return 'Masks';
+    if (a.name !== b.name) return `Rename mask: ${b.name}`;
+    if (a.off !== b.off) return `${b.off ? 'Hide' : 'Show'} ${b.name}`;
+    if (a.invert !== b.invert) return `Invert ${b.name}`;
+    if (a.amount !== b.amount) return `${b.name} amount ${b.amount}`;
+    const changed = LOCAL_SLIDERS.filter((spec) => (a.adjust[spec.key] ?? 0) !== (b.adjust[spec.key] ?? 0));
+    if (changed.length === 1) return `${b.name}: ${changed[0].label} ${formatLocal(changed[0], b.adjust[changed[0].key] ?? 0)}`;
+    if (changed.length > 1) return `${b.name}: sliders`;
+    if (b.parts.length > a.parts.length) {
+      const part = b.parts[b.parts.length - 1];
+      return `${b.name}: ${part.mode === 'subtract' ? 'take away' : part.mode === 'intersect' ? 'only where' : 'add'} ${PART_NAMES[part.kind].toLowerCase()}`;
+    }
+    if (b.parts.length < a.parts.length) return `${b.name}: remove a part`;
+    const part = b.parts.find((p, j) => JSON.stringify(p) !== JSON.stringify(a.parts[j]));
+    if (part?.kind === 'brush') return `${b.name}: brush`;
+    return `${b.name}: ${part ? PART_NAMES[part.kind].toLowerCase() : 'shape'}`;
+  }
+  return 'Masks';
+}
