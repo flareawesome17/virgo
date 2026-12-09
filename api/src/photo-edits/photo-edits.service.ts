@@ -26,6 +26,18 @@ export type MatteModel = (typeof MATTE_MODELS)[number];
 export const MAX_MATTE_EDGE = 1024;
 /** A matte's PNG, at most: under the API's 100 KB body once in base64. */
 export const MAX_MATTE_BYTES = 73_728;
+/** Cameras a person may keep a lens choice for. */
+export const MAX_LENS_CHOICES = 200;
+
+/** The lens a person chose for a camera whose photos name none (lens corrections). */
+export interface LensChoice {
+  /** The camera, as the editor names it: "maker|model", lower case. */
+  camera: string;
+  /** The lens, as the editor's lens table names it: "Maker|Model". */
+  lens: string;
+  /** For a zoom, the focal length it was set to; null for a prime. */
+  focal: number | null;
+}
 
 /** A subject or sky the computer found, as a greyscale PNG in base64. */
 export interface PhotoMatte {
@@ -333,6 +345,41 @@ export class PhotoEditsService {
     return { key, model: which, madeAt: (row?.made_at ?? new Date()).toISOString() };
   }
 
+  /** Every camera this person chose a lens for. */
+  async lensChoices(userId: string): Promise<LensChoice[]> {
+    const rows = await this.db.query<{ camera: string; lens: string; focal: number | null }>(
+      'select camera, lens, focal from photo_edit_lens_choices where user_id = $1 order by updated_at desc limit $2',
+      [userId, MAX_LENS_CHOICES],
+    );
+    return rows.map((row) => ({ camera: row.camera, lens: row.lens, focal: row.focal === null ? null : Number(row.focal) }));
+  }
+
+  /** Keeps the lens for a camera, or forgets it when `lens` is null. */
+  async saveLensChoice(userId: string, camera: unknown, lens: unknown, focal: unknown): Promise<LensChoice | null> {
+    const which = checkLensText(camera, 'camera');
+    if (lens === null) {
+      await this.db.query('delete from photo_edit_lens_choices where user_id = $1 and camera = $2', [userId, which]);
+      return null;
+    }
+    const chosen = checkLensText(lens, 'lens');
+    const length = checkFocal(focal);
+    const existing = await this.db.queryOne<{ count: string }>(
+      'select count(*)::text as count from photo_edit_lens_choices where user_id = $1 and camera <> $2',
+      [userId, which],
+    );
+    if (Number(existing?.count ?? 0) >= MAX_LENS_CHOICES) {
+      throw new BadRequestException(`You can keep a lens for up to ${MAX_LENS_CHOICES} cameras. Clear one to choose another.`);
+    }
+    await this.db.query(
+      `insert into photo_edit_lens_choices (user_id, camera, lens, focal, updated_at)
+       values ($1, $2, $3, $4, now())
+       on conflict (user_id, camera) do update
+         set lens = excluded.lens, focal = excluded.focal, updated_at = excluded.updated_at`,
+      [userId, which, chosen, length],
+    );
+    return { camera: which, lens: chosen, focal: length };
+  }
+
   /**
    * The original's bytes, for an editor that cannot read the storage link
    * itself.
@@ -419,6 +466,25 @@ export class PhotoEditsService {
 }
 
 /** A model the computer keeps answers of, or a refusal. */
+/** A camera or lens name: "maker|model", printable, 3 to 200 characters. */
+export function checkLensText(value: unknown, what: 'camera' | 'lens'): string {
+  if (typeof value !== 'string') throw new BadRequestException(`That is not a ${what}.`);
+  const text = value.trim();
+  if (text.length < 3 || text.length > 200 || !text.includes('|') || /[ -]/.test(text)) {
+    throw new BadRequestException(`That is not a ${what}.`);
+  }
+  return text;
+}
+
+/** A focal length in millimetres, or null. */
+export function checkFocal(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 2000) {
+    throw new BadRequestException('That is not a focal length.');
+  }
+  return Math.round(value * 10) / 10;
+}
+
 export function checkMatteModel(model: unknown): MatteModel {
   if (typeof model === 'string' && (MATTE_MODELS as readonly string[]).includes(model)) return model as MatteModel;
   throw new BadRequestException('That is not a subject or a sky.');

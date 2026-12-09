@@ -10,6 +10,7 @@
  * The pixels are stored sRGB-encoded (the same curve carried on past 1.0),
  * so every shader reads them exactly as it reads a JPEG's.
  */
+import type { CameraDetails } from './lens';
 
 /** RAW kinds Virgo takes, by file extension. Keep in step with the API's list. */
 export const RAW_TYPES: Readonly<Record<string, string>> = {
@@ -121,6 +122,10 @@ export interface LibRawLike {
   setHighlight(value: number): void;
   setBright(value: number): void;
   dispose(): void;
+  /** What the file says about the camera and lens; read after open. */
+  getIParams?(): { make: string; model: string; normalized_make?: string; normalized_model?: string };
+  getLensInfo?(): { Lens: string; LensMake: string; FocalLengthIn35mmFormat: number };
+  getImgOther?(): { aperture: number; focal_len: number };
 }
 
 export interface DevelopOptions {
@@ -141,6 +146,31 @@ export interface Developed {
   full: { width: number; height: number };
   deep?: Uint16Array<ArrayBuffer>;
   rgba?: Uint8ClampedArray<ArrayBuffer>;
+  /** The camera and lens, for lens corrections. */
+  camera?: CameraDetails;
+}
+
+/** The camera and lens LibRaw read from the file, or undefined when it read none. */
+export function rawCameraDetails(raw: LibRawLike): CameraDetails | undefined {
+  const details: CameraDetails = {};
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+  const positive = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined);
+  try {
+    const params = raw.getIParams?.();
+    details.make = text(params?.make);
+    details.model = text(params?.model);
+    const lens = raw.getLensInfo?.();
+    details.lens = text(lens?.Lens);
+    details.lensMake = text(lens?.LensMake);
+    details.focal35 = positive(lens?.FocalLengthIn35mmFormat);
+    const other = raw.getImgOther?.();
+    details.focal = positive(other?.focal_len);
+    details.aperture = positive(other?.aperture);
+  } catch {
+    return undefined;
+  }
+  for (const key of Object.keys(details) as (keyof CameraDetails)[]) if (details[key] === undefined) delete details[key];
+  return Object.keys(details).length ? details : undefined;
 }
 
 /** LibRaw's orientation codes 5 and 6 are quarter turns. */
@@ -154,6 +184,7 @@ export function developRaw(raw: LibRawLike, bytes: Uint8Array, options: DevelopO
     raw.setHalfSize(0);
     raw.open(bytes);
     const full = upright(raw.getIWidth(), raw.getIHeight(), raw.getFlip());
+    const camera = rawCameraDetails(raw);
     if (options.half) {
       // Half size is decided when the file is opened.
       raw.setHalfSize(1);
@@ -176,7 +207,7 @@ export function developRaw(raw: LibRawLike, bytes: Uint8Array, options: DevelopO
     }
     const source = new Uint16Array(image.data.buffer, image.data.byteOffset, image.width * image.height * image.colors);
     const shrunk = shrink(source, image.width, image.height, image.colors, options.maxEdge);
-    return { width: shrunk.width, height: shrunk.height, full, ...pack(shrunk, image.colors, options) };
+    return { width: shrunk.width, height: shrunk.height, full, ...pack(shrunk, image.colors, options), ...(camera ? { camera } : {}) };
   } finally {
     raw.dispose();
   }

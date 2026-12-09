@@ -68,6 +68,14 @@ class SaveMatteDto {
   @IsString() @MaxLength(98_400) png!: string;
 }
 
+class SaveLensChoiceDto {
+  @IsString() @MaxLength(200) camera!: string;
+  /** The lens, or null to forget the camera's choice; checked in the service. */
+  @Allow() lens!: string | null;
+  /** For a zoom, the focal length it was set to; checked in the service. */
+  @Allow() focal?: number | null;
+}
+
 class PasteItemDto {
   @IsString() @MaxLength(1024) key!: string;
   /** An object, or null to put the photo back; checked in the service. */
@@ -141,6 +149,20 @@ export class PhotoEditsController {
   @Post('matte')
   saveMatte(@CurrentUser('id') userId: string, @Body() dto: SaveMatteDto) {
     return this.edits.saveMatte(userId, dto.key, dto.model, dto.png);
+  }
+
+  /** The lens this person chose for each camera whose photos name none. */
+  @Get('lens-choices')
+  async lensChoices(@CurrentUser('id') userId: string) {
+    return { choices: await this.edits.lensChoices(userId) };
+  }
+
+  /** Keeps (or with `lens: null` forgets) the lens for one camera. */
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('lens-choices')
+  async saveLensChoice(@CurrentUser('id') userId: string, @Body() dto: SaveLensChoiceDto) {
+    return { choice: await this.edits.saveLensChoice(userId, dto.camera, dto.lens, dto.focal ?? null) };
   }
 
   @HttpCode(204)

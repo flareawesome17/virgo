@@ -28,6 +28,7 @@ import {
 import { curvePath, parametricCurve, parametricFrom, pointCurve } from '@/lib/photo-edit/curve';
 import { wheelPoint, wheelValue } from '@/lib/photo-edit/develop';
 import type { Histogram } from '@/lib/photo-edit/engine';
+import { cameraName, isZoom, lensName, type LensLookup, type LensProfile, type NoProfile } from '@/lib/photo-edit/lens';
 import type { CrsSettings, CrsValue } from '@/lib/photo-edit/recipe';
 import { cn } from '@/lib/utils';
 import { FOCUS, QuietButton, SliderRow, SubHeading } from './edit-panels';
@@ -605,27 +606,108 @@ export function DetailControls(controls: CrsControls) {
   );
 }
 
-export function OpticsControls(controls: CrsControls) {
+/** What the Optics panel knows about the photo's lens (Phase 7). */
+export interface LensUi {
+  /** Null while the lens list loads. */
+  lookup: LensLookup | null;
+  /** The lens list could not be loaded. */
+  failed: boolean;
+  onChoose: () => void;
+}
+
+const FROM: Record<LensProfile['from'], string> = {
+  photo: 'read from the photo’s details',
+  chosen: 'chosen for this photo',
+  camera: 'chosen for this camera',
+};
+
+const WHY: Record<NoProfile, [string, string]> = {
+  'no-details': ['No lens in the photo’s details', 'Choose the lens to correct it'],
+  'unknown-lens': ['This lens isn’t in the list yet', 'Choose it, or a close one'],
+  phone: ['A phone photo', 'Phones correct their own lens'],
+  'no-data': ['Not measured at this setting', 'Choose another, or use the sliders by hand'],
+};
+
+function LensCard({ lens, on }: { lens: LensUi; on: boolean }) {
+  const { lookup, failed } = lens;
+  let title: string;
+  let line: string;
+  let found = false;
+  let action = 'Choose';
+  if (failed) {
+    title = 'The lens list didn’t load';
+    line = 'Check the connection and open the photo again';
+  } else if (!lookup) {
+    title = 'Finding the lens…';
+    line = 'From the photo’s details';
+  } else if (lookup.profile) {
+    const { profile } = lookup;
+    found = true;
+    action = 'Change';
+    title = lensName(profile.lens);
+    const zoomed = isZoom(profile.lens) ? ` at ${Math.round(profile.focal)} mm` : '';
+    line = `${profile.camera ? `On a ${cameraName(profile.camera)}${zoomed} · ` : zoomed ? `${zoomed.trim()} · ` : ''}${FROM[profile.from]}`;
+  } else {
+    [title, line] = WHY[lookup.why];
+    if (lookup.camera) line = `${cameraName(lookup.camera)} · ${line.charAt(0).toLowerCase()}${line.slice(1)}`;
+  }
+  return (
+    <div className="flex items-center gap-2.5 rounded-lg bg-[#2A2A2A] px-2.5 py-2">
+      <span
+        aria-hidden
+        className="size-7 flex-none rounded-full"
+        style={{ boxShadow: `inset 0 0 0 2px ${found && on ? '#E09A6A' : '#6F6B66'}, inset 0 0 0 7px #2A2A2A, inset 0 0 0 9px ${found && on ? '#E09A6A' : '#6F6B66'}` }}
+      />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn('font-semibold leading-[17px]', found ? 'text-[#ECEAE7]' : 'text-[#C9C5BF]')}>{title}</span>
+        <span className="text-xs leading-4 text-[#A19D97]">{line}</span>
+      </span>
+      {!failed && lookup && (
+        <QuietButton onClick={lens.onChoose} className="h-[26px] px-2.5">
+          {action}
+        </QuietButton>
+      )}
+    </div>
+  );
+}
+
+export function OpticsControls({ lens, ...controls }: CrsControls & { lens?: LensUi }) {
   const { crs, onDraft, onCommit } = controls;
-  const on = crsNumber(crs, 'AutoLateralCA') > 0;
+  const fringes = crsNumber(crs, 'AutoLateralCA') > 0;
+  const profileOn = crsNumber(crs, 'LensProfileEnable') > 0;
+  const hasProfile = !!lens?.lookup?.profile;
+  const check = (name: string, label: string, checked: boolean, strong = false) => (
+    <label className={cn('flex min-h-[26px] items-center gap-2', strong || checked ? 'text-[#ECEAE7]' : 'text-[#C9C5BF]', strong && 'font-semibold')}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => {
+          onDraft({ [name]: event.target.checked ? 1 : undefined });
+          onCommit();
+        }}
+        className={cn('size-4 accent-[#E09A6A]', FOCUS)}
+      />
+      {label}
+    </label>
+  );
   return (
     <>
-      <label className="flex min-h-[26px] items-center gap-2 text-[#C9C5BF]">
-        <input
-          type="checkbox"
-          checked={on}
-          onChange={(event) => {
-            onDraft({ AutoLateralCA: event.target.checked ? 1 : undefined });
-            onCommit();
-          }}
-          className={cn('size-4 accent-[#E09A6A]', FOCUS)}
-        />
-        Remove colour fringes
-      </label>
-      {sliders(['DefringePurpleAmount', 'DefringeGreenAmount'], controls)}
-      <SubHeading>Lens</SubHeading>
-      {sliders(['LensManualDistortionAmount', 'VignetteAmount', 'VignetteMidpoint'], controls)}
-      <Hint>Lens profiles for each camera lens come in a later update.</Hint>
+      {check('LensProfileEnable', 'Lens corrections', profileOn, true)}
+      {lens && <LensCard lens={lens} on={profileOn} />}
+      <div className={cn('contents', !(profileOn && hasProfile) && '[&>*]:opacity-40')}>
+        <SubHeading>How much</SubHeading>
+        <CrsSlider name="LensProfileDistortionScale" label="Distortion" {...controls} />
+        <CrsSlider name="LensProfileVignettingScale" label="Vignetting" {...controls} />
+      </div>
+      <SubHeading>Colour fringes</SubHeading>
+      {check('AutoLateralCA', 'Remove colour fringes', fringes)}
+      <CrsSlider name="DefringePurpleAmount" label="Purple" {...controls} />
+      <CrsSlider name="DefringeGreenAmount" label="Green" {...controls} />
+      <SubHeading>By hand</SubHeading>
+      <CrsSlider name="LensManualDistortionAmount" label="Distortion" {...controls} />
+      <CrsSlider name="VignetteAmount" label="Vignetting" {...controls} />
+      <CrsSlider name="VignetteMidpoint" label="Midpoint" {...controls} />
+      <Hint>Corrections follow the focal length and aperture each photo was taken at. Phone photos come already corrected, so this stays off for them.</Hint>
     </>
   );
 }

@@ -492,7 +492,17 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
   let lensProfile = false;
   for (const [key, value] of Object.entries(s)) {
     if (/^LensProfile/.test(key)) {
-      lensProfile ||= value === true || value === 1;
+      // "Turn lens corrections on, this much": each photo then finds its own
+      // lens. The preset's one lens (name, file, digest) is left behind.
+      if (key === 'LensProfileEnable') {
+        lensProfile = value === true || value === 1 || value === '1';
+        if (lensProfile) {
+          crs.LensProfileEnable = 1;
+          groups.add('optics');
+        }
+      } else if (key === 'LensProfileDistortionScale' || key === 'LensProfileVignettingScale') {
+        crs[key] = value;
+      }
       continue;
     }
     const group = crsGroup(key);
@@ -500,7 +510,10 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
     crs[key] = value;
     groups.add(group);
   }
-  if (lensProfile) notes.push('Asks for a lens profile. Lens profiles are left out; everything else is kept.');
+  if (!lensProfile) {
+    delete crs.LensProfileDistortionScale;
+    delete crs.LensProfileVignettingScale;
+  }
   if (typeof s.PerspectiveUpright === 'number' && s.PerspectiveUpright > 0) {
     notes.push('Uses automatic Upright, which is kept but not drawn yet. Its other perspective settings are.');
   }

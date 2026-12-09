@@ -18,6 +18,7 @@ import {
   ResetLink,
   type CrsControls,
   type CrsPatch,
+  type LensUi,
   type MixerUi,
 } from './develop-panels';
 import { FOCUS, HistogramView, QuietButton, Section, SliderRow, SubHeading } from './edit-panels';
@@ -45,6 +46,7 @@ export function AdjustPanel({
   recipe,
   histogram,
   details,
+  lens,
   picking,
   mixer,
   onDraft,
@@ -61,6 +63,8 @@ export function AdjustPanel({
   recipe: Recipe;
   histogram: Histogram | null;
   details: string;
+  /** The photo's lens, for Optics' lens corrections. */
+  lens?: LensUi;
   picking: Picking;
   mixer: MixerUi;
   onDraft: (key: SliderKey, value: number) => void;
@@ -159,7 +163,7 @@ export function AdjustPanel({
           {key === 'grading' && <GradingControls {...controls} />}
           {key === 'effects' && <EffectsControls {...controls} />}
           {key === 'detail' && <DetailControls {...controls} />}
-          {key === 'optics' && <OpticsControls {...controls} />}
+          {key === 'optics' && <OpticsControls {...controls} lens={lens} />}
           {key === 'geometry' && <GeometryControls {...controls} />}
           {key === 'calibration' && <CalibrationControls {...controls} />}
           <ResetLink label={`Reset ${title}`} onClick={() => onResetGroup(group, `Reset ${title}`)} />

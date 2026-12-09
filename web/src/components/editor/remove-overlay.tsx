@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { outputPoint, outputSize, sourceMapping, sourcePoint, warpFrom, type Geometry } from '@/lib/photo-edit/geometry';
+import type { LensWarp } from '@/lib/photo-edit/lens';
 import type { CrsSettings } from '@/lib/photo-edit/recipe';
 import { moveSpot, spotPoints, type Spot } from '@/lib/photo-edit/spots';
 import { cn } from '@/lib/utils';
@@ -25,6 +26,7 @@ type Screen = [number, number];
 export function RemoveOverlay({
   geometry,
   crs,
+  lens = null,
   original,
   display,
   spots,
@@ -36,6 +38,8 @@ export function RemoveOverlay({
 }: {
   geometry: Geometry;
   crs: CrsSettings;
+  /** The lens profile's correction as drawn, or null. */
+  lens?: LensWarp | null;
   original: { width: number; height: number };
   display: { width: number; height: number };
   spots: readonly Spot[];
@@ -57,7 +61,7 @@ export function RemoveOverlay({
   const W = original.width;
   const H = original.height;
   const long = Math.max(W, H);
-  const mapping = useMemo(() => sourceMapping(geometry, warpFrom(crs), W, H), [geometry, crs, W, H]);
+  const mapping = useMemo(() => sourceMapping(geometry, warpFrom(crs), W, H, lens), [geometry, crs, W, H, lens]);
   const scale = display.width / outputSize(geometry, W, H).width;
 
   const toScreen = (x: number, y: number): Screen | null => {

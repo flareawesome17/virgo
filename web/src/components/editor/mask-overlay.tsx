@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { outputPoint, outputSize, sourceMapping, sourcePoint, warpFrom, type Geometry } from '@/lib/photo-edit/geometry';
+import type { LensWarp } from '@/lib/photo-edit/lens';
 import {
   newId,
   packPoints,
@@ -52,6 +53,7 @@ type Drag =
 export function MaskOverlay({
   geometry,
   crs,
+  lens = null,
   original,
   display,
   part,
@@ -62,6 +64,8 @@ export function MaskOverlay({
 }: {
   geometry: Geometry;
   crs: CrsSettings;
+  /** The lens profile's correction as drawn, or null. */
+  lens?: LensWarp | null;
   original: { width: number; height: number };
   display: { width: number; height: number };
   /** The chosen part, whose handles are shown. */
@@ -86,7 +90,7 @@ export function MaskOverlay({
   const W = original.width;
   const H = original.height;
   const long = Math.max(W, H);
-  const mapping = useMemo(() => sourceMapping(geometry, warpFrom(crs), W, H), [geometry, crs, W, H]);
+  const mapping = useMemo(() => sourceMapping(geometry, warpFrom(crs), W, H, lens), [geometry, crs, W, H, lens]);
   // Screen pixels to one of the photograph's: the crop's scale, near enough under a warp.
   const scale = display.width / outputSize(geometry, W, H).width;
 

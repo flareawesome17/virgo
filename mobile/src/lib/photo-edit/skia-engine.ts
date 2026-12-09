@@ -39,6 +39,7 @@ import { applySpots } from './cpu-spots';
 import { CURVE_SIZE, bakeCurves, curvesInUse } from './curve';
 import { calibrationMatrix, effectsFrom, gradingFrom, mixerFrom, needsNeighbours, whiteBalanceGains } from './develop';
 import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFrom } from './geometry';
+import { lensWarp, type LensProfile, type LensWarp } from './lens';
 import { countPixels, type Histogram } from './histogram';
 import { maskUniforms, type Mask } from './masks';
 import { FULL_CROP, freshRecipe, type Recipe } from './recipe';
@@ -256,6 +257,21 @@ export class PhotoEngine {
     this.mattes = mattes;
   }
 
+  private lensProfile: LensProfile | null = null;
+
+  /**
+   * The lens profile for this photo (lens.ts), or null. The recipe's
+   * LensProfileEnable and amounts say whether and how much it corrects.
+   */
+  setLensProfile(profile: LensProfile | null): void {
+    this.lensProfile = profile;
+  }
+
+  /** What the lens profile does to `recipe`'s picture, or null. */
+  lensWarp(recipe: Recipe): LensWarp | null {
+    return lensWarp(this.lensProfile, recipe.crs, this.original.width, this.original.height);
+  }
+
   /** The photograph to edit (upright, any size) and its original's size. */
   setSource(preview: SkImage, original: Size): void {
     this.preview = preview;
@@ -413,7 +429,9 @@ export class PhotoEngine {
     const fx = effectsFrom(recipe.crs);
     const mixer = mixerFrom(recipe.crs);
     const grading = gradingFrom(recipe.crs);
-    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height);
+    // Lens corrections are part of the edit: Before shows the photo without them.
+    const lens = options.before ? null : this.lensWarp(recipe);
+    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height, lens);
     const size = outputSize(geometry, this.original.width, this.original.height);
     const px = (i: number): [number, number] => [sources.levels[i].width(), sources.levels[i].height()];
     const uniforms = {
@@ -451,6 +469,11 @@ export class PhotoEngine {
       uCalibration: columns(calibrationMatrix(recipe.crs)),
       uShadowTint: fx.shadowTint,
       uLensVignette: fx.lensVignette,
+      uLensMain: [lens ? lens.fill : 0, lens?.g ?? 0, lens?.poly[4] ?? 0, lens?.vignettingAmount ?? 0],
+      uLensPoly: lens ? lens.poly.slice(0, 4) : [1, 0, 0, 0],
+      uLensRed: lens?.red ?? [1, 0, 0],
+      uLensBlue: lens?.blue ?? [1, 0, 0],
+      uLensVig: [lens?.gv ?? 0, ...(lens?.vignetting ?? [0, 0, 0])],
       uDehaze: fx.dehaze,
       uClarity: fx.clarity,
       uBasePx: [base.width, base.height],
@@ -555,7 +578,7 @@ export class PhotoEngine {
   sourceColour(recipe: Recipe, geometry: Geometry, u: number, v: number): [number, number, number] | null {
     const picks = this.picks;
     if (!picks) return null;
-    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height);
+    const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height, this.lensWarp(recipe));
     const [x, y] = sourcePoint(mapping, u, v);
     if (!(x >= 0 && y >= 0 && x <= 1 && y <= 1)) return null;
     const cx = Math.min(picks.width - 1, Math.floor(x * picks.width));

@@ -88,6 +88,11 @@ uniform vec4 uFringeHues;
 uniform mat3 uCalibration;
 uniform float uShadowTint;
 uniform vec2 uLensVignette;
+uniform vec4 uLensMain;
+uniform vec4 uLensPoly;
+uniform vec3 uLensRed;
+uniform vec3 uLensBlue;
+uniform vec4 uLensVig;
 uniform float uDehaze;
 uniform float uClarity;
 uniform vec2 uBasePx;
@@ -332,11 +337,29 @@ half4 main(float2 xy) {
   vec2 p = q.xy / q.z;
   float corner2 = dot(uHalf, uHalf);
   p *= 1.0 - uBarrel * dot(p, p) / corner2;
-  vec2 s = (uCentredToSource * vec3(p, 1.0)).xy;
+  // The lens profile (lens.ts): distortion for green, red and blue each a
+  // little nearer or further for the lateral colour.
+  vec2 pg = p;
+  vec2 pr = p;
+  vec2 pb = p;
+  bool lens = uLensMain.x > 0.0;
+  if (lens) {
+    vec2 pk = p * uLensMain.x;
+    float r = length(pk) * uLensMain.y;
+    pg = pk * (uLensPoly.x + r * (uLensPoly.y + r * (uLensPoly.z + r * (uLensPoly.w + r * uLensMain.z))));
+    float rd = length(pg) * uLensMain.y;
+    pr = pg * (uLensRed.x + rd * (uLensRed.y + rd * uLensRed.z));
+    pb = pg * (uLensBlue.x + rd * (uLensBlue.y + rd * uLensBlue.z));
+  }
+  vec2 s = (uCentredToSource * vec3(pg, 1.0)).xy;
   if (q.z <= 0.0 || s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0) {
     return half4(uBackground, 1.0);
   }
   vec3 src = srcRaw(s);
+  if (lens) {
+    src.r = srcRaw((uCentredToSource * vec3(pr, 1.0)).xy).r;
+    src.b = srcRaw((uCentredToSource * vec3(pb, 1.0)).xy).b;
+  }
   if (uBypass > 0.5) return half4(src, 1.0);
 
   vec4 mLight = vec4(0.0);
@@ -392,6 +415,11 @@ ${maskPick || '        shp = vec4(0.0);'}
   vec3 c = detail(s, toLinear(src), vec3(mLook.y, mDetail.x, mDetail.y));
   c = uCalibration * (c * uGains);
   if (mLight2.z != 0.0 || mLight2.w != 0.0) c *= balance(mLight2.z, mLight2.w);
+  if (uLensMain.w != 0.0) {
+    float r2 = dot(pg, pg) * uLensVig.x * uLensVig.x;
+    float v = clamp(1.0 + r2 * (uLensVig.y + r2 * (uLensVig.z + r2 * uLensVig.w)), 0.05, 10.0);
+    c *= pow(v, -uLensMain.w);
+  }
   if (uLensVignette.x != 0.0) {
     float r = sqrt(dot(p, p) / corner2);
     c *= exp2(uLensVignette.x * pow(r, 2.0 + (uLensVignette.y - 0.5) * 4.0));
