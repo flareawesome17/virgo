@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { toast } from 'sonner';
 import {
-  ArrowLeft, Clock, Columns2, FolderSearch, LayoutGrid, Loader2, Maximize2, Plus, Search, Undo2,
+  ArrowLeft, Clock, Columns2, FolderSearch, LayoutGrid, Loader2, Maximize2, Plus, Search, SlidersHorizontal, Undo2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FOCUS, QuietButton } from '@/components/editor/edit-panels';
@@ -27,6 +27,9 @@ import { Filmstrip, Flash, LibraryCompare, LibraryLoupe, NO_ZOOM, usePrefetch, t
 import { PhotoPanel, SourcesPanel } from './library-panels';
 import { AddShootDialog } from './add-shoot-dialog';
 import { PreviewMaker } from './preview-maker';
+import { EditStoreProvider } from '@/components/editor/edit-store';
+import { PhotoEditor, type Cull } from '@/components/editor/photo-editor';
+import { localEditStore, localFile, localId, localKey } from './local-edit-store';
 
 type View = 'grid' | 'loupe' | 'compare';
 
@@ -73,6 +76,11 @@ export function LibraryScreen() {
   const [menu, setMenu] = useState<{ root: LibraryRoot; x: number; y: number } | null>(null);
   const [removing, setRemoving] = useState<LibraryRoot | null>(null);
   const [keeperId, setKeeperId] = useState<number | null>(null);
+  // The editor (L2a, D as in Lightroom's Develop): the photos it steps through,
+  // fixed as they were when it opened, so a pick with a filter on doesn't pull
+  // the open photo out from under it.
+  const [developing, setDeveloping] = useState<{ photos: LibraryPhoto[]; selection: string[] | undefined; from: View } | null>(null);
+  const [developAt, setDevelopAt] = useState(0);
 
   useEffect(() => localStorage.setItem(THUMB_KEY, String(thumb)), [thumb]);
   useEffect(() => localStorage.setItem(SOURCE_KEY, JSON.stringify(chosenSource)), [chosenSource]);
@@ -233,13 +241,54 @@ export function LibraryScreen() {
     if (what) toast(`Undid “${what}”`, { id: 'library-undo', duration: 2500 });
   }, [lib]);
 
+  // ---------------------------------------------------------------- editing
+
+  const openEditor = useCallback(() => {
+    if (!current) return;
+    setDeveloping({
+      photos: visible,
+      selection: selected.size > 1 ? [...selected].map(localKey) : undefined,
+      from: view === 'compare' ? 'loupe' : view,
+    });
+    setDevelopAt(currentIndex);
+  }, [current, currentIndex, selected, view, visible]);
+
+  const developFiles = useMemo(() => (developing ? developing.photos.map(localFile) : []), [developing]);
+  const flagsByKey = useMemo(
+    () => (developing ? new Map(all.map((p) => [localKey(p.id), p.flag])) : new Map<string, Flag>()),
+    [all, developing],
+  );
+  const editorCull = useMemo<Cull>(() => ({
+    flags: flagsByKey,
+    flag: (key, flag) => {
+      const label = flag === 1 ? 'Picked' : flag === -1 ? 'Rejected' : 'Unflagged';
+      lib.change([{ ids: [localId(key)], patch: { flag } }], label);
+      toast(label, { id: 'library-cull', duration: 1200 });
+    },
+    rate: (key, stars) => {
+      const label = stars ? `${stars} star${stars === 1 ? '' : 's'}` : 'No stars';
+      lib.change([{ ids: [localId(key)], patch: { rating: stars } }], label);
+      toast(label, { id: 'library-cull', duration: 1200 });
+    },
+  }), [flagsByKey, lib]);
+
+  const closeEditor = useCallback(() => {
+    if (!developing) return;
+    const last = developing.photos[developAt];
+    setDeveloping(null);
+    setView(developing.from);
+    if (last) setCurrentId(last.id);
+    // The grid's "edited" marks.
+    void lib.reload();
+  }, [developAt, developing, lib, setCurrentId]);
+
   // ---------------------------------------------------------------- keys
 
   const dialogOpen = !!adding || !!removing || !!menu;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       setCapsLock(e.getModifierState?.('CapsLock') ?? false);
-      if (dialogOpen || typing(e.target) || e.altKey) return;
+      if (dialogOpen || developing || typing(e.target) || e.altKey) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       let handled = true;
@@ -264,6 +313,7 @@ export function LibraryScreen() {
         setView('loupe');
         setZoom(NO_ZOOM);
       } else if (key === 'c' && current) openCompare();
+      else if (key === 'd' && current) openEditor();
       else if (key === 'z' && view !== 'grid') setZoom((z) => (z.on ? NO_ZOOM : { on: true, x: 0.5, y: 0.5 }));
       else if (key === 'arrowright' || key === 'arrowleft') {
         const by = key === 'arrowright' ? 1 : -1;
@@ -285,7 +335,7 @@ export function LibraryScreen() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onCaps);
     };
-  }, [candidate, columns, cull, current, dialogOpen, openCompare, setFlag, step, stepBurst, undo, view, visible]);
+  }, [candidate, columns, cull, current, developing, dialogOpen, openCompare, openEditor, setFlag, step, stepBurst, undo, view, visible]);
 
   // The next photos' previews, so moving on is instant.
   const ahead = useMemo(
@@ -348,9 +398,9 @@ export function LibraryScreen() {
   }
 
   const hints: [string, string][] = view === 'grid'
-    ? [['P', 'Pick'], ['X', 'Reject'], ['U', 'Unflag'], ['1–5', 'Stars'], ['6–9', 'Colour'], ['Caps Lock', `Move on after each${capsLock ? ': on' : ''}`], ['E', 'Loupe'], ['C', 'Compare'], ['Ctrl Z', 'Undo']]
+    ? [['P', 'Pick'], ['X', 'Reject'], ['U', 'Unflag'], ['1–5', 'Stars'], ['6–9', 'Colour'], ['Caps Lock', `Move on after each${capsLock ? ': on' : ''}`], ['E', 'Loupe'], ['C', 'Compare'], ['D', 'Edit'], ['Ctrl Z', 'Undo']]
     : view === 'loupe'
-      ? [['P', 'Pick'], ['X', 'Reject'], ['U', 'Unflag'], ['1–5', 'Stars'], ['Caps Lock', `Move on after each${capsLock ? ': on' : ''}`], ['Z', 'Zoom to 100%'], ['← →', 'Previous, next'], ['G', 'Grid']]
+      ? [['P', 'Pick'], ['X', 'Reject'], ['U', 'Unflag'], ['1–5', 'Stars'], ['Caps Lock', `Move on after each${capsLock ? ': on' : ''}`], ['Z', 'Zoom to 100%'], ['← →', 'Previous, next'], ['D', 'Edit'], ['G', 'Grid']]
       : [['← →', 'Next in the burst'], ['↑', 'Make this the keeper'], ['P', 'Pick'], ['X', 'Reject'], ['Z', 'Zoom both to 100%'], ['Esc', 'Back to the grid']];
 
   return (
@@ -387,6 +437,9 @@ export function LibraryScreen() {
           ))}
         </nav>
         <span className="flex-1" />
+        <QuietButton onClick={openEditor} disabled={!current} title="Edit this photo (D)">
+          <SlidersHorizontal size={14} aria-hidden />Edit
+        </QuietButton>
         <QuietButton onClick={undo} label="Undo (Ctrl Z)"><Undo2 size={14} aria-hidden /></QuietButton>
         <QuietButton onClick={() => void startAdd()}><Plus size={14} aria-hidden />Add photos</QuietButton>
       </header>
@@ -543,8 +596,23 @@ export function LibraryScreen() {
           </span>
         ))}
         <span className="flex-1" />
-        <span>Culling works offline{picks ? ` · ${countText(picks)} pick${picks === 1 ? '' : 's'} here` : ''}</span>
+        <span>Culling and editing work offline{picks ? ` · ${countText(picks)} pick${picks === 1 ? '' : 's'} here` : ''}</span>
       </footer>
+
+      {developing && developFiles[developAt] && (
+        <EditStoreProvider store={localEditStore}>
+          <PhotoEditor
+            files={developFiles}
+            index={developAt}
+            albumId={null}
+            albumName="Library"
+            onIndexChange={setDevelopAt}
+            onClose={closeEditor}
+            cull={editorCull}
+            selection={developing.selection}
+          />
+        </EditStoreProvider>
+      )}
     </Shell>
   );
 }

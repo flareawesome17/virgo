@@ -6,6 +6,7 @@ import { GROUPS, changedGroups, crsGroup, type GroupKey } from '@/lib/photo-edit
 import type { Recipe } from '@/lib/photo-edit/recipe';
 import { cn } from '@/lib/utils';
 import { FOCUS, QuietButton } from './edit-panels';
+import { useEditStore } from './edit-store';
 
 /**
  * Save these edits as a preset: a name, a group, and which parts of the edit
@@ -24,6 +25,7 @@ export function NewPresetDialog({
   onCreate: (name: string, group: string, parts: GroupKey[], withLens: boolean) => Promise<void>;
   onClose: () => void;
 }) {
+  const keptText = useEditStore().presets.keptText;
   const changed = changedGroups(recipe);
   const laterHere = new Set(Object.keys(recipe.crs).map(crsGroup));
   const offered = GROUPS.filter((group) => group.drawn || laterHere.has(group.key));
@@ -138,7 +140,7 @@ export function NewPresetDialog({
           </fieldset>
         </div>
         <div className="mt-3 flex items-center gap-2 border-t border-[#303030] px-5 pb-4 pt-3.5">
-          <span className="text-xs text-[#A19D97]">Saved to your account.</span>
+          <span className="text-xs text-[#A19D97]">{keptText}</span>
           <span className="flex-1" />
           <QuietButton onClick={onClose} disabled={saving}>Cancel</QuietButton>
           <button

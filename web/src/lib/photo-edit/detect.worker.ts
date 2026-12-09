@@ -35,8 +35,12 @@ function loadRuntime(base: string): Promise<typeof Ort> {
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
     ort.env.logLevel = 'error';
     return ort;
-  })().catch((err) => {
+  })().catch((err: unknown) => {
     runtime = null;
+    // "Failed to fetch dynamically imported module: https://…" says nothing to a photographer.
+    if (err instanceof Error && /dynamically imported module|importing a module script failed/i.test(err.message)) {
+      throw new Error('The sky finder needs one download. Connect to the internet and try again; after that it works offline.');
+    }
     throw err;
   });
   return runtime;
@@ -44,7 +48,10 @@ function loadRuntime(base: string): Promise<typeof Ort> {
 
 async function download(base: string, name: ModelName, spec: ModelSpec): Promise<Uint8Array> {
   const url = `${base}/${spec.file}`;
-  const cache = 'caches' in self ? await caches.open(CACHE_NAME).catch(() => null) : null;
+  // The desktop app's own server keeps it on disk already: a second copy in
+  // the browser's cache would only take the space twice.
+  const local = new URL(url, self.location.href).origin === self.location.origin;
+  const cache = 'caches' in self && !local ? await caches.open(CACHE_NAME).catch(() => null) : null;
   const kept = await cache?.match(url).catch(() => undefined);
   if (kept) {
     const bytes = new Uint8Array(await kept.arrayBuffer());
@@ -52,7 +59,11 @@ async function download(base: string, name: ModelName, spec: ModelSpec): Promise
     await cache?.delete(url);
   }
   const response = await fetch(url, { mode: 'cors', credentials: 'omit' });
-  if (!response.ok || !response.body) throw new Error(`The ${spec.label} finder couldn’t be downloaded (${response.status}).`);
+  if (!response.ok || !response.body) {
+    // The desktop app's server says why (offline, say) in a sentence of its own.
+    const said = local ? ((await response.json().catch(() => null)) as { message?: string } | null)?.message : null;
+    throw new Error(said ?? `The ${spec.label} finder couldn’t be downloaded (${response.status}).`);
+  }
   const bytes = new Uint8Array(spec.bytes);
   const reader = response.body.getReader();
   let at = 0;

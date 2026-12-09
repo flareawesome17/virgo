@@ -89,14 +89,45 @@ CREATE TABLE IF NOT EXISTS photos (
   xmp_dirty INTEGER NOT NULL DEFAULT 0,
   thumb INTEGER NOT NULL DEFAULT 0,
   missing INTEGER NOT NULL DEFAULT 0,
+  xmp_develop INTEGER NOT NULL DEFAULT 0,
   UNIQUE (root_id, dir, name)
 );
 CREATE INDEX IF NOT EXISTS photos_by_time ON photos (root_id, taken, name);
 CREATE INDEX IF NOT EXISTS photos_dirty ON photos (xmp_dirty) WHERE xmp_dirty = 1;
 CREATE INDEX IF NOT EXISTS photos_unthumbed ON photos (thumb) WHERE thumb = 0;
+CREATE TABLE IF NOT EXISTS edits (
+  photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+  recipe TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  recipe TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS versions_by_photo ON versions (photo_id, id);
+CREATE TABLE IF NOT EXISTS lens_choices (
+  camera TEXT PRIMARY KEY,
+  lens TEXT NOT NULL,
+  focal REAL,
+  chosen_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kept (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  saved_at INTEGER NOT NULL
+);
 `;
 
-const VERSION = 1;
+/**
+ * 1: L1, the cull. 2: L2a, edits, versions, lens choices, the presets kept
+ * for offline, and xmp_develop (the sidecar holds develop settings Virgo
+ * wrote, so a reset knows to take them out again).
+ */
+const VERSION = 2;
 
 interface Held {
   db: Database;
@@ -116,6 +147,12 @@ function held(): Held {
   };
   const db = new DatabaseSync(join(dir, 'catalog.db'));
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+  // A catalog from L1 has its photos table already, without the column the
+  // schema below now makes: add it first, while nothing else has changed.
+  const columns = db.prepare("SELECT name FROM pragma_table_info('photos')").all().map((r) => String(r.name));
+  if (columns.length && !columns.includes('xmp_develop')) {
+    db.exec('ALTER TABLE photos ADD COLUMN xmp_develop INTEGER NOT NULL DEFAULT 0');
+  }
   db.exec(SCHEMA);
   db.exec(`PRAGMA user_version = ${VERSION}`);
   holder.__virgoLibraryCatalog = { db, statements: new Map() };
@@ -298,7 +335,8 @@ function chunks<T>(items: T[], size = 500): T[][] {
 }
 
 const PHOTO_COLUMNS = `id, root_id, dir, name, size, mtime, taken, camera, lens, iso, shutter, aperture, focal,
-  width, height, orientation, preview_width, preview_height, flag, rating, label, thumb, missing`;
+  width, height, orientation, preview_width, preview_height, flag, rating, label, thumb, missing,
+  EXISTS (SELECT 1 FROM edits e WHERE e.photo_id = photos.id) AS edited`;
 
 function toPhoto(r: Row): LibraryPhoto {
   const turned = Number(r.orientation) >= 5;
@@ -326,6 +364,7 @@ function toPhoto(r: Row): LibraryPhoto {
     label: r.label == null ? null : String(r.label),
     thumb: r.thumb === 1,
     missing: r.missing === 1,
+    edited: Number(r.edited) === 1,
   };
 }
 
@@ -348,10 +387,15 @@ export interface PhotoFile {
   mtime: number;
   orientation: number;
   preview: { offset: number; length: number } | null;
+  /** The sidecar's name on disk, when there is one. */
+  sidecar: string | null;
+  /** The folder was added with "Write .xmp files" on. */
+  writeXmp: boolean;
 }
 
 export function photoFile(id: number): PhotoFile | null {
-  const r = sql(`SELECT p.id, p.root_id, p.dir, p.name, p.size, p.mtime, p.orientation, p.preview_offset, p.preview_length, r.path
+  const r = sql(`SELECT p.id, p.root_id, p.dir, p.name, p.size, p.mtime, p.orientation, p.preview_offset, p.preview_length,
+      p.sidecar, r.path, r.write_xmp
     FROM photos p JOIN roots r ON r.id = p.root_id WHERE p.id = ?`).get(id);
   if (!r) return null;
   const dir = String(r.dir);
@@ -368,6 +412,8 @@ export function photoFile(id: number): PhotoFile | null {
       r.preview_offset == null || r.preview_length == null
         ? null
         : { offset: Number(r.preview_offset), length: Number(r.preview_length) },
+    sidecar: r.sidecar == null ? null : String(r.sidecar),
+    writeXmp: r.write_xmp === 1,
   };
 }
 
@@ -419,16 +465,24 @@ export interface DirtySidecar {
   flag: Flag;
   rating: number;
   label: string | null;
+  /** The photo's edit as stored (JSON), or null for none. */
+  recipe: string | null;
+  /** When the edit was saved, to tell whether it changed while the sidecar was written. */
+  editAt: number;
+  /** The sidecar holds develop settings Virgo wrote. */
+  xmpDevelop: boolean;
 }
 
 /**
- * Photos whose stars or label changed since their sidecar was last written,
- * leaving out folders whose drive is not connected: theirs wait for it.
+ * Photos whose stars, label or edit changed since their sidecar was last
+ * written, leaving out folders whose drive is not connected: theirs wait for it.
  */
 export function dirtySidecars(limit = 200, offlineRoots: number[] = []): DirtySidecar[] {
   const skip = offlineRoots.length ? `AND p.root_id NOT IN (${offlineRoots.map(() => '?').join(',')})` : '';
-  return sql(`SELECT p.id, p.dir, p.name, p.sidecar, p.flag, p.rating, p.label, r.path, r.write_xmp
-    FROM photos p JOIN roots r ON r.id = p.root_id WHERE p.xmp_dirty = 1 ${skip} LIMIT ?`)
+  return sql(`SELECT p.id, p.dir, p.name, p.sidecar, p.flag, p.rating, p.label, p.xmp_develop, r.path, r.write_xmp,
+      e.recipe, e.updated_at AS edit_at
+    FROM photos p JOIN roots r ON r.id = p.root_id LEFT JOIN edits e ON e.photo_id = p.id
+    WHERE p.xmp_dirty = 1 ${skip} LIMIT ?`)
     .all(...offlineRoots, limit)
     .filter((r) => {
       // A folder that keeps sidecars off is never written to: settle it here.
@@ -445,11 +499,24 @@ export function dirtySidecars(limit = 200, offlineRoots: number[] = []): DirtySi
       flag: Number(r.flag) as Flag,
       rating: Number(r.rating),
       label: r.label == null ? null : String(r.label),
+      recipe: r.recipe == null ? null : String(r.recipe),
+      editAt: Number(r.edit_at ?? 0),
+      xmpDevelop: r.xmp_develop === 1,
     }));
 }
 
-export function sidecarWritten(id: number, sidecar: string | null): void {
-  sql('UPDATE photos SET xmp_dirty = 0, sidecar = ? WHERE id = ?').run(sidecar, id);
+/**
+ * The sidecar now says what the catalog does. An edit saved while it was
+ * being written leaves the photo dirty, for the next round to write.
+ */
+export function sidecarWritten(id: number, sidecar: string | null, develop?: { editAt: number; written: boolean }): void {
+  if (!develop) {
+    sql('UPDATE photos SET xmp_dirty = 0, sidecar = ? WHERE id = ?').run(sidecar, id);
+    return;
+  }
+  sql(`UPDATE photos SET sidecar = ?, xmp_develop = ?,
+      xmp_dirty = CASE WHEN COALESCE((SELECT updated_at FROM edits WHERE photo_id = ?), 0) = ? THEN 0 ELSE 1 END
+    WHERE id = ?`).run(sidecar, develop.written ? 1 : 0, id, develop.editAt, id);
 }
 
 export function sidecarFailed(id: number): void {
@@ -459,6 +526,136 @@ export function sidecarFailed(id: number): void {
 
 export function setThumb(id: number, made: boolean): void {
   sql('UPDATE photos SET thumb = ? WHERE id = ?').run(made ? 1 : 0, id);
+}
+
+// ---------------------------------------------------------------- edits (L2a)
+
+/**
+ * A local photo's edit: the editor's recipe, as JSON, never looked inside
+ * here. Edits change only the catalog and the sidecar; the RAW is never
+ * written to.
+ */
+export interface StoredEdit {
+  id: number;
+  recipe: string | null;
+  updatedAt: number | null;
+}
+
+export function edit(id: number): StoredEdit {
+  const r = sql('SELECT recipe, updated_at FROM edits WHERE photo_id = ?').get(id);
+  return { id, recipe: r ? String(r.recipe) : null, updatedAt: r ? Number(r.updated_at) : null };
+}
+
+/** The photos among `ids` that have an edit, with it. */
+export function edits(ids: number[]): StoredEdit[] {
+  const out: StoredEdit[] = [];
+  for (const chunk of chunks(ids)) {
+    const rows = sql(`SELECT photo_id, recipe, updated_at FROM edits WHERE photo_id IN (${chunk.map(() => '?').join(',')})`).all(...chunk);
+    for (const r of rows) out.push({ id: Number(r.photo_id), recipe: String(r.recipe), updatedAt: Number(r.updated_at) });
+  }
+  return out;
+}
+
+/**
+ * Saves (or, with null, removes) each photo's edit, and marks its sidecar to
+ * be written. Photos no longer in the catalog are left out of the answer.
+ */
+export function saveEdits(items: { id: number; recipe: string | null }[]): StoredEdit[] {
+  const saved: StoredEdit[] = [];
+  transaction(() => {
+    for (const item of items) {
+      if (!sql('SELECT 1 FROM photos WHERE id = ?').get(item.id)) continue;
+      // Never the same millisecond twice for one photo: sidecarWritten compares it.
+      const was = edit(item.id).updatedAt ?? 0;
+      const at = Math.max(Date.now(), was + 1);
+      if (item.recipe == null) sql('DELETE FROM edits WHERE photo_id = ?').run(item.id);
+      else {
+        sql(`INSERT INTO edits (photo_id, recipe, updated_at) VALUES (?, ?, ?)
+          ON CONFLICT (photo_id) DO UPDATE SET recipe = excluded.recipe, updated_at = excluded.updated_at`).run(item.id, item.recipe, at);
+      }
+      sql('UPDATE photos SET xmp_dirty = 1 WHERE id = ?').run(item.id);
+      saved.push({ id: item.id, recipe: item.recipe, updatedAt: item.recipe == null ? null : at });
+    }
+  });
+  return saved;
+}
+
+export interface StoredVersion {
+  id: number;
+  photoId: number;
+  name: string;
+  recipe: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+function toVersion(r: Row): StoredVersion {
+  return {
+    id: Number(r.id),
+    photoId: Number(r.photo_id),
+    name: String(r.name),
+    recipe: String(r.recipe),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  };
+}
+
+/** A photo's saved versions, oldest first. */
+export function versions(photoId: number): StoredVersion[] {
+  return sql('SELECT * FROM versions WHERE photo_id = ? ORDER BY id').all(photoId).map(toVersion);
+}
+
+export function versionCount(photoId: number): number {
+  return Number(sql('SELECT COUNT(*) AS n FROM versions WHERE photo_id = ?').get(photoId)?.n ?? 0);
+}
+
+export function addVersion(photoId: number, name: string, recipe: string): StoredVersion | null {
+  if (!sql('SELECT 1 FROM photos WHERE id = ?').get(photoId)) return null;
+  const now = Date.now();
+  const r = sql('INSERT INTO versions (photo_id, name, recipe, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(photoId, name, recipe, now, now);
+  return toVersion(sql('SELECT * FROM versions WHERE id = ?').get(Number(r.lastInsertRowid))!);
+}
+
+export function updateVersion(id: number, changes: { name?: string; recipe?: string }): StoredVersion | null {
+  const r = sql('SELECT * FROM versions WHERE id = ?').get(id);
+  if (!r) return null;
+  const was = toVersion(r);
+  sql('UPDATE versions SET name = ?, recipe = ?, updated_at = ? WHERE id = ?').run(
+    changes.name ?? was.name, changes.recipe ?? was.recipe, Date.now(), id,
+  );
+  return toVersion(sql('SELECT * FROM versions WHERE id = ?').get(id)!);
+}
+
+export function deleteVersion(id: number): boolean {
+  return Number(sql('DELETE FROM versions WHERE id = ?').run(id).changes) > 0;
+}
+
+/** The lens chosen for each camera whose photos don't say which lens took them. */
+export function lensChoices(): { camera: string; lens: string; focal: number | null }[] {
+  return sql('SELECT camera, lens, focal FROM lens_choices ORDER BY chosen_at DESC').all().map((r) => ({
+    camera: String(r.camera),
+    lens: String(r.lens),
+    focal: r.focal == null ? null : Number(r.focal),
+  }));
+}
+
+export function saveLensChoice(camera: string, lens: string | null, focal: number | null): void {
+  if (lens == null) sql('DELETE FROM lens_choices WHERE camera = ?').run(camera);
+  else {
+    sql(`INSERT INTO lens_choices (camera, lens, focal, chosen_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (camera) DO UPDATE SET lens = excluded.lens, focal = excluded.focal, chosen_at = excluded.chosen_at`).run(camera, lens, focal, Date.now());
+  }
+}
+
+/** Something kept for offline under a name (the presets, as Virgo last sent them), as JSON. */
+export function kept(name: string): { value: string; savedAt: number } | null {
+  const r = sql('SELECT value, saved_at FROM kept WHERE name = ?').get(name);
+  return r ? { value: String(r.value), savedAt: Number(r.saved_at) } : null;
+}
+
+export function keep(name: string, value: string): void {
+  sql(`INSERT INTO kept (name, value, saved_at) VALUES (?, ?, ?)
+    ON CONFLICT (name) DO UPDATE SET value = excluded.value, saved_at = excluded.saved_at`).run(name, value, Date.now());
 }
 
 /** Photos in these folders still waiting for a thumbnail. */

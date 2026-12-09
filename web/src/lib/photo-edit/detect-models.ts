@@ -60,10 +60,41 @@ export const RUNTIME = {
 
 export const RUNTIME_DIR = `ort-${RUNTIME.version}`;
 
-/** Where the models and runtime are served from, without a trailing slash. */
+/**
+ * Every file the page's finder loads, by its path under the models base, with
+ * what it must be. The desktop app's server keeps these in its own folder
+ * (app/desktop-editor/models), so masks work offline after one download.
+ */
+export const PAGE_FILES: Readonly<Record<string, { bytes: number; sha256: string; type: string }>> = {
+  [MODELS.sky.file]: { bytes: MODELS.sky.bytes, sha256: MODELS.sky.sha256, type: 'application/octet-stream' },
+  [`${RUNTIME_DIR}/${RUNTIME.script}`]: {
+    bytes: 122_491,
+    sha256: 'c90275ffcd0e74e8929f527840ce9339399bfd45f11a74887e4b81a893907b70',
+    type: 'text/javascript; charset=utf-8',
+  },
+  [`${RUNTIME_DIR}/${RUNTIME.wasm}`]: {
+    bytes: 28_747_738,
+    sha256: 'ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec',
+    type: 'application/wasm',
+  },
+};
+
+/** Where the models and runtime are served from on the internet, without a trailing slash. */
 export function modelsBase(): string {
   const configured = process.env.NEXT_PUBLIC_EDITOR_MODELS_URL?.trim();
   return (configured || 'https://cdn.virgo.ph/editor-models').replace(/\/+$/, '');
+}
+
+/**
+ * Where the page loads them from: in the desktop app, its own server, which
+ * downloads each once and then serves it with no internet; elsewhere, the
+ * internet.
+ */
+export function pageModelsBase(): string {
+  if (process.env.NEXT_PUBLIC_VIRGO_DESKTOP === '1' && typeof location !== 'undefined') {
+    return `${location.origin}/desktop-editor/models`;
+  }
+  return modelsBase();
 }
 
 /** The longer side of a found matte, in pixels. */

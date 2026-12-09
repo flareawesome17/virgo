@@ -54,7 +54,7 @@ const IDENTIFIER = 'ph.virgo.desktop';
  * Where downloaded models are kept: the app's own cache folder, never the
  * install folder, which on Windows is read-only under Program Files.
  */
-function modelsDir(): string {
+export function modelsDir(): string {
   if (process.env.VIRGO_EDITOR_MODELS_DIR) return process.env.VIRGO_EDITOR_MODELS_DIR;
   // The environment before homedir(): Next's file tracer works out homedir()
   // at build time and walks this folder on the build machine (library
@@ -105,7 +105,7 @@ async function modelFile(progress: (p: NativeProgress) => void): Promise<string>
   try {
     response = await fetch(`${modelsBase()}/${NATIVE_MODEL.file}`);
   } catch {
-    throw new FinderError('Couldn’t download the subject finder. Check the connection and try again.');
+    throw new FinderError('The subject finder needs one download (224 MB). Connect to the internet and try again; after that it works offline.');
   }
   if (!response.ok || !response.body) {
     throw new FinderError('Couldn’t download the subject finder. Try again later.');

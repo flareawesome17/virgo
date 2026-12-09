@@ -23,6 +23,8 @@ export interface SidecarState {
 }
 
 const XMP_NS = 'http://ns.adobe.com/xap/1.0/';
+const CRS_NS = 'http://ns.adobe.com/camera-raw-settings/1.0/';
+const NAMESPACES: Record<string, string> = { xmp: XMP_NS, crs: CRS_NS };
 
 function attrPattern(name: string): RegExp {
   return new RegExp(`(\\s)${name}\\s*=\\s*(["'])([^"']*)\\2`);
@@ -58,7 +60,8 @@ function writeProp(text: string, name: string, value: string | null): string {
   const attr = attrPattern(name);
   if (attr.test(text)) {
     return value == null
-      ? text.replace(attr, '')
+      // With the space (and line) before it, so no blank line is left behind.
+      ? text.replace(new RegExp(`\\s+${name}\\s*=\\s*(["'])[^"']*\\1`), '')
       : text.replace(attr, (_m, space: string, quote: string) => `${space}${name}=${quote}${escape(value)}${quote}`);
   }
   const element = elementPattern(name);
@@ -75,7 +78,8 @@ function writeProp(text: string, name: string, value: string | null): string {
   const tag = open[0];
   const close = open[1] ? '/>' : '>';
   let head = tag.slice(0, tag.length - close.length);
-  if (!/\sxmlns:xmp\s*=/.test(head)) head += `\n    xmlns:xmp="${XMP_NS}"`;
+  const prefix = name.split(':')[0];
+  if (!new RegExp(`\\sxmlns:${prefix}\\s*=`).test(head)) head += `\n    xmlns:${prefix}="${NAMESPACES[prefix]}"`;
   head += `\n    ${name}="${escape(value)}"`;
   return text.slice(0, open.index) + head + close + text.slice(open.index + tag.length);
 }
@@ -87,11 +91,16 @@ const EMPTY = `<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Virgo">
 </x:xmpmeta>
 `;
 
-/** The sidecar with these stars and label, starting from `existing` when there is one. */
-export function writeSidecar(existing: string | null, state: SidecarState): string {
+/**
+ * The sidecar with these stars and label, starting from `existing` when there
+ * is one; and with these Camera Raw settings (`crs:` names, null takes one
+ * out) when `develop` is given. See xmp-develop.ts.
+ */
+export function writeSidecar(existing: string | null, state: SidecarState, develop?: ReadonlyMap<string, string | null>): string {
   let text = existing && /<rdf:Description\b/.test(existing) ? existing : EMPTY;
   text = writeProp(text, 'xmp:Rating', String(state.rating));
   text = writeProp(text, 'xmp:Label', state.label);
+  for (const [name, value] of develop ?? []) text = writeProp(text, `crs:${name}`, value);
   return text;
 }
 

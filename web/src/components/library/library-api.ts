@@ -4,7 +4,7 @@
  * lib/library/guard.ts). None of them go to Virgo: they work offline.
  */
 import type {
-  FolderInspection, LibraryPhoto, LibraryRoot, LibraryStatus, PhotoChange,
+  FolderInspection, KeptName, LibraryPhoto, LibraryRoot, LibraryStatus, LocalEdit, LocalLensChoice, LocalVersion, PhotoChange,
 } from '@/lib/library/types';
 
 const HEADERS = { 'X-Virgo-Library': '1' };
@@ -45,6 +45,32 @@ export const libraryApi = {
   rescan: (root?: number) => call<void>('rescan', { method: 'POST', json: { root } }),
   change: (change: PhotoChange) => call<{ changed: number }>('photos', { method: 'PATCH', json: change }),
   saveThumb: (id: number, jpeg: Blob) => call<void>(`thumb/${id}`, { method: 'PUT', body: jpeg }),
+
+  // Editing (L2a): the editor's edits, versions and lens choices, in the catalog.
+  edit: (id: number) => call<LocalEdit>(`edits?id=${id}`),
+  saveEdits: (items: { id: number; recipe: Record<string, unknown> | null }[]) =>
+    call<{ saved: LocalEdit[] }>('edits', { method: 'POST', json: { items } }),
+  lookupEdits: (ids: number[]) => call<LocalEdit[]>('edits/lookup', { method: 'POST', json: { ids } }),
+  versions: (id: number) => call<LocalVersion[]>(`versions?id=${id}`),
+  addVersion: (id: number, name: string, recipe: Record<string, unknown>) =>
+    call<LocalVersion>('versions', { method: 'POST', json: { id, name, recipe } }),
+  updateVersion: (id: number, changes: { name?: string; recipe?: Record<string, unknown> }) =>
+    call<LocalVersion>(`versions/${id}`, { method: 'PATCH', json: changes }),
+  deleteVersion: (id: number) => call<void>(`versions/${id}`, { method: 'DELETE' }),
+  lensChoices: () => call<{ choices: LocalLensChoice[] }>('lens-choices'),
+  saveLensChoice: (camera: string, lens: string | null, focal: number | null) =>
+    call<{ choice: LocalLensChoice | null }>('lens-choices', { method: 'POST', json: { camera, lens, focal } }),
+  kept: <T>(name: KeptName) => call<{ value: T; savedAt: number } | null>(`kept?name=${name}`),
+  keep: (name: KeptName, value: unknown) => call<void>(`kept?name=${name}`, { method: 'PUT', json: value }),
+  /** The photo's own file, straight from the drive. */
+  async original(id: number, signal?: AbortSignal): Promise<Blob> {
+    const response = await fetch(`/desktop-library/original/${id}`, { headers: HEADERS, cache: 'no-store', signal });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { message?: string } | null;
+      throw new LibraryError(body?.message ?? 'This photo couldn’t be read from its drive.');
+    }
+    return response.blob();
+  },
 };
 
 export const previewUrl = (p: Pick<LibraryPhoto, 'id' | 'v'>) => `/desktop-library/preview/${p.id}?v=${p.v}`;

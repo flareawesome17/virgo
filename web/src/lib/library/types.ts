@@ -32,6 +32,8 @@ export interface LibraryPhoto {
   label: string | null;
   thumb: boolean;
   missing: boolean;
+  /** Has an edit in the catalog (L2a). */
+  edited: boolean;
 }
 
 export interface LibraryFolder {
@@ -89,3 +91,34 @@ export interface PhotoChange {
   rating?: number;
   label?: string | null;
 }
+
+// ---------------------------------------------------------------- editing (L2a)
+
+/** A local photo's edit. `from: 'sidecar'` is one read from its .xmp, not yet saved here. */
+export interface LocalEdit {
+  id: number;
+  recipe: Record<string, unknown> | null;
+  updatedAt: number | null;
+  from?: 'catalog' | 'sidecar';
+  /** The sidecar the edit goes into, or null when the folder keeps none. */
+  sidecar?: string | null;
+}
+
+export interface LocalVersion {
+  id: number;
+  photo: number;
+  name: string;
+  recipe: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LocalLensChoice {
+  camera: string;
+  lens: string;
+  focal: number | null;
+}
+
+/** What may be kept for offline, by name. */
+export const KEPT_NAMES = ['presets', 'presets-made-offline'] as const;
+export type KeptName = (typeof KEPT_NAMES)[number];
