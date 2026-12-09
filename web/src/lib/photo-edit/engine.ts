@@ -36,7 +36,7 @@ import { calibrationMatrix, effectsFrom, gradingFrom, mixerFrom, needsNeighbours
 export { whiteBalanceGains };
 import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFrom } from './geometry';
 import { MAX_MASKS, MAX_SAMPLES, maskUniforms, type Mask, type MaskUniforms } from './masks';
-import { drawShapes, maskSize, shapeKey } from './masks-raster';
+import { drawShapes, maskSize, shapeKey, type MatteSet } from './masks-raster';
 import type { Recipe } from './recipe';
 
 /** Long edge of the brightness base. */
@@ -675,6 +675,8 @@ export class PhotoEngine {
   private maskLayerSize: Size = { width: 8, height: 8 };
   /** What each layer holds, so it is drawn again only when its shapes change. */
   private maskKeys: string[] = [];
+  /** The subject and sky found in this photo so far. */
+  private mattes: MatteSet = {};
   readonly maxTextureSize: number;
   lost = false;
 
@@ -795,6 +797,12 @@ export class PhotoEngine {
     this.picks = pickCopy(preview);
     this.maskLayerSize = maskSize(original.width, original.height);
     this.maskKeys = [];
+    this.mattes = {};
+  }
+
+  /** The subject and sky found in this photo; masks that use them draw again on the next render. */
+  setMattes(mattes: MatteSet): void {
+    this.mattes = mattes;
   }
 
   get hasSource(): boolean {
@@ -884,9 +892,9 @@ export class PhotoEngine {
       const mask = masks[index];
       if (uniforms.detail[slot * 4 + 2] + uniforms.detail[slot * 4 + 3] === 0) return;
       const { width, height } = this.maskLayerSize;
-      const key = `${width}x${height}:${shapeKey(mask)}`;
+      const key = `${width}x${height}:${shapeKey(mask, this.mattes)}`;
       if (this.maskKeys[slot] === key) return;
-      const { layer } = drawShapes(mask, width, height);
+      const { layer } = drawShapes(mask, width, height, this.mattes);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot, width, height, 1, gl.RGBA, gl.UNSIGNED_BYTE, layer);

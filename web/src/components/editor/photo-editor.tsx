@@ -39,14 +39,20 @@ import {
   MAX_MASKS,
   MAX_PARTS,
   MAX_SAMPLES,
+  isDetectedKind,
   maskName,
   newId,
+  type DetectedKind,
   type LocalKey,
+  type MadeKind,
   type Mask,
   type MaskPart,
   type PartKind,
   type PartMode,
 } from '@/lib/photo-edit/masks';
+import { maskFinder, type FindStatus } from '@/lib/photo-edit/detect';
+import type { ModelName } from '@/lib/photo-edit/detect-models';
+import { modelsFor, type MatteSet } from '@/lib/photo-edit/masks-raster';
 import {
   APPLY_DEFAULTS,
   applyPreset,
@@ -100,6 +106,7 @@ export const PHOTO_EDITOR = IS_DESKTOP;
 
 /** Long edge of the copy drawn while editing. */
 const PREVIEW_EDGE = 2560;
+const NO_MATTES: MatteSet = {};
 /** How long after the last change the recipe is sent. */
 const AUTOSAVE_MS = 800;
 /** Photos asked about, and pasted onto, per request. */
@@ -299,7 +306,7 @@ function Opening({ file }: { file: StoredFile }) {
 }
 
 /** What to do while a part is being made; the first is also said over the picture. */
-const CREATING_HINTS: Record<PartKind, [string, string][]> = {
+const CREATING_HINTS: Record<MadeKind, [string, string][]> = {
   linear: [['Drag', 'From where it is full to where it fades out'], ['Esc', 'Cancel']],
   radial: [['Drag', 'From the middle outward'], ['Shift', 'A circle'], ['Esc', 'Cancel']],
   brush: [['Paint', 'Where it should apply'], ['Alt', 'Erase'], ['[ ]', 'Brush size'], ['Esc', 'Stop']],
@@ -694,6 +701,42 @@ function Workbench({
   const overlayId = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
   const overlayIndex = masksTool && overlayOn && overlayId ? view.masks.findIndex((mask) => mask.id === overlayId) : -1;
 
+  // ---- the subject and sky, found on this computer (Phase 4b) ----
+  const [mattes, setMattes] = useState<{ key: string; set: MatteSet }>({ key: '', set: {} });
+  const [finding, setFinding] = useState<Partial<Record<ModelName, FindStatus>>>(() => Object.fromEntries(maskFinder().status));
+  const [findTries, setFindTries] = useState(0);
+  /** Asked of the finder in this editor, so one answer isn't waited on twice. */
+  const askedRef = useRef(new Set<string>());
+  const failedRef = useRef(new Set<string>());
+  const photoMattes = useMemo(() => (mattes.key === file.key ? mattes.set : NO_MATTES), [mattes, file.key]);
+  const neededModels = useMemo(() => modelsFor(view.masks), [view.masks]);
+  useEffect(() => maskFinder().subscribe((model, status) => setFinding((now) => ({ ...now, [model]: status }))), []);
+  // Closing the editor lets the models' memory go; what they found is kept.
+  useEffect(() => () => maskFinder().release(), []);
+  useEffect(() => {
+    if (!loaded) return;
+    const finder = maskFinder();
+    for (const model of neededModels) {
+      const key = `${file.key}|${model}`;
+      if (photoMattes[model] || askedRef.current.has(key) || failedRef.current.has(key)) continue;
+      askedRef.current.add(key);
+      finder.find(file.key, model, loaded.preview).then(
+        (matte) => setMattes((now) => (now.key === file.key ? { key: now.key, set: { ...now.set, [model]: matte } } : { key: file.key, set: { [model]: matte } })),
+        (err: Error) => {
+          askedRef.current.delete(key);
+          if (err.message === 'The editor was closed.') return;
+          failedRef.current.add(key);
+          toast.error(`Couldn’t find the ${model}`, { description: err.message });
+        },
+      );
+    }
+  }, [file.key, loaded, neededModels, photoMattes, findTries]);
+  const retryFinding = useCallback(() => {
+    failedRef.current.clear();
+    setFinding((now) => Object.fromEntries(Object.entries(now).filter(([, s]) => s?.phase !== 'failed')));
+    setFindTries((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     const engine = engineRef.current;
     const canvas = canvasRef.current;
@@ -704,18 +747,22 @@ function Workbench({
       const height = Math.max(1, Math.round(display.height * dpr));
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
+      engine.setMattes(photoMattes);
       engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex });
     });
     return () => cancelAnimationFrame(frameId);
-  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown, overlayIndex]);
+  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown, overlayIndex, photoMattes]);
 
   // The histogram reads pixels back, which stalls the GPU: a little behind.
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine || !loaded || problem) return;
-    const timer = window.setTimeout(() => setHistogram(engine.histogram(view, before)), draft || preview ? 140 : 40);
+    const timer = window.setTimeout(() => {
+      engine.setMattes(photoMattes);
+      setHistogram(engine.histogram(view, before));
+    }, draft || preview ? 140 : 40);
     return () => window.clearTimeout(timer);
-  }, [view, before, loaded, problem, draft, preview]);
+  }, [view, before, loaded, problem, draft, preview, photoMattes]);
 
   // ---- saving the recipe ----
   const savedRef = useRef<Recipe>(opened);
@@ -1328,6 +1375,11 @@ function Workbench({
       await new Promise((resolve) => setTimeout(resolve, 30));
       let canvas: HTMLCanvasElement | null = null;
       try {
+        // A subject or sky still being found is waited for, so the copy has it.
+        const needed = modelsFor(recipeRef.current.masks);
+        const found: MatteSet = {};
+        for (const model of needed) found[model] = await maskFinder().find(file.key, model, loaded.preview);
+        engine.setMattes(found);
         const source =
           Math.max(loaded.full.width, loaded.full.height) > engine.maxTextureSize
             ? await previewOf(loaded.full, engine.maxTextureSize)
@@ -1374,7 +1426,7 @@ function Workbench({
         setExporting(false);
       }
     },
-    [albumId, albumName, enqueue, loaded],
+    [albumId, albumName, enqueue, file.key, loaded],
   );
 
   const chooseTool = useCallback(
@@ -1388,9 +1440,35 @@ function Workbench({
     [commitDraft, setTool],
   );
 
+  /** The subject, sky or background: nothing to drag, so it goes straight in and is found. */
+  const addDetected = useCallback(
+    (kind: DetectedKind, mode: PartMode, target: string | null) => {
+      const current = draftRef.current ?? history.recipe;
+      if (!target && current.masks.length >= MAX_MASKS) {
+        toast('A photo can have 8 masks. Delete one to add another.');
+        return;
+      }
+      if (tool !== 'masks') chooseTool('masks');
+      else commitDraft();
+      setCreating(null);
+      const part: MaskPart = { id: newId(), kind, mode };
+      const id = target ?? newId();
+      const masks: Mask[] = target
+        ? current.masks.map((mask) => (mask.id === target ? { ...mask, parts: [...mask.parts, part].slice(0, MAX_PARTS) } : mask))
+        : [...current.masks, { id, name: maskName(current.masks, kind), parts: [part], invert: false, amount: 100, off: false, adjust: {} }];
+      history.commit({ ...current, masks });
+      setMaskSel({ mask: id, part: part.id });
+    },
+    [chooseTool, commitDraft, draftRef, history, tool],
+  );
+
   /** Starts making a part: a new mask, or one more part of `target`. */
   const startCreating = useCallback(
     (kind: PartKind, mode: PartMode = 'add', target: string | null = null) => {
+      if (isDetectedKind(kind)) {
+        addDetected(kind, mode, target);
+        return;
+      }
       const masks = history.recipe.masks;
       if (!target && masks.length >= MAX_MASKS) {
         toast('A photo can have 8 masks. Delete one to add another.');
@@ -1401,7 +1479,7 @@ function Workbench({
       setCreating({ kind, mode, mask: target, newId: newId(), name: maskName(masks, kind) });
       if (!target) setMaskSel({ mask: null, part: null });
     },
-    [chooseTool, commitDraft, history.recipe.masks, tool],
+    [addDetected, chooseTool, commitDraft, history.recipe.masks, tool],
   );
 
   // ---- keys ----
@@ -1477,7 +1555,7 @@ function Workbench({
       else if (key === 'x' && cropping) onSwap();
       else if (key === 'm' && !pasting) startCreating(event.shiftKey ? 'radial' : 'linear');
       else if (key === 'k' && !pasting) startCreating('brush');
-      else if (key === 's' && event.shiftKey && !pasting) toast('Subject masks come in the next update.');
+      else if (key === 's' && event.shiftKey && !pasting) startCreating('subject');
       else if (key === 'o' && masksTool) setOverlayOn((on) => !on);
       else if ((event.key === 'Delete' || event.key === 'Backspace') && masksTool && !creating) removeChosen();
       else if ((event.key === '[' || event.key === ']') && masksTool) {
@@ -1612,6 +1690,9 @@ function Workbench({
           selected={creating ? null : maskSel.mask}
           part={creating ? null : maskSel.part}
           creating={creating}
+          mattes={photoMattes}
+          finding={finding}
+          onRetry={retryFinding}
           onSelect={(mask, part) => {
             commitDraft();
             setCreating(null);
@@ -1777,6 +1858,8 @@ function Workbench({
           onDraft={draftMask}
           onCommit={commitDraft}
           onAdjustDraft={onMaskAdjust}
+          finding={finding}
+          onRetry={retryFinding}
           onRename={(name) => selectedMask && changeMask(selectedMask.id, (m) => ({ ...m, name }))}
           onDuplicate={duplicateMask}
           onDelete={() => {

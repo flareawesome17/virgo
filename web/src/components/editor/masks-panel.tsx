@@ -3,17 +3,21 @@
 
 import { useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Minus, MoreHorizontal, Plus, X } from 'lucide-react';
+import type { FindStatus } from '@/lib/photo-edit/detect';
+import { MODELS, type ModelName } from '@/lib/photo-edit/detect-models';
 import {
   LOCAL_SLIDERS,
   PART_NAMES,
-  isGeometric,
+  isDetected,
+  isSingle,
+  modelFor,
   type LocalKey,
   type Mask,
   type MaskPart,
   type PartKind,
   type PartMode,
 } from '@/lib/photo-edit/masks';
-import { shapeKey, shapeThumbnail } from '@/lib/photo-edit/masks-raster';
+import { shapeKey, shapeThumbnail, type MatteSet } from '@/lib/photo-edit/masks-raster';
 import { cn } from '@/lib/utils';
 import { Hint, ResetLink } from './develop-panels';
 import { FOCUS, QuietButton, Section, SliderRow, SubHeading } from './edit-panels';
@@ -89,9 +93,9 @@ const ICONS: Record<'subject' | 'sky' | 'background' | PartKind | 'people', Reac
 
 /** Tiles in the "Add a mask" grid, in the board's order; null `kind` is not built yet. */
 const TILES: { key: keyof typeof ICONS; label: string; kind: PartKind | null; badge?: string; title: string }[] = [
-  { key: 'subject', label: 'Subject', kind: null, badge: 'NEXT', title: 'Finds the main subject on this computer. Coming in the next update.' },
-  { key: 'sky', label: 'Sky', kind: null, badge: 'NEXT', title: 'Finds the sky on this computer. Coming in the next update.' },
-  { key: 'background', label: 'Background', kind: null, badge: 'NEXT', title: 'Everything but the subject. Coming in the next update.' },
+  { key: 'subject', label: 'Subject', kind: 'subject', title: 'Finds the main subject, on this computer (Shift S)' },
+  { key: 'sky', label: 'Sky', kind: 'sky', title: 'Finds the sky, on this computer' },
+  { key: 'background', label: 'Background', kind: 'background', title: 'Everything but the subject' },
   { key: 'brush', label: 'Brush', kind: 'brush', title: 'Paint where it applies (K)' },
   { key: 'linear', label: 'Linear', kind: 'linear', title: 'A fade across the photo (M)' },
   { key: 'radial', label: 'Radial', kind: 'radial', title: 'An oval, soft at its edge (Shift M)' },
@@ -104,21 +108,21 @@ const TILES: { key: keyof typeof ICONS; label: string; kind: PartKind | null; ba
 
 const thumbs = new Map<string, string | null>();
 
-function thumbnail(mask: Mask, aspect: number): string | null {
+function thumbnail(mask: Mask, aspect: number, mattes: MatteSet): string | null {
   const width = aspect >= 34 / 24 ? 68 : Math.round(48 * aspect);
   const height = aspect >= 34 / 24 ? Math.round(68 / aspect) : 48;
-  const key = `${width}x${height}:${mask.invert}:${shapeKey(mask)}`;
+  const key = `${width}x${height}:${mask.invert}:${shapeKey(mask, mattes)}`;
   if (!thumbs.has(key)) {
     if (thumbs.size > 64) thumbs.clear();
-    thumbs.set(key, shapeThumbnail(mask, width, height));
+    thumbs.set(key, shapeThumbnail(mask, width, height, mattes));
   }
   return thumbs.get(key) ?? null;
 }
 
 const css = (rgb: readonly number[]) => `rgb(${rgb.map((v) => Math.round(v * 255)).join(',')})`;
 
-function Thumb({ mask, aspect }: { mask: Mask; aspect: number }) {
-  const src = thumbnail(mask, aspect);
+function Thumb({ mask, aspect, mattes }: { mask: Mask; aspect: number; mattes: MatteSet }) {
+  const src = thumbnail(mask, aspect, mattes);
   const colour = mask.parts.find((p) => p.kind === 'colour');
   const brightness = mask.parts.find((p) => p.kind === 'brightness');
   return (
@@ -155,6 +159,56 @@ function PartBadge({ mode }: { mode: PartMode }) {
   );
 }
 
+// ---------------------------------------------------------------- finding
+
+const MB = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
+
+function findingText(model: ModelName, status: FindStatus): string {
+  const label = MODELS[model].label;
+  switch (status.phase) {
+    case 'download':
+      return `Downloading the ${label} finder (${MB(MODELS[model].bytes)}), only this once`;
+    case 'check':
+      return `Checking the ${label} finder`;
+    case 'prepare':
+      return `Getting the ${label} finder ready`;
+    case 'find':
+      return `Finding the ${label}…`;
+    case 'failed':
+      return status.message;
+    default:
+      return '';
+  }
+}
+
+/** Under the tiles: a finder downloading or working, or why it couldn't. */
+function FindingNote({ finding, onRetry, only }: { finding: Partial<Record<ModelName, FindStatus>>; onRetry: () => void; only?: ModelName }) {
+  const rows = (Object.entries(finding) as [ModelName, FindStatus][]).filter(([model, status]) => status.phase !== 'ready' && (!only || model === only));
+  if (!rows.length) return null;
+  return (
+    <div role="status" className="flex flex-col gap-2 rounded-lg bg-[#262626] p-2.5 text-xs leading-[17px]">
+      {rows.map(([model, status]) => (
+        <div key={model} className="flex flex-col gap-1.5">
+          <span className={status.phase === 'failed' ? 'text-[#E8A08A]' : 'text-[#C9C5BF]'}>{findingText(model, status)}</span>
+          {status.phase === 'download' && status.total ? (
+            <span className="h-1 overflow-hidden rounded-full bg-[#3B3B3B]">
+              <span className="block h-full rounded-full bg-[#E09A6A]" style={{ width: `${Math.round(((status.loaded ?? 0) / status.total) * 100)}%` }} />
+            </span>
+          ) : status.phase !== 'failed' ? (
+            <span className="h-1 overflow-hidden rounded-full bg-[#3B3B3B]">
+              <span className="block h-full w-1/3 animate-pulse rounded-full bg-[#E09A6A]/70" />
+            </span>
+          ) : (
+            <button type="button" onClick={onRetry} className={cn('self-start font-semibold text-[#E09A6A] hover:underline', FOCUS)}>
+              Try again
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- left column
 
 /** The Masks tool's left column: the photo's masks and their parts, then the kinds to add. */
@@ -164,6 +218,9 @@ export function MaskList({
   selected,
   part,
   creating,
+  mattes,
+  finding,
+  onRetry,
   onSelect,
   onToggle,
   onAdd,
@@ -174,6 +231,10 @@ export function MaskList({
   selected: string | null;
   part: string | null;
   creating: Creating | null;
+  /** The subject and sky found in this photo so far. */
+  mattes: MatteSet;
+  finding: Partial<Record<ModelName, FindStatus>>;
+  onRetry: () => void;
   onSelect: (mask: string, part: string | null) => void;
   onToggle: (mask: string) => void;
   onAdd: (kind: PartKind) => void;
@@ -194,7 +255,7 @@ export function MaskList({
                   onClick={() => onSelect(mask.id, null)}
                   className={cn('flex min-w-0 flex-1 items-center gap-2 rounded text-left font-semibold', mask.off ? 'text-[#7A7670]' : 'text-[#ECEAE7]', FOCUS)}
                 >
-                  <Thumb mask={mask} aspect={aspect} />
+                  <Thumb mask={mask} aspect={aspect} mattes={mattes} />
                   <span className="min-w-0 flex-1 truncate">{mask.name}</span>
                 </button>
                 <button
@@ -254,8 +315,11 @@ export function MaskList({
           );
         })}
       </div>
+      <div className="px-3.5 pt-3">
+        <FindingNote finding={finding} onRetry={onRetry} />
+      </div>
       <p className="px-3.5 py-3 text-xs leading-[17px] text-[#A19D97]">
-        Subject, Sky and Background will be found on this computer, and nothing will leave it. They come in the next update.
+        Subject, Sky and Background are found on this computer, and the photo never leaves it. The first time, each finder downloads once.
       </p>
     </aside>
   );
@@ -264,6 +328,9 @@ export function MaskList({
 // ---------------------------------------------------------------- the floating bar
 
 const ADDABLE: { kind: PartKind; label: string }[] = [
+  { kind: 'subject', label: 'Subject' },
+  { kind: 'sky', label: 'Sky' },
+  { kind: 'background', label: 'Background' },
   { kind: 'brush', label: 'Brush' },
   { kind: 'linear', label: 'Linear gradient' },
   { kind: 'radial', label: 'Radial gradient' },
@@ -284,7 +351,7 @@ export function MaskBar({
   onPart: (kind: PartKind, mode: PartMode) => void;
 }) {
   const [menu, setMenu] = useState<'add' | 'subtract' | null>(null);
-  const ranges = new Set<PartKind>(mask?.parts.filter((p) => !isGeometric(p)).map((p) => p.kind));
+  const singles = new Set<PartKind>(mask?.parts.filter((p) => isSingle(p.kind)).map((p) => p.kind));
   const full = (mask?.parts.length ?? 0) >= 8;
   const items = (mode: PartMode) => [
     ...ADDABLE.map((item) => ({ ...item, mode })),
@@ -330,7 +397,7 @@ export function MaskBar({
                   <div className="fixed inset-0 z-10" onPointerDown={() => setMenu(null)} />
                   <ul role="menu" className="absolute bottom-[34px] left-0 z-20 min-w-[240px] whitespace-nowrap rounded-lg bg-[#262626] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.5),0_0_0_1px_#303030]">
                     {items(mode).map((item) => {
-                      const taken = !isGeometricKind(item.kind) && ranges.has(item.kind);
+                      const taken = isSingle(item.kind) && singles.has(item.kind);
                       return (
                         <li key={`${item.kind}-${item.mode}`}>
                           <button
@@ -361,10 +428,6 @@ export function MaskBar({
   );
 }
 
-function isGeometricKind(kind: PartKind): boolean {
-  return kind === 'brush' || kind === 'linear' || kind === 'radial';
-}
-
 // ---------------------------------------------------------------- right column
 
 type LocalGroup = 'light' | 'colour' | 'effects' | 'detail';
@@ -391,9 +454,13 @@ export function MaskPanel({
   onDelete,
   onRemovePart,
   onResetSliders,
+  finding,
+  onRetry,
 }: {
   mask: Mask | null;
   part: MaskPart | null;
+  finding: Partial<Record<ModelName, FindStatus>>;
+  onRetry: () => void;
   brush: BrushSettings;
   onBrush: (brush: BrushSettings) => void;
   /** The mask, changed while a slider moves. */
@@ -587,6 +654,15 @@ export function MaskPanel({
           {part.kind === 'radial' && partRow('feather', 'Feather', part.feather, (feather) => ({ ...part, feather }))}
           {part.kind === 'radial' && <Hint>Drag the middle to move it, the edge dots to size and turn it.</Hint>}
           {part.kind === 'linear' && <Hint>Full at the solid line, gone by the last one. Drag the dots or the middle line.</Hint>}
+          {isDetected(part) && (
+            <>
+              <FindingNote finding={finding} onRetry={onRetry} only={modelFor(part.kind)} />
+              <Hint>
+                {part.kind === 'background' ? 'Everything but the subject, ' : part.kind === 'sky' ? 'The sky, ' : 'The main subject, '}
+                found on this computer. Pasted or kept in a preset, it is found again on each photo.
+              </Hint>
+            </>
+          )}
           {part.kind === 'colour' && (
             <>
               {partRow('refine', 'Refine', part.refine, (refine) => ({ ...part, refine }))}

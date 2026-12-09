@@ -391,7 +391,12 @@ above, with no `\\?\`, is that fix working.
   `APPLE_*` repository secrets exist. The Node sidecar is signed with
   `src-tauri/Entitlements.plist`, because V8 needs JIT under the hardened
   runtime, and `stage-web.mjs` keeps sharp out of `resources/`, which Tauri
-  does not sign. Windows still needs the Authenticode certificate described
+  does not sign. The one native code that does sit there, the photo editor's
+  ONNX Runtime (`editor-runtime/`), is signed with the app's Developer ID by
+  `scripts/sign-editor-runtime.sh` before Tauri bundles; Node's hardened
+  runtime only loads code from the app's own team. It exists for Windows and
+  Apple Silicon only, so the Intel Mac build drops it and its editor has no
+  Subject finder. Windows still needs the Authenticode certificate described
   above; unsigned builds are refused outright on machines with Smart App
   Control enforced.
 - **Build times.** A rebuild links over the existing `virgo-desktop.exe`, and
