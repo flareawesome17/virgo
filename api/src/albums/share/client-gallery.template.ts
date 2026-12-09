@@ -329,11 +329,19 @@ ${PAGE_STYLE}
   .grab.primary{border-color:transparent;background:var(--panel-accent);color:${P.panel}}
   .grab:hover{background:rgba(255,255,255,.08)}.grab.primary:hover{filter:brightness(1.06);background:var(--panel-accent)}
   .grab svg,.icon svg{width:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-  .chapters{display:flex;gap:4px;margin-top:22px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
-  .chapter{position:relative;display:flex;align-items:center;gap:8px;min-height:50px;padding:0 16px;border:0;background:none;color:var(--muted);font-weight:500;white-space:nowrap;cursor:pointer}
+  /* The chapter strip scrolls sideways only, and stays pinned to the top while
+     the gallery scrolls under it. Its underline used to hang 1px below the
+     strip; with overflow-x set, that 1px made the strip scroll vertically too,
+     so on iPhone a sideways swipe also slid it up and down. The line under the
+     strip is now an inset shadow, which stays put, and the current chapter's
+     underline sits inside the strip over it. It runs edge to edge (the
+     negative margins undo .shell's padding) so pinned, nothing shows past it. */
+  .chapters{position:sticky;top:0;z-index:20;display:flex;gap:4px;margin:22px -16px 0;padding:0 12px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;background:var(--paper);box-shadow:inset 0 -1px var(--line)}
+  .chapters::-webkit-scrollbar{display:none}
+  .chapter{position:relative;flex:none;display:flex;align-items:center;gap:8px;min-height:50px;padding:0 16px;border:0;background:none;color:var(--muted);font-weight:500;white-space:nowrap;cursor:pointer}
   .chapter b{font:500 11px ui-monospace,monospace;color:var(--muted)}
   .chapter[aria-current="true"]{color:var(--ink);font-weight:650}
-  .chapter[aria-current="true"]::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}
+  .chapter[aria-current="true"]::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:2px;border-radius:2px;background:var(--accent)}
   .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
   .seg{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:color-mix(in srgb,var(--line) 55%,transparent)}
   .seg button{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:9px;background:none;color:var(--muted);cursor:pointer}
@@ -384,7 +392,7 @@ ${PAGE_STYLE}
   .picks a,.picks button{display:inline-flex;align-items:center;min-height:38px;padding:0 15px;border:0;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;font:500 13px ui-sans-serif,system-ui,sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer}
   .picks .send{background:var(--panel-accent);color:${P.panel};font-weight:650}
   .picks .sent{color:var(--panel-muted);font-size:12px;white-space:nowrap}
-  @media(min-width:640px){.shell{padding:26px 26px 120px}.hero-in{padding:40px}.grid{columns:3;column-gap:10px}.tile{margin-bottom:10px}}
+  @media(min-width:640px){.shell{padding:26px 26px 120px}.chapters{margin-inline:-26px;padding-inline:22px}.hero-in{padding:40px}.grid{columns:3;column-gap:10px}.tile{margin-bottom:10px}}
   @media(min-width:1000px){.grid{columns:4}.hero-in{padding:52px}}
   @media(min-width:1300px){.grid{columns:5}}
   @media(max-width:520px){.picks{gap:8px;padding-left:12px}.picks .dl-label{display:none}.picks .sent{display:none}}
@@ -491,9 +499,24 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
       const b = node('button', 'chapter'); b.type = 'button';
       b.append(node('span', '', chapter.name), node('b', '', String(chapter.count)));
       if (state.section === chapter.id) b.setAttribute('aria-current', 'true');
-      b.addEventListener('click', () => { if (state.section === chapter.id) return; state.section = chapter.id; renderChapters(); load(true); });
+      b.addEventListener('click', () => { if (state.section === chapter.id) return; state.section = chapter.id; renderChapters(); const top = chapterTop(); const pinned = top !== null && window.scrollY > top; load(true).then(() => { if (pinned) window.scrollTo({ top, behavior: 'instant' }); }); });
       nav.append(b);
     });
+    // Bring the current chapter fully into the strip, moving only sideways.
+    const current = nav.querySelector('[aria-current="true"]');
+    if (current) {
+      const left = current.offsetLeft, right = left + current.offsetWidth;
+      if (left < nav.scrollLeft) nav.scrollLeft = Math.max(0, left - 12);
+      else if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth + 12;
+    }
+  }
+  // The strip stays pinned while the gallery scrolls, so a chapter picked from
+  // far down would open mid-way. Once it has loaded, the page goes back to
+  // where the strip sits (after the load: while it runs the gallery is empty
+  // and the page too short to scroll there). This is where that is.
+  function chapterTop() {
+    const hero = document.querySelector('.hero');
+    return hero ? Math.round(hero.getBoundingClientRect().bottom + window.scrollY + 22) : null;
   }
   function renderKinds() {
     const bar = el('kinds'); bar.replaceChildren();
