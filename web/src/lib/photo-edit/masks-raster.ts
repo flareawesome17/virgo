@@ -26,6 +26,8 @@ export interface MatteImage {
   /** Changes whenever the picture does, so layers drawn from it are drawn again. */
   id: string;
   image: CanvasImageSource;
+  /** The model's answer as found, one byte a pixel, to save for the phone (matte-png.ts). */
+  grey?: { data: Uint8Array; width: number; height: number };
 }
 
 /** The mattes found so far for the photo being edited. */

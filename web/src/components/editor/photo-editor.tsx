@@ -53,6 +53,7 @@ import {
 import { maskFinder, type FindStatus } from '@/lib/photo-edit/detect';
 import type { ModelName } from '@/lib/photo-edit/detect-models';
 import { modelsFor, type MatteSet } from '@/lib/photo-edit/masks-raster';
+import { shareMatte } from '@/lib/photo-edit/matte-share';
 import {
   APPLY_DEFAULTS,
   applyPreset,
@@ -784,7 +785,11 @@ function Workbench({
       if (photoMattes[model] || askedRef.current.has(key) || failedRef.current.has(key)) continue;
       askedRef.current.add(key);
       finder.find(file.key, model, loaded.preview).then(
-        (matte) => setMattes((now) => (now.key === file.key ? { key: now.key, set: { ...now.set, [model]: matte } } : { key: file.key, set: { [model]: matte } })),
+        (matte) => {
+          // The phone has no model: it draws these masks from what this computer found.
+          if (matte.grey) void shareMatte(file.key, model, matte.grey);
+          setMattes((now) => (now.key === file.key ? { key: now.key, set: { ...now.set, [model]: matte } } : { key: file.key, set: { [model]: matte } }));
+        },
         (err: Error) => {
           askedRef.current.delete(key);
           if (err.message === 'The editor was closed.') return;

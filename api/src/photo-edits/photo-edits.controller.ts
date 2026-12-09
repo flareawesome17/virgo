@@ -56,6 +56,18 @@ class UpdateVersionDto {
   @IsOptional() @IsObject() recipe?: Record<string, unknown>;
 }
 
+class MatteQuery {
+  @IsString() @MaxLength(1024) key!: string;
+  @IsString() @MaxLength(16) model!: string;
+}
+
+class SaveMatteDto {
+  @IsString() @MaxLength(1024) key!: string;
+  @IsString() @MaxLength(16) model!: string;
+  /** Base64 of a greyscale PNG; checked in the service. */
+  @IsString() @MaxLength(98_400) png!: string;
+}
+
 class PasteItemDto {
   @IsString() @MaxLength(1024) key!: string;
   /** An object, or null to put the photo back; checked in the service. */
@@ -112,6 +124,23 @@ export class PhotoEditsController {
   @Post('many')
   saveMany(@CurrentUser('id') userId: string, @Body() dto: PastePhotoEditsDto) {
     return this.edits.saveMany(userId, dto.items);
+  }
+
+  /**
+   * The subject or sky a computer found on this photo, for the phone to draw
+   * a Subject, Sky or Background mask with. `matte: null` until one has.
+   */
+  @Get('matte')
+  async matte(@CurrentUser('id') userId: string, @Query() query: MatteQuery) {
+    return { matte: await this.edits.matte(userId, query.key, query.model) };
+  }
+
+  /** Keeps what this computer's model found. Sent once per photo and model. */
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('matte')
+  saveMatte(@CurrentUser('id') userId: string, @Body() dto: SaveMatteDto) {
+    return this.edits.saveMatte(userId, dto.key, dto.model, dto.png);
   }
 
   @HttpCode(204)

@@ -1,10 +1,9 @@
 /** Light, Colour and Effects: the editor's slider panels (boards 187–190). */
 import { Pressable, Text, View } from 'react-native';
-import { AlertTriangleIcon, MonitorIcon, PipetteIcon, WandSparklesIcon } from 'lucide-react-native';
+import { MonitorIcon, PipetteIcon, WandSparklesIcon } from 'lucide-react-native';
 import { COLOUR_SLIDERS, LIGHT_SLIDERS, formatSliderValue, type Recipe, type SliderKey, type SliderSpec } from '@/src/lib/photo-edit/recipe';
 import { MIXER_COLOURS, MIXER_SWATCH, crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
 import { changedGroups } from '@/src/lib/photo-edit/presets';
-import { hasFoundParts } from '@/src/lib/photo-edit/skia-masks';
 import { EditSlider } from './EditSlider';
 import { Chip, ChipRow, Note, PanelHead, Segments, SmallButton } from './bits';
 import type { EditApi } from './edit-api';
@@ -226,9 +225,8 @@ export function keptFromComputer(recipe: Recipe): string[] {
   const parts = changedGroups(recipe)
     .map((group) => KEPT_LABELS[group])
     .filter((label): label is string => !!label);
-  const masks = recipe.masks.length;
+  // Masks have their own tab here; Remove's spots don't.
   const spots = recipe.spots.length;
-  if (masks) parts.push(masks === 1 ? '1 mask' : `${masks} masks`);
   if (spots) parts.push(spots === 1 ? '1 spot' : `${spots} spots`);
   return parts;
 }
@@ -236,7 +234,6 @@ export function keptFromComputer(recipe: Recipe): string[] {
 export function EffectsPanel({ edit }: { edit: EditApi }) {
   const kept = keptFromComputer(edit.recipe);
   const untouched = EFFECTS.every((name) => edit.recipe.crs[name] === undefined);
-  const found = hasFoundParts(edit.recipe.masks);
   return (
     <View>
       <PanelHead title="Effects">
@@ -251,13 +248,7 @@ export function EffectsPanel({ edit }: { edit: EditApi }) {
           }}
         />
       </PanelHead>
-      {found ? (
-        <Note icon={AlertTriangleIcon} tone="warning">
-          <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Made on the computer: </Text>
-          a Subject, Sky or Background mask. It is kept, but this phone can’t show it yet, so the photo here isn’t quite what it will be. Save the
-          copy on the computer.
-        </Note>
-      ) : kept.length > 0 ? (
+      {kept.length > 0 ? (
         <Note icon={MonitorIcon}>
           {/* From the computer, or from a preset: either way the phone has no panel for them. */}
           <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Also in this edit: </Text>

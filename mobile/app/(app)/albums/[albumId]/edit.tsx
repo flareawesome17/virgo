@@ -1,5 +1,5 @@
 /**
- * The photo editor on phones (Phase 6a, boards 185–192).
+ * The photo editor on phones (Phase 6a, boards 185–192; masks, 6b, 193–194).
  *
  * The same recipe as the computer's editor, drawn by the same develop
  * pipeline in a Skia shader (src/lib/photo-edit/skia-shader.ts): an edit
@@ -21,7 +21,7 @@ import * as MediaLibrary from 'expo-media-library';
 import * as Haptics from 'expo-haptics';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Canvas, Picture, Skia, type SkImage } from '@shopify/react-native-skia';
-import { CropIcon, DropletIcon, Redo2Icon, SparklesIcon, SunIcon, SwatchBookIcon, Undo2Icon, XIcon, type LucideIcon } from 'lucide-react-native';
+import { BlendIcon, CropIcon, DropletIcon, Redo2Icon, SparklesIcon, SunIcon, SwatchBookIcon, Undo2Icon, XIcon, type LucideIcon } from 'lucide-react-native';
 import { displaySourceAtLeast, type StoredFile } from '@/src/api';
 import { photoEditsApi, type PhotoEdit } from '@/src/api/endpoints/photoEdits';
 import { useUploadActions } from '@/src/providers/UploadProvider';
@@ -30,7 +30,22 @@ import { downloadOriginal } from '@/src/lib/download-original';
 import { photoEditKey, photoForEditor, type EditorPhoto } from '@/src/lib/photo-edit/editor-handoff';
 import { PhotoEngine, MAX_SAVE_EDGE, type Size } from '@/src/lib/photo-edit/skia-engine';
 import { uprightOriginal } from '@/src/lib/photo-edit/orientation';
-import { hasFoundParts } from '@/src/lib/photo-edit/skia-masks';
+import { missingMattes, modelsFor } from '@/src/lib/photo-edit/skia-masks';
+import { usePhotoMattes } from '@/src/lib/photo-edit/use-photo-mattes';
+import {
+  BRUSH_DEFAULTS,
+  MAX_MASKS,
+  MAX_PARTS,
+  MAX_SAMPLES,
+  isDetectedKind,
+  maskName,
+  newId,
+  type LocalKey,
+  type Mask,
+  type MaskPart,
+  type PartKind,
+  type PartMode,
+} from '@/src/lib/photo-edit/masks';
 import { useEditHistory, type HistoryStore } from '@/src/lib/photo-edit/use-edit-history';
 import { usePhotoPresets } from '@/src/lib/photo-edit/use-photo-presets';
 import { autoLight } from '@/src/lib/photo-edit/auto';
@@ -41,9 +56,11 @@ import { cropForAspect, fitCrop, flipCrop, outputSize, turnCrop, turnedSize, typ
 import { APPLY_DEFAULTS, applyPreset, settingsFrom, type Preset } from '@/src/lib/photo-edit/presets';
 import {
   FULL_CROP,
+  MAX_RECIPE_BYTES,
   freshRecipe,
   isDefaultRecipe,
   normaliseRecipe,
+  recipeBytes,
   sameRecipe,
   type CropAspect,
   type CropRect,
@@ -56,6 +73,8 @@ import { ColourPanel, EffectsPanel, LightPanel, type ColourMode } from '@/compon
 import { CropOverlay, CropPanel } from '@/components/photo-edit/crop';
 import { PresetsPanel, type Thumb } from '@/components/photo-edit/presets-panel';
 import { SavePhotoSheet, SavePresetSheet, type SaveProgress, type SaveWhere } from '@/components/photo-edit/sheets';
+import { MaskOverlay, type BrushSettings, type Creating } from '@/components/photo-edit/mask-overlay';
+import { AddMaskSheet, MAKING_HINTS, MasksPanel, partHint } from '@/components/photo-edit/masks-panel';
 
 const AUTOSAVE_MS = 800;
 const PREVIEW_EDGE = 2048;
@@ -70,7 +89,7 @@ const HISTORIES: HistoryStore = new Map();
 let recentPresets: string[] = [];
 let holdHintShown = false;
 
-type Tab = 'presets' | 'light' | 'colour' | 'effects' | 'crop';
+type Tab = 'presets' | 'light' | 'colour' | 'effects' | 'crop' | 'masks';
 
 const TABS: { key: Tab; label: string; icon: LucideIcon }[] = [
   { key: 'presets', label: 'Presets', icon: SwatchBookIcon },
@@ -78,6 +97,7 @@ const TABS: { key: Tab; label: string; icon: LucideIcon }[] = [
   { key: 'colour', label: 'Colour', icon: DropletIcon },
   { key: 'effects', label: 'Effects', icon: SparklesIcon },
   { key: 'crop', label: 'Crop', icon: CropIcon },
+  { key: 'masks', label: 'Masks', icon: BlendIcon },
 ];
 
 async function bytesOf(url: string): Promise<Uint8Array> {
@@ -327,6 +347,27 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
 
   // ---- what is on screen ----
   const [tab, setTab] = useState<Tab>('presets');
+  const masksTab = tab === 'masks';
+
+  // ---- masks: what is chosen, what is being made (6b) ----
+  const [maskSel, setMaskSel] = useState<{ mask: string | null; part: string | null }>({ mask: null, part: null });
+  const [creating, setCreating] = useState<(Creating & { mask: string | null; newId: string; name: string }) | null>(null);
+  const [overlayOn, setOverlayOn] = useState(true);
+  const [brush, setBrush] = useState<BrushSettings>({ ...BRUSH_DEFAULTS, erase: false });
+  const [addSheet, setAddSheet] = useState<{ mode: PartMode; target: string | null } | null>(null);
+  const selectedMask = recipe.masks.find((mask) => mask.id === maskSel.mask) ?? null;
+  const selectedPart = selectedMask ? (selectedMask.parts.find((part) => part.id === maskSel.part) ?? selectedMask.parts[0] ?? null) : null;
+  const overlayId = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
+  const overlayIndex = masksTab && overlayOn && overlayId ? recipe.masks.findIndex((mask) => mask.id === overlayId) : -1;
+
+  // The subject and sky the computer found, for Subject, Sky and Background masks.
+  const wantedModels = useMemo(
+    () => (addSheet ? (['subject', 'sky'] as const) : modelsFor(history.recipe.masks)),
+    [addSheet, history.recipe.masks],
+  );
+  const photoMattes = usePhotoMattes(file.key, wantedModels);
+  const mattes = photoMattes.mattes;
+  const missing = missingMattes(recipe.masks, mattes);
   const [before, setBefore] = useState(false);
   const [stage, setStage] = useState<Size>({ width: 0, height: 0 });
   const [hint, setHint] = useState<string | null>(null);
@@ -355,13 +396,14 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   const { picture, drawProblem } = useMemo(() => {
     if (!ready) return { picture: null, drawProblem: null };
     try {
-      return { picture: engine.picture(recipe, geometry, display, before, SURROUND, density), drawProblem: null };
+      engine.setMattes(mattes);
+      return { picture: engine.picture(recipe, geometry, display, before, SURROUND, density, before ? -1 : overlayIndex), drawProblem: null };
     } catch (err) {
       return { picture: null, drawProblem: err instanceof Error ? err.message : 'This phone could not draw the photo.' };
     }
     // display is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, recipe, geometry, display.width, display.height, before, density, ready]);
+  }, [engine, recipe, geometry, display.width, display.height, before, density, ready, mattes, overlayIndex]);
 
   useEffect(() => {
     if (tab === 'light' && !holdHintShown) {
@@ -539,6 +581,138 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   const cropTall = recipe.crop.h * frame.height > recipe.crop.w * frame.width;
   const cropRatio = recipe.aspect === 'free' ? null : (recipe.crop.w * frame.width) / Math.max(1e-6, recipe.crop.h * frame.height);
 
+  // ---- masks ----
+  // Opening the tab chooses the first mask, as the board shows one chosen.
+  useEffect(() => {
+    if (!masksTab) {
+      setCreating(null);
+      return;
+    }
+    if (!maskSel.mask && historyRef.current.recipe.masks.length) setMaskSel({ mask: historyRef.current.recipe.masks[0].id, part: null });
+    // Only when the tab opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [masksTab]);
+
+  /** A part made or moved on the photo: into the mask being made, or the chosen one. */
+  const placePart = (part: MaskPart, phase: 'draft' | 'commit') => {
+    const now = historyRef.current.recipe;
+    const target = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
+    if (!target) return;
+    const exists = now.masks.some((mask) => mask.id === target);
+    const masks: Mask[] = exists
+      ? now.masks.map((mask) =>
+          mask.id !== target
+            ? mask
+            : {
+                ...mask,
+                parts: mask.parts.some((p) => p.id === part.id) ? mask.parts.map((p) => (p.id === part.id ? part : p)) : [...mask.parts, part].slice(0, MAX_PARTS),
+              },
+        )
+      : [...now.masks, { id: target, name: creating?.name ?? 'Mask', parts: [part], invert: false, amount: 100, off: false, adjust: {} }];
+    const next = { ...now, masks };
+    if (phase === 'draft') {
+      setDraft(next);
+      return;
+    }
+    setDraft(null);
+    if (recipeBytes(next) > MAX_RECIPE_BYTES) {
+      say('This photo’s masks are as detailed as an edit can be. Erase a brush, or use a gradient instead.', 5000);
+      return;
+    }
+    historyRef.current.commit(next, exists ? undefined : `Add ${creating?.name ?? 'mask'}`);
+    setMaskSel({ mask: target, part: part.id });
+    setCreating(null);
+  };
+
+  /** A tap on the photo for a colour or brightness range. */
+  const pickRange = (u: number, v: number) => {
+    const linear = engine.sourceColour(historyRef.current.recipe, geometry, u, v);
+    if (!linear) return;
+    const srgb = linear.map((c) => Number((c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055).toFixed(3))) as [number, number, number];
+    const mode: PartMode = creating?.mode ?? 'add';
+    const kind = creating ? creating.kind : selectedPart?.kind;
+    if (kind === 'colour') {
+      placePart(
+        !creating && selectedPart?.kind === 'colour'
+          ? { ...selectedPart, samples: [...selectedPart.samples, srgb].slice(-MAX_SAMPLES) }
+          : { id: newId(), kind: 'colour', mode, samples: [srgb], refine: 50 },
+        'commit',
+      );
+    } else if (kind === 'brightness') {
+      const y = Math.round((0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2]) * 100);
+      placePart(
+        !creating && selectedPart?.kind === 'brightness'
+          ? { ...selectedPart, lo: Math.max(0, y - 15), hi: Math.min(100, y + 15) }
+          : { id: newId(), kind: 'brightness', mode, lo: Math.max(0, y - 15), hi: Math.min(100, y + 15), smooth: 30 },
+        'commit',
+      );
+    }
+    void Haptics.selectionAsync();
+  };
+
+  /** Starts making a part: a new mask, or one more part of `target`. Found ones go straight in. */
+  const startPart = (kind: PartKind, mode: PartMode, target: string | null) => {
+    commit();
+    const now = historyRef.current.recipe;
+    if (!target && now.masks.length >= MAX_MASKS) {
+      say('A photo can have 8 masks. Delete one to add another.');
+      return;
+    }
+    if (isDetectedKind(kind)) {
+      const part: MaskPart = { id: newId(), kind, mode };
+      const id = target ?? newId();
+      const masks: Mask[] = target
+        ? now.masks.map((mask) => (mask.id === target ? { ...mask, parts: [...mask.parts, part].slice(0, MAX_PARTS) } : mask))
+        : [...now.masks, { id, name: maskName(now.masks, kind), parts: [part], invert: false, amount: 100, off: false, adjust: {} }];
+      change({ ...now, masks }, target ? undefined : `Add ${maskName(now.masks, kind)}`);
+      setCreating(null);
+      setMaskSel({ mask: id, part: part.id });
+      return;
+    }
+    setCreating({ kind, mode, mask: target, newId: newId(), name: maskName(now.masks, kind) });
+    if (!target) setMaskSel({ mask: null, part: null });
+  };
+
+  const draftMask = (mask: Mask) => {
+    const base = current();
+    setDraft({ ...base, masks: base.masks.map((m) => (m.id === mask.id ? mask : m)) });
+  };
+  const onMaskAdjust = (key: LocalKey, value: number) => {
+    const mask = current().masks.find((m) => m.id === maskSel.mask);
+    if (!mask) return;
+    const adjust = { ...mask.adjust, [key]: value };
+    if (value === 0) delete adjust[key];
+    draftMask({ ...mask, adjust });
+  };
+  const onPartDraft = (part: MaskPart) => {
+    const mask = current().masks.find((m) => m.id === maskSel.mask);
+    if (mask) draftMask({ ...mask, parts: mask.parts.map((p) => (p.id === part.id ? part : p)) });
+  };
+  const changeMask = (mask: Mask, label: string) => {
+    const now = historyRef.current.recipe;
+    change({ ...now, masks: now.masks.map((m) => (m.id === mask.id ? mask : m)) }, label);
+  };
+  const deletePart = () => {
+    const now = historyRef.current.recipe;
+    const mask = now.masks.find((m) => m.id === maskSel.mask);
+    if (!mask || !selectedPart || mask.parts.length < 2) return;
+    change({ ...now, masks: now.masks.map((m) => (m.id === mask.id ? { ...m, parts: m.parts.filter((p) => p.id !== selectedPart.id) } : m)) }, `Remove part of ${mask.name}`);
+    setMaskSel({ mask: mask.id, part: null });
+  };
+  const deleteMask = () => {
+    const now = historyRef.current.recipe;
+    const at = now.masks.findIndex((m) => m.id === maskSel.mask);
+    if (at < 0) return;
+    const name = now.masks[at].name;
+    const masks = now.masks.filter((_, i) => i !== at);
+    change({ ...now, masks }, `Delete ${name}`);
+    const next = masks[Math.min(at, masks.length - 1)];
+    setMaskSel({ mask: next?.id ?? null, part: null });
+    say(`Deleted ${name}. Undo brings it back.`);
+  };
+  const maskHint = masksTab ? (creating ? MAKING_HINTS[creating.kind] : partHint(selectedPart)) : null;
+  const addTarget = addSheet?.target ? (history.recipe.masks.find((m) => m.id === addSheet.target) ?? null) : null;
+
   // ---- touching the photo ----
   const latest = useRef({ tab, picking, colourMode, recipe, geometry, display });
   latest.current = { tab, picking, colourMode, recipe, geometry, display };
@@ -633,13 +807,14 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     const factor = Math.min(1, MAX_SAVE_EDGE / Math.max(size.width, size.height));
     return { width: Math.round(size.width * factor), height: Math.round(size.height * factor) };
   }, [history.recipe, original]);
-  const foundParts = hasFoundParts(recipe.masks);
   const openSave = () => {
     commit();
-    if (foundParts) {
+    if (missing.length) {
       Alert.alert(
-        'Save it on the computer',
-        'This edit has a Subject, Sky or Background mask made on the computer. This phone can’t draw those yet, so the saved photo would be missing them.',
+        photoMattes.loading ? 'One moment' : 'Open it on the computer first',
+        photoMattes.loading
+          ? `Still getting the ${missing.join(' and ')} the computer found for this photo. Try again in a moment.`
+          : `This edit has a ${missing.join(' and ')} mask the computer hasn’t found for this photo yet. Open the photo in the editor on the computer once, then save here.`,
       );
       return;
     }
@@ -676,6 +851,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
       const decoded = decode(bytes);
       if (!decoded) throw new Error('This phone could not read the original file.');
       const full = uprightOriginal(decoded, bytes, preview);
+      engine.setMattes(mattes);
       const made = await engine.saveJpeg(full, toSave, 95, (share) => setProgress({ label: 'Drawing', share }));
       const details = cameraDetails(bytes, made.width, made.height);
       const jpeg = details ? withCameraDetails(made.bytes, details) : made.bytes;
@@ -757,6 +933,41 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
             untouched={cropUntouched}
           />
         );
+      case 'masks':
+        return (
+          <MasksPanel
+            masks={recipe.masks}
+            mask={creating ? null : selectedMask}
+            part={creating ? null : selectedPart}
+            creating={creating}
+            overlay={overlayOn}
+            brush={brush}
+            missing={missing}
+            mattesLoading={photoMattes.loading}
+            mattesFailed={photoMattes.failed}
+            onRetryMattes={photoMattes.retry}
+            onOverlay={setOverlayOn}
+            onChoose={(id) => {
+              commit();
+              setCreating(null);
+              setMaskSel({ mask: id, part: null });
+            }}
+            onChoosePart={(id) => setMaskSel((now) => ({ ...now, part: id }))}
+            onAdd={(mode, target) => {
+              commit();
+              setAddSheet({ mode, target });
+            }}
+            onCancel={() => setCreating(null)}
+            onBrush={setBrush}
+            onAdjustDraft={onMaskAdjust}
+            onPartDraft={onPartDraft}
+            onMaskDraft={draftMask}
+            onCommit={(label) => commit(label)}
+            onChange={changeMask}
+            onDeletePart={deletePart}
+            onDeleteMask={deleteMask}
+          />
+        );
     }
   })();
 
@@ -809,6 +1020,19 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
                     <Picture picture={picture} />
                   </Canvas>
                 )}
+                {masksTab && !before && (
+                  <MaskOverlay
+                    geometry={geometry}
+                    crs={recipe.crs}
+                    original={original}
+                    display={display}
+                    part={creating ? null : selectedPart}
+                    creating={creating}
+                    brush={brush}
+                    onShape={placePart}
+                    onPick={pickRange}
+                  />
+                )}
                 {cropping && !before && (
                   <CropOverlay
                     crop={recipe.crop}
@@ -824,11 +1048,11 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
             </GestureDetector>
           </View>
         )}
-        {(hint || before || drawProblem) && (
+        {(hint || before || drawProblem || maskHint) && (
           <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 10, alignItems: 'center' }}>
             <View style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.6)', maxWidth: '90%' }}>
               <Text style={{ color: drawProblem ? EDITOR.danger : '#FFFFFF', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
-                {drawProblem ?? (before ? 'Original' : hint)}
+                {drawProblem ?? (before ? 'Original' : (hint ?? maskHint))}
               </Text>
             </View>
           </View>
@@ -866,6 +1090,18 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
         })}
       </View>
 
+      <AddMaskSheet
+        visible={addSheet !== null}
+        mode={addSheet?.mode ?? 'add'}
+        target={addTarget}
+        found={{ subject: !!mattes.subject, sky: !!mattes.sky }}
+        onClose={() => setAddSheet(null)}
+        onPick={(kind) => {
+          const asked = addSheet;
+          setAddSheet(null);
+          if (asked) startPart(kind, asked.mode, asked.target);
+        }}
+      />
       <SavePresetSheet visible={presetSheet} recipe={history.recipe} onClose={() => setPresetSheet(false)} onSave={savePreset} />
       <SavePhotoSheet
         visible={saveSheet}

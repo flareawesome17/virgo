@@ -109,6 +109,9 @@ uniform vec2 uOutPx;
 uniform float uRenderScale;
 
 uniform float uMaskCount;
+// The mask being made, tinted red over the picture: its slot, or -1.
+uniform float uOverlay;
+uniform vec3 uOverlayColour;
 uniform vec2 uMaskPx;
 uniform vec4 uMaskInfo[${MAX_MASKS}];
 uniform vec4 uMaskLight[${MAX_MASKS}];
@@ -340,6 +343,7 @@ half4 main(float2 xy) {
   vec4 mLight2 = vec4(0.0);
   vec4 mLook = vec4(0.0);
   vec2 mDetail = vec2(0.0);
+  float overlay = 0.0;
   for (int i = 0; i < ${MAX_MASKS}; i++) {
     if (float(i) >= uMaskCount) break;
     vec4 info = uMaskInfo[i];
@@ -373,6 +377,7 @@ ${maskPick || '        shp = vec4(0.0);'}
     mLight2 += w * uMaskLight2[i];
     mLook += w * uMaskLook[i];
     mDetail += w * det.xy;
+    if (float(i) == uOverlay) overlay = cover;
   }
   float exposure = uExposure + mLight.x;
   float contrast = clamp(uContrast + mLight.y, -1.0, 1.0);
@@ -522,7 +527,9 @@ ${maskPick || '        shp = vec4(0.0);'}
     c = linearOf(pc);
   }
 
-  return half4(toSrgb(softClip(c)), 1.0);
+  vec3 shown = toSrgb(softClip(c));
+  if (uOverlay >= 0.0) shown = mix(shown, uOverlayColour, overlay * 0.55);
+  return half4(shown, 1.0);
 }
 `;
 }
