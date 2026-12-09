@@ -5,7 +5,12 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FOCUS, QuietButton } from './edit-panels';
 
-export type SaveWhere = 'album' | 'computer';
+/**
+ * replace: the edited photo takes the original's place in the album, under
+ * the same key, and the original is deleted (the user's choice: no way back).
+ * album: a new photo beside the original. computer: a download only.
+ */
+export type SaveWhere = 'replace' | 'album' | 'computer';
 
 export interface SaveChoices {
   where: SaveWhere;
@@ -14,7 +19,7 @@ export interface SaveChoices {
   /** 60–100. */
   quality: number;
   keepDetails: boolean;
-  /** Without the extension. */
+  /** Without the extension. Ignored for replace, which keeps the photo's own name. */
   name: string;
 }
 
@@ -31,21 +36,27 @@ function scaled(size: { width: number; height: number }, longEdge: number | null
 
 export function SaveDialog({
   albumName,
+  canReplace,
   defaultName,
   size,
   saving,
+  progress,
   onSave,
   onClose,
 }: {
   /** Null when the photo is not in an album the person can add to. */
   albumName: string | null;
+  /** Whether this person may delete the photo, and so may save over it. */
+  canReplace: boolean;
   defaultName: string;
   size: { width: number; height: number };
   saving: boolean;
+  /** 0–1 while a replacement uploads, else null. */
+  progress: number | null;
   onSave: (choices: SaveChoices) => void;
   onClose: () => void;
 }) {
-  const [where, setWhere] = useState<SaveWhere>(albumName ? 'album' : 'computer');
+  const [where, setWhere] = useState<SaveWhere>(canReplace ? 'replace' : albumName ? 'album' : 'computer');
   const [longEdge, setLongEdge] = useState<number | null>(null);
   const [quality, setQuality] = useState(92);
   const [keepDetails, setKeepDetails] = useState(true);
@@ -106,9 +117,14 @@ export function SaveDialog({
           </button>
         </div>
         <div className="flex flex-col gap-2 px-5">
+          {canReplace && option(
+            'replace',
+            albumName ? `Save over the photo in ${albumName}` : 'Save over the photo in the album',
+            'The edited photo takes its place, with its comments, picks and links. The original is deleted for good.',
+          )}
           {option(
             'album',
-            albumName ? `Add it to ${albumName} as a new photo` : 'Add it to the album as a new photo',
+            albumName ? `Save a copy in ${albumName}` : 'Save a copy in the album',
             'Sits next to the original, which stays as it is. Counts toward your storage, and clients see it if the album is shared.',
             !albumName,
           )}
@@ -148,20 +164,22 @@ export function SaveDialog({
             <input type="checkbox" checked={keepDetails} onChange={(event) => setKeepDetails(event.target.checked)} className="accent-[#E09A6A]" />
             Keep the camera details and date
           </label>
-          <div className="grid grid-cols-[88px_1fr] items-center gap-2 sm:col-span-2">
+          {where !== 'replace' && <div className="grid grid-cols-[88px_1fr] items-center gap-2 sm:col-span-2">
             <label htmlFor="save-name" className="text-[#C9C5BF]">Name</label>
             <div className="flex h-7 items-center rounded-[7px] bg-[#2A2A2A] pr-2.5 focus-within:ring-2 focus-within:ring-[#E09A6A]/70">
               <input id="save-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[#ECEAE7] outline-none" />
               <span className="text-[#A19D97]">.jpg</span>
             </div>
-          </div>
+          </div>}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#303030] px-5 pb-4 pt-3.5">
-          <span className="text-[#A19D97]">The original is never changed.</span>
+          <span className={where === 'replace' ? 'text-[#E8B27A]' : 'text-[#A19D97]'}>
+            {where === 'replace' ? 'The original will be deleted.' : 'The original stays as it is.'}
+          </span>
           <span className="flex-1" />
           <QuietButton onClick={onClose} disabled={saving}>Cancel</QuietButton>
-          <QuietButton fill disabled={saving || !trimmed} onClick={() => onSave({ where, longEdge, quality, keepDetails, name: trimmed })}>
-            {saving ? 'Saving…' : 'Save'}
+          <QuietButton fill disabled={saving || (where !== 'replace' && !trimmed)} onClick={() => onSave({ where, longEdge, quality, keepDetails, name: trimmed })}>
+            {saving ? (progress != null ? `Uploading ${Math.round(progress * 100)}%` : 'Saving…') : where === 'replace' ? 'Save over the original' : where === 'album' ? 'Save a copy' : 'Save'}
           </QuietButton>
         </div>
       </div>

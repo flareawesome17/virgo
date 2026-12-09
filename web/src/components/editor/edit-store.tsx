@@ -91,7 +91,7 @@ export const albumStore: EditStore = {
       else await photoPresetsApi.removeMany(ids);
     },
   },
-  keptText: () => 'Edits saved to Virgo · the original is never changed',
+  keptText: () => 'Edits saved to Virgo · the photo changes only when you save over it',
 };
 
 const EditStoreContext = createContext<EditStore>(albumStore);

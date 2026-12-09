@@ -5,6 +5,7 @@ import { AlertTriangle, Check, ChevronDown, ChevronRight, Clock, MoreHorizontal,
 import type { Histogram } from '@/lib/photo-edit/engine';
 import { describeSettings, type ApplyChoices, type Preset } from '@/lib/photo-edit/presets';
 import { cn } from '@/lib/utils';
+import styles from './editor.module.css';
 import { FOCUS, HistogramView, QuietButton, Section } from './edit-panels';
 import { OWN_GROUP, type PresetsStatus } from './use-presets';
 
@@ -262,7 +263,12 @@ export function PresetList({
                         )}
                       >
                         <span className="min-w-0 flex-1 truncate">{preset.name}</span>
-                        {applied && <span className="text-[11px] font-medium text-[#A19D97]">Applied</span>}
+                        {applied && (
+                          <span className={cn('flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#6FBF73]', styles.presetApplied)}>
+                            <Check size={12} strokeWidth={2.6} aria-hidden />
+                            Applied
+                          </span>
+                        )}
                         {!applied && preset.source?.notes.length ? (
                           <AlertTriangle size={12} className="shrink-0 text-[#E09A6A]" aria-label="Imported with a note" />
                         ) : null}
@@ -333,11 +339,14 @@ export function PresetDetail({
   details,
   choices,
   onChoices,
+  applied,
   onApply,
   onApplyMany,
   canApplyMany,
 }: {
   preset: Preset | null;
+  /** The preset shown is the one on the photo now, at this amount. */
+  applied: boolean;
   histogram: Histogram | null;
   details: string;
   choices: ApplyChoices;
@@ -404,7 +413,14 @@ export function PresetDetail({
       )}
       <span className="flex-1" />
       <div className="flex gap-1.5 border-t border-[#303030] px-3.5 py-3">
-        <QuietButton fill onClick={onApply} disabled={!preset}>Apply to this photo</QuietButton>
+        {applied ? (
+          <span role="status" className={cn('flex h-[30px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] bg-[#2A2A2A] px-3 font-semibold text-[#6FBF73]', styles.presetApplied)}>
+            <Check size={14} strokeWidth={2.6} aria-hidden />
+            Applied
+          </span>
+        ) : (
+          <QuietButton fill onClick={onApply} disabled={!preset}>Apply to this photo</QuietButton>
+        )}
         <QuietButton onClick={onApplyMany} disabled={!preset || !canApplyMany}>Apply to many…</QuietButton>
       </div>
     </aside>

@@ -14,7 +14,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bandage, Check, Crop, Flag, Layers, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ApiError, formatBytes, type StoredFile } from '@/api';
+import { ApiError, formatBytes, storageApi, type StoredFile } from '@/api';
 import type { LensChoice, PhotoEdit } from '@/api/endpoints/photoEdits';
 import { handOver } from '@/components/media/save-button';
 import { useUploadQueue } from '@/components/upload/upload-provider';
@@ -651,6 +651,8 @@ function Workbench({
   const [newPresetOpen, setNewPresetOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // How much of a replacement has reached the bucket, 0–1, while it uploads.
+  const [uploaded, setUploaded] = useState<number | null>(null);
   const [saveState, setSaveState] = useState<SaveState>(keepsEdits ? 'saved' : 'off');
   const [problem, setProblem] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -1424,14 +1426,36 @@ function Workbench({
   }, [history]);
 
   // Presets: click to apply, Amount to redo it stronger or softer.
+  /**
+   * Whether a preset, applied now at this amount, would leave the photo as it
+   * is: it is already on. Worked out from the recipe rather than remembered,
+   * so it still holds after the editor is reopened.
+   */
+  const isOn = useCallback(
+    (preset: Preset) => sameRecipe(fitted(applyPreset(presetBase, preset.settings, { ...choices, amount: presetUi.amount / 100 })), history.recipe),
+    [choices, fitted, history.recipe, presetBase, presetUi.amount],
+  );
+  const onPresetId = appliedNow?.preset.id ?? (selected && isOn(selected) ? selected.id : null);
   const applyOne = useCallback(
     (preset: Preset, amountPercent = presetUi.amount) => {
       commitDraft();
       const base = presetBase;
       const result = fitted(applyPreset(base, preset.settings, { ...choices, amount: amountPercent / 100 }));
+      if (sameRecipe(result, history.recipe)) {
+        setApplied({ preset, base, result });
+        setPresetUi((ui) => ({ ...ui, selectedId: preset.id }));
+        toast(`“${preset.name}” is already on this photo`, { id: 'preset-applied', duration: 5000 });
+        return;
+      }
       history.commit(result, amountPercent === 100 ? `Preset ${preset.name}` : `Preset ${preset.name} ${amountPercent}%`);
       setApplied({ preset, base, result });
       setPresetUi((ui) => ({ ...ui, selectedId: preset.id }));
+      // One toast at a time, so clicking down the list replaces it rather than stacking.
+      toast.success(`Applied “${preset.name}”`, {
+        id: 'preset-applied',
+        duration: 5000,
+        action: { label: 'Undo', onClick: () => history.undo() },
+      });
     },
     [choices, commitDraft, fitted, history, presetBase, presetUi.amount, setPresetUi],
   );
@@ -1704,6 +1728,43 @@ function Workbench({
             blob = new Blob([joined.slice()], { type: 'image/jpeg' });
           }
         }
+        if (saveChoices.where === 'replace' && albumId) {
+          // The edits are about to be in the pixels, so the recipe must not
+          // follow: one still waiting to autosave would apply them twice the
+          // next time the photo opens. The server deletes the stored one.
+          const held = pendingRef.current;
+          pendingRef.current = null;
+          if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+          const name = `${file.originalName.replace(/\.[^.]+$/, '')}.jpg`;
+          setUploaded(0);
+          try {
+            await storageApi.uploadFile(new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() }), {
+              contentType: 'image/jpeg',
+              scope: 'albums',
+              albumId,
+              replacing: file.key,
+              onProgress: setUploaded,
+            });
+          } catch (error) {
+            // Nothing was replaced: the edits it held back are kept after all.
+            if (held) {
+              pendingRef.current = held;
+              sendRef.current();
+            }
+            throw error;
+          }
+          savedRef.current = freshRecipe();
+          store.delete(file.key);
+          markEdited(file.key, false);
+          queryClient.setQueryData<PhotoEdit>(photoEditKey(file.key), { key: file.key, recipe: null, updatedAt: null });
+          void queryClient.invalidateQueries({ queryKey: ['storage', 'files'] });
+          toast.success(`Saved over ${name}`, { description: `${formatBytes(blob.size)} · the original is deleted` });
+          setSaveOpen(false);
+          // Back to the album, where the new version now stands.
+          onClose();
+          return;
+        }
         const name = `${saveChoices.name}.jpg`;
         if (saveChoices.where === 'album' && albumId) {
           enqueue([new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() })], {
@@ -1725,9 +1786,10 @@ function Workbench({
           canvas.height = 0;
         }
         setExporting(false);
+        setUploaded(null);
       }
     },
-    [albumId, albumName, enqueue, file.key, loaded],
+    [albumId, albumName, enqueue, file.key, file.originalName, loaded, markEdited, onClose, queryClient, store],
   );
 
   const chooseTool = useCallback(
@@ -1944,10 +2006,10 @@ function Workbench({
         <SplitSquareHorizontal size={14} aria-hidden />
         Before
       </QuietButton>
-      {/* A copy goes into an album: for the Library's photos that is Send to Virgo, later (L3). */}
+      {/* Saving goes into an album: for the Library's photos that is Send to Virgo, later (L3). */}
       {editStore.id === 'album' && (
-        <QuietButton onClick={() => setSaveOpen(true)} disabled={!loaded} title="Save a copy (Ctrl S)">
-          Save a copy…
+        <QuietButton onClick={() => setSaveOpen(true)} disabled={!loaded} title="Save (Ctrl S)">
+          Save…
         </QuietButton>
       )}
       <QuietButton fill onClick={finish}>
@@ -1975,7 +2037,7 @@ function Workbench({
         ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], cull ? ['Esc', 'Back to Edit'] : ['P', 'Back to Edit']]
         : cull
           ? [['\\', 'Before and after'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['P · X', 'Pick, reject'], ['1–5', 'Stars'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ...(selection?.length ? [['Ctrl Shift S', 'Sync settings'] as [string, string]] : []), ['G', 'Back to the grid']]
-          : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save a copy']];
+          : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save']];
 
   const steps = [...history.steps].reverse();
   const stepValue = (label: string) => {
@@ -2015,7 +2077,7 @@ function Workbench({
         <PresetList
           presets={presets.presets}
           status={presets.status}
-          appliedId={appliedNow?.preset.id ?? null}
+          appliedId={onPresetId}
           selectedId={presetUi.selectedId}
           amount={presetUi.amount}
           onAmountDraft={onAmountDraft}
@@ -2200,7 +2262,15 @@ function Workbench({
         )}
         {presetsTool && hover && loaded && !problem && (
           <div className="pointer-events-none absolute left-1/2 top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#141414]/90 px-2.5 py-1 text-xs">
-            Previewing <b>{hover.name}</b> · click to apply
+            {isOn(hover) ? (
+              <>
+                <b>{hover.name}</b> is on this photo
+              </>
+            ) : (
+              <>
+                Previewing <b>{hover.name}</b> · click to apply
+              </>
+            )}
           </div>
         )}
         {!loaded && !problem && <div className="absolute inset-0"><Opening file={file} /></div>}
@@ -2271,6 +2341,7 @@ function Workbench({
       ) : presetsTool ? (
         <PresetDetail
           preset={shownPreset}
+          applied={!!shownPreset && isOn(shownPreset)}
           histogram={histogram}
           details={details}
           choices={choices}
@@ -2319,6 +2390,8 @@ function Workbench({
       {saveOpen && (
         <SaveDialog
           albumName={albumId ? albumName ?? 'the album' : null}
+          canReplace={!!albumId && file.capabilities.delete}
+          progress={uploaded}
           defaultName={`${file.originalName.replace(/\.[^.]+$/, '')}-edit`}
           size={shownSize}
           saving={exporting}

@@ -195,12 +195,23 @@ export class MediaLinkService {
     key: string,
     widths: readonly number[] | null | undefined,
     ttlSeconds: number = PUBLISHED_URL_TTL_SECONDS,
+    /**
+     * How many times the photo was saved over (migration 134). The copies
+     * keep their names and are served immutable, so a new revision has to
+     * change the link: nginx signs the path alone and ignores the query, and
+     * browsers and Cloudflare cache by the whole URL.
+     */
+    revision = 0,
   ): { width: number; url: string }[] {
     if (!widths?.length || !this.isConfigured) return [];
+    const suffix = revision > 0 ? `?v=${revision}` : '';
     return widths
       .slice()
       .sort((a, b) => a - b)
-      .map((width) => ({ width, url: this.url(displayKeyFor(key, width), ttlSeconds) }))
+      .map((width) => {
+        const url = this.url(displayKeyFor(key, width), ttlSeconds);
+        return { width, url: url && url + suffix };
+      })
       .filter((source): source is { width: number; url: string } => source.url !== null);
   }
 
