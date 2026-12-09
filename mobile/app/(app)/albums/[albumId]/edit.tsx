@@ -1,0 +1,886 @@
+/**
+ * The photo editor on phones (Phase 6a, boards 185–192).
+ *
+ * The same recipe as the computer's editor, drawn by the same develop
+ * pipeline in a Skia shader (src/lib/photo-edit/skia-shader.ts): an edit
+ * made on either opens on the other as it was left. The photograph on screen
+ * is the 2048 display copy; the original is fetched only to save a copy.
+ *
+ * Edits are kept as they are made (a moment after each change), so X closes
+ * without asking. Save makes a JPEG: a new photo in the album, or one in the
+ * phone's Photos.
+ */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, PixelRatio, Pressable, Text, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
+import * as FileSystem from 'expo-file-system/legacy';
+import { File } from 'expo-file-system';
+import * as MediaLibrary from 'expo-media-library';
+import * as Haptics from 'expo-haptics';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Canvas, Picture, Skia, type SkImage } from '@shopify/react-native-skia';
+import { CropIcon, DropletIcon, Redo2Icon, SparklesIcon, SunIcon, SwatchBookIcon, Undo2Icon, XIcon, type LucideIcon } from 'lucide-react-native';
+import { displaySourceAtLeast, type StoredFile } from '@/src/api';
+import { photoEditsApi, type PhotoEdit } from '@/src/api/endpoints/photoEdits';
+import { useUploadActions } from '@/src/providers/UploadProvider';
+import { canSaveToPhotos } from '@/src/lib/photo-permission';
+import { downloadOriginal } from '@/src/lib/download-original';
+import { photoEditKey, photoForEditor, type EditorPhoto } from '@/src/lib/photo-edit/editor-handoff';
+import { PhotoEngine, MAX_SAVE_EDGE, type Size } from '@/src/lib/photo-edit/skia-engine';
+import { uprightOriginal } from '@/src/lib/photo-edit/orientation';
+import { hasFoundParts } from '@/src/lib/photo-edit/skia-masks';
+import { useEditHistory, type HistoryStore } from '@/src/lib/photo-edit/use-edit-history';
+import { usePhotoPresets } from '@/src/lib/photo-edit/use-photo-presets';
+import { autoLight } from '@/src/lib/photo-edit/auto';
+import { cameraDetails, withCameraDetails } from '@/src/lib/photo-edit/exif';
+import { crsNumber, crsSpec, crsStart, type MixerColour } from '@/src/lib/photo-edit/crs';
+import { mixerBands, neutralBalance, whiteBalanceGains } from '@/src/lib/photo-edit/develop';
+import { cropForAspect, fitCrop, flipCrop, outputSize, turnCrop, turnedSize, type Geometry } from '@/src/lib/photo-edit/geometry';
+import { APPLY_DEFAULTS, applyPreset, settingsFrom, type Preset } from '@/src/lib/photo-edit/presets';
+import {
+  FULL_CROP,
+  freshRecipe,
+  isDefaultRecipe,
+  normaliseRecipe,
+  sameRecipe,
+  type CropAspect,
+  type CropRect,
+  type QuarterTurns,
+  type Recipe,
+} from '@/src/lib/photo-edit/recipe';
+import { EDITOR } from '@/components/photo-edit/theme';
+import type { CrsPatch, EditApi } from '@/components/photo-edit/edit-api';
+import { ColourPanel, EffectsPanel, LightPanel, type ColourMode } from '@/components/photo-edit/panels';
+import { CropOverlay, CropPanel } from '@/components/photo-edit/crop';
+import { PresetsPanel, type Thumb } from '@/components/photo-edit/presets-panel';
+import { SavePhotoSheet, SavePresetSheet, type SaveProgress, type SaveWhere } from '@/components/photo-edit/sheets';
+
+const AUTOSAVE_MS = 800;
+const PREVIEW_EDGE = 2048;
+/** The editor's surround, as the shader takes it (0–1). */
+const SURROUND: [number, number, number] = [0x0e / 255, 0x0d / 255, 0x0c / 255];
+const TAB_BAR = 56;
+const PANEL_HEIGHT = 320;
+
+/** Each photo's undo history while the app is open, so closing and reopening keeps it. */
+const HISTORIES: HistoryStore = new Map();
+/** Presets applied lately, newest first, for the Recent chip. */
+let recentPresets: string[] = [];
+let holdHintShown = false;
+
+type Tab = 'presets' | 'light' | 'colour' | 'effects' | 'crop';
+
+const TABS: { key: Tab; label: string; icon: LucideIcon }[] = [
+  { key: 'presets', label: 'Presets', icon: SwatchBookIcon },
+  { key: 'light', label: 'Light', icon: SunIcon },
+  { key: 'colour', label: 'Colour', icon: DropletIcon },
+  { key: 'effects', label: 'Effects', icon: SparklesIcon },
+  { key: 'crop', label: 'Crop', icon: CropIcon },
+];
+
+async function bytesOf(url: string): Promise<Uint8Array> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`The photo could not be fetched (${response.status}).`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+function decode(bytes: Uint8Array): SkImage | null {
+  return Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(bytes));
+}
+
+/** The original's size, upright: the file's own, turned to match the display copy. */
+function uprightSize(file: StoredFile, preview: SkImage): Size {
+  const width = file.width ?? preview.width();
+  const height = file.height ?? preview.height();
+  const previewTall = preview.height() > preview.width();
+  return previewTall !== height > width && width !== height ? { width: height, height: width } : { width, height };
+}
+
+// ---------------------------------------------------------------- loading
+
+export default function EditPhotoScreen() {
+  const { key } = useLocalSearchParams<{ albumId: string; key: string }>();
+  const [photo] = useState<EditorPhoto | null>(() => (key ? photoForEditor(key) : null));
+  const [preview, setPreview] = useState<SkImage | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const edit = useQuery({
+    queryKey: photoEditKey(key ?? ''),
+    queryFn: () => photoEditsApi.get(key!),
+    enabled: !!key && !!photo,
+    staleTime: 0,
+  });
+
+  useEffect(() => {
+    if (!photo) return;
+    let gone = false;
+    setProblem(null);
+    const url = displaySourceAtLeast(photo.file, PREVIEW_EDGE) ?? photo.file.url;
+    if (!url) {
+      setProblem('This photo has no copy to edit yet.');
+      return;
+    }
+    bytesOf(url)
+      .then((bytes) => {
+        if (gone) return;
+        const image = decode(bytes);
+        if (!image) throw new Error('This phone could not read the photo.');
+        setPreview(image);
+      })
+      .catch((err: unknown) => {
+        if (!gone) setProblem(err instanceof Error ? err.message : 'Check your connection and try again.');
+      });
+    return () => {
+      gone = true;
+    };
+  }, [photo, attempt]);
+
+  if (!photo) {
+    return (
+      <Shell>
+        <Message title="This photo isn’t open any more" detail="Open it again from the album." />
+      </Shell>
+    );
+  }
+  if (problem || edit.isError) {
+    return (
+      <Shell>
+        <Message
+          title="Couldn’t open the editor"
+          detail={problem ?? 'Check your connection and try again.'}
+          action={{
+            label: 'Try again',
+            onPress: () => {
+              setAttempt((n) => n + 1);
+              void edit.refetch();
+            },
+          }}
+        />
+      </Shell>
+    );
+  }
+  if (!preview || !edit.data) {
+    return (
+      <Shell>
+        <ActivityIndicator color="#FFFFFF" />
+      </Shell>
+    );
+  }
+  return <Editor photo={photo} preview={preview} opened={normaliseRecipe(edit.data.recipe)} />;
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <View style={{ flex: 1, backgroundColor: EDITOR.background }}>
+      <SafeAreaView edges={['top']}>
+        <View style={{ flexDirection: 'row', paddingHorizontal: 8, height: 52, alignItems: 'center' }}>
+          <IconButton icon={XIcon} label="Close the editor" onPress={() => router.back()} size={24} />
+        </View>
+      </SafeAreaView>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>{children}</View>
+    </View>
+  );
+}
+
+function Message({ title, detail, action }: { title: string; detail: string; action?: { label: string; onPress: () => void } }) {
+  return (
+    <>
+      <Text style={{ color: EDITOR.text, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
+      <Text style={{ color: EDITOR.muted, fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 8 }}>{detail}</Text>
+      {action && (
+        <Pressable
+          onPress={action.onPress}
+          accessibilityRole="button"
+          style={({ pressed }) => ({ marginTop: 20, backgroundColor: '#FFFFFF', borderRadius: 999, paddingHorizontal: 24, paddingVertical: 12, opacity: pressed ? 0.7 : 1 })}
+        >
+          <Text style={{ color: '#000', fontWeight: '600' }}>{action.label}</Text>
+        </Pressable>
+      )}
+    </>
+  );
+}
+
+function IconButton({ icon: Icon, label, onPress, disabled = false, size = 22 }: { icon: LucideIcon; label: string; onPress: () => void; disabled?: boolean; size?: number }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : pressed ? 0.6 : 1 })}
+    >
+      <Icon size={size} color="#FFFFFF" />
+    </Pressable>
+  );
+}
+
+// ---------------------------------------------------------------- the editor
+
+function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkImage; opened: Recipe }) {
+  const { file, albumId, albumName } = photo;
+  const queryClient = useQueryClient();
+  const insets = useSafeAreaInsets();
+  const { enqueue } = useUploadActions();
+  const density = PixelRatio.get();
+
+  const original = useMemo(() => uprightSize(file, preview), [file, preview]);
+  const engine = useMemo(() => {
+    const made = new PhotoEngine();
+    made.setSource(preview, original);
+    return made;
+  }, [preview, original]);
+  useEffect(() => () => engine.dispose(), [engine]);
+
+  // ---- the recipe: history, and a draft while something is dragged ----
+  const history = useEditHistory(opened, HISTORIES, file.key);
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const [draft, setDraftState] = useState<Recipe | null>(null);
+  const draftRef = useRef<Recipe | null>(null);
+  const setDraft = useCallback((next: Recipe | null) => {
+    draftRef.current = next;
+    setDraftState(next);
+  }, []);
+  const recipe = draft ?? history.recipe;
+  const current = () => draftRef.current ?? historyRef.current.recipe;
+
+  const commit = useCallback(
+    (label?: string) => {
+      const pending = draftRef.current;
+      if (!pending) return;
+      historyRef.current.commit(pending, label);
+      setDraft(null);
+    },
+    [setDraft],
+  );
+  const change = useCallback(
+    (next: Recipe, label?: string) => {
+      setDraft(null);
+      historyRef.current.commit(next, label);
+    },
+    [setDraft],
+  );
+  const patch = useCallback((part: Partial<Recipe>) => setDraft({ ...(draftRef.current ?? historyRef.current.recipe), ...part }), [setDraft]);
+  const patchCrs = useCallback(
+    (part: CrsPatch) => {
+      const base = draftRef.current ?? historyRef.current.recipe;
+      const crs = { ...base.crs };
+      for (const [name, value] of Object.entries(part)) {
+        if (value === undefined || value === crsStart(name)) delete crs[name];
+        else crs[name] = value;
+      }
+      setDraft({ ...base, crs });
+    },
+    [setDraft],
+  );
+  const edit: EditApi = { recipe, patch, patchCrs, commit, change };
+
+  // ---- keeping the edit ----
+  const keepsEdits = file.capabilities.manage;
+  const savedRef = useRef<Recipe>(opened);
+  const pendingRef = useRef<Recipe | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [keepFailed, setKeepFailed] = useState(false);
+  const sendRef = useRef<() => void>(() => {});
+  const sendNow = () => {
+    const toSend = pendingRef.current;
+    pendingRef.current = null;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    if (!toSend || !keepsEdits) return;
+    const previous = savedRef.current;
+    savedRef.current = toSend;
+    const request: Promise<PhotoEdit | void> = isDefaultRecipe(toSend)
+      ? photoEditsApi.reset(file.key)
+      : photoEditsApi.save(file.key, toSend as unknown as Record<string, unknown>);
+    request.then(
+      (result) => {
+        queryClient.setQueryData<PhotoEdit>(photoEditKey(file.key), (result as PhotoEdit | undefined) ?? { key: file.key, recipe: null, updatedAt: null });
+        void queryClient.invalidateQueries({ queryKey: ['photo-edits-lookup'] });
+        setKeepFailed(false);
+      },
+      () => {
+        savedRef.current = previous;
+        setKeepFailed(true);
+      },
+    );
+  };
+  useLayoutEffect(() => {
+    sendRef.current = sendNow;
+  });
+  useEffect(() => {
+    if (!keepsEdits || sameRecipe(history.recipe, savedRef.current)) return;
+    pendingRef.current = history.recipe;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => sendRef.current(), AUTOSAVE_MS);
+  }, [history.recipe, keepsEdits]);
+  // Closing sends what is waiting rather than dropping it.
+  useEffect(() => () => sendRef.current(), []);
+  const retryKeep = () => {
+    pendingRef.current = historyRef.current.recipe;
+    sendRef.current();
+  };
+
+  // ---- what is on screen ----
+  const [tab, setTab] = useState<Tab>('presets');
+  const [before, setBefore] = useState(false);
+  const [stage, setStage] = useState<Size>({ width: 0, height: 0 });
+  const [hint, setHint] = useState<string | null>(null);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const say = useCallback((text: string, ms = 3200) => {
+    setHint(text);
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setHint(null), ms);
+  }, []);
+  useEffect(() => () => {
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+  }, []);
+
+  const cropping = tab === 'crop';
+  const geometry: Geometry = useMemo(
+    () => (cropping ? { crop: FULL_CROP, angle: recipe.angle, turns: recipe.turns, flipH: recipe.flipH, flipV: recipe.flipV } : recipe),
+    [cropping, recipe],
+  );
+  const frame = turnedSize(original.width, original.height, recipe.turns);
+  const drawnSize = cropping ? frame : outputSize(recipe, original.width, original.height);
+  const margin = cropping ? 20 : 8;
+  const fit = Math.min((stage.width - margin * 2) / drawnSize.width, (stage.height - margin * 2) / drawnSize.height);
+  const display: Size = { width: Math.max(1, Math.floor(drawnSize.width * fit)), height: Math.max(1, Math.floor(drawnSize.height * fit)) };
+  const ready = stage.width > 0 && stage.height > 0;
+
+  const { picture, drawProblem } = useMemo(() => {
+    if (!ready) return { picture: null, drawProblem: null };
+    try {
+      return { picture: engine.picture(recipe, geometry, display, before, SURROUND, density), drawProblem: null };
+    } catch (err) {
+      return { picture: null, drawProblem: err instanceof Error ? err.message : 'This phone could not draw the photo.' };
+    }
+    // display is derived from these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, recipe, geometry, display.width, display.height, before, density, ready]);
+
+  useEffect(() => {
+    if (tab === 'light' && !holdHintShown) {
+      holdHintShown = true;
+      say('Hold the photo: the original');
+    }
+  }, [tab, say]);
+
+  // ---- undo, redo ----
+  const undo = () => {
+    commit();
+    history.undo();
+  };
+  const redo = () => {
+    commit();
+    history.redo();
+  };
+
+  // ---- a crop carried in from elsewhere, made to fit this photo ----
+  const fitted = useCallback(
+    (next: Recipe): Recipe => {
+      const now = historyRef.current.recipe;
+      const same =
+        next.aspect === now.aspect &&
+        next.angle === now.angle &&
+        next.turns === now.turns &&
+        next.crop.x === now.crop.x &&
+        next.crop.y === now.crop.y &&
+        next.crop.w === now.crop.w &&
+        next.crop.h === now.crop.h;
+      if (same) return next;
+      const size = turnedSize(original.width, original.height, next.turns);
+      const crop =
+        next.aspect === 'free' || next.aspect === 'original'
+          ? fitCrop(next.crop, next.angle, size.width, size.height)
+          : cropForAspect(next.aspect, next.angle, original.width, original.height, next.turns);
+      return { ...next, crop };
+    },
+    [original],
+  );
+
+  // ---- presets ----
+  const presets = usePhotoPresets();
+  const [applied, setApplied] = useState<{ preset: Preset; base: Recipe; result: Recipe } | null>(null);
+  const [amount, setAmount] = useState(100);
+  const appliedNow = applied && sameRecipe(history.recipe, applied.result) ? applied : null;
+  const presetBase = appliedNow ? appliedNow.base : history.recipe;
+  const applyOne = (preset: Preset) => {
+    commit();
+    const result = fitted(applyPreset(presetBase, preset.settings, APPLY_DEFAULTS));
+    history.commit(result, `Preset ${preset.name}`);
+    setApplied({ preset, base: presetBase, result });
+    setAmount(100);
+    recentPresets = [preset.id, ...recentPresets.filter((id) => id !== preset.id)].slice(0, 9);
+  };
+  const onAmountDraft = (value: number) => {
+    setAmount(value);
+    if (appliedNow) setDraft(fitted(applyPreset(appliedNow.base, appliedNow.preset.settings, { ...APPLY_DEFAULTS, amount: value / 100 })));
+  };
+  const onAmountCommit = () => {
+    const pending = draftRef.current;
+    if (!appliedNow || !pending) return;
+    history.commit(pending, `${appliedNow.preset.name} ${Math.round(amount)}%`);
+    setApplied({ ...appliedNow, result: pending });
+    setDraft(null);
+  };
+  const thumb = useCallback(
+    (preset: Preset, width: number, height: number): Thumb | null => {
+      try {
+        const look = fitted(applyPreset(presetBase, preset.settings, APPLY_DEFAULTS));
+        const size = outputSize(look, original.width, original.height);
+        const scale = Math.max(width / size.width, height / size.height);
+        const view = { width: Math.ceil(size.width * scale), height: Math.ceil(size.height * scale) };
+        return { picture: engine.picture(look, look, view, false, SURROUND, density), ...view };
+      } catch {
+        return null;
+      }
+    },
+    [engine, fitted, presetBase, original, density],
+  );
+  const [presetSheet, setPresetSheet] = useState(false);
+  const savePreset = async (name: string, parts: Parameters<typeof settingsFrom>[1]) => {
+    const made = await presets.create({ name, group: 'Yours', settings: settingsFrom(history.recipe, parts) as unknown as Record<string, unknown> });
+    recentPresets = [made.id, ...recentPresets].slice(0, 9);
+    say(`Saved “${made.name}” to your presets`);
+  };
+
+  // ---- light ----
+  const auto = () => {
+    const now = historyRef.current.recipe;
+    const plain = { ...freshRecipe(), crop: now.crop, angle: now.angle, turns: now.turns, flipH: now.flipH, flipV: now.flipV };
+    const counted = engine.histogram(plain);
+    if (!counted) return;
+    change({ ...now, ...autoLight(counted) }, 'Auto');
+  };
+
+  // ---- colour ----
+  const [colourMode, setColourMode] = useState<ColourMode>('balance');
+  const [picking, setPicking] = useState(false);
+  const [mixerColour, setMixerColour] = useState<MixerColour>('Orange');
+  const autoBalance = useMemo(() => {
+    const average = engine.averageColour();
+    return average ? neutralBalance(average) : { temp: 0, tint: 0 };
+  }, [engine]);
+  const balance: 'shot' | 'auto' | 'custom' =
+    recipe.temp === 0 && recipe.tint === 0 ? 'shot' : recipe.temp === autoBalance.temp && recipe.tint === autoBalance.tint ? 'auto' : 'custom';
+  const onBalance = (choice: 'shot' | 'auto') => {
+    const now = historyRef.current.recipe;
+    if (choice === 'shot') change({ ...now, temp: 0, tint: 0 }, 'White balance As shot');
+    else change({ ...now, ...autoBalance }, 'White balance Auto');
+  };
+  useEffect(() => {
+    if (tab !== 'colour' || colourMode !== 'balance') setPicking(false);
+  }, [tab, colourMode]);
+  useEffect(() => {
+    if (picking) say('Tap something that should be grey or white', 4000);
+  }, [picking, say]);
+
+  // ---- crop ----
+  const angleStart = useRef<CropRect | null>(null);
+  const onAngleDraft = (angle: number) => {
+    const base = current();
+    angleStart.current ??= base.crop;
+    const size = turnedSize(original.width, original.height, base.turns);
+    setDraft({ ...base, angle, crop: fitCrop(angleStart.current, angle, size.width, size.height) });
+  };
+  const onAngleCommit = () => {
+    angleStart.current = null;
+    commit('Straighten');
+  };
+  const onAspect = (aspect: CropAspect) => {
+    const now = historyRef.current.recipe;
+    const crop = aspect === 'free' ? now.crop : cropForAspect(aspect, now.angle, original.width, original.height, now.turns);
+    change({ ...now, aspect, crop }, `Shape ${aspect === 'free' ? 'Free' : aspect === 'original' ? 'Original' : aspect}`);
+  };
+  const onSwap = () => {
+    const now = historyRef.current.recipe;
+    if (now.aspect === 'free' || now.aspect === '1:1') return;
+    const size = turnedSize(original.width, original.height, now.turns);
+    const cropTall = now.crop.h * size.height > now.crop.w * size.width;
+    const frameTall = size.height > size.width;
+    change({ ...now, crop: cropForAspect(now.aspect, now.angle, original.width, original.height, now.turns, cropTall === frameTall) }, 'Swap sides');
+  };
+  const onTurn = () => {
+    const now = historyRef.current.recipe;
+    const turns = ((now.turns + 1) % 4) as QuarterTurns;
+    const size = turnedSize(original.width, original.height, turns);
+    change({ ...now, turns, crop: fitCrop(turnCrop(now.crop), now.angle, size.width, size.height) }, 'Turn');
+  };
+  const onFlip = () => {
+    const now = historyRef.current.recipe;
+    // Mirrored, a picture levelled one way needs levelling the other.
+    change({ ...now, flipH: !now.flipH, angle: -now.angle, crop: flipCrop(now.crop, true) }, 'Flip');
+  };
+  const onResetCrop = () => {
+    const now = historyRef.current.recipe;
+    change({ ...now, crop: { ...FULL_CROP }, aspect: 'original', angle: 0, turns: 0, flipH: false, flipV: false }, 'Reset crop');
+  };
+  const onAutoStraighten = () => {
+    const now = historyRef.current.recipe;
+    const angle = engine.straightenAngle(now);
+    if (angle === null) {
+      say('No horizon or upright lines to level by in this photo');
+      return;
+    }
+    if (angle === now.angle) {
+      say('It’s level already');
+      return;
+    }
+    const size = turnedSize(original.width, original.height, now.turns);
+    change({ ...now, angle, crop: fitCrop(now.crop, angle, size.width, size.height) }, 'Auto straighten');
+  };
+  const cropUntouched =
+    recipe.angle === 0 && recipe.turns === 0 && !recipe.flipH && !recipe.flipV && recipe.aspect === 'original' && sameCrop(recipe.crop, FULL_CROP);
+  const cropTall = recipe.crop.h * frame.height > recipe.crop.w * frame.width;
+  const cropRatio = recipe.aspect === 'free' ? null : (recipe.crop.w * frame.width) / Math.max(1e-6, recipe.crop.h * frame.height);
+
+  // ---- touching the photo ----
+  const latest = useRef({ tab, picking, colourMode, recipe, geometry, display });
+  latest.current = { tab, picking, colourMode, recipe, geometry, display };
+  const mixerDrag = useRef<{ label: string; names: { name: string; weight: number; start: number }[] } | null>(null);
+
+  const colourAt = (x: number, y: number) => {
+    const { recipe: now, geometry: shown, display: size } = latest.current;
+    return engine.sourceColour(now, shown, x / size.width, y / size.height);
+  };
+  const pickBalance = (x: number, y: number) => {
+    const colour = colourAt(x, y);
+    if (!colour) return;
+    const { temp, tint } = neutralBalance(colour);
+    change({ ...historyRef.current.recipe, temp, tint }, 'White balance picker');
+    setPicking(false);
+    void Haptics.selectionAsync();
+  };
+  const startMixerDrag = (x: number, y: number) => {
+    const colour = colourAt(x, y);
+    mixerDrag.current = null;
+    if (!colour) return;
+    const now = historyRef.current.recipe;
+    const gains = whiteBalanceGains(now.temp, now.tint);
+    const bands = mixerBands([colour[0] * gains[0], colour[1] * gains[1], colour[2] * gains[2]]);
+    if (!bands.length) {
+      say('That spot is grey: no colour to change. Try one with some colour in it.');
+      return;
+    }
+    const top = bands.reduce((a, b) => (b.weight > a.weight ? b : a));
+    setMixerColour(top.colour);
+    const prefix = now.mono ? 'GrayMixer' : 'LuminanceAdjustment';
+    mixerDrag.current = {
+      label: `Mixer ${now.mono ? 'B&W mix' : 'luminance'} · ${bands.map((band) => band.colour).join(' and ')}`,
+      names: bands.map((band) => ({ name: `${prefix}${band.colour}`, weight: band.weight / top.weight, start: crsNumber(now.crs, `${prefix}${band.colour}`) })),
+    };
+    void Haptics.selectionAsync();
+  };
+  const moveMixerDrag = (dy: number) => {
+    const drag = mixerDrag.current;
+    if (!drag) return;
+    // 200 points of travel is the whole of one side of a slider.
+    const moved = -dy / 2;
+    const part: CrsPatch = {};
+    for (const { name, weight, start } of drag.names) {
+      const spec = crsSpec(name);
+      if (!spec) continue;
+      part[name] = Math.max(spec.min, Math.min(spec.max, Math.round(start + moved * weight)));
+    }
+    patchCrs(part);
+  };
+  const endMixerDrag = () => {
+    const drag = mixerDrag.current;
+    mixerDrag.current = null;
+    if (drag) commit(drag.label);
+  };
+
+  const touchRef = useRef({ pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag });
+  touchRef.current = { pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag };
+  const photoGesture = useMemo(() => {
+    const hold = Gesture.LongPress()
+      .runOnJS(true)
+      .minDuration(180)
+      .maxDistance(12)
+      .onStart(() => setBefore(true))
+      .onFinalize(() => setBefore(false));
+    if (tab === 'colour' && colourMode === 'balance' && picking) {
+      const tap = Gesture.Tap()
+        .runOnJS(true)
+        .onEnd((event, success) => {
+          if (success) touchRef.current.pickBalance(event.x, event.y);
+        });
+      return Gesture.Exclusive(tap, hold);
+    }
+    if (tab === 'colour' && colourMode === 'mixer') {
+      const drag = Gesture.Pan()
+        .runOnJS(true)
+        .activeOffsetY([-8, 8])
+        .onStart((event) => touchRef.current.startMixerDrag(event.x, event.y))
+        .onUpdate((event) => touchRef.current.moveMixerDrag(event.translationY))
+        .onEnd(() => touchRef.current.endMixerDrag());
+      return Gesture.Race(drag, hold);
+    }
+    return hold;
+  }, [tab, colourMode, picking]);
+
+  // ---- saving a copy ----
+  const [saveSheet, setSaveSheet] = useState(false);
+  const [progress, setProgress] = useState<SaveProgress | null>(null);
+  const [saveProblem, setSaveProblem] = useState<string | null>(null);
+  const savedSize = useMemo(() => {
+    const size = outputSize(history.recipe, original.width, original.height);
+    const factor = Math.min(1, MAX_SAVE_EDGE / Math.max(size.width, size.height));
+    return { width: Math.round(size.width * factor), height: Math.round(size.height * factor) };
+  }, [history.recipe, original]);
+  const foundParts = hasFoundParts(recipe.masks);
+  const openSave = () => {
+    commit();
+    if (foundParts) {
+      Alert.alert(
+        'Save it on the computer',
+        'This edit has a Subject, Sky or Background mask made on the computer. This phone can’t draw those yet, so the saved photo would be missing them.',
+      );
+      return;
+    }
+    setSaveProblem(null);
+    setSaveSheet(true);
+  };
+  const saveCopy = async (where: SaveWhere) => {
+    const source = file.downloadUrl ?? file.url;
+    if (!source) {
+      setSaveProblem('This photo’s original isn’t available.');
+      return;
+    }
+    if (where === 'phone' && !(await canSaveToPhotos('the edited photo'))) return;
+    const toSave = historyRef.current.recipe;
+    const folder = `${FileSystem.cacheDirectory}photo-edit-${Date.now()}/`;
+    const stem = file.originalName.replace(/\.[^.]+$/, '') || 'photo';
+    const name = `${stem}-edit.jpg`;
+    const target = `${folder}${name}`;
+    let keepFolder = false;
+    setSaveProblem(null);
+    try {
+      await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+      setProgress({ label: 'Getting the original', share: 0 });
+      const originalPath = `${folder}original`;
+      await downloadOriginal(source, originalPath, {
+        sizeBytes: file.sizeBytes,
+        split: true,
+        onProgress: (share) => setProgress({ label: 'Getting the original', share }),
+      });
+      const bytes = await new File(originalPath).bytes();
+      setProgress({ label: 'Drawing', share: 0 });
+      // Let the label paint before the drawing takes the thread.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const decoded = decode(bytes);
+      if (!decoded) throw new Error('This phone could not read the original file.');
+      const full = uprightOriginal(decoded, bytes, preview);
+      const made = await engine.saveJpeg(full, toSave, 95, (share) => setProgress({ label: 'Drawing', share }));
+      const details = cameraDetails(bytes, made.width, made.height);
+      const jpeg = details ? withCameraDetails(made.bytes, details) : made.bytes;
+      await FileSystem.deleteAsync(originalPath, { idempotent: true }).catch(() => {});
+      const out = new File(target);
+      out.write(jpeg);
+      if (where === 'album') {
+        keepFolder = true;
+        enqueue([{ uri: target, name, mimeType: 'image/jpeg', sizeBytes: jpeg.length, albumId }]);
+        say(`Adding ${name} to ${albumName ?? 'the album'}`);
+      } else {
+        await MediaLibrary.saveToLibraryAsync(target);
+        say('Saved to Photos');
+      }
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setSaveSheet(false);
+    } catch (err) {
+      setSaveProblem(`Couldn’t save the edited photo. ${err instanceof Error && err.message ? err.message : 'Check your connection and try again.'}`);
+    } finally {
+      // The upload reads the file later; it lives in the cache until then.
+      if (!keepFolder) await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
+      setProgress(null);
+    }
+  };
+
+  // ---- the screen ----
+  const panel = (() => {
+    switch (tab) {
+      case 'presets':
+        return (
+          <PresetsPanel
+            presets={presets.presets}
+            recent={recentPresets}
+            selectedId={appliedNow?.preset.id ?? null}
+            amount={amount}
+            onApply={applyOne}
+            onAmountDraft={onAmountDraft}
+            onAmountCommit={onAmountCommit}
+            onSaveAsPreset={() => {
+              commit();
+              setPresetSheet(true);
+            }}
+            thumb={thumb}
+            loading={presets.loading}
+          />
+        );
+      case 'light':
+        return <LightPanel edit={edit} onAuto={auto} />;
+      case 'colour':
+        return (
+          <ColourPanel
+            edit={edit}
+            mode={colourMode}
+            onMode={setColourMode}
+            balance={balance}
+            onBalance={onBalance}
+            picking={picking}
+            onPicking={setPicking}
+            mixerColour={mixerColour}
+            onMixerColour={setMixerColour}
+          />
+        );
+      case 'effects':
+        return <EffectsPanel edit={edit} />;
+      case 'crop':
+        return (
+          <CropPanel
+            aspect={recipe.aspect}
+            tall={cropTall}
+            angle={recipe.angle}
+            onAspect={onAspect}
+            onSwap={onSwap}
+            onAngleDraft={onAngleDraft}
+            onAngleCommit={onAngleCommit}
+            onAuto={onAutoStraighten}
+            onTurn={onTurn}
+            onFlip={onFlip}
+            onReset={onResetCrop}
+            untouched={cropUntouched}
+          />
+        );
+    }
+  })();
+
+  return (
+    <View style={{ flex: 1, backgroundColor: EDITOR.background }}>
+      <SafeAreaView edges={['top']}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 12, height: 52, gap: 2 }}>
+          <IconButton icon={XIcon} label="Close the editor (your edits are kept)" onPress={() => router.back()} size={24} />
+          <View style={{ flex: 1, alignItems: 'center' }}>
+            {keepFailed && (
+              <Pressable onPress={retryKeep} accessibilityRole="button" accessibilityLabel="The edit wasn’t kept. Try again">
+                <Text style={{ color: EDITOR.danger, fontSize: 13, fontWeight: '600' }}>Not kept · Try again</Text>
+              </Pressable>
+            )}
+          </View>
+          <IconButton icon={Undo2Icon} label="Undo" onPress={undo} disabled={!history.canUndo && !draft} />
+          <IconButton icon={Redo2Icon} label="Redo" onPress={redo} disabled={!history.canRedo} />
+          <Pressable
+            onPress={openSave}
+            accessibilityRole="button"
+            accessibilityLabel="Save the edited photo"
+            style={({ pressed }) => ({
+              marginLeft: 6,
+              height: 34,
+              paddingHorizontal: 16,
+              borderRadius: 999,
+              backgroundColor: EDITOR.fill,
+              justifyContent: 'center',
+              opacity: pressed ? 0.8 : 1,
+            })}
+          >
+            <Text style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>Save</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+
+      <View style={{ flex: 1 }} onLayout={(event) => setStage({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
+        {ready && (
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <GestureDetector gesture={photoGesture}>
+              <View
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel={before ? 'The photo as it was' : `The photo being edited: ${file.originalName}`}
+                accessibilityHint="Hold to see the original"
+                style={{ width: display.width, height: display.height }}
+              >
+                {picture && (
+                  <Canvas style={{ width: display.width, height: display.height }} pointerEvents="none">
+                    <Picture picture={picture} />
+                  </Canvas>
+                )}
+                {cropping && !before && (
+                  <CropOverlay
+                    crop={recipe.crop}
+                    size={display}
+                    frame={frame}
+                    angle={recipe.angle}
+                    ratio={cropRatio}
+                    onDraft={(crop) => setDraft({ ...current(), crop })}
+                    onCommit={() => commit('Crop')}
+                  />
+                )}
+              </View>
+            </GestureDetector>
+          </View>
+        )}
+        {(hint || before || drawProblem) && (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 10, alignItems: 'center' }}>
+            <View style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.6)', maxWidth: '90%' }}>
+              <Text style={{ color: drawProblem ? EDITOR.danger : '#FFFFFF', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
+                {drawProblem ?? (before ? 'Original' : hint)}
+              </Text>
+            </View>
+          </View>
+        )}
+      </View>
+
+      <View style={{ height: PANEL_HEIGHT, backgroundColor: EDITOR.panel, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' }}>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
+          {panel}
+        </ScrollView>
+      </View>
+
+      <View
+        accessibilityRole="tablist"
+        accessibilityLabel="Edit tools"
+        style={{ flexDirection: 'row', paddingHorizontal: 6, paddingBottom: insets.bottom, backgroundColor: EDITOR.panel, borderTopWidth: 1, borderTopColor: EDITOR.line }}
+      >
+        {TABS.map(({ key, label, icon: Icon }) => {
+          const on = key === tab;
+          return (
+            <Pressable
+              key={key}
+              onPress={() => {
+                commit();
+                setTab(key);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              style={{ flex: 1, height: TAB_BAR, alignItems: 'center', justifyContent: 'center', gap: 4 }}
+            >
+              <Icon size={22} color={on ? EDITOR.accent : 'rgba(255,255,255,0.6)'} />
+              <Text style={{ fontSize: 11, fontWeight: on ? '700' : '500', color: on ? EDITOR.text : EDITOR.muted }}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <SavePresetSheet visible={presetSheet} recipe={history.recipe} onClose={() => setPresetSheet(false)} onSave={savePreset} />
+      <SavePhotoSheet
+        visible={saveSheet}
+        albumName={albumName}
+        canAddToAlbum={file.capabilities.manage}
+        size={savedSize}
+        progress={progress}
+        problem={saveProblem}
+        onClose={() => setSaveSheet(false)}
+        onSave={(where) => void saveCopy(where)}
+      />
+    </View>
+  );
+}
+
+function sameCrop(a: CropRect, b: CropRect): boolean {
+  return Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.w - b.w) < 1e-6 && Math.abs(a.h - b.h) < 1e-6;
+}

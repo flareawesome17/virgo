@@ -6,7 +6,7 @@
  * back highlights that are already blowing out. Everything it sets is an
  * ordinary slider value the person can carry on from.
  */
-import type { Histogram } from './engine';
+import type { Histogram } from './histogram';
 import type { Recipe } from './recipe';
 
 type AutoKeys = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'vibrance';

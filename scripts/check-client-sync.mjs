@@ -99,6 +99,21 @@ const SHARED_LIB = [
   // How workspaces, roles, access and the activity feed are worded. A role
   // or a feed line that reads differently in the two apps is two products.
   'workspaces.ts',
+  // The photo editor's recipe and the arithmetic around it. The phone draws
+  // through its own engine (Skia rather than WebGL), but what a recipe means,
+  // how presets apply and where a crop lands must be the same code, or one
+  // photo looks different on each.
+  'photo-edit/recipe.ts',
+  'photo-edit/crs.ts',
+  'photo-edit/curve.ts',
+  'photo-edit/develop.ts',
+  'photo-edit/geometry.ts',
+  'photo-edit/masks.ts',
+  'photo-edit/spots.ts',
+  'photo-edit/presets.ts',
+  'photo-edit/exif.ts',
+  'photo-edit/auto.ts',
+  'photo-edit/histogram.ts',
 ];
 
 function walk(dir, base = dir, out = []) {
