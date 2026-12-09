@@ -19,6 +19,23 @@ export const MAX_PASTE = 200;
 export const MAX_VERSIONS = 50;
 /** The longest a version's name may be. */
 export const MAX_VERSION_NAME = 80;
+/** The models whose answers the computer keeps for the phone. */
+export const MATTE_MODELS = ['subject', 'sky'] as const;
+export type MatteModel = (typeof MATTE_MODELS)[number];
+/** A matte's longest edge, as the computer's models make them. */
+export const MAX_MATTE_EDGE = 1024;
+/** A matte's PNG, at most: under the API's 100 KB body once in base64. */
+export const MAX_MATTE_BYTES = 73_728;
+
+/** A subject or sky the computer found, as a greyscale PNG in base64. */
+export interface PhotoMatte {
+  key: string;
+  model: MatteModel;
+  width: number;
+  height: number;
+  png: string;
+  madeAt: string;
+}
 
 export interface PhotoEdit {
   key: string;
@@ -275,6 +292,48 @@ export class PhotoEditsService {
   }
 
   /**
+   * The subject or sky the computer found on this photo, for the phone,
+   * which has no model to find it (Phase 6b). Null until a computer has.
+   */
+  async matte(userId: string, key: string, model: unknown): Promise<PhotoMatte | null> {
+    const which = checkMatteModel(model);
+    await this.assertPhoto(userId, key, 'download');
+    const row = await this.db.queryOne<{ width: number; height: number; png: Buffer; made_at: Date }>(
+      'select width, height, png, made_at from photo_edit_mattes where key = $1 and model = $2',
+      [key, which],
+    );
+    if (!row) return null;
+    return {
+      key,
+      model: which,
+      width: row.width,
+      height: row.height,
+      png: row.png.toString('base64'),
+      madeAt: row.made_at.toISOString(),
+    };
+  }
+
+  /** Keeps what the computer's model found, replacing an older answer. */
+  async saveMatte(userId: string, key: string, model: unknown, png: unknown): Promise<{ key: string; model: MatteModel; madeAt: string }> {
+    const which = checkMatteModel(model);
+    const { bytes, width, height } = checkMattePng(png);
+    await this.assertPhoto(userId, key, 'manage');
+    const row = await this.db.queryOne<{ made_at: Date }>(
+      `insert into photo_edit_mattes (key, model, width, height, png, made_by, made_at)
+       values ($1, $2, $3, $4, $5, $6, now())
+       on conflict (key, model) do update
+         set width = excluded.width,
+             height = excluded.height,
+             png = excluded.png,
+             made_by = excluded.made_by,
+             made_at = excluded.made_at
+       returning made_at`,
+      [key, which, width, height, bytes, userId],
+    );
+    return { key, model: which, madeAt: (row?.made_at ?? new Date()).toISOString() };
+  }
+
+  /**
    * The original's bytes, for an editor that cannot read the storage link
    * itself.
    *
@@ -357,6 +416,46 @@ export class PhotoEditsService {
     }
     return file;
   }
+}
+
+/** A model the computer keeps answers of, or a refusal. */
+export function checkMatteModel(model: unknown): MatteModel {
+  if (typeof model === 'string' && (MATTE_MODELS as readonly string[]).includes(model)) return model as MatteModel;
+  throw new BadRequestException('That is not a subject or a sky.');
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/**
+ * A matte as sent: base64 of an 8-bit greyscale PNG, at most 1024 px on its
+ * long edge and 72 KB. Only the header is read; the phone's decoder reads the
+ * rest, and it reads PNGs from anywhere.
+ */
+export function checkMattePng(png: unknown): { bytes: Buffer; width: number; height: number } {
+  if (typeof png !== 'string' || !png || png.length > Math.ceil(MAX_MATTE_BYTES / 3) * 4 + 4) {
+    throw new BadRequestException('That matte is too large to keep.');
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(png)) throw new BadRequestException('That matte is not a PNG.');
+  const bytes = Buffer.from(png, 'base64');
+  if (bytes.length > MAX_MATTE_BYTES) throw new BadRequestException('That matte is too large to keep.');
+  // Signature, then IHDR first: length 13, type, width, height, depth, colour type.
+  if (
+    bytes.length < 33 ||
+    !bytes.subarray(0, 8).equals(PNG_SIGNATURE) ||
+    bytes.readUInt32BE(8) !== 13 ||
+    bytes.toString('latin1', 12, 16) !== 'IHDR'
+  ) {
+    throw new BadRequestException('That matte is not a PNG.');
+  }
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  const depth = bytes[24];
+  const colour = bytes[25];
+  if (depth !== 8 || colour !== 0) throw new BadRequestException('A matte has to be an 8-bit greyscale PNG.');
+  if (width < 8 || height < 8 || width > MAX_MATTE_EDGE || height > MAX_MATTE_EDGE) {
+    throw new BadRequestException(`A matte has to be 8 to ${MAX_MATTE_EDGE} pixels a side.`);
+  }
+  return { bytes, width, height };
 }
 
 /** A version's name, trimmed: 1 to 80 characters. */

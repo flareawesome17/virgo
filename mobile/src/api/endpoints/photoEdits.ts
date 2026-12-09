@@ -33,6 +33,22 @@ export interface PasteResult {
   refused: { key: string; message: string }[];
 }
 
+/**
+ * The subject or sky a computer's model found on a photo: a greyscale PNG
+ * (white where it is), at most 1024 px on its long edge. The computer saves
+ * it when it finds one, so the phone, which has no model, can draw Subject,
+ * Sky and Background masks.
+ */
+export interface PhotoMatte {
+  key: string;
+  model: 'subject' | 'sky';
+  width: number;
+  height: number;
+  /** Base64 of the PNG. */
+  png: string;
+  madeAt: string;
+}
+
 export const photoEditsApi = {
   get(key: string): Promise<PhotoEdit> {
     return api.get<PhotoEdit>('/photo-edits', { query: { key } });
@@ -73,6 +89,17 @@ export const photoEditsApi = {
 
   deleteVersion(id: string): Promise<void> {
     return api.delete<void>(`/photo-edits/versions/${encodeURIComponent(id)}`);
+  },
+
+  /** What a computer found on the photo; null until one has. */
+  async matte(key: string, model: 'subject' | 'sky'): Promise<PhotoMatte | null> {
+    const answer = await api.get<{ matte: PhotoMatte | null }>('/photo-edits/matte', { query: { key, model } });
+    return answer.matte;
+  },
+
+  /** Keeps what this computer's model found (base64 of a greyscale PNG). Owners and album managers only. */
+  saveMatte(key: string, model: 'subject' | 'sky', png: string): Promise<{ key: string; model: string; madeAt: string }> {
+    return api.post<{ key: string; model: string; madeAt: string }>('/photo-edits/matte', { body: { key, model, png } });
   },
 
   /** Back to the original. */

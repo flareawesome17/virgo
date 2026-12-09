@@ -3,7 +3,8 @@ import { Readable } from 'node:stream';
 import type { DatabaseService } from '../database/database.service';
 import type { QuotaService, ResolvedAccess } from '../quota/quota.service';
 import type { StorageService } from '../storage/storage.service';
-import { checkRecipe, MAX_RECIPE_BYTES, PhotoEditsService } from './photo-edits.service';
+import { deflateSync } from 'node:zlib';
+import { checkMattePng, checkRecipe, MAX_RECIPE_BYTES, PhotoEditsService } from './photo-edits.service';
 
 const KEY = 'users/owner/albums/photo.jpg';
 
@@ -257,5 +258,91 @@ describe('PhotoEditsService versions', () => {
     const { service: reader, queries } = versions({ access: 'download' });
     await expect(reader.deleteVersion('collab', ID)).rejects.toBeInstanceOf(ForbiddenException);
     expect(queries.some((q) => q.sql.startsWith('delete'))).toBe(false);
+  });
+});
+
+/** A PNG's bytes, made the way the editor makes a matte: one chunk of each kind. */
+function png(width: number, height: number, { colour = 0, depth = 8, fill = 0 } = {}): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    return Buffer.concat([length, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = depth;
+  header[9] = colour;
+  const rows = Buffer.alloc((width + 1) * height, fill);
+  for (let y = 0; y < height; y++) rows[y * (width + 1)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+describe('photo mattes (Phase 6b)', () => {
+  it('reads the size from a greyscale PNG', () => {
+    const { width, height } = checkMattePng(png(1024, 683).toString('base64'));
+    expect([width, height]).toEqual([1024, 683]);
+  });
+
+  it('refuses anything but a small 8-bit greyscale PNG', () => {
+    expect(() => checkMattePng(png(64, 64, { colour: 2 }).toString('base64'))).toThrow(BadRequestException);
+    expect(() => checkMattePng(png(64, 64, { depth: 16 }).toString('base64'))).toThrow(BadRequestException);
+    expect(() => checkMattePng(png(1025, 64).toString('base64'))).toThrow(BadRequestException);
+    expect(() => checkMattePng(Buffer.from('not a png at all, just some words').toString('base64'))).toThrow(BadRequestException);
+    expect(() => checkMattePng('%%%')).toThrow(BadRequestException);
+    expect(() => checkMattePng(42)).toThrow(BadRequestException);
+    // Noise does not compress: well past 72 KB.
+    const noisy = Buffer.alloc(120_000);
+    for (let i = 0; i < noisy.length; i++) noisy[i] = (i * 7919) % 251;
+    expect(() => checkMattePng(noisy.toString('base64'))).toThrow(BadRequestException);
+  });
+
+  it('keeps a matte from someone who may edit the photo', async () => {
+    const { service, queries } = setup({ access: 'manage' });
+    const bytes = png(512, 341, { fill: 255 });
+    await expect(service.saveMatte('manager', KEY, 'subject', bytes.toString('base64'))).resolves.toMatchObject({ key: KEY, model: 'subject' });
+    const insert = queries.find((q) => q.sql.includes('insert into photo_edit_mattes'));
+    expect(insert?.params.slice(0, 4)).toEqual([KEY, 'subject', 512, 341]);
+    expect(Buffer.isBuffer(insert?.params[4])).toBe(true);
+    expect(insert?.params[5]).toBe('manager');
+  });
+
+  it('refuses a matte from someone who may only download, and an unknown model', async () => {
+    const { service } = setup({ access: 'download' });
+    const body = png(64, 64).toString('base64');
+    await expect(service.saveMatte('collab', KEY, 'subject', body)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.saveMatte('collab', KEY, 'face', body)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('answers null before a computer has found it, and the PNG after', async () => {
+    const empty = setup({ access: 'download' });
+    await expect(empty.service.matte('collab', KEY, 'sky')).resolves.toBeNull();
+
+    const bytes = png(64, 48);
+    const { service } = setup({ access: 'download' });
+    const db = (service as unknown as { db: { queryOne: jest.Mock } }).db;
+    db.queryOne.mockImplementation(async (sql: string) => {
+      if (sql.includes('from user_files')) return { content_type: 'image/jpeg', size_bytes: '1' };
+      if (sql.includes('from photo_edit_mattes')) return { width: 64, height: 48, png: bytes, made_at: new Date('2026-12-09T01:00:00Z') };
+      return null;
+    });
+    await expect(service.matte('collab', KEY, 'sky')).resolves.toEqual({
+      key: KEY,
+      model: 'sky',
+      width: 64,
+      height: 48,
+      png: bytes.toString('base64'),
+      madeAt: '2026-12-09T01:00:00.000Z',
+    });
+  });
+
+  it('refuses a view-only client the matte', async () => {
+    const { service } = setup({ access: 'view' });
+    await expect(service.matte('client', KEY, 'subject')).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

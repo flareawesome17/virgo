@@ -69,7 +69,7 @@ function matteImage(id: string, matte: Uint8Array, width: number, height: number
     image.data[i * 4 + 3] = 255;
   }
   ctx.putImageData(image, 0, 0);
-  return { id, image: surface };
+  return { id, image: surface, grey: { data: matte, width, height } };
 }
 
 class Finder {

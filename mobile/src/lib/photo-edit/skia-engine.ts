@@ -42,7 +42,7 @@ import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFr
 import { countPixels, type Histogram } from './histogram';
 import { maskUniforms, type Mask } from './masks';
 import { FULL_CROP, freshRecipe, type Recipe } from './recipe';
-import { drawLayer, maskSize, shapeKey } from './skia-masks';
+import { drawLayer, maskSize, shapeKey, type MatteSet } from './skia-masks';
 import { LOG_FLOOR, LOG_SPAN, SOURCE_LEVELS, developSource } from './skia-shader';
 import { spotsKey, type Spot } from './spots';
 
@@ -60,6 +60,8 @@ const EXPORT_TILE = 2048;
  * 48-megapixel phone photograph (8064 wide) still fits.
  */
 export const MAX_SAVE_EDGE = 8192;
+/** The mask overlay's colour, a warm red: the computer's. */
+const OVERLAY_COLOUR: [number, number, number] = [0.92, 0.22, 0.2];
 
 export interface Size {
   width: number;
@@ -242,8 +244,17 @@ export class PhotoEngine {
   private curve: SkShader | null = null;
   private curveBaked = '';
   private maskLayers: { key: string; shader: SkShader }[] = [];
+  private mattes: MatteSet = {};
   private blank: SkShader | null = null;
   private picks: { data: Float32Array; width: number; height: number } | null = null;
+
+  /**
+   * The subject and sky a computer found on this photo, for Subject, Sky and
+   * Background masks. Layers that use them are drawn again when they change.
+   */
+  setMattes(mattes: MatteSet): void {
+    this.mattes = mattes;
+  }
 
   /** The photograph to edit (upright, any size) and its original's size. */
   setSource(preview: SkImage, original: Size): void {
@@ -365,10 +376,10 @@ export class PhotoEngine {
     return uniforms.slots.map((index, slot) => {
       const drawn = uniforms.detail[slot * 4 + 2] + uniforms.detail[slot * 4 + 3] > 0;
       if (!drawn) return this.blankShader();
-      const key = `${size.width}x${size.height}:${shapeKey(masks[index])}`;
+      const key = `${size.width}x${size.height}:${shapeKey(masks[index], this.mattes)}`;
       const kept = this.maskLayers[slot];
       if (kept && kept.key === key) return kept.shader;
-      const shader = shaderOf(drawLayer(masks[index], size.width, size.height));
+      const shader = shaderOf(drawLayer(masks[index], size.width, size.height, this.mattes));
       this.maskLayers[slot] = { key, shader };
       return shader;
     });
@@ -387,6 +398,8 @@ export class PhotoEngine {
       tile?: [number, number, number, number];
       /** The whole finished picture's size in pixels, as this draw makes it. */
       render: Size;
+      /** Which of recipe.masks to tint red, as the Masks tab shows the one being made; -1 for none. */
+      overlay?: number;
     },
   ): SkShader {
     const gains = whiteBalanceGains(recipe.temp, recipe.tint);
@@ -458,6 +471,8 @@ export class PhotoEngine {
       uOutPx: [options.render.width, options.render.height],
       uRenderScale: options.render.width / size.width,
       uMaskCount: masks.count,
+      uOverlay: options.overlay !== undefined && options.overlay >= 0 ? masks.slots.indexOf(options.overlay) : -1,
+      uOverlayColour: OVERLAY_COLOUR,
       uMaskPx: [maskSize(this.original.width, this.original.height).width, maskSize(this.original.width, this.original.height).height],
       uMaskInfo: Array.from(masks.info),
       uMaskLight: Array.from(masks.light),
@@ -476,20 +491,20 @@ export class PhotoEngine {
    * `density` is the screen's pixels per unit, so a phone's canvas (in
    * points) reads the photograph at the detail its pixels show.
    */
-  draw(canvas: SkCanvas, recipe: Recipe, geometry: Geometry, view: Size, before = false, background: [number, number, number] = [0, 0, 0], density = 1): void {
+  draw(canvas: SkCanvas, recipe: Recipe, geometry: Geometry, view: Size, before = false, background: [number, number, number] = [0, 0, 0], density = 1, overlay = -1): void {
     if (!this.preview) return;
     const sources = this.previewSources(recipe.spots);
     const paint = Skia.Paint();
     const render = { width: view.width * density, height: view.height * density };
-    paint.setShader(this.shader(recipe, geometry, sources, { before, background, view, render }));
+    paint.setShader(this.shader(recipe, geometry, sources, { before, background, view, render, overlay }));
     canvas.drawRect(Skia.XYWHRect(0, 0, view.width, view.height), paint);
   }
 
   /** The finished picture as a Skia picture, for the editor's canvas. */
-  picture(recipe: Recipe, geometry: Geometry, view: Size, before = false, background: [number, number, number] = [0, 0, 0], density = 1): SkPicture {
+  picture(recipe: Recipe, geometry: Geometry, view: Size, before = false, background: [number, number, number] = [0, 0, 0], density = 1, overlay = -1): SkPicture {
     const recorder = Skia.PictureRecorder();
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, view.width, view.height));
-    this.draw(canvas, recipe, geometry, view, before, background, density);
+    this.draw(canvas, recipe, geometry, view, before, background, density, overlay);
     return recorder.finishRecordingAsPicture();
   }
 
@@ -650,6 +665,7 @@ export class PhotoEngine {
     this.base = null;
     this.curve = null;
     this.maskLayers = [];
+    this.mattes = {};
     this.picks = null;
   }
 }
