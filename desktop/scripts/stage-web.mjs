@@ -450,6 +450,37 @@ console.log(
     (triple === host ? ' (host)' : ` (cross-built on ${host})`),
 );
 
+/* ------------------------------------------------------------ RAW decoder */
+
+/**
+ * virgo-raw (desktop/raw): LibRaw, built into a program of its own, which the
+ * server runs to develop camera RAW files for the photo editor. RAW files are
+ * edited only in the desktop app, so this is the only decoder there is.
+ *
+ * A sidecar like the Node runtime, for the same reasons: Tauri strips the
+ * triple and puts it beside the app executable, where the shell finds it and
+ * tells the server (VIRGO_RAW_BIN), and on macOS it signs it with the app.
+ * Built for the target triple, so the Intel Mac build gets an Intel decoder.
+ */
+step('Building the RAW decoder');
+{
+  const raw = join(desktop, 'raw');
+  const targetDir = join(raw, 'target');
+  const built = spawnSync(
+    'cargo',
+    ['build', '--release', '--locked', '--manifest-path', join(raw, 'Cargo.toml'), '--target', triple, '--target-dir', targetDir],
+    { stdio: 'inherit' },
+  );
+  if (built.status !== 0) {
+    console.error('\nCould not build virgo-raw (desktop/raw) — nothing staged.');
+    process.exit(1);
+  }
+  const rawDest = join(BINARIES, `virgo-raw-${triple}${ext}`);
+  copyFileSync(join(targetDir, triple, 'release', `virgo-raw${ext}`), rawDest);
+  if (process.platform !== 'win32') chmodSync(rawDest, 0o755);
+  console.log(`  virgo-raw → binaries/virgo-raw-${triple}${ext}`);
+}
+
 /* ---------------------------------------------------------------- summary */
 
 console.log(`

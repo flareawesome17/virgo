@@ -287,6 +287,16 @@ fn port_available(port: u16) -> bool {
     TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)).is_ok()
 }
 
+/// The bundled RAW decoder (desktop/raw), a sidecar beside the app
+/// executable like the Node runtime. No PATH fallback: it is ours, not
+/// something a machine has.
+fn raw_decoder() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "virgo-raw.exe" } else { "virgo-raw" };
+    let exe = std::env::current_exe().ok()?;
+    let sidecar = exe.parent()?.join(name);
+    sidecar.is_file().then_some(sidecar)
+}
+
 /// The bundled Node runtime.
 ///
 /// Tauri strips the target triple off a sidecar when bundling and places it
@@ -495,6 +505,14 @@ fn start_server(resources: PathBuf) -> Result<(u16, String), String> {
         .env("VIRGO_DESKTOP_READY_TOKEN", &token)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+
+    // The RAW decoder the server runs for the photo editor (web/src/lib/
+    // photo-edit/native-raw.ts). Left unset when it is not there, as in
+    // `cargo tauri dev` without staging; the editor then says RAW files
+    // can't be opened rather than failing some other way.
+    if let Some(raw) = raw_decoder() {
+        command.env("VIRGO_RAW_BIN", raw);
+    }
 
     // Keeps the console window from flashing up on Windows.
     #[cfg(windows)]

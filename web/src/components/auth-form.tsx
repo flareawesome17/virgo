@@ -478,9 +478,9 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
               signed out or offline, the photos on this computer still open. */}
           {IS_DESKTOP && !isSignUp && (
             <p className="mt-3 text-center text-sm text-muted-foreground">
-              Culling photos on this computer?{' '}
+              Editing photos on this computer?{' '}
               <Link href="/library" className="font-semibold text-primary hover:underline">
-                Open the Library
+                Open the Photo editor
               </Link>
             </p>
           )}

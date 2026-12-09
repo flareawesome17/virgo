@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Pipette, Wand2 } from 'lucide-react';
+import { Copy, Pipette, Wand2 } from 'lucide-react';
 import type { Histogram } from '@/lib/photo-edit/engine';
 import { crsGroup, type GroupKey } from '@/lib/photo-edit/presets';
 import { COLOUR_SLIDERS, LIGHT_SLIDERS, type Recipe, type SliderKey, type SliderSpec } from '@/lib/photo-edit/recipe';
@@ -59,6 +59,7 @@ export function AdjustPanel({
   onResetGroup,
   onPicking,
   onMixer,
+  sync,
 }: {
   recipe: Recipe;
   histogram: Histogram | null;
@@ -77,6 +78,8 @@ export function AdjustPanel({
   onResetGroup: (group: GroupKey, label: string) => void;
   onPicking: (picking: Picking) => void;
   onMixer: (ui: MixerUi) => void;
+  /** Photos chosen in the Library besides this one: Sync settings and Auto sync (L2b). */
+  sync?: { count: number; auto: boolean; onSync: () => void; onAuto: () => void };
 }) {
   const [open, setOpen] = useState<Record<SectionKey, boolean>>({
     light: true,
@@ -116,6 +119,23 @@ export function AdjustPanel({
           Reset
         </QuietButton>
       </div>
+      {sync && (
+        <div className="mx-3.5 mb-3 rounded-lg bg-white/[0.04] px-3 py-2.5">
+          <p className="text-xs text-[#C9C5BF]">
+            {sync.count.toLocaleString()} other photo{sync.count === 1 ? '' : 's'} chosen in the Library
+          </p>
+          <div className="flex gap-1.5 pt-2">
+            <QuietButton onClick={sync.onSync} title="Choose what to copy onto them (Ctrl Shift S)">
+              <Copy size={14} aria-hidden />
+              Sync settings…
+            </QuietButton>
+            <QuietButton onClick={sync.onAuto} pressed={sync.auto} title="Each change here goes to them too, as you make it">
+              Auto sync
+            </QuietButton>
+          </div>
+          {sync.auto && <p className="pt-2 text-[11px] leading-4 text-[#A19D97]">Each change here goes to them as you make it. The crop, masks and Remove stay on this photo.</p>}
+        </div>
+      )}
       <Section title="Light" changed={lightChanged} open={open.light} onToggle={() => toggle('light')}>
         {row(LIGHT_SLIDERS[0])}
         {row(LIGHT_SLIDERS[1])}

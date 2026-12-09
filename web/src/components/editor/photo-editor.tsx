@@ -83,7 +83,8 @@ import {
   type Recipe,
   type SliderKey,
 } from '@/lib/photo-edit/recipe';
-import { decodePhoto, developRawBlob, isRawFile, previewOf, type DeepPixels } from '@/lib/photo-edit/source';
+import { applyChange, mergeChanges, recipeChange, type SyncChange } from '@/lib/photo-edit/auto-sync';
+import { decodePhoto, developRaw, isRawFile, previewOf, RAW_NEEDS_DESKTOP, type DeepPixels, type RawSource } from '@/lib/photo-edit/source';
 import {
   MAX_SPOTS,
   fallbackSource,
@@ -130,6 +131,8 @@ const AUTOSAVE_MS = 800;
 /** Photos asked about, and pasted onto, per request. */
 const LOOKUP_CHUNK = 500;
 const PASTE_CHUNK = 200;
+/** How long Auto sync waits after the last change before sending it on. */
+const AUTO_SYNC_MS = 600;
 /** Recipes sent per paste request: under the API's 100 KB body, with room for the keys. */
 const PASTE_BYTES = 80_000;
 
@@ -166,6 +169,9 @@ interface Shared {
   setTool: (tool: Tool) => void;
   presetUi: PresetUi;
   setPresetUi: (change: (ui: PresetUi) => PresetUi) => void;
+  /** Auto sync, which stays on from photo to photo. */
+  autoSync: boolean;
+  setAutoSync: (on: boolean) => void;
 }
 
 export interface PhotoEditorProps {
@@ -205,6 +211,7 @@ export function PhotoEditor(props: PhotoEditorProps) {
     selectedId: null,
   });
   const setPresetUi = useCallback((change: (ui: PresetUi) => PresetUi) => setPresetUiState(change), []);
+  const [autoSync, setAutoSync] = useState(false);
 
   // Which photos carry an edit, for the filmstrip's marks: asked once, then
   // kept up to date by what happens here.
@@ -251,7 +258,7 @@ export function PhotoEditor(props: PhotoEditorProps) {
     };
   }, []);
 
-  const shared: Shared = { store, clip, setClip, edited, markEdited, tool, setTool, presetUi, setPresetUi };
+  const shared: Shared = { store, clip, setClip, edited, markEdited, tool, setTool, presetUi, setPresetUi, autoSync, setAutoSync };
   if (!file) return null;
   return (
     <div
@@ -533,11 +540,11 @@ function Filmstrip({
 }
 
 /**
- * The photo as opened. A RAW keeps no full-size pixels while editing — it is
- * developed again, at full size, when a copy is saved — so `full` is null
- * and `size` says how big it develops.
+ * The photo as opened. A RAW keeps no full-size pixels while editing — the
+ * desktop app develops it again, at full size, when a copy is saved — so
+ * `full` is null, `size` says how big it develops and `raw` where from.
  */
-type Loaded = { full: ImageBitmap | null; preview: ImageBitmap; original: Blob; size: { width: number; height: number }; raw: boolean };
+type Loaded = { full: ImageBitmap | null; preview: ImageBitmap; original: Blob; size: { width: number; height: number }; raw: RawSource | null };
 
 /** The full-size pixels a copy is drawn from: the decoded JPEG, or the RAW developed again. */
 async function fullPixels(loaded: Loaded, engine: PhotoEngine): Promise<{ pixels: ImageBitmap | DeepPixels; done: () => void }> {
@@ -548,7 +555,7 @@ async function fullPixels(loaded: Loaded, engine: PhotoEngine): Promise<{ pixels
     return { pixels: smaller, done: () => smaller.close() };
   }
   const deep = engine.canDrawDeep;
-  const out = await developRawBlob(loaded.original, { half: false, maxEdge: engine.maxTextureSize, deep, rgba: !deep });
+  const out = await developRaw(loaded.raw, { half: false, maxEdge: engine.maxTextureSize, deep, rgba: !deep });
   if (out.deep) return { pixels: { width: out.width, height: out.height, data: out.deep }, done: () => {} };
   const bitmap = await createImageBitmap(new ImageData(out.rgba!, out.width, out.height));
   return { pixels: bitmap, done: () => bitmap.close() };
@@ -629,7 +636,7 @@ function Workbench({
     [editStore.id],
   );
   const { enqueue } = useUploadQueue();
-  const { store, clip, setClip, edited, markEdited, tool, setTool, presetUi, setPresetUi } = shared;
+  const { store, clip, setClip, edited, markEdited, tool, setTool, presetUi, setPresetUi, autoSync, setAutoSync } = shared;
   const history = useEditHistory(opened, store, file.key);
   const presets = usePresets();
   const [draft, setDraftState] = useState<Recipe | null>(null);
@@ -793,13 +800,20 @@ function Workbench({
     let made: Loaded | null = null;
     (async () => {
       try {
+        // RAW files are developed only in the desktop app, so the website
+        // says so before downloading anything.
+        if (isRawFile(file) && !IS_DESKTOP) {
+          setProblem(RAW_NEEDS_DESKTOP);
+          return;
+        }
         const blob = await editStore.loadOriginal(file, controller.signal);
         if (isRawFile(file)) {
           const engine = engineRef.current;
           if (!engine) return;
           const deep = engine.canDrawDeep;
-          const out = await developRawBlob(
-            blob,
+          const source = editStore.rawSource(file, blob);
+          const out = await developRaw(
+            source,
             { half: true, maxEdge: Math.min(PREVIEW_EDGE, engine.maxTextureSize), deep, rgba: true },
             controller.signal,
           );
@@ -808,7 +822,7 @@ function Workbench({
             preview.close();
             return;
           }
-          made = { full: null, preview, original: blob, size: out.full, raw: true };
+          made = { full: null, preview, original: blob, size: out.full, raw: source };
           setCamera({ key: file.key, details: out.camera ?? null });
           const pixels: DeepPixels | undefined = out.deep ? { width: out.width, height: out.height, data: out.deep } : undefined;
           engine.setSource(preview, out.full, pixels);
@@ -825,7 +839,7 @@ function Workbench({
           return;
         }
         const preview = await previewOf(full, Math.min(PREVIEW_EDGE, engine.maxTextureSize));
-        made = { full, preview, original: blob, size: { width: full.width, height: full.height }, raw: false };
+        made = { full, preview, original: blob, size: { width: full.width, height: full.height }, raw: null };
         engine.setSource(preview, made.size);
         setLoaded(made);
       } catch (err) {
@@ -1617,6 +1631,36 @@ function Workbench({
     [anchor, files],
   );
 
+  /** `compute` made to each of `keys` (one lookup's worth) and saved; each one undoable on its own. */
+  const editOthers = useCallback(
+    async (keys: readonly string[], compute: (was: Recipe) => Recipe, label: string): Promise<{ done: number; refused: string[] }> => {
+      const known = new Map((await editStore.lookup([...keys])).map((edit) => [edit.key, normaliseRecipe(edit.recipe)]));
+      const items = keys.map((key) => {
+        const was = known.get(key) ?? freshRecipe();
+        const now = compute(was);
+        return { key, was, now };
+      });
+      const sending = items.map(({ key, now }) => ({ key, recipe: isDefaultRecipe(now) ? null : (now as unknown as Record<string, unknown>) }));
+      const result: Awaited<ReturnType<EditStore['saveMany']>> = { saved: [], refused: [] };
+      for (const batch of bySize(sending, PASTE_BYTES)) {
+        const sent = await editStore.saveMany(batch);
+        result.saved.push(...sent.saved);
+        result.refused.push(...sent.refused);
+      }
+      const saved = new Set(result.saved.map((edit) => edit.key));
+      let done = 0;
+      for (const item of items) {
+        if (!saved.has(item.key)) continue;
+        recordElsewhere(store, item.key, item.was, item.now, label);
+        queryClient.setQueryData<PhotoEdit>(photoEditKey(item.key), result.saved.find((edit) => edit.key === item.key));
+        markEdited(item.key, !isDefaultRecipe(item.now));
+        done++;
+      }
+      return { done, refused: result.refused.map((r) => r.message) };
+    },
+    [editStore, markEdited, queryClient, store],
+  );
+
   const runPaste = useCallback(async () => {
     if (!pasting || picks.size === 0) return;
     const label = pasting.kind === 'edits' ? `Paste from ${pasting.from}` : `Preset ${pasting.preset.name}`;
@@ -1635,28 +1679,9 @@ function Workbench({
       }
       const others = [...picks].filter((key) => key !== file.key);
       for (const part of chunks(others, PASTE_CHUNK)) {
-        const known = new Map((await editStore.lookup(part)).map((edit) => [edit.key, normaliseRecipe(edit.recipe)]));
-        const items = part.map((key) => {
-          const was = known.get(key) ?? freshRecipe();
-          const now = compute(was);
-          return { key, was, now };
-        });
-        const sending = items.map(({ key, now }) => ({ key, recipe: isDefaultRecipe(now) ? null : (now as unknown as Record<string, unknown>) }));
-        const result: Awaited<ReturnType<EditStore['saveMany']>> = { saved: [], refused: [] };
-        for (const batch of bySize(sending, PASTE_BYTES)) {
-          const sent = await editStore.saveMany(batch);
-          result.saved.push(...sent.saved);
-          result.refused.push(...sent.refused);
-        }
-        const saved = new Set(result.saved.map((edit) => edit.key));
-        for (const item of items) {
-          if (!saved.has(item.key)) continue;
-          recordElsewhere(store, item.key, item.was, item.now, label);
-          queryClient.setQueryData<PhotoEdit>(photoEditKey(item.key), result.saved.find((edit) => edit.key === item.key));
-          markEdited(item.key, !isDefaultRecipe(item.now));
-          done++;
-        }
-        refused.push(...result.refused.map((r) => r.message));
+        const result = await editOthers(part, compute, label);
+        done += result.done;
+        refused.push(...result.refused);
       }
       setPasting(null);
       if (refused.length) {
@@ -1674,7 +1699,56 @@ function Workbench({
     } finally {
       setPastingBusy(false);
     }
-  }, [chosen, choices, clip, editStore, file.key, fitted, history, markEdited, pasting, picks, queryClient, setClip, store]);
+  }, [chosen, choices, clip, editOthers, file.key, fitted, history, pasting, picks, setClip]);
+
+  // ---- auto sync (L2b) ----
+  // While on, each change to this photo goes to the photos chosen in the
+  // Library, a moment after it is made. See lib/photo-edit/auto-sync.ts.
+  const syncTo = useMemo(() => (selection ?? []).filter((key) => key !== file.key), [selection, file.key]);
+  // This session is this photo's alone (see PhotoEditor), so it starts from the edit as opened.
+  const syncBase = useRef<{ key: string; recipe: Recipe } | null>(null);
+  const syncPending = useRef<SyncChange | null>(null);
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushSync = useCallback(async () => {
+    syncTimer.current = null;
+    const change = syncPending.current;
+    syncPending.current = null;
+    if (!change || !syncTo.length) return;
+    let done = 0;
+    const refused: string[] = [];
+    try {
+      for (const part of chunks(syncTo, PASTE_CHUNK)) {
+        const result = await editOthers(part, (was) => applyChange(was, change), 'Auto sync');
+        done += result.done;
+        refused.push(...result.refused);
+      }
+      if (refused.length) toast.warning(`Synced to ${done}; ${refused.length} left as ${refused.length === 1 ? 'it was' : 'they were'}`, { description: refused[0] });
+    } catch (err) {
+      toast.error('Auto sync stopped', { description: err instanceof Error ? err.message : undefined });
+      setAutoSync(false);
+    }
+  }, [editOthers, setAutoSync, syncTo]);
+  useEffect(() => {
+    const base = syncBase.current;
+    syncBase.current = { key: file.key, recipe: history.recipe };
+    // Opening a photo, or moving to another, is not a change to sync.
+    if (!autoSync || !base || base.key !== file.key || !syncTo.length) return;
+    const change = recipeChange(base.recipe, history.recipe);
+    if (!change) return;
+    syncPending.current = mergeChanges(syncPending.current, change);
+    if (syncTimer.current) clearTimeout(syncTimer.current);
+    syncTimer.current = setTimeout(() => void flushSync(), AUTO_SYNC_MS);
+  }, [autoSync, file.key, flushSync, history.recipe, syncTo.length]);
+  // Whatever is waiting goes before the photo changes or the editor closes.
+  useEffect(
+    () => () => {
+      if (syncTimer.current) {
+        clearTimeout(syncTimer.current);
+        void flushSync();
+      }
+    },
+    [file.key, flushSync],
+  );
 
   // ---- leaving, moving, saving a copy ----
   const finish = useCallback(() => {
@@ -2382,6 +2456,16 @@ function Workbench({
               onResetGroup={resetGroup}
               onPicking={setPicking}
               onMixer={setMixerUi}
+              sync={
+                syncTo.length
+                  ? {
+                      count: syncTo.length,
+                      auto: autoSync,
+                      onSync: () => startPasting({ kind: 'edits', from: file.originalName, fromKey: file.key, source: history.recipe }, undefined, syncTo),
+                      onAuto: () => setAutoSync(!autoSync),
+                    }
+                  : undefined
+              }
             />
           )}
         </aside>

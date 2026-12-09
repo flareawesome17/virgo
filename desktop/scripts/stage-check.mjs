@@ -67,6 +67,7 @@ const triple =
 if (!triple) throw new Error('Could not tell the target triple from `rustc -vV`.');
 const exe = triple.includes('windows') ? '.exe' : '';
 placeholder(join(tauri, 'binaries', `node-${triple}${exe}`), Buffer.alloc(0));
+placeholder(join(tauri, 'binaries', `virgo-raw-${triple}${exe}`), Buffer.alloc(0));
 
 placeholder(
   join(tauri, 'resources', 'web', 'server.js'),

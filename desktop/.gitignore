@@ -10,5 +10,8 @@ src-tauri/gen/
 src-tauri/resources/
 src-tauri/binaries/
 
+# Build output of the RAW decoder (raw/), staged into src-tauri/binaries/.
+raw/target/
+
 # Generated from web/public/icon.png by `npm run icons`.
 src-tauri/icons/

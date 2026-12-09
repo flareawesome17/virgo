@@ -65,7 +65,7 @@
     "resources": {
       "resources/web": "web"
     },
-    "externalBin": ["binaries/node"],
+    "externalBin": ["binaries/node", "binaries/virgo-raw"],
     "windows": {
       "nsis": {
         "installMode": "currentUser"

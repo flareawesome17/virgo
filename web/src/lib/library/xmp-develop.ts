@@ -4,15 +4,17 @@
  * here (L2a); and the other way, an edit made in Lightroom arriving here.
  *
  * Written: Light (Exposure2012 … Blacks2012), Vibrance, Saturation, black and
- * white, the crop when the photo is not turned or flipped, and the later
- * panels' sliders that keep their Camera Raw names (curve sliders, mixer,
- * grading, detail, effects, lens correction amounts).
+ * white, the crop when the photo is not turned or flipped, the later panels'
+ * sliders that keep their Camera Raw names (curve sliders, mixer, grading,
+ * detail, effects, lens correction amounts), the point curves (L2b), and lens
+ * corrections on or off — on with Camera Raw's own choice of lens profile
+ * (LensProfileSetup "LensDefaults"), since the lens Virgo chose is named in a
+ * form of its own.
  *
  * Not written, because the other app would read them wrongly or not at all:
  * - white balance: Temp and Tint here are a shift from the photo's own, and
  *   Camera Raw wants an absolute Kelvin for a RAW;
- * - point curves, a profile, the chosen lens: they are lists or names in a
- *   form of Virgo's own;
+ * - a profile, the chosen lens: names in a form of Virgo's own;
  * - masks and Remove: theirs is a different model.
  * The catalog keeps the whole edit either way; the sidecar is for the others.
  *
@@ -20,10 +22,11 @@
  * Virgo wrote develop settings there (`xmp_develop`), so Lightroom's own
  * settings in a sidecar Virgo never edited are left alone.
  */
-import { CRS_SPECS } from '../photo-edit/crs';
+import { CRS_SPECS, CURVE_KEYS } from '../photo-edit/crs';
 import { applyPreset } from '../photo-edit/presets';
 import { fromCameraRaw, parseXmp } from '../photo-edit/lightroom';
 import { freshRecipe, normaliseRecipe, type Recipe } from '../photo-edit/recipe';
+import type { DevelopValue } from './xmp';
 
 const LIGHT: [keyof Recipe, string][] = [
   ['exposure', 'Exposure2012'],
@@ -47,6 +50,9 @@ export const DEVELOP_NAMES: readonly string[] = [
   'ConvertToGrayscale',
   ...CROP,
   ...CRS_SPECS.map((spec) => spec.name).filter((name) => !name.startsWith('LensProfile') || LENS_KEPT.has(name)),
+  ...CURVE_KEYS,
+  'ToneCurveName2012',
+  'LensProfileSetup',
 ];
 
 function signed(value: number, digits = 0): string {
@@ -62,8 +68,8 @@ function written(name: string): boolean {
  * The `crs:` properties for this edit: every name in DEVELOP_NAMES, with its
  * value, or null to take it out. Null for no edit takes them all out.
  */
-export function developProps(recipe: Recipe | null): Map<string, string | null> {
-  const out = new Map<string, string | null>(DEVELOP_NAMES.map((name) => [name, null]));
+export function developProps(recipe: Recipe | null): Map<string, DevelopValue> {
+  const out = new Map<string, DevelopValue>(DEVELOP_NAMES.map((name) => [name, null]));
   if (!recipe) return out;
   out.set('ProcessVersion', '11.0');
   out.set('HasSettings', 'True');
@@ -95,8 +101,26 @@ export function developProps(recipe: Recipe | null): Map<string, string | null> 
     if (!written(name) || !/^[A-Za-z][A-Za-z0-9]*$/.test(name)) continue;
     if (typeof value === 'number' && Number.isFinite(value)) out.set(name, String(value));
     else if (typeof value === 'boolean') out.set(name, value ? 'True' : 'False');
-    // Lists (point curves) and names are Virgo's own; see the top of the file.
+    // Names are Virgo's own; see the top of the file. Point curves below.
   }
+
+  // Point curves, as Camera Raw lists them: "x, y" on 0–255.
+  let curved = false;
+  for (const key of CURVE_KEYS) {
+    const points = recipe.crs[key];
+    if (!Array.isArray(points) || points.length < 4 || points.length % 2) continue;
+    const numbers = points.map(Number);
+    if (!numbers.every((n) => Number.isFinite(n))) continue;
+    const items: string[] = [];
+    for (let i = 0; i < numbers.length; i += 2) items.push(`${Math.round(numbers[i])}, ${Math.round(numbers[i + 1])}`);
+    out.set(key, items);
+    curved = true;
+  }
+  if (curved) out.set('ToneCurveName2012', 'Custom');
+
+  // On: Camera Raw finds the lens itself. LensProfileEnable is written above.
+  const lens = recipe.crs.LensProfileEnable;
+  if (lens === 1 || lens === true) out.set('LensProfileSetup', 'LensDefaults');
   return out;
 }
 

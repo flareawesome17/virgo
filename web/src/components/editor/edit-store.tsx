@@ -21,7 +21,7 @@ import {
   type PhotoEditVersion,
 } from '@/api/endpoints/photoEdits';
 import { photoPresetsApi, type NewPhotoPreset, type PhotoPreset } from '@/api/endpoints/photoPresets';
-import { loadOriginal } from '@/lib/photo-edit/source';
+import { loadOriginal, type RawSource } from '@/lib/photo-edit/source';
 
 type Json = Record<string, unknown>;
 
@@ -60,6 +60,8 @@ export interface EditStore {
   /** The phone draws Subject and Sky masks from what a computer found: only album photos reach a phone. */
   sharesMattes: boolean;
   loadOriginal(file: StoredFile, signal?: AbortSignal): Promise<Blob>;
+  /** Where the desktop app's RAW decoder reads this RAW from (`original` is what loadOriginal gave). */
+  rawSource(file: StoredFile, original: Blob): RawSource;
   presets: PresetsBackend;
   /** What the footer says while the edit is kept. */
   keptText(opened: OpenedEdit | undefined): string;
@@ -80,6 +82,7 @@ export const albumStore: EditStore = {
   saveLensChoice: (camera, lens, focal) => photoEditsApi.saveLensChoice(camera, lens, focal),
   sharesMattes: true,
   loadOriginal: (file, signal) => loadOriginal(file, signal),
+  rawSource: (_file, original) => ({ blob: original }),
   presets: {
     list: () => photoPresetsApi.list(),
     create: (preset) => photoPresetsApi.create(preset),
