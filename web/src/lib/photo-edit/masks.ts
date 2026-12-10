@@ -67,6 +67,13 @@ export interface RadialPart extends PartBase {
   /** Radians, in the photograph's pixels; positive turns clockwise. */
   angle: number;
   feather: number;
+  /**
+   * The radii are fractions of the photo's width (rx) and height (ry), as
+   * Lightroom keeps them, instead of its longer side. Only presets imported
+   * from Lightroom have it; applying one fits it to the photo (fitMasks), so
+   * a photo's own masks never do.
+   */
+  frame?: true;
 }
 
 export interface BrushPart extends PartBase {
@@ -272,6 +279,7 @@ function partFrom(value: unknown): MaskPart | null {
         ry: round(clamp(num(raw.ry, 0.2), 0.002, 2)),
         angle: round(clamp(num(raw.angle, 0), -Math.PI, Math.PI)),
         feather: Math.round(clamp(num(raw.feather, 50), 0, 100)),
+        ...(raw.frame === true ? { frame: true as const } : {}),
       };
     case 'brush': {
       const strokes: Stroke[] = [];
@@ -364,6 +372,32 @@ export function normaliseMasks(value: unknown): Mask[] {
     });
   }
   return masks;
+}
+
+/**
+ * `masks` on a photo `size` across (upright, before turns): each radial
+ * kept per side of the frame, Lightroom's way, gets radii of the longer
+ * side, so an ellipse drawn on a landscape photo keeps its place and shape
+ * on a portrait one. A photo of unknown size is taken as 3:2 across.
+ */
+export function fitMasks(masks: readonly Mask[], size?: { width: number; height: number } | null): Mask[] {
+  if (!masks.some((mask) => mask.parts.some((part) => part.kind === 'radial' && part.frame))) return [...masks];
+  const width = size && size.width > 0 ? size.width : 3;
+  const height = size && size.height > 0 ? size.height : 2;
+  const long = Math.max(width, height);
+  return masks.map((mask) => ({
+    ...mask,
+    parts: mask.parts.map((part) => {
+      if (part.kind !== 'radial' || !part.frame) return part;
+      const fitted: RadialPart = {
+        ...part,
+        rx: round(clamp((part.rx * width) / long, 0.002, 2)),
+        ry: round(clamp((part.ry * height) / long, 0.002, 2)),
+      };
+      delete fitted.frame;
+      return fitted;
+    }),
+  }));
 }
 
 export function sameMasks(a: readonly Mask[], b: readonly Mask[]): boolean {

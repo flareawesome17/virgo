@@ -15,13 +15,13 @@
  */
 
 import { crsDrawn } from './crs';
-import { isDefaultProfile, nearestLook, profileNote } from './looks';
+import { isDefaultProfile, nearestLook, profileNote } from './looks';
+import { MASK_CONTAINERS, luaCorrections, maskNotes, masksFromLightroom, xmpCorrections, type LrCorrection } from './lightroom-masks';
 import {
   PRESET_VERSION,
   crsGroup,
   groupSpec,
   isCrsGroup,
-  MASKS_NOTE,
   readPresetSettings,
   type GroupKey,
   type PresetSettings,
@@ -75,7 +75,10 @@ export interface ParsedPreset {
   settings: Record<string, CrsValue>;
   /** The profile's look, by name, and how strongly. */
   look: { name: string; amount: number | null } | null;
+  /** Whether it has masks at all, read or not. */
   masks: boolean;
+  /** Its masks, as Lightroom keeps them (lightroom-masks.ts). */
+  corrections: LrCorrection[];
   spots: boolean;
 }
 
@@ -108,7 +111,7 @@ function cut(text: string, name: string): { text: string; found: string[] } {
   return { text: text.replace(pattern, (block) => (found.push(block), '')), found };
 }
 
-const MASK_ELEMENTS = ['MaskGroupBasedCorrections', 'GradientBasedCorrections', 'CircularGradientBasedCorrections', 'PaintBasedCorrections'];
+const MASK_ELEMENTS = MASK_CONTAINERS;
 const SPOT_ELEMENTS = ['RetouchAreas', 'RetouchInfo'];
 
 export function parseXmp(xml: string): ParsedPreset {
@@ -135,10 +138,12 @@ export function parseXmp(xml: string): ParsedPreset {
   }
 
   let masks = false;
+  const corrections: LrCorrection[] = [];
   for (const element of MASK_ELEMENTS) {
     const result = cut(text, element);
     text = result.text;
     masks ||= result.found.length > 0;
+    for (const block of result.found) corrections.push(...xmpCorrections(element, block));
   }
   let spots = false;
   for (const element of SPOT_ELEMENTS) {
@@ -165,7 +170,7 @@ export function parseXmp(xml: string): ParsedPreset {
   for (const [, key, value] of text.matchAll(/<crs:(\w+)>([^<]*)<\/crs:\1>/g)) settings[key] = xmpValue(value);
 
   const type = typeof settings.PresetType === 'string' ? settings.PresetType : null;
-  return { name, group, type, settings, look, masks, spots };
+  return { name, group, type, settings, look, masks, corrections, spots };
 }
 
 // ---------------------------------------------------------------- .lrtemplate
@@ -363,13 +368,17 @@ export function parseLrTemplate(text: string): ParsedPreset {
   const table = luaField(root, 'value', 'settings');
   const settings: Record<string, CrsValue> = {};
   let masks = false;
+  const corrections: LrCorrection[] = [];
   let spots = false;
   if (table && typeof table === 'object') {
     for (const [key, value] of table.fields) {
       if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') {
         settings[key] = value;
       } else if (value && typeof value === 'object') {
-        if (MASK_ELEMENTS.includes(key)) masks ||= value.items.length > 0;
+        if (MASK_ELEMENTS.includes(key)) {
+          masks ||= value.items.length > 0;
+          corrections.push(...luaCorrections(key, value));
+        }
         else if (SPOT_ELEMENTS.includes(key)) spots ||= value.items.length > 0;
         else if (value.fields.size === 0 && value.items.every((item) => typeof item === 'number')) {
           settings[key] = value.items as number[];
@@ -377,7 +386,7 @@ export function parseLrTemplate(text: string): ParsedPreset {
       }
     }
   }
-  return { name, group: null, type, settings, look: null, masks, spots };
+  return { name, group: null, type, settings, look: null, masks, corrections, spots };
 }
 
 // ---------------------------------------------------------------- understanding it
@@ -534,13 +543,20 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
     const note = profileNote(profile);
     if (note) notes.push(note);
   }
-  if (parsed.masks) notes.push(MASKS_NOTE);
+  if (parsed.masks) {
+    const read = masksFromLightroom(parsed.corrections);
+    if (read.masks.length) {
+      values.masks = read.masks;
+      groups.add('masks');
+    }
+    notes.push(...maskNotes(read));
+  }
   if (parsed.spots) notes.push('Its spot removal is left out: spots only fit the photo they were made on.');
 
   if (groups.size === 0) {
     return {
       file,
-      message: parsed.masks ? 'It only has masks, and Lightroom’s masks can’t be read here.' : 'There are no edit settings in this file.',
+      message: parsed.masks ? 'It only has masks, and none of them can be read here.' : 'There are no edit settings in this file.',
     };
   }
   const settings = readPresetSettings({ v: PRESET_VERSION, groups: [...groups], values, crs });

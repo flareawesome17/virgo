@@ -6,7 +6,7 @@ import { fromCameraRaw, kelvinToTemp, parseLrTemplate, parseXmp, readPresetFiles
 import {
   APPLY_DEFAULTS,
   VIRGO_PRESETS,
-  MASKS_NOTE,
+  REIMPORT_MASKS_NOTE,
   applyPreset,
   changedGroups,
   crsGroup,
@@ -178,7 +178,7 @@ describe('reading .xmp presets', () => {
     assert.equal(preset.settings.crs.LensProfileName, undefined, 'but each photo finds its own lens');
     assert.equal(preset.settings.crs.LensProfileSetup, undefined);
     assert.equal(preset.notes.length, 1, preset.notes.join(' | '));
-    assert.match(preset.notes[0], /masks/);
+    assert.match(preset.notes[0], /mask is left out/);
   });
 
   it('refuses a profile', () => {
@@ -427,7 +427,7 @@ describe('presets imported before profiles and masks settled (desktop review, 20
       settings: { v: 1, groups: ['light'], values: { exposure: 0.3 }, crs: {} },
       source: { file: 'Dark Moody.lrtemplate', kind: 'lrtemplate', importedAt: '2026-12-10', notes: [OLD_PROFILE, OLD_MASKS, 'Uses Auto white balance, which is left out. Set it by hand with Temp and Tint.'] },
     });
-    assert.deepEqual(preset.source.notes, [MASKS_NOTE, 'Uses Auto white balance, which is left out. Set it by hand with Temp and Tint.']);
+    assert.deepEqual(preset.source.notes, [REIMPORT_MASKS_NOTE, 'Uses Auto white balance, which is left out. Set it by hand with Temp and Tint.']);
     assert.deepEqual(
       currentNotes(['Uses the “Adobe Portrait” profile, which can’t be read here. The colour may differ a little.']),
       ['Its “Adobe Portrait” profile is drawn with Virgo’s Portrait, the nearest look here.'],

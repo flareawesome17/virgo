@@ -514,7 +514,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   const presetBase = appliedNow ? appliedNow.base : history.recipe;
   const applyOne = (preset: Preset) => {
     commit();
-    const result = fitted(applyPreset(presetBase, preset.settings, APPLY_DEFAULTS));
+    const result = fitted(applyPreset(presetBase, preset.settings, { ...APPLY_DEFAULTS, size: original }));
     history.commit(result, `Preset ${preset.name}`);
     setApplied({ preset, base: presetBase, result });
     setAmount(100);
@@ -522,7 +522,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   };
   const onAmountDraft = (value: number) => {
     setAmount(value);
-    if (appliedNow) setDraft(fitted(applyPreset(appliedNow.base, appliedNow.preset.settings, { ...APPLY_DEFAULTS, amount: value / 100 })));
+    if (appliedNow) setDraft(fitted(applyPreset(appliedNow.base, appliedNow.preset.settings, { ...APPLY_DEFAULTS, amount: value / 100, size: original })));
   };
   const onAmountCommit = () => {
     const pending = draftRef.current;
@@ -534,7 +534,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   const thumb = useCallback(
     (preset: Preset, width: number, height: number): Thumb | null => {
       try {
-        const look = fitted(applyPreset(presetBase, preset.settings, APPLY_DEFAULTS));
+        const look = fitted(applyPreset(presetBase, preset.settings, { ...APPLY_DEFAULTS, size: original }));
         const size = outputSize(look, original.width, original.height);
         const scale = Math.max(width / size.width, height / size.height);
         const view = { width: Math.ceil(size.width * scale), height: Math.ceil(size.height * scale) };

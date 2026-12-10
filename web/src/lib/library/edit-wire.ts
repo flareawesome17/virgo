@@ -57,7 +57,7 @@ export async function openEdit(id: number): Promise<LocalEdit | null> {
   if (file.sidecar) {
     const path = join(dirname(file.path), file.sidecar);
     const text = existsSync(path) ? await readFile(path, 'utf8').catch(() => null) : null;
-    const recipe = text ? recipeFromSidecar(text) : null;
+    const recipe = text ? recipeFromSidecar(text, file.upright) : null;
     if (recipe) return { id, recipe: recipe as unknown as Record<string, unknown>, updatedAt: null, from: 'sidecar', sidecar };
   }
   return { id, recipe: null, updatedAt: null, from: 'catalog', sidecar };
