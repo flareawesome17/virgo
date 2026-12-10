@@ -9,7 +9,31 @@ import type { LibraryPhoto } from './types';
 export type Source =
   | { kind: 'all' }
   | { kind: 'picks' }
-  | { kind: 'root'; root: number; dir: string | null };
+  | { kind: 'root'; root: number; dir: string | null }
+  // The round trip (L4): what the client picked, what changed since it was
+  // sent, and what is in one album on Virgo.
+  | { kind: 'client' }
+  | { kind: 'changed' }
+  | { kind: 'album'; album: string };
+
+/** A source kept from an earlier visit, if it is one this version knows. */
+export function knownSource(s: unknown): Source | null {
+  if (!s || typeof s !== 'object') return null;
+  const v = s as Record<string, unknown>;
+  switch (v.kind) {
+    case 'all':
+    case 'picks':
+    case 'client':
+    case 'changed':
+      return { kind: v.kind };
+    case 'root':
+      return Number.isInteger(v.root) ? { kind: 'root', root: Number(v.root), dir: typeof v.dir === 'string' ? v.dir : null } : null;
+    case 'album':
+      return typeof v.album === 'string' ? { kind: 'album', album: v.album } : null;
+    default:
+      return null;
+  }
+}
 
 export type FlagFilter = 'all' | 'picks' | 'unflagged' | 'rejected';
 export type SortBy = 'taken' | 'name';
@@ -27,6 +51,9 @@ export const NO_FILTERS: Filters = { flag: 'all', minStars: 0, search: '', sort:
 export function inSource(p: LibraryPhoto, source: Source): boolean {
   if (source.kind === 'all') return true;
   if (source.kind === 'picks') return p.flag === 1;
+  if (source.kind === 'client') return p.client;
+  if (source.kind === 'changed') return p.changed;
+  if (source.kind === 'album') return p.albums.includes(source.album);
   if (p.root !== source.root) return false;
   return source.dir == null || p.dir === source.dir || p.dir.startsWith(`${source.dir}/`);
 }

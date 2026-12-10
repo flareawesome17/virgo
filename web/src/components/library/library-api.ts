@@ -5,7 +5,7 @@
  */
 import type {
   FolderInspection, KeptName, LibraryPhoto, LibraryRoot, LibrarySend, LibraryStatus, LocalEdit, LocalLensChoice, LocalVersion,
-  NewSend, PhotoChange, SendChange, SendItem, SendItemChange, SendItemState,
+  AlbumRemoval, NewSend, PhotoChange, SendChange, SendItem, SendItemChange, SendItemState, VirgoAlbum, VirgoAlbumChange,
 } from '@/lib/library/types';
 
 const HEADERS = { 'X-Virgo-Library': '1' };
@@ -72,6 +72,18 @@ export const libraryApi = {
   sendItems: (send: number, state: SendItemState, limit = 50, after = -1) =>
     call<SendItem[]>(`sends/items?send=${send}&state=${state}&limit=${limit}&after=${after}`),
   changeSendItem: (change: SendItemChange) => call<LibrarySend>('sends/items', { method: 'PATCH', json: change }),
+  // The round trip (L4).
+  virgoAlbums: (account: string) => call<VirgoAlbum[]>(`albums?account=${encodeURIComponent(account)}`),
+  changeVirgoAlbum: (account: string, albumId: string, change: VirgoAlbumChange) =>
+    call<VirgoAlbum>('albums', { method: 'PATCH', json: { account, albumId, ...change } }),
+  setClientPicks: (account: string, albumId: string, keys: string[]) =>
+    call<{ picked: number }>('albums', { method: 'POST', json: { action: 'picks', account, albumId, keys } }),
+  queueUpdates: (account: string, albumId: string, photoIds?: number[]) =>
+    call<{ queued: number }>('albums', { method: 'POST', json: { action: 'update', account, albumId, photoIds } }),
+  stepAlbum: (account: string, albumId: string) =>
+    call<{ queued: number; removals: AlbumRemoval[] }>('albums', { method: 'POST', json: { action: 'step', account, albumId } }),
+  removedFromAlbum: (account: string, albumId: string, photoIds: number[]) =>
+    call<{ removed: number }>('albums', { method: 'POST', json: { action: 'removed', account, albumId, photoIds } }),
   /** The photo's own file, straight from the drive. */
   async original(id: number, signal?: AbortSignal): Promise<Blob> {
     const response = await fetch(`/desktop-library/original/${id}`, { headers: HEADERS, cache: 'no-store', signal });

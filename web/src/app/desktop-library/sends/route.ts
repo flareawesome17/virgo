@@ -33,8 +33,9 @@ function newSend(body: unknown): NewSend | null {
   for (const p of b.photos as unknown[]) {
     const id = Number((p as { id?: unknown })?.id);
     const section = (p as { section?: unknown })?.section;
+    const replaces = (p as { replaces?: unknown })?.replaces;
     if (!Number.isInteger(id) || id <= 0) return null;
-    photos.push({ id, section: section == null ? null : text(section, 120) });
+    photos.push({ id, section: section == null ? null : text(section, 120), replaces: replaces == null ? null : text(replaces, 500) });
   }
   return {
     account, albumId, albumName, workspaceId,

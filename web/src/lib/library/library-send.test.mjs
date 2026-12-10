@@ -57,11 +57,11 @@ function newSend(photos, changes = {}) {
   });
 }
 
-test('a catalog from L2b opens at version 4, with the send queue', () => {
+test('a catalog from L2b opens with the send queue', () => {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   const db = new DatabaseSync(join(catalogDir, 'catalog.db'));
   try {
-    assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 4);
+    assert.ok(Number(db.prepare('PRAGMA user_version').get().user_version) >= 4);
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
     assert.ok(tables.includes('sends') && tables.includes('send_items'));
   } finally {

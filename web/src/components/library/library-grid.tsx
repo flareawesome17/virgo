@@ -5,7 +5,7 @@
  * so 12,000 of them scroll as easily as 50.
  */
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Flag, ImageOff, SlidersHorizontal, Star, X } from 'lucide-react';
+import { Flag, Heart, ImageOff, RefreshCw, SlidersHorizontal, Star, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { LibraryPhoto } from '@/lib/library/types';
 import { thumbUrl } from './library-api';
@@ -134,7 +134,10 @@ const Cell = memo(function Cell({
 }) {
   const { width } = cellSize(thumb);
   const height = Math.round(thumb / 1.5);
-  const status = [p.flag === 1 && 'picked', p.flag === -1 && 'rejected', p.rating && `${p.rating} stars`, p.label && `${p.label} label`, p.edited && 'edited']
+  const status = [
+    p.flag === 1 && 'picked', p.flag === -1 && 'rejected', p.rating && `${p.rating} stars`, p.label && `${p.label} label`, p.edited && 'edited',
+    p.client && 'picked by the client', p.changed && 'changed since it was sent',
+  ]
     .filter(Boolean).join(', ');
   return (
     <div
@@ -186,6 +189,20 @@ const Cell = memo(function Cell({
         {p.edited && (
           <span className="absolute bottom-1 right-1 grid size-[16px] place-items-center rounded-[3px] bg-black/60" title="Edited">
             <SlidersHorizontal size={10} strokeWidth={2.4} className="text-white" aria-hidden />
+          </span>
+        )}
+        {(p.client || p.changed) && (
+          <span className="absolute right-1 top-1 flex gap-1">
+            {p.changed && (
+              <span className="grid size-[18px] place-items-center rounded-full bg-black/70" title="Edited since it was sent">
+                <RefreshCw size={10} strokeWidth={2.6} className="text-[#E09A6A]" aria-hidden />
+              </span>
+            )}
+            {p.client && (
+              <span className="grid size-[18px] place-items-center rounded-full bg-black/70" title="The client picked this">
+                <Heart size={10} strokeWidth={2.6} className="text-[#D95B6B]" fill="#D95B6B" aria-hidden />
+              </span>
+            )}
           </span>
         )}
       </div>

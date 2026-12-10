@@ -39,6 +39,12 @@ export interface LibraryPhoto {
    * is the photo's edit now; null shows the plain one. L2b.
    */
   et: number | null;
+  /** The Virgo albums it is in, as sent from here (L4). */
+  albums: string[];
+  /** Edited since it was sent: the copy in the album is out of date. */
+  changed: boolean;
+  /** The client picked it on an album's client link. */
+  client: boolean;
 }
 
 export interface LibraryFolder {
@@ -148,7 +154,56 @@ export interface NewSend extends SendTarget {
   quality: number;
   /** One section per folder. */
   sections: boolean;
-  photos: { id: number; section: string | null }[];
+  /** `replaces`: the album photo it goes in place of (an update, L4). */
+  photos: { id: number; section: string | null; replaces?: string | null }[];
+}
+
+// ---------------------------------------------------------------- the round trip (L4)
+
+/** An album photos were sent to from this computer, and how it is kept. */
+export interface VirgoAlbum {
+  account: string;
+  albumId: string;
+  albumName: string;
+  /** The folder it came from, when one send's photos all came from one. */
+  root: number | null;
+  dir: string | null;
+  longEdge: number | null;
+  quality: number;
+  sections: boolean;
+  /** New picks in the folder go up by themselves, and changed edits are updated. */
+  keepInStep: boolean;
+  /** Changed edits wait for Update rather than going up as they are made. */
+  askFirst: boolean;
+  /** A rejected photo is taken out of the album. */
+  rejectRemoves: boolean;
+  /** A photo the client picks is picked here too. */
+  picksBack: boolean;
+  picksSyncedAt: number | null;
+  /** Virgo says it isn't there any more, or can't be added to. */
+  gone: boolean;
+  /** Photos in it as sent from here. */
+  sent: number;
+  /** Of those, edited since. */
+  changed: number;
+  /** Of those, picked by the client. */
+  client: number;
+  /** Waiting to go up to it. */
+  waiting: number;
+}
+
+export interface VirgoAlbumChange {
+  keepInStep?: boolean;
+  askFirst?: boolean;
+  rejectRemoves?: boolean;
+  picksBack?: boolean;
+  gone?: boolean;
+}
+
+/** A sent photo that is to be taken out of its album (a reject, with that on). */
+export interface AlbumRemoval {
+  photoId: number;
+  key: string;
 }
 
 export interface LibrarySend extends SendTarget {
@@ -173,6 +228,8 @@ export interface LibrarySend extends SendTarget {
   waiting: number;
   /** Bytes of the copies sent so far. */
   bytes: number;
+  /** Made by Update or "kept in step" (L4), not by Send. */
+  auto: boolean;
 }
 
 export type SendItemState = 'waiting' | 'sent' | 'failed' | 'skipped';
@@ -186,6 +243,8 @@ export interface SendItem {
   error: string | null;
   /** The file's key in the album, once sent. */
   key: string | null;
+  /** The album photo this replaces in place (an update), or null for a new one. */
+  replaces: string | null;
   bytes: number | null;
   sentAt: number | null;
   // The photo, for the list.
@@ -213,6 +272,8 @@ export interface SendItemChange {
   error?: string | null;
   key?: string | null;
   bytes?: number | null;
+  /** The edit the copy was drawn with (its updatedAt), 0 for none. */
+  editAt?: number | null;
 }
 
 export interface SendChange {
