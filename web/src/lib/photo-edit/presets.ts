@@ -9,7 +9,7 @@
  * travel with presets and pastes all the same.
  */
 
-import { crsDrawn, crsStart } from './crs';
+import { crsDrawn, crsStart, profileLabel } from './crs';
 import { LENS_CHOICE_KEYS } from './lens';
 
 /** A photo's own lens choice: never kept in a preset or pasted, so each photo uses its own lens. */
@@ -70,7 +70,7 @@ export const GROUPS: readonly GroupSpec[] = [
   { key: 'optics', label: 'Optics', detail: 'lens corrections, fringes, distortion, lens vignetting', fields: [], drawn: true },
   { key: 'geometry', label: 'Geometry', detail: 'perspective and Upright', fields: [], drawn: true },
   { key: 'calibration', label: 'Calibration', detail: 'red, green, blue primaries', fields: [], drawn: true },
-  { key: 'profile', label: 'Profile', detail: 'camera profile and look', fields: [], drawn: false },
+  { key: 'profile', label: 'Profile', detail: 'the look a photo starts from', fields: [], drawn: true },
   { key: 'masks', label: 'Masks', detail: 'brushes, gradients, colour and brightness ranges', fields: ['masks'], drawn: true },
   { key: 'spots', label: 'Remove spots', detail: 'heal and clone', fields: ['spots'], drawn: true },
   { key: 'crop', label: 'Crop', detail: 'crop, straighten, turn and flip', fields: ['crop', 'aspect', 'angle', 'turns', 'flipH', 'flipV'], drawn: true },
@@ -352,7 +352,7 @@ export function describeSettings(settings: PresetSettings): Change[] {
       const spots = (settings.values.spots ?? []).length;
       detail = spots === 0 ? 'takes spots away' : `${spots} spot${spots === 1 ? '' : 's'}`;
     }
-    if (group.key === 'profile') detail = String(settings.crs.LookName ?? settings.crs.CameraProfile ?? 'a camera profile');
+    if (group.key === 'profile') detail = profileLabel(settings.crs.CameraProfile ?? settings.crs.LookName) ?? 'a profile';
     return { group: group.key, label: group.label, detail, drawn };
   });
 }

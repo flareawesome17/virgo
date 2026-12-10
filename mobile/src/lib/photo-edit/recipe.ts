@@ -9,13 +9,20 @@
  * `v` is the recipe's version. A field added later gets a default here, so an
  * older recipe opens as it was saved; a change that alters what an existing
  * field means bumps `v` and gets a migration in `normaliseRecipe`.
+ *
+ * v2 (profiles): a RAW with no profile named is drawn with Virgo Standard. An
+ * edit saved before that was drawn plain, so reading a v1 edit names Virgo
+ * Plain for it and it looks as it did.
  */
 
 import { describeCrsChange, normaliseCrs } from './crs';
 import { describeMaskChange, normaliseMasks, sameMasks, type Mask } from './masks';
 import { describeSpotChange, normaliseSpots, sameSpots, type Spot } from './spots';
 
-export const RECIPE_VERSION = 1;
+export const RECIPE_VERSION = 2;
+
+/** What an edit saved before profiles was drawn with; see looks.ts. */
+export const PRE_PROFILE_LOOK = 'Virgo Plain';
 
 /**
  * The most a recipe may weigh as JSON: the API's MAX_RECIPE_BYTES. Brush
@@ -266,6 +273,14 @@ export function normaliseRecipe(value: unknown): Recipe {
   recipe.crs = normaliseCrs(crsFrom(raw.crs));
   recipe.masks = normaliseMasks(raw.masks);
   recipe.spots = normaliseSpots(raw.spots);
+  // An edit from before profiles keeps the plain look it was drawn with, even
+  // one naming a Lightroom profile (kept then, never drawn). One with nothing
+  // in it is no edit at all, and takes the new default.
+  if (typeof raw.v === 'number' && raw.v < 2 && !isDefaultRecipe(recipe)) {
+    recipe.crs.CameraProfile = PRE_PROFILE_LOOK;
+    delete recipe.crs.LookName;
+    delete recipe.crs.LookAmount;
+  }
   return recipe;
 }
 

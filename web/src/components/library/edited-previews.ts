@@ -16,7 +16,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { outputSize } from '@/lib/photo-edit/geometry';
 import { isDefaultRecipe, normaliseRecipe } from '@/lib/photo-edit/recipe';
 import type { LibraryPhoto } from '@/lib/library/types';
-import { renderEdit } from './edited-thumbs';
+import { renderEdit, thumbProfile } from './edited-thumbs';
 import { libraryApi, previewUrl } from './library-api';
 
 /**
@@ -104,9 +104,10 @@ async function draw(photo: LibraryPhoto, size: Size, signal: AbortSignal): Promi
       });
       decoded.close();
     }
+    const profile = await thumbProfile(recipe);
     let image: ImageData;
     try {
-      image = renderEdit(bitmap, recipe);
+      image = renderEdit(bitmap, recipe, undefined, profile);
     } finally {
       bitmap.close();
     }

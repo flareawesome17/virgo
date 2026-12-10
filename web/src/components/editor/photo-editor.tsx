@@ -21,10 +21,14 @@ import { handOver } from '@/components/media/save-button';
 import { useUploadQueue } from '@/components/upload/upload-provider';
 import { IS_DESKTOP, IS_WINDOWS } from '@/lib/desktop';
 import { autoLight } from '@/lib/photo-edit/auto';
+import { profileSettings, withLook, type LookSpec } from '@/lib/photo-edit/looks';
 import { crsNumber, crsSpec, normaliseCrs } from '@/lib/photo-edit/crs';
 import { mixerBands, neutralBalance, whiteBalanceGains } from '@/lib/photo-edit/develop';
 import { EditorUnsupported, PhotoEngine, type Histogram } from '@/lib/photo-edit/engine';
 import { cameraDetails, withCameraDetails } from '@/lib/photo-edit/exif';
+import { useCameraFits } from './use-camera-fits';
+import { lookOf, profileFits, profileNamed, useBakedProfiles, useUserProfiles } from './use-user-profiles';
+import { fitUsable } from '@/lib/photo-edit/camera-match';
 import { cameraKey, lensKey, lensName as lensDisplayName, lensWarp, lookupLens, withoutLensChoice, type CameraDetails, type LensLookup, type LensRow, type LensTable } from '@/lib/photo-edit/lens';
 import { loadLensTable } from '@/lib/photo-edit/lens-table';
 import {
@@ -103,6 +107,7 @@ import { cn } from '@/lib/utils';
 import { CropOverlay } from './crop-overlay';
 import { useStageZoom } from './use-stage-zoom';
 import { AdjustPanel, type Picking } from './adjust-panel';
+import { THUMB_EDGE, type ProfileUi } from './profile-panel';
 import { MIXER_PREFIX, type CrsPatch, type MixerUi } from './develop-panels';
 import { ASPECTS, CropPanel, FOCUS, QuietButton } from './edit-panels';
 import { ImportDialog } from './import-dialog';
@@ -893,7 +898,7 @@ function Workbench({
         }
         made = opened;
         setCamera({ key: file.key, details: opened.camera });
-        engine.setSource(opened.preview, opened.size, opened.deep);
+        engine.setSource(opened.preview, opened.size, opened.deep, opened.raw !== null);
         setLoaded({ full: opened.full, preview: opened.preview, original: opened.original, size: opened.size, raw: opened.raw });
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -935,7 +940,65 @@ function Workbench({
     () => (presetsTool && hover && !draft ? applyPreset(presetBase, hover.settings, choices) : null),
     [presetsTool, hover, draft, presetBase, choices],
   );
-  const view = preview ?? recipe;
+  // ---- profile ----
+  const [profileHover, setProfileHover] = useState<LookSpec | null>(null);
+  const isRaw = !!loaded?.raw;
+  const profileView = useMemo(
+    () => (profileHover && !draft ? { ...recipe, crs: withLook(recipe.crs, profileHover, isRaw) } : null),
+    [profileHover, draft, recipe, isRaw],
+  );
+  const view = preview ?? profileView ?? recipe;
+  const committed = history.recipe;
+  // Camera Matching: this RAW's camera as the Library has fitted it, if well enough.
+  const cameraFits = useCameraFits();
+  const cameraFit = useMemo(() => {
+    const key = isRaw && photoCamera ? cameraKey(photoCamera) : null;
+    return (key && cameraFits.find((fit) => fit.camera === key && fitUsable(fit))) || null;
+  }, [cameraFits, isRaw, photoCamera]);
+  // Profiles brought to this computer: the ones that can draw this photo, and
+  // the one the shown edit names, baked.
+  const userProfiles = useUserProfiles();
+  const bakedProfiles = useBakedProfiles(userProfiles.rows);
+  const myRows = useMemo(
+    () => userProfiles.rows.filter((row) => profileFits(row, isRaw, photoCamera?.make, photoCamera?.model)),
+    [userProfiles.rows, isRaw, photoCamera],
+  );
+  const myLooks = useMemo(() => myRows.map(lookOf), [myRows]);
+  const namedProfile = view.crs.CameraProfile;
+  const userProfile = useMemo(() => {
+    const row = profileNamed(myRows, namedProfile);
+    return row ? bakedProfiles.get(row.name.toLowerCase()) ?? null : null;
+  }, [myRows, namedProfile, bakedProfiles]);
+  const drawThumb = useCallback(
+    (look: LookSpec) => {
+      const engine = engineRef.current;
+      if (!engine || !loaded) return null;
+      try {
+        engine.setCameraFit(cameraFit);
+        engine.setUserProfile(look.id === 'user' ? bakedProfiles.get(look.name.toLowerCase()) ?? null : null);
+        return engine.renderSmall({ ...committed, crs: withLook(committed.crs, look, isRaw) }, THUMB_EDGE);
+      } catch {
+        return null;
+      }
+    },
+    [committed, isRaw, loaded, cameraFit, bakedProfiles],
+  );
+  const profileUi: ProfileUi | undefined = useMemo(
+    () =>
+      loaded
+        ? {
+            raw: isRaw,
+            camera: cameraFit ? { name: cameraFit.name, photos: cameraFit.photos } : null,
+            mine: IS_DESKTOP
+              ? { looks: myLooks, all: userProfiles.rows.length, importFiles: userProfiles.importFiles, remove: userProfiles.remove, busy: userProfiles.busy }
+              : undefined,
+            drawThumb,
+            onChoose: (look: LookSpec) => history.commit({ ...history.recipe, crs: withLook(history.recipe.crs, look, isRaw) }),
+            onHover: setProfileHover,
+          }
+        : undefined,
+    [loaded, isRaw, drawThumb, history, cameraFit, myLooks, userProfiles.rows.length, userProfiles.importFiles, userProfiles.remove, userProfiles.busy],
+  );
   const selected = presets.presets.find((preset) => preset.id === presetUi.selectedId) ?? null;
   const shownPreset = hover ?? selected;
 
@@ -1043,11 +1106,13 @@ function Workbench({
       if (canvas.height !== height) canvas.height = height;
       engine.setMattes(photoMattes);
       engine.setLensProfile(lensProfile);
+      engine.setCameraFit(cameraFit);
+      engine.setUserProfile(userProfile);
       const region = zoomed ? inSight(canvas, stageRef.current) : undefined;
       engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex, dust: dustShown, region });
     });
     return () => cancelAnimationFrame(frameId);
-  }, [view, before, drawnGeometry, shown.width, shown.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown, lensProfile, zoomed, zoom.x, zoom.y, stage.width, stage.height]);
+  }, [view, before, drawnGeometry, shown.width, shown.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown, lensProfile, cameraFit, userProfile, zoomed, zoom.x, zoom.y, stage.width, stage.height]);
 
   // The histogram reads pixels back, which stalls the GPU: a little behind.
   useEffect(() => {
@@ -1056,10 +1121,12 @@ function Workbench({
     const timer = window.setTimeout(() => {
       engine.setMattes(photoMattes);
       engine.setLensProfile(lensProfile);
+      engine.setCameraFit(cameraFit);
+      engine.setUserProfile(userProfile);
       setHistogram(engine.histogram(view, before));
     }, draft || preview ? 140 : 40);
     return () => window.clearTimeout(timer);
-  }, [view, before, loaded, problem, draft, preview, photoMattes, lensProfile]);
+  }, [view, before, loaded, problem, draft, preview, photoMattes, lensProfile, cameraFit, userProfile]);
 
   // ---- saving the recipe ----
   const savedRef = useRef<Recipe>(opened);
@@ -1153,7 +1220,7 @@ function Workbench({
     const engine = engineRef.current;
     if (!engine) return;
     const current = history.recipe;
-    const plain = { ...freshRecipe(), crop: current.crop, angle: current.angle, turns: current.turns, flipH: current.flipH, flipV: current.flipV };
+    const plain = { ...freshRecipe(), crs: profileSettings(current.crs), crop: current.crop, angle: current.angle, turns: current.turns, flipH: current.flipH, flipV: current.flipV };
     const counted = engine.histogram(plain);
     if (!counted) return;
     history.commit({ ...current, ...autoLight(counted) }, 'Auto');
@@ -2602,6 +2669,7 @@ function Workbench({
               lens={{ lookup: lensLookup, failed: lensTableFailed, onChoose: () => setLensPickerOpen(true) }}
               picking={picking}
               mixer={mixerUi}
+              profile={profileUi}
               onDraft={onSliderDraft}
               onCommit={commitDraft}
               onCrsDraft={onCrsDraft}

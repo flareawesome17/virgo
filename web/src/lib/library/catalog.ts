@@ -127,6 +127,21 @@ CREATE TABLE IF NOT EXISTS lens_choices (
   focal REAL,
   chosen_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS camera_fits (
+  camera TEXT NOT NULL,
+  style TEXT NOT NULL DEFAULT '',
+  fit TEXT NOT NULL,
+  fitted_at INTEGER NOT NULL,
+  PRIMARY KEY (camera, style)
+);
+CREATE TABLE IF NOT EXISTS user_profiles (
+  name TEXT PRIMARY KEY COLLATE NOCASE,
+  kind TEXT NOT NULL,
+  camera TEXT,
+  file_name TEXT NOT NULL,
+  file BLOB NOT NULL,
+  added_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kept (
   name TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -758,6 +773,89 @@ export function saveLensChoice(camera: string, lens: string | null, focal: numbe
     sql(`INSERT INTO lens_choices (camera, lens, focal, chosen_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (camera) DO UPDATE SET lens = excluded.lens, focal = excluded.focal, chosen_at = excluded.chosen_at`).run(camera, lens, focal, Date.now());
   }
+}
+
+/** Camera Matching's fits (photo-edit/camera-match.ts), newest first, as they were saved. */
+export function cameraFits(): unknown[] {
+  return sql('SELECT fit FROM camera_fits ORDER BY fitted_at DESC')
+    .all()
+    .flatMap((r) => {
+      try {
+        return [JSON.parse(String(r.fit)) as unknown];
+      } catch {
+        return [];
+      }
+    });
+}
+
+/** Keeps a camera's fit, in place of any before it for that camera and picture style. */
+export function saveCameraFit(camera: string, style: string, fit: string): void {
+  sql(`INSERT INTO camera_fits (camera, style, fit, fitted_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (camera, style) DO UPDATE SET fit = excluded.fit, fitted_at = excluded.fitted_at`).run(camera, style, fit, Date.now());
+}
+
+/** A profile someone brought (photo-edit/user-profiles.ts), as listed. */
+export interface UserProfileRow {
+  name: string;
+  kind: 'cube' | 'dcp';
+  camera: string | null;
+  fileName: string;
+  size: number;
+  addedAt: number;
+}
+
+/** The profiles brought to this computer, by name. */
+export function userProfiles(): UserProfileRow[] {
+  return sql('SELECT name, kind, camera, file_name, length(file) AS size, added_at FROM user_profiles ORDER BY name COLLATE NOCASE').all().map((r) => ({
+    name: String(r.name),
+    kind: r.kind === 'dcp' ? 'dcp' : 'cube',
+    camera: r.camera == null ? null : String(r.camera),
+    fileName: String(r.file_name),
+    size: Number(r.size),
+    addedAt: Number(r.added_at),
+  }));
+}
+
+/** A brought profile's file, as it came. */
+export function userProfileFile(name: string): Uint8Array | null {
+  const row = sql('SELECT file FROM user_profiles WHERE name = ?').get(name);
+  return row ? new Uint8Array(row.file as Uint8Array) : null;
+}
+
+/** Keeps a profile, in place of one with the same name (any case). */
+export function saveUserProfile(name: string, kind: 'cube' | 'dcp', camera: string | null, fileName: string, file: Uint8Array): void {
+  sql(`INSERT INTO user_profiles (name, kind, camera, file_name, file, added_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (name) DO UPDATE SET name = excluded.name, kind = excluded.kind, camera = excluded.camera,
+      file_name = excluded.file_name, file = excluded.file, added_at = excluded.added_at`).run(name, kind, camera, fileName, file, Date.now());
+}
+
+/** Forgets a brought profile; whether there was one. */
+export function removeUserProfile(name: string): boolean {
+  return Number(sql('DELETE FROM user_profiles WHERE name = ?').run(name).changes) > 0;
+}
+
+/**
+ * Each camera with RAWs in the Library that can still be read, how many, and
+ * up to `most` of them to fit Camera Matching from, spread evenly over when
+ * they were taken so one shoot's light doesn't decide it.
+ */
+export function camerasToFit(most: number): { name: string; raws: number; sample: number[] }[] {
+  const rows = sql(`SELECT id, camera FROM photos
+    WHERE camera IS NOT NULL AND missing = 0 AND preview_length > 0
+      AND lower(name) NOT LIKE '%.jpg' AND lower(name) NOT LIKE '%.jpeg'
+    ORDER BY camera, taken, id`).all();
+  const by = new Map<string, number[]>();
+  for (const r of rows) {
+    const name = String(r.camera);
+    const ids = by.get(name) ?? [];
+    ids.push(Number(r.id));
+    by.set(name, ids);
+  }
+  return [...by].map(([name, ids]) => {
+    const step = ids.length / Math.min(most, ids.length);
+    const sample = Array.from({ length: Math.min(most, ids.length) }, (_, i) => ids[Math.floor(i * step + step / 2)]);
+    return { name, raws: ids.length, sample };
+  });
 }
 
 /** Something kept for offline under a name (the presets, as Virgo last sent them), as JSON. */

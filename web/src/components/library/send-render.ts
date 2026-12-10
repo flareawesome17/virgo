@@ -15,7 +15,10 @@
 import type { LensChoice } from '@/api/endpoints/photoEdits';
 import type { PhotoEngine } from '@/lib/photo-edit/engine';
 import { cameraDetails, withCameraDetails, writtenCameraDetails } from '@/lib/photo-edit/exif';
-import { lookupLens, type CameraDetails, type LensTable } from '@/lib/photo-edit/lens';
+import { cameraKey, lookupLens, type CameraDetails, type LensTable } from '@/lib/photo-edit/lens';
+import { fitUsable, type CameraFit } from '@/lib/photo-edit/camera-match';
+import { loadCameraFits } from '@/components/editor/use-camera-fits';
+import { bakedProfileFor } from '@/components/editor/use-user-profiles';
 import { loadLensTable } from '@/lib/photo-edit/lens-table';
 import { maskFinder } from '@/lib/photo-edit/detect';
 import { modelsFor, type MatteSet } from '@/lib/photo-edit/masks-raster';
@@ -58,18 +61,20 @@ export interface SendCopy {
   name: string;
 }
 
-/** The lens table and the lens chosen per camera, read once per run. */
+/** The lens table, the lens chosen per camera and Camera Matching's fits, read once per run. */
 export interface LensContext {
   table: LensTable | null;
   choices: readonly LensChoice[];
+  fits: readonly CameraFit[];
 }
 
 export async function lensContext(): Promise<LensContext> {
-  const [table, choices] = await Promise.all([
+  const [table, choices, fits] = await Promise.all([
     loadLensTable().catch(() => null),
     localEditStore.lensChoices().catch(() => [] as LensChoice[]),
+    loadCameraFits().then((all) => all.fits, () => [] as CameraFit[]),
   ]);
-  return { table, choices };
+  return { table, choices, fits };
 }
 
 /** The photo's pixels and edit, ready to draw. */
@@ -212,7 +217,7 @@ export async function draw(
   lens: LensContext,
 ): Promise<SendCopy> {
   const { item, recipe } = prepared;
-  engine.setSource(prepared.preview, prepared.size, prepared.previewDeep);
+  engine.setSource(prepared.preview, prepared.size, prepared.previewDeep, libraryRawType(item.name) !== null);
 
   // The subject and sky, found as the editor finds them (kept, so a photo opened there since needs no second look).
   const mattes: MatteSet = {};
@@ -229,6 +234,12 @@ export async function draw(
     profile = lookupLens(lens.table, details, own, lens.choices).profile;
   }
   engine.setLensProfile(profile);
+  // Camera Matching, as the editor draws it: this RAW's camera's fit, if good enough.
+  const key = prepared.camera ? cameraKey(prepared.camera) : null;
+  engine.setCameraFit((key && lens.fits.find((fit) => fit.camera === key && fitUsable(fit))) || null);
+  // A profile brought to this computer that the edit names, as the editor draws it.
+  const raw = libraryRawType(item.name) !== null;
+  engine.setUserProfile(await bakedProfileFor(recipe.crs.CameraProfile, raw, prepared.camera?.make, prepared.camera?.model));
 
   const image = await engine.renderFullAsync(prepared.full, recipe, options.longEdge ?? undefined);
   const jpeg = await encodeJpeg(image, options.quality / 100);

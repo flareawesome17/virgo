@@ -40,7 +40,11 @@ import { MAX_MASKS, MAX_SAMPLES, maskUniforms, type Mask, type MaskUniforms } fr
 import { drawShapes, maskSize, shapeKey, type MatteSet } from './masks-raster';
 import { countPixels, type Histogram } from './histogram';
 import { lensWarp, type LensProfile, type LensWarp } from './lens';
+import { FIT_TONE, fitUsable, type CameraFit } from './camera-match';
+import { LOOK_TABLE, lookAmount, lookById, lookFor, lookTable, lookTone, type LookId, type LookSpec } from './looks';
+import { RAW_LIFT_EV } from './raw';
 import type { Recipe } from './recipe';
+import { USER_LUT, type BakedProfile } from './user-profiles';
 import type { DeepPixels } from './source';
 import { MAX_SPOT_POINTS, spotPoints, spotsKey, type Pixels, type Spot } from './spots';
 
@@ -145,6 +149,20 @@ const DEVELOP = `${COMMON}
 uniform sampler2D uSrc;
 uniform sampler2D uBase;
 uniform sampler2D uCurve;
+// The profile (looks.ts): its tone curve (x: 0 off, 1 a look's S, 2 a fitted
+// camera's table; then p, g, w), its colour table and that table's size, and
+// how strongly both are applied with which table it is (1 a look's, 2 a
+// fitted camera's; camera-match.ts).
+uniform mediump sampler3D uLookTable;
+uniform vec3 uLookDims;
+uniform vec4 uLookTone;
+uniform vec2 uLook;
+uniform float uToneTable[${FIT_TONE.knots}];
+uniform vec4 uToneSpan;
+// A profile someone brought (user-profiles.ts): perceptual colour in and out,
+// after the profile above, and how strongly (0 is not at all).
+uniform mediump sampler3D uUserLut;
+uniform float uUserAmount;
 uniform mat3 uOutToCentred;
 uniform mat3 uCentredToSource;
 uniform vec2 uHalf;
@@ -285,6 +303,55 @@ float noise(vec2 p) {
 vec3 srcAt(vec2 uv) { return toLinear(texture(uSrc, uv).rgb); }
 vec3 srcLod(vec2 uv, float lod) { return toLinear(textureLod(uSrc, uv, lod).rgb); }
 float plum(vec3 c) { return pow(max(lum(c), 0.0), 1.0 / GAMMA); }
+
+/** log2 of a luminance after the profile's tone curve, Amount weighed in stops. */
+float lookLog(float logY) {
+  if (uLookTone.x > 1.5) {
+    // A fitted camera's curve: log₂ in, log₂ out, straight on past its ends.
+    const float K = ${FIT_TONE.knots.toFixed(1)};
+    float t = (logY - uToneSpan.x) / (uToneSpan.y - uToneSpan.x) * (K - 1.0);
+    float out_;
+    if (t <= 0.0) out_ = uToneTable[0] + (logY - uToneSpan.x) * uToneSpan.z;
+    else if (t >= K - 1.0) out_ = uToneTable[${FIT_TONE.knots - 1}] + (logY - uToneSpan.y) * uToneSpan.w;
+    else {
+      int i = min(int(floor(t)), ${FIT_TONE.knots - 2});
+      out_ = mix(uToneTable[i], uToneTable[i + 1], t - float(i));
+    }
+    return logY + uLook.x * (out_ - logY);
+  }
+  float yp = pow(exp2(logY), uLookTone.y);
+  float toned = uLookTone.w * yp / (yp + uLookTone.z);
+  return logY + uLook.x * (log2(max(toned, 1e-9)) - logY);
+}
+
+/** The profile's colour table: each colour's hue turned, saturation and value scaled. */
+vec3 lookColour(vec3 c) {
+  vec3 pc = perceptual(c);
+  float v = max(pc.r, max(pc.g, pc.b));
+  if (v < 1e-5) return c;
+  vec3 n = uLookDims;
+  vec3 at = vec3(
+    hueOf(pc) / 360.0 + 0.5 / n.x,
+    (clamp(satOf(pc), 0.0, 1.0) * (n.y - 1.0) + 0.5) / n.y,
+    (clamp(v, 0.0, 1.0) * (n.z - 1.0) + 0.5) / n.z
+  );
+  vec3 e = texture(uLookTable, at).rgb;
+  if (uLook.y > 1.5) {
+    // A fitted camera's: the grey part times a gain, the chroma times a
+    // complex gain (turned and scaled at once), as camera-match.ts fits it.
+    float cr = 1.0 + (e.x - 1.0) * uLook.x;
+    float ci = e.y * uLook.x;
+    float m = 1.0 + (e.z - 1.0) * uLook.x;
+    float grey = (pc.r + pc.g + pc.b) / 3.0;
+    vec3 chroma = pc - grey;
+    return linear(m * grey + cr * chroma + ci * cross(vec3(0.57735027), chroma));
+  }
+  pc = turnHue(pc, radians(e.x * uLook.x));
+  float g = lum(pc);
+  pc = g + (pc - g) * max(1.0 + (e.y - 1.0) * uLook.x, 0.0);
+  pc *= max(1.0 + (e.z - 1.0) * uLook.x, 0.0);
+  return linear(pc);
+}
 
 /**
  * Noise, colour noise, fringes, texture and sharpening: what needs the
@@ -527,9 +594,24 @@ void main() {
     c = c * t + 0.75 * (1.0 - t);
   }
 
+  // The profile: the look the photo starts from, under every Light slider but
+  // Exposure, as a camera's own curve is.
+  if (uLookTone.x > 0.5) {
+    float l0 = log2(max(lum(c), 1e-6));
+    c *= exp2(lookLog(l0) - l0);
+  }
+  if (uLook.y > 0.5) c = lookColour(c);
+  if (uUserAmount > 0.0) {
+    vec3 pc = perceptual(clamp(c, 0.0, 1.0));
+    vec3 drawn = texture(uUserLut, pc * ${((USER_LUT - 1) / USER_LUT).toFixed(6)} + ${(0.5 / USER_LUT).toFixed(6)}).rgb;
+    c = linear(max(mix(pc, drawn, uUserAmount), 0.0));
+  }
+
   float L = max(lum(c), 1e-6);
   float logL = log2(L);
   float base = unpack(baseTex) * ${LOG_SPAN.toFixed(1)} + (${LOG_FLOOR.toFixed(1)}) + exposure;
+  // The neighbourhood through the same curve, so Clarity and the zones see what the pixel does.
+  if (uLookTone.x > 0.5) base = lookLog(base);
   // Edge-aware: a pixel far brighter or darker than its blurred surroundings
   // sits at an edge (sky beside a dark subject), and leaning on the blur
   // there paints a glow along it. So the blur counts less the more the pixel
@@ -819,6 +901,18 @@ export class PhotoEngine {
   private histogramTarget: Target | null = null;
   private curve: WebGLTexture | null = null;
   private curveBaked = '';
+  /** The source is a RAW (deep or not), which a profile treats as having no look of its own. */
+  private raw = false;
+  /** The profile's colour table, and which look it holds. */
+  private lookTex: WebGLTexture | null = null;
+  private lookBaked: LookId | null = null;
+  /** The photo's camera as fitted (camera-match.ts), for Camera Matching; its table, and which fit that is. */
+  private cameraFit: CameraFit | null = null;
+  private cameraTex: WebGLTexture | null = null;
+  private cameraBaked = '';
+  private userProfile: BakedProfile | null = null;
+  private userTex: WebGLTexture | null = null;
+  private userBaked: BakedProfile | null = null;
   /** A small copy of the photograph, linear RGB, for the colour pickers. */
   private picks: { data: Float32Array; width: number; height: number } | null = null;
   /** The masks' brushes and gradients, one layer a shown mask; see masks-raster.ts. */
@@ -948,9 +1042,10 @@ export class PhotoEngine {
    * The photograph to edit: `preview` is drawn while editing; `original` is
    * the full photograph's size, which crops and saved copies are measured in.
    * A RAW passes its half-floats as `deep` (drawn in place of `preview`,
-   * which the pickers still read); see raw.ts.
+   * which the pickers still read); see raw.ts. `raw` says the photo is a RAW
+   * even when it comes clipped at 8 bits, so it gets a RAW's default profile.
    */
-  setSource(preview: ImageBitmap, original: Size, deep?: DeepPixels): void {
+  setSource(preview: ImageBitmap, original: Size, deep?: DeepPixels, raw = !!deep): void {
     if (deep && !this.canDrawDeep) throw new Error('This computer can’t draw a RAW’s full range.');
     if (this.preview) this.gl.deleteTexture(this.preview);
     this.dropTarget(this.baseA);
@@ -963,6 +1058,7 @@ export class PhotoEngine {
       this.patch = null;
     }
     this.deep = !!deep;
+    this.raw = raw;
     this.preview = this.texture(preview.width, preview.height, deep ?? preview, true);
     this.previewSize = { width: preview.width, height: preview.height };
     this.original = { width: original.width, height: original.height };
@@ -1044,6 +1140,98 @@ export class PhotoEngine {
   }
 
   /**
+   * The fitted camera Camera Matching draws this photo with: the one for its
+   * camera, or null when there is none good enough (it then draws Standard).
+   */
+  setCameraFit(fit: CameraFit | null): void {
+    this.cameraFit = fitUsable(fit) ? fit : null;
+  }
+
+  /**
+   * The brought profile (user-profiles.ts) this photo may name in
+   * `crs.CameraProfile`, baked; the editor passes the one by that name.
+   */
+  setUserProfile(profile: BakedProfile | null): void {
+    this.userProfile = profile;
+  }
+
+  /** A brought profile's table as a 3D texture, made again only for another profile. */
+  private userTexture(profile: BakedProfile): WebGLTexture {
+    const { gl } = this;
+    if (this.userTex && this.userBaked === profile) return this.userTex;
+    if (!this.userTex) {
+      const texture = gl.createTexture();
+      if (!texture) throw new EditorUnsupported();
+      this.userTex = texture;
+    }
+    gl.bindTexture(gl.TEXTURE_3D, this.userTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, USER_LUT, USER_LUT, USER_LUT, 0, gl.RGBA, gl.FLOAT, profile.lut);
+    for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, wrap, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    this.userBaked = profile;
+    return this.userTex;
+  }
+
+  /** A fitted camera's colour table as a 3D texture, made again only for another fit. */
+  private cameraTexture(fit: CameraFit): WebGLTexture {
+    const { gl } = this;
+    const key = `${fit.camera}|${fit.style}|${fit.fittedAt}`;
+    if (this.cameraTex && this.cameraBaked === key) return this.cameraTex;
+    if (!this.cameraTex) {
+      const texture = gl.createTexture();
+      if (!texture) throw new EditorUnsupported();
+      this.cameraTex = texture;
+    }
+    const [H, S, V] = fit.dims;
+    const table = new Float32Array(H * S * V * 4);
+    for (let c = 0; c < H * S * V; c++) {
+      table[c * 4] = fit.table[c * 3];
+      table[c * 4 + 1] = fit.table[c * 3 + 1];
+      table[c * 4 + 2] = fit.table[c * 3 + 2];
+      table[c * 4 + 3] = 1;
+    }
+    gl.bindTexture(gl.TEXTURE_3D, this.cameraTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, H, S, V, 0, gl.RGBA, gl.FLOAT, table);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    this.cameraBaked = key;
+    return this.cameraTex;
+  }
+
+  /** The look's colour table as a 3D texture (hue wraps round), made again only for another look. */
+  private lookTexture(look: LookSpec): WebGLTexture | null {
+    const { gl } = this;
+    if (this.lookTex && this.lookBaked === look.id) return this.lookTex;
+    const table = lookTable(look);
+    if (!table) return null;
+    if (!this.lookTex) {
+      const texture = gl.createTexture();
+      if (!texture) throw new EditorUnsupported();
+      this.lookTex = texture;
+    }
+    const { hue, saturation, value } = LOOK_TABLE;
+    gl.bindTexture(gl.TEXTURE_3D, this.lookTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, hue, saturation, value, 0, gl.RGBA, gl.FLOAT, table);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    this.lookBaked = look.id;
+    return this.lookTex;
+  }
+
+  /**
    * The masks' layers, drawn for the masks that show, with the shader's
    * numbers for them. A layer is drawn again only when its shapes change.
    */
@@ -1122,6 +1310,51 @@ export class PhotoEngine {
     gl.uniform1i(u('uSrc'), 0);
     gl.uniform1i(u('uBase'), 1);
     gl.uniform1i(u('uCurve'), 2);
+
+    // The profile; a RAW's sensor white sits RAW_LIFT_EV above the screen's.
+    // Camera Matching draws the photo's fitted camera, or Standard without one
+    // (and nothing on a photo that is not a RAW: its camera already drew it).
+    // A brought profile named by the recipe: a .cube over the photo's own
+    // base (Standard on a RAW, nothing else on anything else), a .dcp in
+    // place of the profile on a RAW (and nothing on anything else).
+    const named = typeof recipe.crs.CameraProfile === 'string' ? recipe.crs.CameraProfile.trim().toLowerCase() : '';
+    const user = this.userProfile && named === this.userProfile.name.trim().toLowerCase() ? this.userProfile : null;
+    let look = user ? (this.raw && user.kind === 'cube' ? lookById('standard') : null) : lookFor(recipe.crs, this.raw);
+    const fit = look?.id === 'camera' ? (this.raw ? this.cameraFit : null) : null;
+    if (look?.id === 'camera' && !fit) look = this.raw ? lookById('standard') : null;
+    const drawUser = user && (user.kind === 'cube' || this.raw) ? user : null;
+    const userAmount = drawUser ? lookAmount(recipe.crs) : 0;
+    // Under a .cube the base is drawn as made; Amount is the .cube's.
+    const amount = look ? (drawUser ? 1 : lookAmount(recipe.crs)) : 0;
+    gl.activeTexture(gl.TEXTURE5);
+    gl.uniform1i(u('uUserLut'), 5);
+    gl.bindTexture(gl.TEXTURE_3D, drawUser && userAmount > 0 ? this.userTexture(drawUser) : null);
+    gl.uniform1f(u('uUserAmount'), drawUser ? userAmount : 0);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.uniform1i(u('uLookTable'), 4);
+    if (drawUser?.tone && userAmount > 0) {
+      // A .dcp's own tone curve, as a fitted camera's is drawn; its colour is the table above.
+      gl.bindTexture(gl.TEXTURE_3D, null);
+      gl.uniform3f(u('uLookDims'), LOOK_TABLE.hue, LOOK_TABLE.saturation, LOOK_TABLE.value);
+      gl.uniform1fv(u('uToneTable'), drawUser.tone.table);
+      gl.uniform4f(u('uToneSpan'), FIT_TONE.lo, FIT_TONE.hi, drawUser.tone.ends[0], drawUser.tone.ends[1]);
+      gl.uniform4f(u('uLookTone'), 2, 1, 1, 1);
+      gl.uniform2f(u('uLook'), userAmount, 0);
+    } else if (fit && amount > 0) {
+      gl.bindTexture(gl.TEXTURE_3D, this.cameraTexture(fit));
+      gl.uniform3f(u('uLookDims'), fit.dims[0], fit.dims[1], fit.dims[2]);
+      gl.uniform1fv(u('uToneTable'), fit.tone);
+      gl.uniform4f(u('uToneSpan'), FIT_TONE.lo, FIT_TONE.hi, fit.toneEnds[0], fit.toneEnds[1]);
+      gl.uniform4f(u('uLookTone'), 2, 1, 1, 1);
+      gl.uniform2f(u('uLook'), amount, 2);
+    } else {
+      const tone = look && amount > 0 ? lookTone(look, this.raw, this.raw ? 2 ** RAW_LIFT_EV : 1) : null;
+      const table = look && amount > 0 ? this.lookTexture(look) : null;
+      gl.bindTexture(gl.TEXTURE_3D, table);
+      gl.uniform3f(u('uLookDims'), LOOK_TABLE.hue, LOOK_TABLE.saturation, LOOK_TABLE.value);
+      gl.uniform4f(u('uLookTone'), tone?.on ? 1 : 0, tone?.p ?? 1, tone?.g ?? 1, tone?.w ?? 1);
+      gl.uniform2f(u('uLook'), amount, table ? 1 : 0);
+    }
 
     const lens = before ? null : this.lensWarp(recipe);
     const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height, lens);
@@ -1544,6 +1777,36 @@ export class PhotoEngine {
   }
 
   /**
+   * A small picture of the photo with `recipe`, drawn from the preview already
+   * on the graphics card (its mipmaps do the shrinking): the profile browser's
+   * thumbnails. A handful take a few milliseconds.
+   */
+  renderSmall(recipe: Recipe, longEdge: number): ImageData {
+    if (!this.preview || this.lost) throw new Error('The editor lost its graphics. Close it and open the photo again.');
+    const { gl } = this;
+    const size = outputSize(recipe, this.original.width, this.original.height);
+    const factor = Math.min(1, longEdge / Math.max(size.width, size.height));
+    const width = Math.max(1, Math.round(size.width * factor));
+    const height = Math.max(1, Math.round(size.height * factor));
+    const target = this.target(width, height);
+    const out = new ImageData(width, height);
+    const buffer = new Uint8Array(width * height * 4);
+    try {
+      this.setDevelop(recipe, recipe, this.previewSource(recipe.spots), false, [0, 0, 0], { width, height });
+      this.pass(target, width, height);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+      for (let row = 0; row < height; row++) {
+        const from = (height - 1 - row) * width * 4;
+        out.data.set(buffer.subarray(from, from + width * 4), row * width * 4);
+      }
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this.dropTarget(target);
+    }
+    return out;
+  }
+
+  /**
    * renderFull without holding the page while the graphics card works: each
    * tile is read back into a buffer the card fills in its own time, and the
    * page waits for it between frames. For Send and Export, which draw photo
@@ -1662,6 +1925,9 @@ export class PhotoEngine {
     const { gl } = this;
     if (this.preview) gl.deleteTexture(this.preview);
     if (this.curve) gl.deleteTexture(this.curve);
+    if (this.lookTex) gl.deleteTexture(this.lookTex);
+    if (this.cameraTex) gl.deleteTexture(this.cameraTex);
+    if (this.userTex) gl.deleteTexture(this.userTex);
     if (this.maskArray) gl.deleteTexture(this.maskArray);
     this.dropTarget(this.baseA);
     this.dropTarget(this.baseB);
@@ -1676,6 +1942,12 @@ export class PhotoEngine {
     for (const { program } of [this.luma, this.blur, this.develop, this.fieldProgram, this.patchProgram]) gl.deleteProgram(program);
     this.preview = null;
     this.curve = null;
+    this.lookTex = null;
+    this.lookBaked = null;
+    this.cameraTex = null;
+    this.cameraBaked = '';
+    this.userTex = null;
+    this.userBaked = null;
     this.maskArray = null;
     this.maskKeys = [];
     this.picks = null;

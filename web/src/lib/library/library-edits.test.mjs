@@ -219,6 +219,13 @@ test('the edit goes into the sidecar beside Lightroom’s other settings, and co
   assert.match(reset, /xmp:Rating="3"/);
 });
 
+test('a profile stays out of the sidecar: Virgo’s looks are its own', () => {
+  const props = developProps(normaliseRecipe(edited({ crs: { CameraProfile: 'Virgo Vivid', LookAmount: 0.5 } })));
+  assert.equal(props.has('CameraProfile'), false);
+  assert.equal(props.has('LookAmount'), false);
+  assert.equal(props.get('Exposure2012') != null, true);
+});
+
 test('point curves and lens corrections go into the sidecar as Camera Raw writes them (L2b)', () => {
   const recipe = normaliseRecipe(edited({
     crs: { ToneCurvePV2012: [0, 20, 128, 140, 255, 240], ToneCurvePV2012Red: [0, 0, 64, 80, 255, 255], LensProfileEnable: 1 },
@@ -303,4 +310,48 @@ test('a folder kept without sidecars keeps edits in the catalog only', async () 
   assert.throws(() => readFileSync(join(folder, 'DSC_0300.xmp'), 'utf8'));
   assert.equal((await openEdit(p.id)).sidecar, null);
   assert.equal(catalog.edit(p.id).recipe !== null, true);
+});
+
+test('Camera Matching: fits kept per camera, and each camera’s RAWs sampled over time', () => {
+  const folder = join(base, 'cameras');
+  mkdirSync(folder, { recursive: true });
+  const root = catalog.addRoot({ path: folder, name: 'Cameras', exclude: [], writeXmp: false, copyTo: null });
+  const preview = { offset: 10, length: 1000, width: 1616, height: 1080 };
+  for (let i = 0; i < 12; i++) {
+    const taken = `2026-12-${String(1 + i).padStart(2, '0')}T10:00:00`;
+    catalog.upsertPhoto(root, { dir: '', name: `A7_${i}.ARW`, size: 100, mtime: 2, meta: { ...META, camera: 'Sony A7 III', taken, preview }, sidecar: null, rating: null, label: null });
+  }
+  // A camera's JPEGs, and a RAW with no preview, are not fitted from.
+  catalog.upsertPhoto(root, { dir: '', name: 'A7_x.JPG', size: 100, mtime: 2, meta: { ...META, camera: 'Sony A7 III', preview }, sidecar: null, rating: null, label: null });
+  catalog.upsertPhoto(root, { dir: '', name: 'A7_y.ARW', size: 100, mtime: 2, meta: { ...META, camera: 'Sony A7 III', preview: null }, sidecar: null, rating: null, label: null });
+
+  const sony = catalog.camerasToFit(5).find((c) => c.name === 'Sony A7 III');
+  assert.equal(sony.raws, 12);
+  assert.equal(sony.sample.length, 5);
+  const names = catalog.photos(root).filter((p) => sony.sample.includes(p.id)).map((p) => p.name).sort();
+  // Spread over the twelve days, not the first five.
+  assert.deepEqual(names, ['A7_1.ARW', 'A7_10.ARW', 'A7_3.ARW', 'A7_6.ARW', 'A7_8.ARW']);
+
+  const fit = { v: 1, camera: 'sony|ilce-7m3', name: 'Sony A7 III', style: '', deltaE: 1.9 };
+  catalog.saveCameraFit(fit.camera, '', JSON.stringify(fit));
+  catalog.saveCameraFit(fit.camera, '', JSON.stringify({ ...fit, deltaE: 1.4 }));
+  assert.deepEqual(catalog.cameraFits(), [{ ...fit, deltaE: 1.4 }]);
+});
+
+test('brought profiles: kept as the file came, one a name whatever its case, and forgotten', () => {
+  const bytes = new TextEncoder().encode(['LUT_3D_SIZE 2', '0 0 0', '1 0 0', '0 1 0', '1 1 0', '0 0 1', '1 0 1', '0 1 1', '1 1 1'].join('\n'));
+  catalog.saveUserProfile('Teal Night', 'cube', null, 'teal.cube', bytes);
+  catalog.saveUserProfile('My Chart', 'dcp', 'Sony ILCE-7M3', 'chart.dcp', new Uint8Array([1, 2, 3]));
+  assert.deepEqual(catalog.userProfiles().map((p) => [p.name, p.kind, p.camera, p.fileName, p.size]), [
+    ['My Chart', 'dcp', 'Sony ILCE-7M3', 'chart.dcp', 3],
+    ['Teal Night', 'cube', null, 'teal.cube', bytes.length],
+  ]);
+  assert.deepEqual([...catalog.userProfileFile('teal night')], [...bytes]);
+  // The same name again replaces it, taking the new spelling.
+  catalog.saveUserProfile('TEAL NIGHT', 'cube', null, 'teal2.cube', bytes);
+  assert.deepEqual(catalog.userProfiles().map((p) => [p.name, p.fileName]), [['My Chart', 'chart.dcp'], ['TEAL NIGHT', 'teal2.cube']]);
+  assert.equal(catalog.removeUserProfile('my chart'), true);
+  assert.equal(catalog.removeUserProfile('my chart'), false);
+  assert.equal(catalog.userProfileFile('My Chart'), null);
+  assert.deepEqual(catalog.userProfiles().map((p) => p.name), ['TEAL NIGHT']);
 });

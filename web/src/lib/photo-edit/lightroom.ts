@@ -15,6 +15,7 @@
  */
 
 import { crsDrawn } from './crs';
+import { nearestLook } from './looks';
 import {
   PRESET_VERSION,
   crsGroup,
@@ -506,7 +507,8 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
       continue;
     }
     const group = crsGroup(key);
-    if (!group || !isCrsGroup(group)) continue;
+    // The profile is read below, by name.
+    if (!group || !isCrsGroup(group) || group === 'profile') continue;
     crs[key] = value;
     groups.add(group);
   }
@@ -518,13 +520,21 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
     notes.push('Uses automatic Upright, which is kept but not drawn yet. Its other perspective settings are.');
   }
 
+  // Lightroom's own defaults stay unset here, so the photo takes its own:
+  // Virgo Standard on a RAW, nothing on a JPEG. Any other is drawn with the
+  // nearest of Virgo's looks (looks.ts).
   const profile = parsed.look?.name ?? (typeof s.CameraProfile === 'string' ? s.CameraProfile : null);
-  if (profile) {
-    crs.LookName = profile;
+  if (profile && !PLAIN_PROFILES.has(profile)) {
+    const { look, known } = nearestLook(profile);
+    crs.CameraProfile = look.name;
     if (parsed.look?.amount != null) crs.LookAmount = parsed.look.amount;
     groups.add('profile');
-    if (!PLAIN_PROFILES.has(profile)) {
-      notes.push(`Uses the “${profile}” profile, which can’t be read here. The colour may differ a little.`);
+    if (look.name !== profile) {
+      notes.push(
+        known
+          ? `Its “${profile}” profile is drawn with Virgo’s ${look.label}, the nearest look here.`
+          : `Its “${profile}” profile isn’t here, so Virgo’s ${look.label} is used. The colour may differ.`,
+      );
     }
   }
   if (parsed.masks) notes.push('Its masks are left out: Lightroom’s masks can’t be read here. Make them again in Masks.');
