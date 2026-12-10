@@ -114,6 +114,8 @@ const SHARED_LIB = [
   'photo-edit/exif.ts',
   'photo-edit/auto.ts',
   'photo-edit/histogram.ts',
+  // Profiles: the look a photo starts from, by name.
+  'photo-edit/looks.ts',
   // Lens corrections: which lens, and where each pixel moves.
   'photo-edit/lens.ts',
 ];

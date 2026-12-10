@@ -75,6 +75,8 @@ import type { CrsPatch, EditApi } from '@/components/photo-edit/edit-api';
 import { ColourPanel, EffectsPanel, LightPanel, type ColourMode } from '@/components/photo-edit/panels';
 import { CropOverlay, CropPanel } from '@/components/photo-edit/crop';
 import { PresetsPanel, type Thumb } from '@/components/photo-edit/presets-panel';
+import { ProfileRow, phoneLabel } from '@/components/photo-edit/profile-row';
+import { withLook, type LookSpec } from '@/src/lib/photo-edit/looks';
 import { SavePhotoSheet, SavePresetSheet, type SaveProgress, type SaveWhere } from '@/components/photo-edit/sheets';
 import { MaskOverlay, type BrushSettings, type Creating } from '@/components/photo-edit/mask-overlay';
 import { AddMaskSheet, MAKING_HINTS, MasksPanel, partHint } from '@/components/photo-edit/masks-panel';
@@ -543,6 +545,27 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     },
     [engine, fitted, presetBase, original, density],
   );
+  // ---- profile ----
+  const profileThumb = useCallback(
+    (look: LookSpec, width: number, height: number): Thumb | null => {
+      try {
+        const drawn = { ...history.recipe, crs: withLook(history.recipe.crs, look, false) };
+        const size = outputSize(drawn, original.width, original.height);
+        const scale = Math.max(width / size.width, height / size.height);
+        const view = { width: Math.ceil(size.width * scale), height: Math.ceil(size.height * scale) };
+        return { picture: engine.picture(drawn, drawn, view, false, SURROUND, density), ...view };
+      } catch {
+        return null;
+      }
+    },
+    [engine, history.recipe, original, density],
+  );
+  const chooseProfile = (look: LookSpec) => {
+    commit();
+    const now = history.recipe;
+    const next = { ...now, crs: withLook(now.crs, look, false) };
+    if (JSON.stringify(next.crs) !== JSON.stringify(now.crs)) history.commit(next, `Profile ${phoneLabel(look)}`);
+  };
   const [presetSheet, setPresetSheet] = useState(false);
   const savePreset = async (name: string, parts: Parameters<typeof settingsFrom>[1]) => {
     const settings = settingsFrom(history.recipe, parts);
@@ -962,7 +985,12 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
           />
         );
       case 'light':
-        return <LightPanel edit={edit} onAuto={auto} />;
+        return (
+          <>
+            <ProfileRow edit={edit} thumb={profileThumb} onChoose={chooseProfile} />
+            <LightPanel edit={edit} onAuto={auto} />
+          </>
+        );
       case 'colour':
         return (
           <ColourPanel
