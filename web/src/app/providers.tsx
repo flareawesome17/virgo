@@ -13,6 +13,11 @@ import { useRealtime } from '@/hooks/useRealtime';
 import { useAuth } from '@/hooks/useAuth';
 import { AnalyticsBridge } from '@/components/analytics-bridge';
 import { DiscardPrompt } from '@/components/discard-prompt';
+import dynamic from 'next/dynamic';
+import { IS_DESKTOP } from '@/lib/desktop';
+
+// Send to Virgo's queue (the desktop Library, L3): loaded only in the desktop app.
+const LibrarySender = IS_DESKTOP ? dynamic(() => import('@/components/library/sender-mount'), { ssr: false }) : null;
 
 /**
  * Everything the client tree needs.
@@ -46,6 +51,7 @@ export function Providers({ children }: { children: ReactNode }) {
         <TooltipProvider delayDuration={300}>
           <RealtimeBridge />
           <AnalyticsBridge />
+          {LibrarySender && <LibrarySender />}
           {children}
           <DiscardPrompt />
           <Toaster position="bottom-right" richColors closeButton />

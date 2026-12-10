@@ -127,3 +127,97 @@ export interface LocalLensChoice {
 /** What may be kept for offline, by name. */
 export const KEPT_NAMES = ['presets', 'presets-made-offline'] as const;
 export type KeptName = (typeof KEPT_NAMES)[number];
+
+// ---------------------------------------------------------------- sending (L3)
+
+/** Where a send goes. A new album waits for a connection to be made, so its id starts null. */
+export interface SendTarget {
+  albumId: string | null;
+  albumName: string;
+  /** The workspace a new album is made in. */
+  workspaceId: string | null;
+  workspaceName: string | null;
+}
+
+export interface NewSend extends SendTarget {
+  /** The Virgo account it goes up as; another account signed in leaves it waiting. */
+  account: string;
+  /** Long edge in pixels; null sends full size. */
+  longEdge: number | null;
+  /** JPEG quality, 1–100. */
+  quality: number;
+  /** One section per folder. */
+  sections: boolean;
+  photos: { id: number; section: string | null }[];
+}
+
+export interface LibrarySend extends SendTarget {
+  id: number;
+  account: string;
+  newAlbum: boolean;
+  longEdge: number | null;
+  quality: number;
+  sections: boolean;
+  /** Section names, and their ids in the album once made. */
+  sectionIds: Record<string, string>;
+  paused: boolean;
+  /** Why it can't go on (the album was deleted, storage is full); null while it can. */
+  problem: string | null;
+  createdAt: number;
+  /** When nothing was left waiting. */
+  finishedAt: number | null;
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  waiting: number;
+  /** Bytes of the copies sent so far. */
+  bytes: number;
+}
+
+export type SendItemState = 'waiting' | 'sent' | 'failed' | 'skipped';
+
+export interface SendItem {
+  sendId: number;
+  photoId: number;
+  position: number;
+  section: string | null;
+  state: SendItemState;
+  error: string | null;
+  /** The file's key in the album, once sent. */
+  key: string | null;
+  bytes: number | null;
+  sentAt: number | null;
+  // The photo, for the list.
+  name: string;
+  dir: string;
+  root: number;
+  v: number;
+  et: number | null;
+  thumb: boolean;
+  missing: boolean;
+  /** What the copy's Exif says (see writtenCameraDetails). */
+  taken: string | null;
+  camera: string | null;
+  lens: string | null;
+  iso: number | null;
+  shutter: number | null;
+  aperture: number | null;
+  focal: number | null;
+}
+
+export interface SendItemChange {
+  sendId: number;
+  photoId: number;
+  state: SendItemState;
+  error?: string | null;
+  key?: string | null;
+  bytes?: number | null;
+}
+
+export interface SendChange {
+  paused?: boolean;
+  albumId?: string;
+  problem?: string | null;
+  sectionIds?: Record<string, string>;
+}
