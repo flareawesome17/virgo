@@ -280,6 +280,6 @@ export const localEditStore: EditStore = {
 
   keptText: (opened) =>
     opened?.sidecar
-      ? `Edits saved on this computer and in ${opened.sidecar} · the RAW is never changed`
-      : 'Edits saved on this computer · the RAW is never changed',
+      ? `Edits saved on this computer and in ${opened.sidecar} · the original is never changed`
+      : 'Edits saved on this computer · the original is never changed',
 };

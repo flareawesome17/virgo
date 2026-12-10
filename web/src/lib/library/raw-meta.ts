@@ -488,6 +488,7 @@ async function firstSample(bytes: Bytes, trak: Box): Promise<{ offset: number; l
 export async function readRawMeta(source: Source): Promise<RawMeta> {
   const bytes = new Bytes(source);
   const found = empty();
+  let jpeg = false;
   try {
     const head = await bytes.get(0, 16);
     const text = new TextDecoder('latin1').decode(head);
@@ -499,6 +500,7 @@ export async function readRawMeta(source: Source): Promise<RawMeta> {
     } else if (text.slice(4, 8) === 'ftyp') {
       await readCr3(bytes, found);
     } else if (head[0] === 0xff && head[1] === 0xd8) {
+      jpeg = true;
       found.candidates.push({ offset: 0, length: source.size });
     } else {
       await readTiff(bytes, 0, found);
@@ -524,8 +526,10 @@ export async function readRawMeta(source: Source): Promise<RawMeta> {
     // A truncated or unknown file: whatever was found is what there is.
   }
 
-  const sizes = found.sizes.filter(([w, h]) => w > 0 && h > 0);
   const preview = found.meta.preview;
+  // A JPEG is its own preview, and its frame is the truth: an editor that turned
+  // the pixels upright often leaves the EXIF size saying the camera's landscape.
+  const sizes = jpeg && preview ? [] : found.sizes.filter(([w, h]) => w > 0 && h > 0);
   if (preview) sizes.push([preview.width, preview.height]);
   const best = sizes.sort((a, b) => b[0] * b[1] - a[0] * a[1])[0];
   if (best) [found.meta.width, found.meta.height] = best;

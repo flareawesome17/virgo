@@ -239,6 +239,12 @@ function held(): Held {
     db.exec('ALTER TABLE send_items ADD COLUMN replaces TEXT; ALTER TABLE send_items ADD COLUMN edit_at INTEGER; ALTER TABLE sends ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;');
   }
   db.exec(SCHEMA);
+  // JPEGs scanned before v1.20.72 took their size from EXIF, which an editor
+  // that turned the pixels upright can leave saying landscape: a JPEG is its
+  // own preview, so its frame's size is the photo's.
+  db.exec(`UPDATE photos SET width = preview_width, height = preview_height
+    WHERE preview_offset = 0 AND preview_length = size AND preview_width IS NOT NULL
+      AND (width IS NOT preview_width OR height IS NOT preview_height)`);
   db.exec(`PRAGMA user_version = ${VERSION}`);
   holder.__virgoLibraryCatalog = { db, statements: new Map() };
   noteEarlierAlbums();

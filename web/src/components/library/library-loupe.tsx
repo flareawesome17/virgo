@@ -82,7 +82,7 @@ export function PhotoView({
   // The drive is out: cull on from the small preview the catalog keeps.
   if (failed && photo.thumb) {
     return (
-      <div className={cn('relative grid place-items-center overflow-hidden p-4', className)}>
+      <div className={cn('relative flex items-center justify-center overflow-hidden p-4', className)}>
         {/* eslint-disable-next-line @next/next/no-img-element -- a local file, not an optimisable asset */}
         <img src={thumbUrl(photo)} alt={photo.name} className="max-h-full max-w-full object-contain" draggable={false} />
         <span className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white">
@@ -135,7 +135,7 @@ export function PhotoView({
       ref={box}
       className={cn(
         'relative min-h-0 min-w-0 select-none',
-        zoom.on ? 'cursor-grab overflow-auto active:cursor-grabbing' : 'grid cursor-zoom-in place-items-center overflow-hidden',
+        zoom.on ? 'cursor-grab overflow-auto active:cursor-grabbing' : 'flex cursor-zoom-in items-center justify-center overflow-hidden',
         className,
       )}
       onPointerDown={down}
@@ -319,7 +319,7 @@ export function Filmstrip({
           aria-label={p.name}
           onClick={() => onGo(p.id)}
           className={cn(
-            'relative grid h-[52px] w-[78px] flex-none place-items-center overflow-hidden rounded-[3px] bg-[#1F1F1F]',
+            'relative flex h-[52px] w-[78px] flex-none items-center justify-center overflow-hidden rounded-[3px] bg-[#1F1F1F]',
             p.id === currentId ? 'shadow-[0_0_0_2px_#E09A6A]' : p.id === marked ? 'shadow-[0_0_0_2px_#ECEAE7]' : 'shadow-[0_0_0_1px_rgba(255,255,255,.06)]',
             p.flag === -1 ? 'opacity-30' : p.id === currentId ? '' : 'opacity-80',
           )}

@@ -151,7 +151,7 @@ const Cell = memo(function Cell({
     >
       <div
         className={cn(
-          'relative grid place-items-center overflow-hidden rounded-[3px] bg-[#1F1F1F]',
+          'relative flex items-center justify-center overflow-hidden rounded-[3px] bg-[#1F1F1F]',
           current ? 'shadow-[0_0_0_2px_#E09A6A]' : selected ? 'shadow-[0_0_0_2px_#ECEAE7]' : 'shadow-[0_0_0_1px_rgba(255,255,255,.06)]',
         )}
         style={{ width: thumb, height }}

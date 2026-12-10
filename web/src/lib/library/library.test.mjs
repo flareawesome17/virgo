@@ -172,6 +172,16 @@ test('a RAF: the header points at the JPEG, and the JPEG has the details', async
   assert.equal(meta.taken, '2026-11-30T09:10:11');
 });
 
+test('a JPEG takes its size from its own frame, not EXIF an editor left saying landscape', async () => {
+  const exif = tiffWriter();
+  exif.ifd('ifd0', [exif.ascii(0x010f, 'Apple'), exif.ascii(0x0110, 'iPhone 13'), exif.short(0x0112, 1), exif.ref(0x8769, 'exif')]);
+  exif.ifd('exif', [exif.long(0xa002, 4032), exif.long(0xa003, 3024)]);
+  const meta = await readRawMeta(source(Uint8Array.from(jpeg(3024, 4032, { exif: exif.b }))));
+  assert.equal(meta.orientation, 1);
+  assert.equal(meta.camera, 'Apple iPhone 13');
+  assert.deepEqual([meta.width, meta.height], [3024, 4032]);
+});
+
 test('a file that is not a photo reads as nothing, without throwing', async () => {
   const meta = await readRawMeta(source(Uint8Array.from(Buffer.from('not a raw file at all'))));
   assert.equal(meta.preview, null);
