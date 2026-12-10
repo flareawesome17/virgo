@@ -337,3 +337,21 @@ test('Camera Matching: fits kept per camera, and each camera’s RAWs sampled ov
   catalog.saveCameraFit(fit.camera, '', JSON.stringify({ ...fit, deltaE: 1.4 }));
   assert.deepEqual(catalog.cameraFits(), [{ ...fit, deltaE: 1.4 }]);
 });
+
+test('brought profiles: kept as the file came, one a name whatever its case, and forgotten', () => {
+  const bytes = new TextEncoder().encode(['LUT_3D_SIZE 2', '0 0 0', '1 0 0', '0 1 0', '1 1 0', '0 0 1', '1 0 1', '0 1 1', '1 1 1'].join('\n'));
+  catalog.saveUserProfile('Teal Night', 'cube', null, 'teal.cube', bytes);
+  catalog.saveUserProfile('My Chart', 'dcp', 'Sony ILCE-7M3', 'chart.dcp', new Uint8Array([1, 2, 3]));
+  assert.deepEqual(catalog.userProfiles().map((p) => [p.name, p.kind, p.camera, p.fileName, p.size]), [
+    ['My Chart', 'dcp', 'Sony ILCE-7M3', 'chart.dcp', 3],
+    ['Teal Night', 'cube', null, 'teal.cube', bytes.length],
+  ]);
+  assert.deepEqual([...catalog.userProfileFile('teal night')], [...bytes]);
+  // The same name again replaces it, taking the new spelling.
+  catalog.saveUserProfile('TEAL NIGHT', 'cube', null, 'teal2.cube', bytes);
+  assert.deepEqual(catalog.userProfiles().map((p) => [p.name, p.fileName]), [['My Chart', 'chart.dcp'], ['TEAL NIGHT', 'teal2.cube']]);
+  assert.equal(catalog.removeUserProfile('my chart'), true);
+  assert.equal(catalog.removeUserProfile('my chart'), false);
+  assert.equal(catalog.userProfileFile('My Chart'), null);
+  assert.deepEqual(catalog.userProfiles().map((p) => p.name), ['TEAL NIGHT']);
+});

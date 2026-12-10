@@ -44,6 +44,7 @@ import { FIT_TONE, fitUsable, type CameraFit } from './camera-match';
 import { LOOK_TABLE, lookAmount, lookById, lookFor, lookTable, lookTone, type LookId, type LookSpec } from './looks';
 import { RAW_LIFT_EV } from './raw';
 import type { Recipe } from './recipe';
+import { USER_LUT, type BakedProfile } from './user-profiles';
 import type { DeepPixels } from './source';
 import { MAX_SPOT_POINTS, spotPoints, spotsKey, type Pixels, type Spot } from './spots';
 
@@ -158,6 +159,10 @@ uniform vec4 uLookTone;
 uniform vec2 uLook;
 uniform float uToneTable[${FIT_TONE.knots}];
 uniform vec4 uToneSpan;
+// A profile someone brought (user-profiles.ts): perceptual colour in and out,
+// after the profile above, and how strongly (0 is not at all).
+uniform mediump sampler3D uUserLut;
+uniform float uUserAmount;
 uniform mat3 uOutToCentred;
 uniform mat3 uCentredToSource;
 uniform vec2 uHalf;
@@ -596,6 +601,11 @@ void main() {
     c *= exp2(lookLog(l0) - l0);
   }
   if (uLook.y > 0.5) c = lookColour(c);
+  if (uUserAmount > 0.0) {
+    vec3 pc = perceptual(clamp(c, 0.0, 1.0));
+    vec3 drawn = texture(uUserLut, pc * ${((USER_LUT - 1) / USER_LUT).toFixed(6)} + ${(0.5 / USER_LUT).toFixed(6)}).rgb;
+    c = linear(max(mix(pc, drawn, uUserAmount), 0.0));
+  }
 
   float L = max(lum(c), 1e-6);
   float logL = log2(L);
@@ -900,6 +910,9 @@ export class PhotoEngine {
   private cameraFit: CameraFit | null = null;
   private cameraTex: WebGLTexture | null = null;
   private cameraBaked = '';
+  private userProfile: BakedProfile | null = null;
+  private userTex: WebGLTexture | null = null;
+  private userBaked: BakedProfile | null = null;
   /** A small copy of the photograph, linear RGB, for the colour pickers. */
   private picks: { data: Float32Array; width: number; height: number } | null = null;
   /** The masks' brushes and gradients, one layer a shown mask; see masks-raster.ts. */
@@ -1134,6 +1147,34 @@ export class PhotoEngine {
     this.cameraFit = fitUsable(fit) ? fit : null;
   }
 
+  /**
+   * The brought profile (user-profiles.ts) this photo may name in
+   * `crs.CameraProfile`, baked; the editor passes the one by that name.
+   */
+  setUserProfile(profile: BakedProfile | null): void {
+    this.userProfile = profile;
+  }
+
+  /** A brought profile's table as a 3D texture, made again only for another profile. */
+  private userTexture(profile: BakedProfile): WebGLTexture {
+    const { gl } = this;
+    if (this.userTex && this.userBaked === profile) return this.userTex;
+    if (!this.userTex) {
+      const texture = gl.createTexture();
+      if (!texture) throw new EditorUnsupported();
+      this.userTex = texture;
+    }
+    gl.bindTexture(gl.TEXTURE_3D, this.userTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, USER_LUT, USER_LUT, USER_LUT, 0, gl.RGBA, gl.FLOAT, profile.lut);
+    for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, wrap, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    this.userBaked = profile;
+    return this.userTex;
+  }
+
   /** A fitted camera's colour table as a 3D texture, made again only for another fit. */
   private cameraTexture(fit: CameraFit): WebGLTexture {
     const { gl } = this;
@@ -1273,13 +1314,33 @@ export class PhotoEngine {
     // The profile; a RAW's sensor white sits RAW_LIFT_EV above the screen's.
     // Camera Matching draws the photo's fitted camera, or Standard without one
     // (and nothing on a photo that is not a RAW: its camera already drew it).
-    let look = lookFor(recipe.crs, this.raw);
+    // A brought profile named by the recipe: a .cube over the photo's own
+    // base (Standard on a RAW, nothing else on anything else), a .dcp in
+    // place of the profile on a RAW (and nothing on anything else).
+    const named = typeof recipe.crs.CameraProfile === 'string' ? recipe.crs.CameraProfile.trim().toLowerCase() : '';
+    const user = this.userProfile && named === this.userProfile.name.trim().toLowerCase() ? this.userProfile : null;
+    let look = user ? (this.raw && user.kind === 'cube' ? lookById('standard') : null) : lookFor(recipe.crs, this.raw);
     const fit = look?.id === 'camera' ? (this.raw ? this.cameraFit : null) : null;
     if (look?.id === 'camera' && !fit) look = this.raw ? lookById('standard') : null;
-    const amount = look ? lookAmount(recipe.crs) : 0;
+    const drawUser = user && (user.kind === 'cube' || this.raw) ? user : null;
+    const userAmount = drawUser ? lookAmount(recipe.crs) : 0;
+    // Under a .cube the base is drawn as made; Amount is the .cube's.
+    const amount = look ? (drawUser ? 1 : lookAmount(recipe.crs)) : 0;
+    gl.activeTexture(gl.TEXTURE5);
+    gl.uniform1i(u('uUserLut'), 5);
+    gl.bindTexture(gl.TEXTURE_3D, drawUser && userAmount > 0 ? this.userTexture(drawUser) : null);
+    gl.uniform1f(u('uUserAmount'), drawUser ? userAmount : 0);
     gl.activeTexture(gl.TEXTURE4);
     gl.uniform1i(u('uLookTable'), 4);
-    if (fit && amount > 0) {
+    if (drawUser?.tone && userAmount > 0) {
+      // A .dcp's own tone curve, as a fitted camera's is drawn; its colour is the table above.
+      gl.bindTexture(gl.TEXTURE_3D, null);
+      gl.uniform3f(u('uLookDims'), LOOK_TABLE.hue, LOOK_TABLE.saturation, LOOK_TABLE.value);
+      gl.uniform1fv(u('uToneTable'), drawUser.tone.table);
+      gl.uniform4f(u('uToneSpan'), FIT_TONE.lo, FIT_TONE.hi, drawUser.tone.ends[0], drawUser.tone.ends[1]);
+      gl.uniform4f(u('uLookTone'), 2, 1, 1, 1);
+      gl.uniform2f(u('uLook'), userAmount, 0);
+    } else if (fit && amount > 0) {
       gl.bindTexture(gl.TEXTURE_3D, this.cameraTexture(fit));
       gl.uniform3f(u('uLookDims'), fit.dims[0], fit.dims[1], fit.dims[2]);
       gl.uniform1fv(u('uToneTable'), fit.tone);
@@ -1866,6 +1927,7 @@ export class PhotoEngine {
     if (this.curve) gl.deleteTexture(this.curve);
     if (this.lookTex) gl.deleteTexture(this.lookTex);
     if (this.cameraTex) gl.deleteTexture(this.cameraTex);
+    if (this.userTex) gl.deleteTexture(this.userTex);
     if (this.maskArray) gl.deleteTexture(this.maskArray);
     this.dropTarget(this.baseA);
     this.dropTarget(this.baseB);
@@ -1884,6 +1946,8 @@ export class PhotoEngine {
     this.lookBaked = null;
     this.cameraTex = null;
     this.cameraBaked = '';
+    this.userTex = null;
+    this.userBaked = null;
     this.maskArray = null;
     this.maskKeys = [];
     this.picks = null;

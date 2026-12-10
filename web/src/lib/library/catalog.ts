@@ -134,6 +134,14 @@ CREATE TABLE IF NOT EXISTS camera_fits (
   fitted_at INTEGER NOT NULL,
   PRIMARY KEY (camera, style)
 );
+CREATE TABLE IF NOT EXISTS user_profiles (
+  name TEXT PRIMARY KEY COLLATE NOCASE,
+  kind TEXT NOT NULL,
+  camera TEXT,
+  file_name TEXT NOT NULL,
+  file BLOB NOT NULL,
+  added_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kept (
   name TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -784,6 +792,46 @@ export function cameraFits(): unknown[] {
 export function saveCameraFit(camera: string, style: string, fit: string): void {
   sql(`INSERT INTO camera_fits (camera, style, fit, fitted_at) VALUES (?, ?, ?, ?)
     ON CONFLICT (camera, style) DO UPDATE SET fit = excluded.fit, fitted_at = excluded.fitted_at`).run(camera, style, fit, Date.now());
+}
+
+/** A profile someone brought (photo-edit/user-profiles.ts), as listed. */
+export interface UserProfileRow {
+  name: string;
+  kind: 'cube' | 'dcp';
+  camera: string | null;
+  fileName: string;
+  size: number;
+  addedAt: number;
+}
+
+/** The profiles brought to this computer, by name. */
+export function userProfiles(): UserProfileRow[] {
+  return sql('SELECT name, kind, camera, file_name, length(file) AS size, added_at FROM user_profiles ORDER BY name COLLATE NOCASE').all().map((r) => ({
+    name: String(r.name),
+    kind: r.kind === 'dcp' ? 'dcp' : 'cube',
+    camera: r.camera == null ? null : String(r.camera),
+    fileName: String(r.file_name),
+    size: Number(r.size),
+    addedAt: Number(r.added_at),
+  }));
+}
+
+/** A brought profile's file, as it came. */
+export function userProfileFile(name: string): Uint8Array | null {
+  const row = sql('SELECT file FROM user_profiles WHERE name = ?').get(name);
+  return row ? new Uint8Array(row.file as Uint8Array) : null;
+}
+
+/** Keeps a profile, in place of one with the same name (any case). */
+export function saveUserProfile(name: string, kind: 'cube' | 'dcp', camera: string | null, fileName: string, file: Uint8Array): void {
+  sql(`INSERT INTO user_profiles (name, kind, camera, file_name, file, added_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (name) DO UPDATE SET name = excluded.name, kind = excluded.kind, camera = excluded.camera,
+      file_name = excluded.file_name, file = excluded.file, added_at = excluded.added_at`).run(name, kind, camera, fileName, file, Date.now());
+}
+
+/** Forgets a brought profile; whether there was one. */
+export function removeUserProfile(name: string): boolean {
+  return Number(sql('DELETE FROM user_profiles WHERE name = ?').run(name).changes) > 0;
 }
 
 /**

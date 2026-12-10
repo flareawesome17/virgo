@@ -18,6 +18,7 @@ import { cameraDetails, withCameraDetails, writtenCameraDetails } from '@/lib/ph
 import { cameraKey, lookupLens, type CameraDetails, type LensTable } from '@/lib/photo-edit/lens';
 import { fitUsable, type CameraFit } from '@/lib/photo-edit/camera-match';
 import { loadCameraFits } from '@/components/editor/use-camera-fits';
+import { bakedProfileFor } from '@/components/editor/use-user-profiles';
 import { loadLensTable } from '@/lib/photo-edit/lens-table';
 import { maskFinder } from '@/lib/photo-edit/detect';
 import { modelsFor, type MatteSet } from '@/lib/photo-edit/masks-raster';
@@ -236,6 +237,9 @@ export async function draw(
   // Camera Matching, as the editor draws it: this RAW's camera's fit, if good enough.
   const key = prepared.camera ? cameraKey(prepared.camera) : null;
   engine.setCameraFit((key && lens.fits.find((fit) => fit.camera === key && fitUsable(fit))) || null);
+  // A profile brought to this computer that the edit names, as the editor draws it.
+  const raw = libraryRawType(item.name) !== null;
+  engine.setUserProfile(await bakedProfileFor(recipe.crs.CameraProfile, raw, prepared.camera?.make, prepared.camera?.model));
 
   const image = await engine.renderFullAsync(prepared.full, recipe, options.longEdge ?? undefined);
   const jpeg = await encodeJpeg(image, options.quality / 100);

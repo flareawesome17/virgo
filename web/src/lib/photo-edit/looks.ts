@@ -23,7 +23,7 @@
  */
 import type { CrsSettings } from './recipe';
 
-export type LookId = 'plain' | 'standard' | 'portrait' | 'landscape' | 'vivid' | 'flat' | 'camera';
+export type LookId = 'plain' | 'standard' | 'portrait' | 'landscape' | 'vivid' | 'flat' | 'camera' | 'user';
 
 export interface LookSpec {
   id: LookId;

@@ -14,6 +14,8 @@
  * finder — which at grid size is rarely missed.
  */
 import { PhotoEngine } from '@/lib/photo-edit/engine';
+import type { BakedProfile } from '@/lib/photo-edit/user-profiles';
+import { bakedProfileFor } from '@/components/editor/use-user-profiles';
 import { isDefaultRecipe, normaliseRecipe, type Recipe } from '@/lib/photo-edit/recipe';
 import type { LocalEdit } from '@/lib/library/types';
 
@@ -47,13 +49,15 @@ function letGoSoon(): void {
 
 /**
  * `recipe` drawn onto `bitmap` (the photo as the Library has it), scaled to
- * `longEdge`. One engine serves the grid's thumbnails and the loupe's previews
+ * `longEdge`, with the brought profile it names (`profile`, from
+ * `thumbProfile`). One engine serves the grid's thumbnails and the loupe's previews
  * (edited-previews.ts): a draw is synchronous, so two never meet.
  */
-export function renderEdit(bitmap: ImageBitmap, recipe: Recipe, longEdge?: number): ImageData {
+export function renderEdit(bitmap: ImageBitmap, recipe: Recipe, longEdge?: number, profile: BakedProfile | null = null): ImageData {
   try {
     const drawing = engineNow();
     drawing.setSource(bitmap, { width: bitmap.width, height: bitmap.height });
+    drawing.setUserProfile(profile);
     return drawing.renderFull(bitmap, recipe, longEdge);
   } catch (err) {
     // Graphics that went away: a new engine next time.
@@ -65,6 +69,15 @@ export function renderEdit(bitmap: ImageBitmap, recipe: Recipe, longEdge?: numbe
   }
 }
 
+/**
+ * The brought profile an edit names, as a thumbnail draws it: drawn from the
+ * camera's own JPEG, so only a .cube look (a .dcp's place is the camera's
+ * colour, which that JPEG already has).
+ */
+export function thumbProfile(recipe: Recipe): Promise<BakedProfile | null> {
+  return bakedProfileFor(recipe.crs.CameraProfile, false, null, null);
+}
+
 async function draw(edit: LocalEdit): Promise<void> {
   if (!edit.recipe || edit.updatedAt == null) return;
   const recipe = normaliseRecipe(edit.recipe);
@@ -72,10 +85,11 @@ async function draw(edit: LocalEdit): Promise<void> {
   // The plain thumbnail, as the grid has it (the browser usually has it cached).
   const response = await fetch(`/desktop-library/thumb/${edit.id}`, { headers: HEADERS });
   if (!response.ok) return;
+  const profile = await thumbProfile(recipe);
   const bitmap = await createImageBitmap(await response.blob());
   let image: ImageData;
   try {
-    image = renderEdit(bitmap, recipe, LONG_EDGE);
+    image = renderEdit(bitmap, recipe, LONG_EDGE, profile);
   } finally {
     bitmap.close();
   }
