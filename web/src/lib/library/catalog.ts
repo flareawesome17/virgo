@@ -511,11 +511,13 @@ export interface PhotoFile {
   sidecar: string | null;
   /** The folder was added with "Write .xmp files" on. */
   writeXmp: boolean;
+  /** Its size as it stands (orientation applied), when known. */
+  upright?: { width: number; height: number } | null;
 }
 
 export function photoFile(id: number): PhotoFile | null {
   const r = sql(`SELECT p.id, p.root_id, p.dir, p.name, p.size, p.mtime, p.orientation, p.preview_offset, p.preview_length,
-      p.sidecar, r.path, r.write_xmp
+      p.sidecar, p.width, p.height, r.path, r.write_xmp
     FROM photos p JOIN roots r ON r.id = p.root_id WHERE p.id = ?`).get(id);
   if (!r) return null;
   const dir = String(r.dir);
@@ -534,6 +536,12 @@ export function photoFile(id: number): PhotoFile | null {
         : { offset: Number(r.preview_offset), length: Number(r.preview_length) },
     sidecar: r.sidecar == null ? null : String(r.sidecar),
     writeXmp: r.write_xmp === 1,
+    upright:
+      Number(r.width) > 0 && Number(r.height) > 0
+        ? Number(r.orientation) >= 5
+          ? { width: Number(r.height), height: Number(r.width) }
+          : { width: Number(r.width), height: Number(r.height) }
+        : null,
   };
 }
 

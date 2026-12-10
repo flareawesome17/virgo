@@ -932,7 +932,11 @@ function Workbench({
 
   // ---- presets ----
   const presetsTool = tool === 'presets';
-  const choices: ApplyChoices = useMemo(() => ({ ...presetUi.keep, amount: presetUi.amount / 100 }), [presetUi.keep, presetUi.amount]);
+  // The photo's size goes with every choice: radial masks from Lightroom presets fit it.
+  const choices: ApplyChoices = useMemo(
+    () => ({ ...presetUi.keep, amount: presetUi.amount / 100, size: original }),
+    [presetUi.keep, presetUi.amount, original],
+  );
   // A preset just applied is still "on" until something else changes the photo.
   const appliedNow = applied && sameRecipe(history.recipe, applied.result) ? applied : null;
   const presetBase = appliedNow ? appliedNow.base : history.recipe;
@@ -1662,11 +1666,11 @@ function Workbench({
     (next: ApplyChoices) => {
       setPresetUi((ui) => ({ ...ui, keep: { keepCrop: next.keepCrop, keepWhiteBalance: next.keepWhiteBalance, keepExposure: next.keepExposure } }));
       if (!appliedNow) return;
-      const result = fitted(applyPreset(appliedNow.base, appliedNow.preset.settings, next));
+      const result = fitted(applyPreset(appliedNow.base, appliedNow.preset.settings, { ...next, size: original }));
       history.commit(result, `Preset ${appliedNow.preset.name}`);
       setApplied({ ...appliedNow, result });
     },
-    [appliedNow, fitted, history, setPresetUi],
+    [appliedNow, fitted, history, original, setPresetUi],
   );
 
   const ownGroups = useMemo(
@@ -1802,11 +1806,11 @@ function Workbench({
 
   /** `compute` made to each of `keys` (one lookup's worth) and saved; each one undoable on its own. */
   const editOthers = useCallback(
-    async (keys: readonly string[], compute: (was: Recipe) => Recipe, label: string): Promise<{ done: number; refused: string[] }> => {
+    async (keys: readonly string[], compute: (was: Recipe, key: string) => Recipe, label: string): Promise<{ done: number; refused: string[] }> => {
       const known = new Map((await editStore.lookup([...keys])).map((edit) => [edit.key, normaliseRecipe(edit.recipe)]));
       const items = keys.map((key) => {
         const was = known.get(key) ?? freshRecipe();
-        const now = compute(was);
+        const now = compute(was, key);
         return { key, was, now };
       });
       const sending = items.map(({ key, now }) => ({ key, recipe: isDefaultRecipe(now) ? null : (now as unknown as Record<string, unknown>) }));
@@ -1833,17 +1837,23 @@ function Workbench({
   const runPaste = useCallback(async () => {
     if (!pasting || picks.size === 0) return;
     const label = pasting.kind === 'edits' ? `Paste from ${pasting.from}` : `Preset ${pasting.preset.name}`;
-    const compute = (was: Recipe): Recipe =>
+    // Each photo's own size, for radial masks from Lightroom presets; taken as 3:2 when the listing has none.
+    const sizeOf = (key: string) => {
+      if (key === file.key) return original;
+      const other = files.find((f) => f.key === key);
+      return other?.width && other.height ? { width: other.width, height: other.height } : null;
+    };
+    const compute = (was: Recipe, key: string): Recipe =>
       pasting.kind === 'edits'
         ? pasteGroups(was, pasting.source, chosen)
-        : applyPreset(was, { ...pasting.preset.settings, groups: pasting.preset.settings.groups.filter((key) => chosen.has(key)) }, choices);
+        : applyPreset(was, { ...pasting.preset.settings, groups: pasting.preset.settings.groups.filter((group) => chosen.has(group)) }, { ...choices, size: sizeOf(key) });
     if (pasting.kind === 'edits' && clip) setClip({ ...clip, groups: new Set(chosen) });
     setPastingBusy(true);
     let done = 0;
     const refused: string[] = [];
     try {
       if (picks.has(file.key)) {
-        history.commit(fitted(compute(history.recipe)), label);
+        history.commit(fitted(compute(history.recipe, file.key)), label);
         done++;
       }
       const others = [...picks].filter((key) => key !== file.key);
@@ -1856,7 +1866,7 @@ function Workbench({
       if (refused.length) {
         toast.warning(`Pasted onto ${done} photo${done === 1 ? '' : 's'}; ${refused.length} left as ${refused.length === 1 ? 'it was' : 'they were'}`, { description: refused[0] });
       } else {
-        const lensPasted = Number(compute(freshRecipe()).crs.LensProfileEnable ?? 0) > 0;
+        const lensPasted = Number(compute(freshRecipe(), file.key).crs.LensProfileEnable ?? 0) > 0;
         toast.success(`Pasted onto ${done} photo${done === 1 ? '' : 's'}`, {
           description: lensPasted
             ? 'Lens corrections use each photo’s own lens, or the one chosen for its camera. Open one and press Ctrl Z to take it back.'
@@ -1868,7 +1878,7 @@ function Workbench({
     } finally {
       setPastingBusy(false);
     }
-  }, [chosen, choices, clip, editOthers, file.key, fitted, history, pasting, picks, setClip]);
+  }, [chosen, choices, clip, editOthers, file.key, files, fitted, history, original, pasting, picks, setClip]);
 
   // ---- auto sync (L2b) ----
   // While on, each change to this photo goes to the photos chosen in the

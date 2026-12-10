@@ -15,7 +15,7 @@ import { isDefaultProfile, profileNote } from './looks';
 
 /** A photo's own lens choice: never kept in a preset or pasted, so each photo uses its own lens. */
 const OWN_LENS = new Set<string>(LENS_CHOICE_KEYS);
-import type { Mask } from './masks';
+import { fitMasks, type Mask } from './masks';
 import type { Spot } from './spots';
 import {
   DEFAULT_RECIPE,
@@ -233,6 +233,11 @@ export interface ApplyChoices {
   keepCrop: boolean;
   keepWhiteBalance: boolean;
   keepExposure: boolean;
+  /**
+   * The photo's size, upright and before turns: radial masks from Lightroom
+   * presets are fitted to it (masks.ts fitMasks). Taken as 3:2 when not given.
+   */
+  size?: { width: number; height: number } | null;
 }
 
 export const APPLY_DEFAULTS: ApplyChoices = { amount: 1, keepCrop: true, keepWhiteBalance: true, keepExposure: false };
@@ -294,7 +299,7 @@ export function applyPreset(base: Recipe, settings: PresetSettings, choices: App
     if (key === 'masks') {
       // The preset's masks take the place of the photo's; Amount sets how
       // strongly their sliders act.
-      if ('masks' in values) result.masks = scaleMasks(values.masks as Mask[], amount);
+      if ('masks' in values) result.masks = fitMasks(scaleMasks(values.masks as Mask[], amount), choices.size);
       continue;
     }
     if (key === 'spots') {
@@ -454,24 +459,27 @@ export function presetFromApi(row: {
   };
 }
 
-/** Lightroom's masks aren't read (lightroom.ts says so on import). */
-export const MASKS_NOTE = 'Its masks are left out: Lightroom’s masks can’t be read here. Make them again in Masks.';
+/** Said in place of the notes below: those presets were imported without their masks. */
+export const REIMPORT_MASKS_NOTE = 'Its masks were left out: it was imported before Virgo could read Lightroom’s masks. Import it again to bring them.';
 
 /** Notes older versions wrote on import, which no longer hold. */
-const OLD_MASKS_NOTE = 'Its masks are left out for now: masks come in a later update. Import it again then to bring them.';
+const OLD_MASKS_NOTES = new Set([
+  'Its masks are left out for now: masks come in a later update. Import it again then to bring them.',
+  'Its masks are left out: Lightroom’s masks can’t be read here. Make them again in Masks.',
+]);
 const OLD_PROFILE_NOTE = /^Uses the “(.+)” profile, which can’t be read here\. The colour may differ a little\.$/;
 
 /**
  * A preset's import notes as Virgo would write them today. They are kept from
- * the day it was imported, and two have changed since: masks never came in
- * from Lightroom, and profiles are drawn now (or, for a default one, need no
- * note at all).
+ * the day it was imported, and two have changed since: Lightroom's masks are
+ * read now (a preset imported before that has none, and can be imported
+ * again), and profiles are drawn (or, for a default one, need no note).
  */
 export function currentNotes(notes: readonly string[]): string[] {
   const out: string[] = [];
   for (const note of notes) {
-    if (note === OLD_MASKS_NOTE) {
-      out.push(MASKS_NOTE);
+    if (OLD_MASKS_NOTES.has(note)) {
+      out.push(REIMPORT_MASKS_NOTE);
       continue;
     }
     const profile = OLD_PROFILE_NOTE.exec(note)?.[1];

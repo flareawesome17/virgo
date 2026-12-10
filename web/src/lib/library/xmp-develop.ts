@@ -16,7 +16,8 @@
  *   Camera Raw wants an absolute Kelvin for a RAW;
  * - a profile (Virgo's looks are its own, and Lightroom draws its own default
  *   when none is named), the chosen lens: names in a form of Virgo's own;
- * - masks and Remove: theirs is a different model.
+ * - masks and Remove: theirs is a different model. (Lightroom's gradients,
+ *   subject and sky masks are read back in, by lightroom-masks.ts.)
  * The catalog keeps the whole edit either way; the sidecar is for the others.
  *
  * Only names in this list are ever taken out of a sidecar, and only when
@@ -130,7 +131,7 @@ export function developProps(recipe: Recipe | null): Map<string, DevelopValue> {
  * The edit a sidecar holds, read the way Lightroom presets are imported; null
  * when it has no develop settings (stars and a label only, say).
  */
-export function recipeFromSidecar(text: string): Recipe | null {
+export function recipeFromSidecar(text: string, size?: { width: number; height: number } | null): Recipe | null {
   if (!/crs:(HasSettings|Exposure2012|Contrast2012|ConvertToGrayscale|Vibrance)/.test(text)) return null;
   let imported;
   try {
@@ -144,6 +145,7 @@ export function recipeFromSidecar(text: string): Recipe | null {
     keepCrop: false,
     keepWhiteBalance: true,
     keepExposure: false,
+    size,
   });
   return normaliseRecipe(recipe);
 }
