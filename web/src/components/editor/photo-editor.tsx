@@ -14,7 +14,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bandage, Check, Crop, Flag, Layers, Library, Loader2, Redo2, SlidersHorizontal, SplitSquareHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ApiError, formatBytes, storageApi, type StoredFile } from '@/api';
+import { albumSectionsApi, ApiError, formatBytes, queryKeys, storageApi, type StoredFile } from '@/api';
+import { useAlbumSections } from '@/hooks/useAlbumSections';
 import type { LensChoice, PhotoEdit } from '@/api/endpoints/photoEdits';
 import { handOver } from '@/components/media/save-button';
 import { useUploadQueue } from '@/components/upload/upload-provider';
@@ -110,7 +111,56 @@ import { PastePanel } from './paste-panel';
 import { PresetDetail, PresetList } from './preset-panels';
 import { RemoveOverlay } from './remove-overlay';
 import { REMOVE_BRUSH, RemovePanel, type RemoveBrush } from './remove-panel';
-import { SaveDialog, type SaveChoices } from './save-dialog';
+import { SaveDialog, type SaveChoices, type SectionChoice } from './save-dialog';
+
+/** The section choice last made when saving in an album, kept per album on this device. */
+const SAVE_SECTION_KEY = (albumId: string) => `virgo.editor.saveSection.${albumId}`;
+
+function rememberedSection(albumId: string | null, sections: readonly { id: string }[]): SectionChoice {
+  if (!albumId || typeof window === 'undefined') return { kind: 'keep' };
+  try {
+    const kept = JSON.parse(localStorage.getItem(SAVE_SECTION_KEY(albumId)) ?? 'null') as SectionChoice | null;
+    if (kept?.kind === 'none') return kept;
+    // A section deleted since: back to where the original is.
+    if (kept?.kind === 'existing' && sections.some((s) => s.id === kept.id)) return kept;
+  } catch {
+    // Unreadable: the default.
+  }
+  return { kind: 'keep' };
+}
+
+/** Section names match ignoring case and spaces at the ends, as the album does. */
+function sameSectionName(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/**
+ * Where the saved photo is filed: undefined leaves it alone (a replacement
+ * stays where it is; a copy with nothing to join is unsorted). A new section
+ * is made now, or the one of that name is used.
+ */
+async function placeSaved(
+  albumId: string,
+  choice: SectionChoice,
+  sections: readonly { id: string; name: string }[],
+  original: string | null,
+  replacing: boolean,
+): Promise<{ id: string | null; name: string | null } | undefined> {
+  switch (choice.kind) {
+    case 'keep':
+      return replacing || !original ? undefined : { id: original, name: sections.find((s) => s.id === original)?.name ?? null };
+    case 'none':
+      return replacing && original ? { id: null, name: null } : undefined;
+    case 'existing':
+      return { id: choice.id, name: sections.find((s) => s.id === choice.id)?.name ?? null };
+    case 'new': {
+      const found = sections.find((s) => sameSectionName(s.name, choice.name));
+      if (found) return { id: found.id, name: found.name };
+      const made = await albumSectionsApi.create(albumId, choice.name);
+      return { id: made.id, name: made.name };
+    }
+  }
+}
 import styles from './editor.module.css';
 import { recordElsewhere, useEditHistory, type HistoryStore } from './use-edit-history';
 import { VersionsPanel } from './versions-panel';
@@ -636,6 +686,9 @@ function Workbench({
     [editStore.id],
   );
   const { enqueue } = useUploadQueue();
+  // Sections the saved photo can be filed under: for those who may arrange the album.
+  const canFile = !!albumId && file.capabilities.manage;
+  const { sections: albumSections } = useAlbumSections(canFile ? albumId : undefined);
   const { store, clip, setClip, edited, markEdited, tool, setTool, presetUi, setPresetUi, autoSync, setAutoSync } = shared;
   const history = useEditHistory(opened, store, file.key);
   const presets = usePresets();
@@ -1802,6 +1855,21 @@ function Workbench({
             blob = new Blob([joined.slice()], { type: 'image/jpeg' });
           }
         }
+        // Filed under a section: made now if it's new, so a name it can't
+        // take stops the save before anything uploads.
+        const placed = canFile && albumId && saveChoices.where !== 'computer'
+          ? await placeSaved(albumId, saveChoices.section, albumSections, file.sectionId, saveChoices.where === 'replace')
+          : undefined;
+        if (canFile && albumId && saveChoices.where !== 'computer') {
+          const keep: SectionChoice = placed?.id ? { kind: 'existing', id: placed.id } : saveChoices.section.kind === 'none' ? { kind: 'none' } : { kind: 'keep' };
+          try {
+            localStorage.setItem(SAVE_SECTION_KEY(albumId), JSON.stringify(keep));
+          } catch {
+            // Not remembered: the dialog starts at the default next time.
+          }
+          if (saveChoices.section.kind === 'new') void queryClient.invalidateQueries({ queryKey: queryKeys.albums.sections(albumId) });
+        }
+        const inSection = placed?.name ? ` · in ${placed.name}` : '';
         if (saveChoices.where === 'replace' && albumId) {
           // The edits are about to be in the pixels, so the recipe must not
           // follow: one still waiting to autosave would apply them twice the
@@ -1832,8 +1900,14 @@ function Workbench({
           store.delete(file.key);
           markEdited(file.key, false);
           queryClient.setQueryData<PhotoEdit>(photoEditKey(file.key), { key: file.key, recipe: null, updatedAt: null });
+          let filed = true;
+          if (placed && placed.id !== file.sectionId) {
+            filed = await albumSectionsApi.assign(albumId, [file.key], placed.id).then(() => true, () => false);
+            void queryClient.invalidateQueries({ queryKey: queryKeys.albums.sections(albumId) });
+          }
           void queryClient.invalidateQueries({ queryKey: ['storage', 'files'] });
-          toast.success(`Saved over ${name}`, { description: `${formatBytes(blob.size)} · the original is deleted` });
+          if (filed) toast.success(`Saved over ${name}`, { description: `${formatBytes(blob.size)} · the original is deleted${inSection}` });
+          else toast.warning(`Saved over ${name}`, { description: `It couldn’t be moved into ${placed?.name ?? 'the section'}. Move it from the album.` });
           setSaveOpen(false);
           // Back to the album, where the new version now stands.
           onClose();
@@ -1845,8 +1919,9 @@ function Workbench({
             scope: 'albums',
             albumId,
             albumName: albumName ?? undefined,
+            sectionId: placed?.id ?? undefined,
           });
-          toast.success(`Adding ${name} to ${albumName ?? 'the album'}`, { description: `${formatBytes(blob.size)} · the original stays as it is` });
+          toast.success(`Adding ${name} to ${albumName ?? 'the album'}`, { description: `${formatBytes(blob.size)} · the original stays as it is${inSection}` });
         } else {
           handOver(blob, name);
           toast.success(`Saved ${name}`, { description: formatBytes(blob.size) });
@@ -1863,7 +1938,7 @@ function Workbench({
         setUploaded(null);
       }
     },
-    [albumId, albumName, enqueue, file.key, file.originalName, loaded, markEdited, onClose, queryClient, store],
+    [albumId, albumName, albumSections, canFile, enqueue, file.key, file.originalName, file.sectionId, loaded, markEdited, onClose, queryClient, store],
   );
 
   const chooseTool = useCallback(
@@ -2475,6 +2550,8 @@ function Workbench({
         <SaveDialog
           albumName={albumId ? albumName ?? 'the album' : null}
           canReplace={!!albumId && file.capabilities.delete}
+          sections={canFile ? albumSections : null}
+          initialSection={rememberedSection(albumId, albumSections)}
           progress={uploaded}
           defaultName={`${file.originalName.replace(/\.[^.]+$/, '')}-edit`}
           size={shownSize}

@@ -14,7 +14,7 @@ import {
 import { INITIAL_DOCK, dockReducer } from './upload-dock-state';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { queryKeys, storageApi, type UploadScope } from '@/api';
+import { albumSectionsApi, queryKeys, storageApi, type UploadScope } from '@/api';
 import {
   planUploads,
   possibleDuplicatesMessage,
@@ -62,6 +62,8 @@ export interface UploadTarget {
   albumId?: string;
   /** For the dock's "to Reyes Wedding". */
   albumName?: string;
+  /** The album section each file is filed under once it is in (the editor's Save a copy). */
+  sectionId?: string;
 }
 
 interface UploadQueue {
@@ -236,7 +238,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
               sample();
             },
           })
-          .then(() => {
+          .then(async (result) => {
+            // Filed after it is in; a section that can't be set leaves it unsorted.
+            if (entry.target.sectionId && entry.target.albumId) {
+              await albumSectionsApi.assign(entry.target.albumId, [result.key], entry.target.sectionId).catch(() => undefined);
+            }
             patch(id, { status: 'done', progress: 1 });
             // The File is no longer needed once it is safely stored.
             files.current.delete(id);
