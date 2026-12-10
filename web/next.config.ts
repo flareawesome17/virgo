@@ -154,6 +154,21 @@ const nextConfig: NextConfig = {
    */
   output: 'standalone',
 
+  experimental: {
+    /**
+     * The desktop app's server keeps the pages it renders in memory only.
+     *
+     * Written to disk they landed inside the installed app, where an update
+     * left them behind, and the next version served an album as an older one
+     * had saved it, old scripts and all: the photo viewer opened without Edit
+     * until the page was rendered again. (On a Mac they would be written into
+     * the signed app bundle.) The installer now also clears the old files
+     * (desktop/src-tauri/windows/installer-hooks.nsh). The website's server
+     * starts from a fresh image on every release, so it keeps the default.
+     */
+    isrFlushToDisk: !DESKTOP,
+  },
+
   /**
    * `web.tsx` is how a page is kept out of a static export.
    *

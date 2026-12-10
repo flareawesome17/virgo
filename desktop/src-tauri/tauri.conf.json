@@ -68,7 +68,8 @@
     "externalBin": ["binaries/node", "binaries/virgo-raw"],
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "windows/installer-hooks.nsh"
       }
     },
     "macOS": {
