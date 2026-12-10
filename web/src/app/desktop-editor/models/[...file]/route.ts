@@ -2,11 +2,12 @@
  * The sky finder and its runtime, from the desktop app's own folder (L2a), so
  * Sky and Background masks work with no internet once they have come down.
  *
- * The first request for a file downloads it from Virgo's storage and passes
- * it on as it arrives, so the page shows the download's progress as before;
- * it is kept only once its SHA-256 matches. Every request after that is read
- * from the disk. The page loads them from its own origin, so the storage's
- * CORS rules no longer matter to the desktop app.
+ * The first request for a file downloads it from Virgo's storage, in parts
+ * side by side (parted-download.ts), and passes it on in order as it arrives,
+ * so the page shows the download's progress as before; it is kept only once
+ * its SHA-256 matches. Every request after that is read from the disk. The
+ * page loads them from its own origin, so the storage's CORS rules no longer
+ * matter to the desktop app.
  *
  * Only the files in PAGE_FILES, and only for the app's own page (see
  * lib/library/guard.ts: a module import cannot carry a header, so this is the
@@ -19,11 +20,9 @@ import { Readable } from 'node:stream';
 import { jsonError, refusal } from '@/lib/library/guard';
 import { modelsBase, PAGE_FILES } from '@/lib/photo-edit/detect-models';
 import { modelsDir } from '@/lib/photo-edit/native-finder';
+import { partedDownload, PartedDownloadError } from '@/lib/photo-edit/parted-download';
 
 export const dynamic = 'force-dynamic';
-
-/** How long the storage may say nothing, before the answer or between parts of the file. */
-const QUIET_MS = 30_000;
 
 /** Downloads in flight, so a second request waits for the first rather than starting another. */
 const holder = globalThis as unknown as { __virgoModelDownloads?: Map<string, Promise<void>> };
@@ -54,33 +53,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     return jsonError(503, 'The download stopped. Try again.');
   }
 
-  // A connection that goes quiet is given up on, so the page says so rather than waiting for ever.
-  const abort = new AbortController();
-  let quiet: ReturnType<typeof setTimeout> | undefined;
-  const heard = () => {
-    clearTimeout(quiet);
-    quiet = setTimeout(() => abort.abort(new Error('no answer')), QUIET_MS);
-  };
-  heard();
-  let upstream: Response;
-  try {
-    upstream = await fetch(`${modelsBase()}/${name}`, { cache: 'no-store', signal: abort.signal });
-  } catch (err) {
-    clearTimeout(quiet);
-    console.warn(`[editor models] ${name}:`, err instanceof Error ? err.message : err);
-    return jsonError(503, 'The sky finder needs one download. Connect to the internet and try again; after that it works offline.');
-  }
-  if (!upstream.ok || !upstream.body) {
-    clearTimeout(quiet);
-    await upstream.body?.cancel().catch(() => {});
-    return jsonError(502, `Couldn’t download the sky finder (${upstream.status}). Try again later.`);
-  }
-
-  mkdirSync(dirname(path), { recursive: true });
-  const partial = `${path}.part`;
-  const file = createWriteStream(partial);
-  const hash = createHash('sha256');
-  let loaded = 0;
   let settle!: (ok: boolean) => void;
   const done = new Promise<void>((resolve, reject) => {
     settle = (ok) => (ok ? resolve() : reject(new Error('download failed')));
@@ -88,19 +60,40 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
   done.catch(() => {}).finally(() => downloads.delete(name));
   downloads.set(name, done);
 
+  const abort = new AbortController();
+  const parts = partedDownload(`${modelsBase()}/${name}`, spec.bytes, abort.signal);
+  // The first part before answering, so no internet is a sentence, not a broken download.
+  let waiting: Uint8Array | null;
+  try {
+    const first = await parts.next();
+    waiting = first.done ? null : first.value;
+  } catch (err) {
+    settle(false);
+    console.warn(`[editor models] ${name}:`, err instanceof Error ? err.message : err);
+    if (err instanceof PartedDownloadError && err.wrongAnswer) {
+      return jsonError(502, 'Couldn’t download the sky finder. Try again later.');
+    }
+    return jsonError(503, 'The sky finder needs one download. Connect to the internet and try again; after that it works offline.');
+  }
+
+  mkdirSync(dirname(path), { recursive: true });
+  const partial = `${path}.part`;
+  const file = createWriteStream(partial);
+  const hash = createHash('sha256');
+  let loaded = 0;
+
   const fail = () => {
-    clearTimeout(quiet);
+    abort.abort();
     file.destroy();
     rmSync(partial, { force: true });
     settle(false);
   };
-  const reader = upstream.body.getReader();
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
-        const { done: ended, value } = await reader.read();
-        if (ended) {
-          clearTimeout(quiet);
+        const step = waiting ? { done: false as const, value: waiting } : await parts.next();
+        waiting = null;
+        if (step.done) {
           await new Promise<void>((resolve, reject) => file.end((err?: Error | null) => (err ? reject(err) : resolve())));
           if (loaded === spec.bytes && hash.digest('hex') === spec.sha256) {
             renameSync(partial, path);
@@ -112,7 +105,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
           controller.close();
           return;
         }
-        heard();
+        const value = step.value;
         loaded += value.byteLength;
         hash.update(value);
         if (!file.write(value)) await new Promise<void>((resolve) => file.once('drain', () => resolve()));
@@ -124,8 +117,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     },
     cancel() {
       // The page went away mid-download: nothing half-written is kept.
-      void reader.cancel().catch(() => {});
       fail();
+      void parts.return(undefined).catch(() => {});
     },
   });
   return new Response(body, {

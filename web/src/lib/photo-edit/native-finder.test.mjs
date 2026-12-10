@@ -117,11 +117,11 @@ describe('finding the subject natively', () => {
   });
 
   it('throws away a download that comes up short, and leaves nothing behind', async () => {
+    // The stand-in storage sends its 10 bytes whatever range is asked for.
     process.env.VIRGO_EDITOR_RUNTIME_DIR = fakeRuntime;
     const phases = [];
     await assert.rejects(findSubject(input, out, (p) => phases.push(p.phase)), /didn’t download correctly/);
     assert.equal(phases[0], 'download');
-    assert.ok(phases.includes('check'));
     assert.deepEqual(readdirSync(modelsDir), []);
   });
 
