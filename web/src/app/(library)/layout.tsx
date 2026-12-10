@@ -14,8 +14,9 @@ import { DesktopUpdateBanner } from '@/components/desktop-update-banner';
  * on its own.
  *
  * The title bar and update banner are here as on every other page: on Windows
- * the window has no frame of its own. Anywhere but the desktop app there is
- * no Library.
+ * the window has no frame of its own. The bar is the signed-in window's dark
+ * one: the plain strip is cream, a light band across the top of a dark page.
+ * Anywhere but the desktop app there is no Library.
  */
 export const metadata = { ...appMetadata, title: 'Photo editor · Virgo' };
 export const viewport = appViewport;
@@ -25,7 +26,7 @@ export default function LibraryLayout({ children }: { children: ReactNode }) {
   return (
     <AppDocument>
       <div className="flex h-full flex-col bg-[#1A1A1A]">
-        <DesktopTitleBar />
+        <DesktopTitleBar frame />
         <DesktopUpdateBanner />
         <div className="min-h-0 flex-1">{children}</div>
       </div>

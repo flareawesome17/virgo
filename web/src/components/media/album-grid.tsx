@@ -78,7 +78,9 @@ function tileSrcSet(file: StoredFile): string | undefined {
 }
 
 function clock(ms: number): string {
-  const total = Math.floor(ms / 1000);
+  // A clip under a second reads 0:01, as the player says, not 0:00, which
+  // looked like a film that failed to process.
+  const total = ms > 0 && ms < 1000 ? 1 : Math.floor(ms / 1000);
   const h = Math.floor(total / 3600);
   const m = Math.floor(total / 60) % 60;
   const s = String(total % 60).padStart(2, '0');
