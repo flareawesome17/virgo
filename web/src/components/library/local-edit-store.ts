@@ -19,6 +19,7 @@ import { photoEditsApi, type LensChoice, type PasteResult, type PhotoEdit, type 
 import { photoPresetsApi, type NewPhotoPreset, type PhotoPreset } from '@/api/endpoints/photoPresets';
 import type { EditStore, OpenedEdit, PresetsBackend } from '@/components/editor/edit-store';
 import type { LibraryPhoto, LocalEdit, LocalVersion } from '@/lib/library/types';
+import { libraryRawType } from '@/lib/photo-edit/raw';
 import { editsChanged } from './edited-previews';
 import { drawEditedThumbs } from './edited-thumbs';
 import { libraryApi, previewUrl, thumbUrl } from './library-api';
@@ -56,7 +57,7 @@ export function localFile(p: LibraryPhoto): StoredFile {
   const file = {
     key: localKey(p.id),
     sizeBytes: p.size,
-    contentType: jpeg ? 'image/jpeg' : null,
+    contentType: jpeg ? 'image/jpeg' : libraryRawType(p.name),
     albumId: null,
     createdAt: p.taken ?? new Date(p.v).toISOString(),
     url: `/desktop-library/original/${p.id}?v=${p.v}`,
@@ -279,6 +280,8 @@ export const localEditStore: EditStore = {
   loadOriginal: (file: StoredFile, signal?: AbortSignal) => libraryApi.original(localId(file.key), signal),
   // Read from the drive by the server itself, not sent back to it.
   rawSource: (file: StoredFile) => ({ libraryId: localId(file.key) }),
+  directRawSource: (file: StoredFile) => ({ libraryId: localId(file.key) }),
+  loadsAhead: true,
 
   presets,
 

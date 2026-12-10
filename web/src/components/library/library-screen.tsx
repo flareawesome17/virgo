@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, ArrowLeft, Clock, CloudUpload, Columns2, FolderSearch, LayoutGrid, Loader2, Maximize2, Plus, Search, SlidersHorizontal, Undo2,
+  AlertTriangle, ArrowLeft, Clock, CloudUpload, Columns2, FolderDown, FolderSearch, LayoutGrid, Loader2, Maximize2, Plus, Search, SlidersHorizontal, Undo2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FOCUS, QuietButton } from '@/components/editor/edit-panels';
@@ -31,6 +31,9 @@ import { EditStoreProvider } from '@/components/editor/edit-store';
 import { PhotoEditor, type Cull } from '@/components/editor/photo-editor';
 import { localEditStore, localFile, localId, localKey } from './local-edit-store';
 import { SendDialog } from './send-dialog';
+import { ExportDialog } from './export-dialog';
+import { useExport } from './exporter';
+import { useModal } from './use-modal';
 import { SendingView, sendingLabel } from './sending-view';
 import { useSender, wakeSender } from './sender';
 import { refreshAlbums, stepSoon, syncPicksSoon, useRoundTrip } from './round-trip';
@@ -80,6 +83,8 @@ export function LibraryScreen() {
   const [adding, setAdding] = useState<{ path: string | null } | null>(null);
   // Send to Virgo (L3): its dialog, and the view of a send under way.
   const [sendOpen, setSendOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const exporting = useExport();
   const [showSending, setShowSending] = useState(false);
   const sender = useSender();
   const sendState = sendingLabel(sender);
@@ -358,7 +363,7 @@ export function LibraryScreen() {
   // ---------------------------------------------------------------- keys
 
   // The Sending view counts too: culling keys would act on a photo not on screen.
-  const dialogOpen = !!adding || !!removing || !!menu || sendOpen || showSending;
+  const dialogOpen = !!adding || !!removing || !!menu || sendOpen || exportOpen || showSending;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       setCapsLock(e.getModifierState?.('CapsLock') ?? false);
@@ -370,6 +375,7 @@ export function LibraryScreen() {
         if (key === 'z' && !e.shiftKey) undo();
         else if (key === 'a' && view === 'grid') setSelected(new Set(visible.map((p) => p.id)));
         else if (key === 'd' && view === 'grid') setSelected(current ? new Set([current.id]) : new Set());
+        else if (key === 'e' && e.shiftKey && roots.length) setExportOpen(true);
         else if (key === 'f' && e.shiftKey) {
           setSource({ kind: 'client' });
           setView('grid');
@@ -397,6 +403,9 @@ export function LibraryScreen() {
         if (view === 'compare') stepBurst(by);
         else step(by, { extend: e.shiftKey && view === 'grid' });
       }
+      else if ((key === 'home' || key === 'end') && view !== 'compare' && visible.length) {
+        go(visible[key === 'home' ? 0 : visible.length - 1].id, { extend: e.shiftKey && view === 'grid' });
+      }
       else if (key === 'arrowdown' && view === 'grid') step(columns, { extend: e.shiftKey });
       else if (key === 'arrowup' && view === 'grid') step(-columns, { extend: e.shiftKey });
       else if (key === 'arrowup' && view === 'compare' && candidate) {
@@ -412,7 +421,7 @@ export function LibraryScreen() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onCaps);
     };
-  }, [candidate, columns, cull, current, developing, dialogOpen, openCompare, openEditor, setFlag, step, stepBurst, undo, view, visible]);
+  }, [candidate, columns, cull, current, developing, dialogOpen, go, openCompare, openEditor, roots.length, setFlag, step, stepBurst, undo, view, visible]);
 
   // The next photos' previews, so moving on is instant.
   const ahead = useMemo(
@@ -530,6 +539,14 @@ export function LibraryScreen() {
         </QuietButton>
         <QuietButton onClick={undo} label="Undo (Ctrl Z)"><Undo2 size={14} aria-hidden /></QuietButton>
         <QuietButton onClick={() => void startAdd()}><Plus size={14} aria-hidden />Add photos</QuietButton>
+        <QuietButton
+          onClick={() => setExportOpen(true)}
+          disabled={roots.length === 0 || exporting.running}
+          title="Export JPEGs with their edits to a folder (Ctrl Shift E)"
+        >
+          {exporting.running ? <Loader2 size={14} className="animate-spin text-[#E09A6A]" aria-hidden /> : <FolderDown size={14} aria-hidden />}
+          {exporting.running ? `Exporting ${Math.min(exporting.done + exporting.failed + 1, exporting.total)} of ${exporting.total}` : 'Export'}
+        </QuietButton>
         {sendState ? (
           <QuietButton onClick={() => setShowSending(true)} pressed={showSending}>
             {sendState.tone === 'going' ? <CloudUpload size={14} className="text-[#E09A6A]" aria-hidden />
@@ -716,6 +733,16 @@ export function LibraryScreen() {
           />
         )}
         {adding && <AddShootDialog initialPath={adding.path} onClose={() => setAdding(null)} onAdded={added} />}
+        {exportOpen && (
+          <ExportDialog
+            picks={all.filter((p) => p.flag === 1 && inSource(p, source))}
+            selected={all.filter((p) => selected.has(p.id))}
+            filtered={visible}
+            roots={roots}
+            suggestedName={sendName}
+            onClose={() => setExportOpen(false)}
+          />
+        )}
         {sendOpen && (
           <SendDialog
             picks={all.filter((p) => p.flag === 1 && inSource(p, source))}
@@ -920,9 +947,10 @@ function RootMenu({
 
 function RemoveDialog({ root, onClose, onRemove }: { root: LibraryRoot; onClose: () => void; onRemove: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const dialogRef = useModal<HTMLDivElement>(onClose, !busy);
   return (
     <div className="absolute inset-0 z-30 flex items-start justify-center bg-[rgba(10,8,7,.62)] px-4 py-16">
-      <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" className="flex w-full max-w-[440px] flex-col gap-3 rounded-xl bg-[#262321] p-[18px] shadow-[0_0_0_1px_#3A3431,0_18px_48px_rgba(0,0,0,.6)]">
+      <div ref={dialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="remove-title" className="flex w-full outline-none max-w-[440px] flex-col gap-3 rounded-xl bg-[#262321] p-[18px] shadow-[0_0_0_1px_#3A3431,0_18px_48px_rgba(0,0,0,.6)]">
         <h2 id="remove-title" className="text-[17px] font-bold">Take “{root.name}” out of the library?</h2>
         <p className="leading-5 text-[#C9C5BF]">
           Its {countText(root.count)} photos stay on the drive, untouched. Their picks, stars and labels here are

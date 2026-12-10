@@ -527,13 +527,13 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
       notes.push(`Uses the “${profile}” profile, which can’t be read here. The colour may differ a little.`);
     }
   }
-  if (parsed.masks) notes.push('Its masks are left out for now: masks come in a later update. Import it again then to bring them.');
+  if (parsed.masks) notes.push('Its masks are left out: Lightroom’s masks can’t be read here. Make them again in Masks.');
   if (parsed.spots) notes.push('Its spot removal is left out: spots only fit the photo they were made on.');
 
   if (groups.size === 0) {
     return {
       file,
-      message: parsed.masks ? 'It only has masks, which come in a later update.' : 'There are no edit settings in this file.',
+      message: parsed.masks ? 'It only has masks, and Lightroom’s masks can’t be read here.' : 'There are no edit settings in this file.',
     };
   }
   const settings = readPresetSettings({ v: PRESET_VERSION, groups: [...groups], values, crs });

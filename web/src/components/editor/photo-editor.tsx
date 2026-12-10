@@ -24,7 +24,7 @@ import { autoLight } from '@/lib/photo-edit/auto';
 import { crsNumber, crsSpec, normaliseCrs } from '@/lib/photo-edit/crs';
 import { mixerBands, neutralBalance, whiteBalanceGains } from '@/lib/photo-edit/develop';
 import { EditorUnsupported, PhotoEngine, type Histogram } from '@/lib/photo-edit/engine';
-import { cameraDetails, readCameraDetails, withCameraDetails } from '@/lib/photo-edit/exif';
+import { cameraDetails, withCameraDetails } from '@/lib/photo-edit/exif';
 import { cameraKey, lensKey, lensName as lensDisplayName, lensWarp, lookupLens, withoutLensChoice, type CameraDetails, type LensLookup, type LensRow, type LensTable } from '@/lib/photo-edit/lens';
 import { loadLensTable } from '@/lib/photo-edit/lens-table';
 import {
@@ -85,7 +85,8 @@ import {
   type SliderKey,
 } from '@/lib/photo-edit/recipe';
 import { applyChange, mergeChanges, recipeChange, type SyncChange } from '@/lib/photo-edit/auto-sync';
-import { decodePhoto, developRaw, isRawFile, previewOf, RAW_NEEDS_DESKTOP, type DeepPixels, type RawSource } from '@/lib/photo-edit/source';
+import { developRaw, isRawFile, previewOf, RAW_NEEDS_DESKTOP, type DeepPixels, type RawSource } from '@/lib/photo-edit/source';
+import { closePhoto, dropAhead, openAhead, openPhoto, takeAhead, type OpenedPhoto } from './photo-loader';
 import {
   MAX_SPOTS,
   fallbackSource,
@@ -175,8 +176,6 @@ import { OWN_GROUP, usePresets } from './use-presets';
  */
 export const PHOTO_EDITOR = IS_DESKTOP;
 
-/** Long edge of the copy drawn while editing. */
-const PREVIEW_EDGE = 2560;
 const NO_MATTES: MatteSet = {};
 /** How long after the last change the recipe is sent. */
 const AUTOSAVE_MS = 800;
@@ -307,6 +306,8 @@ export function PhotoEditor(props: PhotoEditorProps) {
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previous;
+      // Photos opened ahead go with the editor (each photo's session lets them be).
+      dropAhead();
     };
   }, []);
 
@@ -598,7 +599,7 @@ function Filmstrip({
  * desktop app develops it again, at full size, when a copy is saved — so
  * `full` is null, `size` says how big it develops and `raw` where from.
  */
-type Loaded = { full: ImageBitmap | null; preview: ImageBitmap; original: Blob; size: { width: number; height: number }; raw: RawSource | null };
+type Loaded = { full: ImageBitmap | null; preview: ImageBitmap; original: Blob | null; size: { width: number; height: number }; raw: RawSource | null };
 
 /** The full-size pixels a copy is drawn from: the decoded JPEG, or the RAW developed again. */
 async function fullPixels(loaded: Loaded, engine: PhotoEngine): Promise<{ pixels: ImageBitmap | DeepPixels; done: () => void }> {
@@ -644,6 +645,26 @@ function bySize<T>(items: readonly T[], bytes: number): T[][] {
   }
   if (run.length) runs.push(run);
   return runs;
+}
+
+/**
+ * The part of the canvas the stage shows, with a margin, in canvas pixels
+ * from its top left: zoomed in, only that part needs drawing.
+ */
+function inSight(canvas: HTMLCanvasElement, stage: HTMLElement | null): [number, number, number, number] | undefined {
+  if (!stage) return undefined;
+  const box = canvas.getBoundingClientRect();
+  const view = stage.getBoundingClientRect();
+  if (!box.width || !box.height) return undefined;
+  const margin = 96;
+  const left = Math.max(box.left, view.left - margin);
+  const top = Math.max(box.top, view.top - margin);
+  const right = Math.min(box.right, view.right + margin);
+  const bottom = Math.min(box.bottom, view.bottom + margin);
+  if (right <= left || bottom <= top) return [0, 0, 0, 0];
+  const sx = canvas.width / box.width;
+  const sy = canvas.height / box.height;
+  return [(left - box.left) * sx, (top - box.top) * sy, (right - left) * sx, (bottom - top) * sy];
 }
 
 function chunks<T>(items: T[], size: number): T[][] {
@@ -854,7 +875,7 @@ function Workbench({
 
   useEffect(() => {
     const controller = new AbortController();
-    let made: Loaded | null = null;
+    let made: OpenedPhoto | null = null;
     (async () => {
       try {
         // RAW files are developed only in the desktop app, so the website
@@ -863,42 +884,17 @@ function Workbench({
           setProblem(RAW_NEEDS_DESKTOP);
           return;
         }
-        const blob = await editStore.loadOriginal(file, controller.signal);
-        if (isRawFile(file)) {
-          const engine = engineRef.current;
-          if (!engine) return;
-          const deep = engine.canDrawDeep;
-          const source = editStore.rawSource(file, blob);
-          const out = await developRaw(
-            source,
-            { half: true, maxEdge: Math.min(PREVIEW_EDGE, engine.maxTextureSize), deep, rgba: true },
-            controller.signal,
-          );
-          const preview = await createImageBitmap(new ImageData(out.rgba!, out.width, out.height));
-          if (controller.signal.aborted || engine !== engineRef.current) {
-            preview.close();
-            return;
-          }
-          made = { full: null, preview, original: blob, size: out.full, raw: source };
-          setCamera({ key: file.key, details: out.camera ?? null });
-          const pixels: DeepPixels | undefined = out.deep ? { width: out.width, height: out.height, data: out.deep } : undefined;
-          engine.setSource(preview, out.full, pixels);
-          setLoaded(made);
-          return;
-        }
-        const full = await decodePhoto(blob);
-        // The camera and lens, from the Exif at the start of the file.
-        const head = new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer());
-        setCamera({ key: file.key, details: readCameraDetails(head) });
         const engine = engineRef.current;
-        if (controller.signal.aborted || !engine) {
-          full.close();
+        if (!engine) return;
+        const opened = await (takeAhead(file.key) ?? openPhoto(file, editStore, engine, controller.signal));
+        if (controller.signal.aborted || engine !== engineRef.current) {
+          closePhoto(opened);
           return;
         }
-        const preview = await previewOf(full, Math.min(PREVIEW_EDGE, engine.maxTextureSize));
-        made = { full, preview, original: blob, size: { width: full.width, height: full.height }, raw: null };
-        engine.setSource(preview, made.size);
-        setLoaded(made);
+        made = opened;
+        setCamera({ key: file.key, details: opened.camera });
+        engine.setSource(opened.preview, opened.size, opened.deep);
+        setLoaded({ full: opened.full, preview: opened.preview, original: opened.original, size: opened.size, raw: opened.raw });
       } catch (err) {
         if (controller.signal.aborted) return;
         setProblem(err instanceof Error ? err.message : 'This photo could not be opened.');
@@ -906,12 +902,18 @@ function Workbench({
     })();
     return () => {
       controller.abort();
-      if (made) {
-        if (made.preview !== made.full) made.preview.close();
-        made.full?.close();
-      }
+      if (made) closePhoto(made);
     };
   }, [file, editStore]);
+
+  // The photos either side open in the background once this one is up, so the arrow keys don't wait.
+  useEffect(() => {
+    if (!loaded || !editStore.loadsAhead) return;
+    const engine = engineRef.current;
+    if (!engine) return;
+    const timer = setTimeout(() => openAhead([files[index + 1], files[index - 1]].filter((f): f is StoredFile => !!f), editStore, engine), 120);
+    return () => clearTimeout(timer);
+  }, [loaded, files, index, editStore]);
 
   useLayoutEffect(() => {
     const node = stageRef.current;
@@ -967,7 +969,8 @@ function Workbench({
   });
   // A drag moves the zoomed photo: with Space held under any tool, and without
   // it where a drag on the photo does nothing else.
-  const dragPans = zoom.scale > 1 && (spaceHeld || (!masksTool && !removeTool && !picking && splitShown === null));
+  const zoomed = zoom.scale > 1;
+  const dragPans = zoomed && (spaceHeld || (!masksTool && !removeTool && !picking && splitShown === null));
   const dustShown = removeTool && dust !== null && !before ? dust : undefined;
   const selectedMask = view.masks.find((mask) => mask.id === maskSel.mask) ?? null;
   const selectedPart = selectedMask?.parts.find((part) => part.id === maskSel.part) ?? null;
@@ -1040,10 +1043,11 @@ function Workbench({
       if (canvas.height !== height) canvas.height = height;
       engine.setMattes(photoMattes);
       engine.setLensProfile(lensProfile);
-      engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex, dust: dustShown });
+      const region = zoomed ? inSight(canvas, stageRef.current) : undefined;
+      engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex, dust: dustShown, region });
     });
     return () => cancelAnimationFrame(frameId);
-  }, [view, before, drawnGeometry, shown.width, shown.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown, lensProfile]);
+  }, [view, before, drawnGeometry, shown.width, shown.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown, lensProfile, zoomed, zoom.x, zoom.y, stage.width, stage.height]);
 
   // The histogram reads pixels back, which stalls the GPU: a little behind.
   useEffect(() => {
@@ -1894,7 +1898,7 @@ function Workbench({
           drawn.toBlob((made) => (made ? resolve(made) : reject(new Error('This computer could not make the JPEG.'))), 'image/jpeg', saveChoices.quality / 100),
         );
         if (saveChoices.keepDetails) {
-          const details = cameraDetails(new Uint8Array(await loaded.original.arrayBuffer()), image.width, image.height);
+          const details = cameraDetails(new Uint8Array(await (loaded.original ?? (await editStore.loadOriginal(file))).arrayBuffer()), image.width, image.height);
           if (details) {
             const joined = withCameraDetails(new Uint8Array(await blob.arrayBuffer()), details);
             blob = new Blob([joined.slice()], { type: 'image/jpeg' });
@@ -1983,7 +1987,7 @@ function Workbench({
         setUploaded(null);
       }
     },
-    [albumId, albumName, albumSections, canFile, enqueue, file.key, file.originalName, file.sectionId, loaded, markEdited, onClose, queryClient, store],
+    [albumId, albumName, albumSections, canFile, editStore, enqueue, file, loaded, markEdited, onClose, queryClient, store],
   );
 
   const chooseTool = useCallback(

@@ -428,7 +428,7 @@ async function work(send: LibrarySend, signal: AbortSignal): Promise<boolean> {
   const caps = engineNow();
   let ahead: { item: SendItem; promise: Promise<Prepared> } | null = null;
   const startPrepare = (item: SendItem) => {
-    const promise = prepare(item, caps, signal);
+    const promise = prepare(item, caps, signal, send.longEdge);
     promise.catch(() => undefined);
     return { item, promise };
   };
