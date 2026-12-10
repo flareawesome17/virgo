@@ -21,6 +21,7 @@ import { handOver } from '@/components/media/save-button';
 import { useUploadQueue } from '@/components/upload/upload-provider';
 import { IS_DESKTOP, IS_WINDOWS } from '@/lib/desktop';
 import { autoLight } from '@/lib/photo-edit/auto';
+import { profileSettings, withLook, type LookSpec } from '@/lib/photo-edit/looks';
 import { crsNumber, crsSpec, normaliseCrs } from '@/lib/photo-edit/crs';
 import { mixerBands, neutralBalance, whiteBalanceGains } from '@/lib/photo-edit/develop';
 import { EditorUnsupported, PhotoEngine, type Histogram } from '@/lib/photo-edit/engine';
@@ -103,6 +104,7 @@ import { cn } from '@/lib/utils';
 import { CropOverlay } from './crop-overlay';
 import { useStageZoom } from './use-stage-zoom';
 import { AdjustPanel, type Picking } from './adjust-panel';
+import { THUMB_EDGE, type ProfileUi } from './profile-panel';
 import { MIXER_PREFIX, type CrsPatch, type MixerUi } from './develop-panels';
 import { ASPECTS, CropPanel, FOCUS, QuietButton } from './edit-panels';
 import { ImportDialog } from './import-dialog';
@@ -893,7 +895,7 @@ function Workbench({
         }
         made = opened;
         setCamera({ key: file.key, details: opened.camera });
-        engine.setSource(opened.preview, opened.size, opened.deep);
+        engine.setSource(opened.preview, opened.size, opened.deep, opened.raw !== null);
         setLoaded({ full: opened.full, preview: opened.preview, original: opened.original, size: opened.size, raw: opened.raw });
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -935,7 +937,39 @@ function Workbench({
     () => (presetsTool && hover && !draft ? applyPreset(presetBase, hover.settings, choices) : null),
     [presetsTool, hover, draft, presetBase, choices],
   );
-  const view = preview ?? recipe;
+  // ---- profile ----
+  const [profileHover, setProfileHover] = useState<LookSpec | null>(null);
+  const isRaw = !!loaded?.raw;
+  const profileView = useMemo(
+    () => (profileHover && !draft ? { ...recipe, crs: withLook(recipe.crs, profileHover, isRaw) } : null),
+    [profileHover, draft, recipe, isRaw],
+  );
+  const view = preview ?? profileView ?? recipe;
+  const committed = history.recipe;
+  const drawThumb = useCallback(
+    (look: LookSpec) => {
+      const engine = engineRef.current;
+      if (!engine || !loaded) return null;
+      try {
+        return engine.renderSmall({ ...committed, crs: withLook(committed.crs, look, isRaw) }, THUMB_EDGE);
+      } catch {
+        return null;
+      }
+    },
+    [committed, isRaw, loaded],
+  );
+  const profileUi: ProfileUi | undefined = useMemo(
+    () =>
+      loaded
+        ? {
+            raw: isRaw,
+            drawThumb,
+            onChoose: (look: LookSpec) => history.commit({ ...history.recipe, crs: withLook(history.recipe.crs, look, isRaw) }),
+            onHover: setProfileHover,
+          }
+        : undefined,
+    [loaded, isRaw, drawThumb, history],
+  );
   const selected = presets.presets.find((preset) => preset.id === presetUi.selectedId) ?? null;
   const shownPreset = hover ?? selected;
 
@@ -1153,7 +1187,7 @@ function Workbench({
     const engine = engineRef.current;
     if (!engine) return;
     const current = history.recipe;
-    const plain = { ...freshRecipe(), crop: current.crop, angle: current.angle, turns: current.turns, flipH: current.flipH, flipV: current.flipV };
+    const plain = { ...freshRecipe(), crs: profileSettings(current.crs), crop: current.crop, angle: current.angle, turns: current.turns, flipH: current.flipH, flipV: current.flipV };
     const counted = engine.histogram(plain);
     if (!counted) return;
     history.commit({ ...current, ...autoLight(counted) }, 'Auto');
@@ -2602,6 +2636,7 @@ function Workbench({
               lens={{ lookup: lensLookup, failed: lensTableFailed, onChoose: () => setLensPickerOpen(true) }}
               picking={picking}
               mixer={mixerUi}
+              profile={profileUi}
               onDraft={onSliderDraft}
               onCommit={commitDraft}
               onCrsDraft={onCrsDraft}

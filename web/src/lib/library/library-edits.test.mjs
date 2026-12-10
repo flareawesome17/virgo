@@ -219,6 +219,13 @@ test('the edit goes into the sidecar beside Lightroom’s other settings, and co
   assert.match(reset, /xmp:Rating="3"/);
 });
 
+test('a profile stays out of the sidecar: Virgo’s looks are its own', () => {
+  const props = developProps(normaliseRecipe(edited({ crs: { CameraProfile: 'Virgo Vivid', LookAmount: 0.5 } })));
+  assert.equal(props.has('CameraProfile'), false);
+  assert.equal(props.has('LookAmount'), false);
+  assert.equal(props.get('Exposure2012') != null, true);
+});
+
 test('point curves and lens corrections go into the sidecar as Camera Raw writes them (L2b)', () => {
   const recipe = normaliseRecipe(edited({
     crs: { ToneCurvePV2012: [0, 20, 128, 140, 255, 240], ToneCurvePV2012Red: [0, 0, 64, 80, 255, 255], LensProfileEnable: 1 },

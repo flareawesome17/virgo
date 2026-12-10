@@ -40,6 +40,8 @@ import { MAX_MASKS, MAX_SAMPLES, maskUniforms, type Mask, type MaskUniforms } fr
 import { drawShapes, maskSize, shapeKey, type MatteSet } from './masks-raster';
 import { countPixels, type Histogram } from './histogram';
 import { lensWarp, type LensProfile, type LensWarp } from './lens';
+import { LOOK_TABLE, lookAmount, lookFor, lookTable, lookTone, type LookId, type LookSpec } from './looks';
+import { RAW_LIFT_EV } from './raw';
 import type { Recipe } from './recipe';
 import type { DeepPixels } from './source';
 import { MAX_SPOT_POINTS, spotPoints, spotsKey, type Pixels, type Spot } from './spots';
@@ -145,6 +147,11 @@ const DEVELOP = `${COMMON}
 uniform sampler2D uSrc;
 uniform sampler2D uBase;
 uniform sampler2D uCurve;
+// The profile (looks.ts): its tone curve (on, p, g, w), its colour table, and
+// how strongly both are applied with whether the table is on.
+uniform mediump sampler3D uLookTable;
+uniform vec4 uLookTone;
+uniform vec2 uLook;
 uniform mat3 uOutToCentred;
 uniform mat3 uCentredToSource;
 uniform vec2 uHalf;
@@ -285,6 +292,32 @@ float noise(vec2 p) {
 vec3 srcAt(vec2 uv) { return toLinear(texture(uSrc, uv).rgb); }
 vec3 srcLod(vec2 uv, float lod) { return toLinear(textureLod(uSrc, uv, lod).rgb); }
 float plum(vec3 c) { return pow(max(lum(c), 0.0), 1.0 / GAMMA); }
+
+/** log2 of a luminance after the profile's tone curve, Amount weighed in stops. */
+float lookLog(float logY) {
+  float yp = pow(exp2(logY), uLookTone.y);
+  float toned = uLookTone.w * yp / (yp + uLookTone.z);
+  return logY + uLook.x * (log2(max(toned, 1e-9)) - logY);
+}
+
+/** The profile's colour table: each colour's hue turned, saturation and value scaled. */
+vec3 lookColour(vec3 c) {
+  vec3 pc = perceptual(c);
+  float v = max(pc.r, max(pc.g, pc.b));
+  if (v < 1e-5) return c;
+  vec3 n = vec3(${LOOK_TABLE.hue.toFixed(1)}, ${LOOK_TABLE.saturation.toFixed(1)}, ${LOOK_TABLE.value.toFixed(1)});
+  vec3 at = vec3(
+    hueOf(pc) / 360.0 + 0.5 / n.x,
+    (clamp(satOf(pc), 0.0, 1.0) * (n.y - 1.0) + 0.5) / n.y,
+    (clamp(v, 0.0, 1.0) * (n.z - 1.0) + 0.5) / n.z
+  );
+  vec3 e = texture(uLookTable, at).rgb;
+  pc = turnHue(pc, radians(e.x * uLook.x));
+  float g = lum(pc);
+  pc = g + (pc - g) * max(1.0 + (e.y - 1.0) * uLook.x, 0.0);
+  pc *= max(1.0 + (e.z - 1.0) * uLook.x, 0.0);
+  return linear(pc);
+}
 
 /**
  * Noise, colour noise, fringes, texture and sharpening: what needs the
@@ -527,9 +560,19 @@ void main() {
     c = c * t + 0.75 * (1.0 - t);
   }
 
+  // The profile: the look the photo starts from, under every Light slider but
+  // Exposure, as a camera's own curve is.
+  if (uLookTone.x > 0.5) {
+    float l0 = log2(max(lum(c), 1e-6));
+    c *= exp2(lookLog(l0) - l0);
+  }
+  if (uLook.y > 0.5) c = lookColour(c);
+
   float L = max(lum(c), 1e-6);
   float logL = log2(L);
   float base = unpack(baseTex) * ${LOG_SPAN.toFixed(1)} + (${LOG_FLOOR.toFixed(1)}) + exposure;
+  // The neighbourhood through the same curve, so Clarity and the zones see what the pixel does.
+  if (uLookTone.x > 0.5) base = lookLog(base);
   // Edge-aware: a pixel far brighter or darker than its blurred surroundings
   // sits at an edge (sky beside a dark subject), and leaning on the blur
   // there paints a glow along it. So the blur counts less the more the pixel
@@ -819,6 +862,11 @@ export class PhotoEngine {
   private histogramTarget: Target | null = null;
   private curve: WebGLTexture | null = null;
   private curveBaked = '';
+  /** The source is a RAW (deep or not), which a profile treats as having no look of its own. */
+  private raw = false;
+  /** The profile's colour table, and which look it holds. */
+  private lookTex: WebGLTexture | null = null;
+  private lookBaked: LookId | null = null;
   /** A small copy of the photograph, linear RGB, for the colour pickers. */
   private picks: { data: Float32Array; width: number; height: number } | null = null;
   /** The masks' brushes and gradients, one layer a shown mask; see masks-raster.ts. */
@@ -948,9 +996,10 @@ export class PhotoEngine {
    * The photograph to edit: `preview` is drawn while editing; `original` is
    * the full photograph's size, which crops and saved copies are measured in.
    * A RAW passes its half-floats as `deep` (drawn in place of `preview`,
-   * which the pickers still read); see raw.ts.
+   * which the pickers still read); see raw.ts. `raw` says the photo is a RAW
+   * even when it comes clipped at 8 bits, so it gets a RAW's default profile.
    */
-  setSource(preview: ImageBitmap, original: Size, deep?: DeepPixels): void {
+  setSource(preview: ImageBitmap, original: Size, deep?: DeepPixels, raw = !!deep): void {
     if (deep && !this.canDrawDeep) throw new Error('This computer can’t draw a RAW’s full range.');
     if (this.preview) this.gl.deleteTexture(this.preview);
     this.dropTarget(this.baseA);
@@ -963,6 +1012,7 @@ export class PhotoEngine {
       this.patch = null;
     }
     this.deep = !!deep;
+    this.raw = raw;
     this.preview = this.texture(preview.width, preview.height, deep ?? preview, true);
     this.previewSize = { width: preview.width, height: preview.height };
     this.original = { width: original.width, height: original.height };
@@ -1041,6 +1091,31 @@ export class PhotoEngine {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     this.curveBaked = key;
     return this.curve;
+  }
+
+  /** The look's colour table as a 3D texture (hue wraps round), made again only for another look. */
+  private lookTexture(look: LookSpec): WebGLTexture | null {
+    const { gl } = this;
+    if (this.lookTex && this.lookBaked === look.id) return this.lookTex;
+    const table = lookTable(look);
+    if (!table) return null;
+    if (!this.lookTex) {
+      const texture = gl.createTexture();
+      if (!texture) throw new EditorUnsupported();
+      this.lookTex = texture;
+    }
+    const { hue, saturation, value } = LOOK_TABLE;
+    gl.bindTexture(gl.TEXTURE_3D, this.lookTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, hue, saturation, value, 0, gl.RGBA, gl.FLOAT, table);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    this.lookBaked = look.id;
+    return this.lookTex;
   }
 
   /**
@@ -1122,6 +1197,17 @@ export class PhotoEngine {
     gl.uniform1i(u('uSrc'), 0);
     gl.uniform1i(u('uBase'), 1);
     gl.uniform1i(u('uCurve'), 2);
+
+    // The profile; a RAW's sensor white sits RAW_LIFT_EV above the screen's.
+    const look = lookFor(recipe.crs, this.raw);
+    const amount = look ? lookAmount(recipe.crs) : 0;
+    const tone = look && amount > 0 ? lookTone(look, this.raw, this.raw ? 2 ** RAW_LIFT_EV : 1) : null;
+    const table = look && amount > 0 ? this.lookTexture(look) : null;
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_3D, table);
+    gl.uniform1i(u('uLookTable'), 4);
+    gl.uniform4f(u('uLookTone'), tone?.on ? 1 : 0, tone?.p ?? 1, tone?.g ?? 1, tone?.w ?? 1);
+    gl.uniform2f(u('uLook'), amount, table ? 1 : 0);
 
     const lens = before ? null : this.lensWarp(recipe);
     const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height, lens);
@@ -1544,6 +1630,36 @@ export class PhotoEngine {
   }
 
   /**
+   * A small picture of the photo with `recipe`, drawn from the preview already
+   * on the graphics card (its mipmaps do the shrinking): the profile browser's
+   * thumbnails. A handful take a few milliseconds.
+   */
+  renderSmall(recipe: Recipe, longEdge: number): ImageData {
+    if (!this.preview || this.lost) throw new Error('The editor lost its graphics. Close it and open the photo again.');
+    const { gl } = this;
+    const size = outputSize(recipe, this.original.width, this.original.height);
+    const factor = Math.min(1, longEdge / Math.max(size.width, size.height));
+    const width = Math.max(1, Math.round(size.width * factor));
+    const height = Math.max(1, Math.round(size.height * factor));
+    const target = this.target(width, height);
+    const out = new ImageData(width, height);
+    const buffer = new Uint8Array(width * height * 4);
+    try {
+      this.setDevelop(recipe, recipe, this.previewSource(recipe.spots), false, [0, 0, 0], { width, height });
+      this.pass(target, width, height);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+      for (let row = 0; row < height; row++) {
+        const from = (height - 1 - row) * width * 4;
+        out.data.set(buffer.subarray(from, from + width * 4), row * width * 4);
+      }
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this.dropTarget(target);
+    }
+    return out;
+  }
+
+  /**
    * renderFull without holding the page while the graphics card works: each
    * tile is read back into a buffer the card fills in its own time, and the
    * page waits for it between frames. For Send and Export, which draw photo
@@ -1662,6 +1778,7 @@ export class PhotoEngine {
     const { gl } = this;
     if (this.preview) gl.deleteTexture(this.preview);
     if (this.curve) gl.deleteTexture(this.curve);
+    if (this.lookTex) gl.deleteTexture(this.lookTex);
     if (this.maskArray) gl.deleteTexture(this.maskArray);
     this.dropTarget(this.baseA);
     this.dropTarget(this.baseB);
@@ -1676,6 +1793,8 @@ export class PhotoEngine {
     for (const { program } of [this.luma, this.blur, this.develop, this.fieldProgram, this.patchProgram]) gl.deleteProgram(program);
     this.preview = null;
     this.curve = null;
+    this.lookTex = null;
+    this.lookBaked = null;
     this.maskArray = null;
     this.maskKeys = [];
     this.picks = null;

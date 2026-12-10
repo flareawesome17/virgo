@@ -212,7 +212,7 @@ export async function draw(
   lens: LensContext,
 ): Promise<SendCopy> {
   const { item, recipe } = prepared;
-  engine.setSource(prepared.preview, prepared.size, prepared.previewDeep);
+  engine.setSource(prepared.preview, prepared.size, prepared.previewDeep, libraryRawType(item.name) !== null);
 
   // The subject and sky, found as the editor finds them (kept, so a photo opened there since needs no second look).
   const mattes: MatteSet = {};

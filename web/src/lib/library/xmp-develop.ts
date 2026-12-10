@@ -14,7 +14,8 @@
  * Not written, because the other app would read them wrongly or not at all:
  * - white balance: Temp and Tint here are a shift from the photo's own, and
  *   Camera Raw wants an absolute Kelvin for a RAW;
- * - a profile, the chosen lens: names in a form of Virgo's own;
+ * - a profile (Virgo's looks are its own, and Lightroom draws its own default
+ *   when none is named), the chosen lens: names in a form of Virgo's own;
  * - masks and Remove: theirs is a different model.
  * The catalog keeps the whole edit either way; the sidecar is for the others.
  *
@@ -61,6 +62,7 @@ function signed(value: number, digits = 0): string {
 }
 
 function written(name: string): boolean {
+  if (/^(CameraProfile|LookName|LookAmount)$/.test(name)) return false;
   return !name.startsWith('LensProfile') || LENS_KEPT.has(name);
 }
 

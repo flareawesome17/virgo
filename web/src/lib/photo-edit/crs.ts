@@ -171,9 +171,12 @@ export function crsStart(name: string): number {
   return SPEC_BY_NAME.get(name)?.start ?? 0;
 }
 
+/** The profile (looks.ts), drawn by name. */
+const PROFILE_NAMES = /^(CameraProfile|LookName|LookAmount)$/;
+
 /** Whether the editor draws this setting, rather than only keeping it. */
 export function crsDrawn(name: string): boolean {
-  return SPEC_BY_NAME.has(name) || CURVE_KEY_SET.has(name);
+  return SPEC_BY_NAME.has(name) || CURVE_KEY_SET.has(name) || PROFILE_NAMES.test(name);
 }
 
 export function isCurveKey(name: string): name is CurveKey {
@@ -299,10 +302,21 @@ export function formatCrs(spec: CrsSpec, value: number): string {
 }
 
 /** What the history list calls a change to these settings. */
+/** A stored profile name as people read it: "Virgo Portrait" is Portrait. */
+export function profileLabel(name: CrsValue | undefined): string | null {
+  if (typeof name !== 'string' || !name) return null;
+  return name.replace(/^Virgo /, '');
+}
+
 export function describeCrsChange(before: CrsSettings, after: CrsSettings): string | null {
   const names = new Set([...Object.keys(before), ...Object.keys(after)]);
   const changed = [...names].filter((name) => !sameValue(before[name], after[name]));
   if (changed.length === 0) return null;
+  // Choosing a profile can put its Amount back too.
+  if (changed.every((name) => /^(CameraProfile|LookName|LookAmount)$/.test(name))) {
+    if (!changed.includes('LookAmount') || changed.length > 1) return `Profile ${profileLabel(after.CameraProfile ?? after.LookName) ?? 'default'}`;
+    return `Profile amount ${Math.round((typeof after.LookAmount === 'number' ? after.LookAmount : 1) * 100)}`;
+  }
   if (changed.length === 1) {
     const name = changed[0];
     if (isCurveKey(name)) {

@@ -22,6 +22,7 @@ import {
   type MixerUi,
 } from './develop-panels';
 import { FOCUS, HistogramView, QuietButton, Section, SliderRow, SubHeading } from './edit-panels';
+import { ProfileControls, type ProfileUi } from './profile-panel';
 
 const LIGHT_KEYS = LIGHT_SLIDERS.map((spec) => spec.key);
 const COLOUR_KEYS = COLOUR_SLIDERS.map((spec) => spec.key);
@@ -49,6 +50,7 @@ export function AdjustPanel({
   lens,
   picking,
   mixer,
+  profile,
   onDraft,
   onCommit,
   onCrsDraft,
@@ -68,6 +70,8 @@ export function AdjustPanel({
   lens?: LensUi;
   picking: Picking;
   mixer: MixerUi;
+  /** The Profile row; left out where there is no photo to draw thumbnails from. */
+  profile?: ProfileUi;
   onDraft: (key: SliderKey, value: number) => void;
   onCommit: () => void;
   onCrsDraft: (patch: CrsPatch) => void;
@@ -119,6 +123,7 @@ export function AdjustPanel({
           Reset
         </QuietButton>
       </div>
+      {profile && <ProfileControls crs={recipe.crs} ui={profile} onDraft={onCrsDraft} onCommit={onCommit} />}
       {sync && (
         <div className="mx-3.5 mb-3 rounded-lg bg-white/[0.04] px-3 py-2.5">
           <p className="text-xs text-[#C9C5BF]">

@@ -167,7 +167,9 @@ describe('reading .xmp presets', () => {
       mono: false,
     });
     assert.deepEqual(preset.now, ['light', 'whiteBalance', 'colour', 'curve', 'mixer', 'grading', 'effects', 'optics']);
-    assert.deepEqual(preset.later, ['profile'], 'only the camera profile is kept without being drawn');
+    assert.deepEqual(preset.later, [], 'everything it sets is drawn');
+    assert.equal(preset.settings.crs.CameraProfile, undefined, 'Adobe Color is the default, so each photo keeps its own');
+    assert.equal(preset.settings.crs.LookName, undefined);
     assert.equal(preset.settings.crs.Clarity2012, 8);
     assert.equal(preset.settings.crs.LensProfileEnable, 1, 'lens corrections come on');
     assert.equal(preset.settings.crs.LensProfileName, undefined, 'but each photo finds its own lens');
@@ -308,9 +310,22 @@ describe('applying presets', () => {
       ['Colour grading', true],
       ['Effects', true],
       ['Optics', true],
-      ['Profile', false],
     ]);
-    assert.equal(lines.find((l) => l.label === 'Profile').detail, 'Adobe Color');
+  });
+
+  it('draws another Lightroom profile with the nearest Virgo look', () => {
+    const landscape = fromCameraRaw(parseXmp(XMP.replace('crs:Name="Adobe Color" crs:Amount="1"', 'crs:Name="Adobe Landscape" crs:Amount="0.6"')), 'x.xmp', 'xmp');
+    assert.equal(landscape.settings.crs.CameraProfile, 'Virgo Landscape');
+    assert.equal(landscape.settings.crs.LookAmount, 0.6);
+    assert.ok(landscape.now.includes('profile'));
+    assert.deepEqual(landscape.later, []);
+    const line = describeSettings(landscape.settings).find((l) => l.label === 'Profile');
+    assert.deepEqual([line.detail, line.drawn], ['Landscape', true]);
+    assert.ok(landscape.notes.some((note) => /“Adobe Landscape”.*Landscape, the nearest/.test(note)), landscape.notes.join(' | '));
+
+    const odd = fromCameraRaw(parseXmp(XMP.replace('crs:Name="Adobe Color"', 'crs:Name="Vintage 07"')), 'x.xmp', 'xmp');
+    assert.equal(odd.settings.crs.CameraProfile, 'Virgo Standard');
+    assert.ok(odd.notes.some((note) => /“Vintage 07”.*isn’t here/.test(note)), odd.notes.join(' | '));
   });
 
   it('has Virgo’s own presets that only use what the editor draws', () => {
