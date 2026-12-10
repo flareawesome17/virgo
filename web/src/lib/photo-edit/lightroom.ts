@@ -15,12 +15,13 @@
  */
 
 import { crsDrawn } from './crs';
-import { nearestLook } from './looks';
+import { isDefaultProfile, nearestLook, profileNote } from './looks';
 import {
   PRESET_VERSION,
   crsGroup,
   groupSpec,
   isCrsGroup,
+  MASKS_NOTE,
   readPresetSettings,
   type GroupKey,
   type PresetSettings,
@@ -54,6 +55,8 @@ export interface ImportFailure {
 export interface ImportResult {
   presets: ImportedPreset[];
   failures: ImportFailure[];
+  /** Read, but left out: the .lrtemplate copies of presets whose .xmp came too. */
+  skipped: ImportFailure[];
   /** Where to save them unless the person says otherwise: "Imported · Wedding Pack". */
   suggestedGroup: string;
 }
@@ -524,20 +527,14 @@ export function fromCameraRaw(parsed: ParsedPreset, file: string, kind: PresetKi
   // Virgo Standard on a RAW, nothing on a JPEG. Any other is drawn with the
   // nearest of Virgo's looks (looks.ts).
   const profile = parsed.look?.name ?? (typeof s.CameraProfile === 'string' ? s.CameraProfile : null);
-  if (profile && !PLAIN_PROFILES.has(profile)) {
-    const { look, known } = nearestLook(profile);
-    crs.CameraProfile = look.name;
+  if (profile && !PLAIN_PROFILES.has(profile) && !isDefaultProfile(profile)) {
+    crs.CameraProfile = nearestLook(profile).look.name;
     if (parsed.look?.amount != null) crs.LookAmount = parsed.look.amount;
     groups.add('profile');
-    if (look.name !== profile) {
-      notes.push(
-        known
-          ? `Its “${profile}” profile is drawn with Virgo’s ${look.label}, the nearest look here.`
-          : `Its “${profile}” profile isn’t here, so Virgo’s ${look.label} is used. The colour may differ.`,
-      );
-    }
+    const note = profileNote(profile);
+    if (note) notes.push(note);
   }
-  if (parsed.masks) notes.push('Its masks are left out: Lightroom’s masks can’t be read here. Make them again in Masks.');
+  if (parsed.masks) notes.push(MASKS_NOTE);
   if (parsed.spots) notes.push('Its spot removal is left out: spots only fit the photo they were made on.');
 
   if (groups.size === 0) {
@@ -643,6 +640,23 @@ export async function readPresetFiles(files: readonly { name: string; bytes: Uin
     }
   }
 
+  // Packs often carry each preset twice: the old .lrtemplate and the .xmp
+  // Lightroom makes from it. Both would land side by side under one name, so
+  // the .xmp, the newer of the two, is the one kept.
+  const folder = (file: string) => file.slice(0, file.lastIndexOf('/') + 1).toLowerCase();
+  const stem = (file: string) => folder(file) + (file.split('/').pop() ?? file).replace(PRESET_FILE, '').toLowerCase();
+  const titled = (preset: ImportedPreset) => folder(preset.file) + preset.name.trim().toLowerCase();
+  const xmps = presets.filter((preset) => preset.kind === 'xmp');
+  const xmpStems = new Set(xmps.map((preset) => stem(preset.file)));
+  const xmpTitles = new Set(xmps.map(titled));
+  const skipped: ImportFailure[] = [];
+  const kept = presets.filter((preset) => {
+    if (preset.kind !== 'lrtemplate' || !(xmpStems.has(stem(preset.file)) || xmpTitles.has(titled(preset)))) return true;
+    skipped.push({ file: preset.file, message: 'The .xmp of this preset came too, and is the one imported.' });
+    return false;
+  });
+  presets.splice(0, presets.length, ...kept);
+
   const named = new Set(presets.map((preset) => preset.fileGroup).filter(Boolean));
   const label =
     zips.length === 1 && files.length === 1
@@ -650,5 +664,5 @@ export async function readPresetFiles(files: readonly { name: string; bytes: Uin
       : named.size === 1 && presets.every((preset) => preset.fileGroup)
         ? [...named][0]!
         : null;
-  return { presets, failures, suggestedGroup: label ? `Imported · ${label}`.slice(0, 120) : 'Imported' };
+  return { presets, failures, skipped, suggestedGroup: label ? `Imported · ${label}`.slice(0, 120) : 'Imported' };
 }
