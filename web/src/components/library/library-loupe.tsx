@@ -4,13 +4,15 @@
  * One photo at a time (the loupe), two side by side (compare), and the strip
  * of neighbours under both. All of it shows each RAW's embedded preview, read
  * straight out of the file, so the next photo is there as soon as a key moves
- * to it; the next two are fetched ahead.
+ * to it; the next two are fetched ahead. A photo with an edit has the edit
+ * drawn on a moment later (edited-previews.ts).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Flag, ImageOff, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { LibraryPhoto } from '@/lib/library/types';
 import { exposureText } from '@/lib/library/view';
+import { useEditedPreview } from './edited-previews';
 import { previewUrl, thumbUrl } from './library-api';
 import styles from './library.module.css';
 
@@ -62,6 +64,14 @@ export function PhotoView({
   // Which photo would not load: moving to another one clears it by itself.
   const [failedId, setFailedId] = useState<number | null>(null);
   const failed = failedId === photo.id;
+  const { preview: edited, drawing } = useEditedPreview(photo, zoom.on);
+  // The picture's size at 100%: the edit's, cropped and turned, once it is drawn.
+  const fullWidth = edited?.width ?? photo.pw ?? 0;
+  const fullHeight = edited?.height ?? photo.ph ?? photo.pw ?? 0;
+  // While the edit is drawn, the grid's small thumbnail with the edit on, so
+  // the photo never shows unedited first; zoomed in, the sharp plain preview.
+  const placeholder = !edited && drawing && !zoom.on && photo.et != null;
+  const src = edited?.url ?? (placeholder ? thumbUrl(photo) : previewUrl(photo));
 
   // On zooming in, centre on where was clicked (or the middle).
   useLayoutEffect(() => {
@@ -69,7 +79,7 @@ export function PhotoView({
     if (!el || !zoom.on) return;
     el.scrollLeft = zoom.x * el.scrollWidth - el.clientWidth / 2;
     el.scrollTop = zoom.y * el.scrollHeight - el.clientHeight / 2;
-  }, [zoom, photo.id]);
+  }, [zoom, photo.id, fullWidth, fullHeight]);
 
   // Compare: the other side moved.
   useLayoutEffect(() => {
@@ -153,12 +163,15 @@ export function PhotoView({
       {/* eslint-disable-next-line @next/next/no-img-element -- the RAW's own preview, from the app's local server */}
       <img
         key={photo.id}
-        src={previewUrl(photo)}
+        src={src}
         alt={photo.name}
         draggable={false}
-        onError={() => setFailedId(photo.id)}
-        className={cn(zoom.on ? 'max-w-none' : 'max-h-full max-w-full object-contain', photo.flag === -1 && !zoom.on && 'opacity-60')}
-        style={zoom.on ? { width: photo.pw / dpr, height: (photo.ph ?? photo.pw) / dpr } : undefined}
+        onError={() => src === previewUrl(photo) && setFailedId(photo.id)}
+        className={cn(
+          zoom.on ? 'max-w-none' : placeholder ? 'size-full object-contain' : 'max-h-full max-w-full object-contain',
+          photo.flag === -1 && !zoom.on && 'opacity-60',
+        )}
+        style={zoom.on ? { width: fullWidth / dpr, height: fullHeight / dpr } : undefined}
       />
     </div>
   );

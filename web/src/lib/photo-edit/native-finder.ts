@@ -17,11 +17,11 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { availableParallelism, homedir } from 'node:os';
+import { once } from 'node:events';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { MODELS, modelsBase } from './detect-models';
 import { finishMatte, toTensor } from './detect-math';
+import { partedDownload, PartedDownloadError } from './parted-download';
 
 /** Only the subject runs natively; the sky model is happy in the browser. */
 export const NATIVE_MODEL = MODELS.subject;
@@ -101,34 +101,29 @@ async function modelFile(progress: (p: NativeProgress) => void): Promise<string>
   const total = NATIVE_MODEL.bytes;
   progress({ phase: 'download', loaded: 0, total });
 
-  let response: Response;
-  try {
-    response = await fetch(`${modelsBase()}/${NATIVE_MODEL.file}`);
-  } catch {
-    throw new FinderError('The subject finder needs one download (224 MB). Connect to the internet and try again; after that it works offline.');
-  }
-  if (!response.ok || !response.body) {
-    throw new FinderError('Couldn’t download the subject finder. Try again later.');
-  }
-
   const hash = createHash('sha256');
   let loaded = 0;
-  let told = 0;
-  const counted = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>);
-  counted.on('data', (chunk: Buffer) => {
-    hash.update(chunk);
-    loaded += chunk.length;
-    // About every 1%, not every chunk.
-    if (loaded - told >= total / 100 || loaded === total) {
-      told = loaded;
-      progress({ phase: 'download', loaded, total });
-    }
-  });
+  const file = createWriteStream(partial);
   try {
-    await pipeline(counted, createWriteStream(partial));
-  } catch {
+    // In parts side by side: one connection to the storage can crawl (parted-download.ts).
+    for await (const part of partedDownload(`${modelsBase()}/${NATIVE_MODEL.file}`, total)) {
+      hash.update(part);
+      loaded += part.byteLength;
+      progress({ phase: 'download', loaded, total });
+      if (!file.write(part)) await once(file, 'drain');
+    }
+    await new Promise<void>((resolve, reject) => file.end((err?: Error | null) => (err ? reject(err) : resolve())));
+  } catch (err) {
+    file.destroy();
     rmSync(partial, { force: true });
-    throw new FinderError('The subject finder’s download was cut off. Try again.');
+    if (err instanceof PartedDownloadError && err.wrongAnswer) {
+      throw new FinderError('The subject finder didn’t download correctly. Try again.');
+    }
+    throw new FinderError(
+      loaded === 0
+        ? 'The subject finder needs one download (224 MB). Connect to the internet and try again; after that it works offline.'
+        : 'The subject finder’s download was cut off. Try again.',
+    );
   }
 
   progress({ phase: 'check' });

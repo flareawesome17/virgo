@@ -14,7 +14,7 @@
  * finder — which at grid size is rarely missed.
  */
 import { PhotoEngine } from '@/lib/photo-edit/engine';
-import { isDefaultRecipe, normaliseRecipe } from '@/lib/photo-edit/recipe';
+import { isDefaultRecipe, normaliseRecipe, type Recipe } from '@/lib/photo-edit/recipe';
 import type { LocalEdit } from '@/lib/library/types';
 
 const LONG_EDGE = 480;
@@ -45,6 +45,26 @@ function letGoSoon(): void {
   }, IDLE_MS);
 }
 
+/**
+ * `recipe` drawn onto `bitmap` (the photo as the Library has it), scaled to
+ * `longEdge`. One engine serves the grid's thumbnails and the loupe's previews
+ * (edited-previews.ts): a draw is synchronous, so two never meet.
+ */
+export function renderEdit(bitmap: ImageBitmap, recipe: Recipe, longEdge?: number): ImageData {
+  try {
+    const drawing = engineNow();
+    drawing.setSource(bitmap, { width: bitmap.width, height: bitmap.height });
+    return drawing.renderFull(bitmap, recipe, longEdge);
+  } catch (err) {
+    // Graphics that went away: a new engine next time.
+    engine?.dispose();
+    engine = null;
+    throw err;
+  } finally {
+    letGoSoon();
+  }
+}
+
 async function draw(edit: LocalEdit): Promise<void> {
   if (!edit.recipe || edit.updatedAt == null) return;
   const recipe = normaliseRecipe(edit.recipe);
@@ -55,9 +75,7 @@ async function draw(edit: LocalEdit): Promise<void> {
   const bitmap = await createImageBitmap(await response.blob());
   let image: ImageData;
   try {
-    const drawing = engineNow();
-    drawing.setSource(bitmap, { width: bitmap.width, height: bitmap.height });
-    image = drawing.renderFull(bitmap, recipe, LONG_EDGE);
+    image = renderEdit(bitmap, recipe, LONG_EDGE);
   } finally {
     bitmap.close();
   }

@@ -456,7 +456,9 @@ function Shell({
 }) {
   return (
     <>
+      {/* Over the window's own title bar, as the photo viewer is: its empty space moves the window. */}
       <header
+        data-tauri-drag-region
         className={cn(
           'flex min-h-12 flex-wrap items-center gap-2.5 border-b border-[#303030] bg-[#1A1A1A] py-2 pl-4 pr-3.5',
           IS_DESKTOP && !IS_WINDOWS && 'pl-20',
@@ -469,7 +471,7 @@ function Shell({
         <span className="text-[#303030]">/</span>
         <h1 className="max-w-[16rem] truncate text-sm font-semibold">{file.originalName}</h1>
         <span className="text-xs tabular-nums text-[#A19D97]">{index + 1} of {files.length}</span>
-        <span className="flex-1" />
+        <span data-tauri-drag-region className="flex-1 self-stretch" />
         {tool && onTool && (
           <nav aria-label="Tools" className="flex gap-0.5 rounded-[9px] bg-[#212121] p-[3px]">
             {TOOLS.map(([value, label, Icon]) => (
@@ -490,7 +492,7 @@ function Shell({
             ))}
           </nav>
         )}
-        <span className="flex-1" />
+        <span data-tauri-drag-region className="flex-1 self-stretch" />
         {actions}
       </header>
       <div className="relative flex min-h-0 flex-1 bg-[#1A1A1A]">{children}</div>

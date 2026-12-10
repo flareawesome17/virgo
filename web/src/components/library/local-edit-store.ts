@@ -19,6 +19,7 @@ import { photoEditsApi, type LensChoice, type PasteResult, type PhotoEdit, type 
 import { photoPresetsApi, type NewPhotoPreset, type PhotoPreset } from '@/api/endpoints/photoPresets';
 import type { EditStore, OpenedEdit, PresetsBackend } from '@/components/editor/edit-store';
 import type { LibraryPhoto, LocalEdit, LocalVersion } from '@/lib/library/types';
+import { editsChanged } from './edited-previews';
 import { drawEditedThumbs } from './edited-thumbs';
 import { libraryApi, previewUrl, thumbUrl } from './library-api';
 
@@ -223,11 +224,13 @@ export const localEditStore: EditStore = {
     const { saved } = await libraryApi.saveEdits([{ id: localId(key), recipe }]);
     if (!saved[0]) throw new Error('This photo isn’t in the Library any more.');
     drawEditedThumbs(saved);
+    editsChanged(saved.map((edit) => edit.id));
     return toEdit(saved[0]);
   },
 
   async reset(key) {
     await libraryApi.saveEdits([{ id: localId(key), recipe: null }]);
+    editsChanged([localId(key)]);
   },
 
   async lookup(keys) {
@@ -237,6 +240,7 @@ export const localEditStore: EditStore = {
   async saveMany(items): Promise<PasteResult> {
     const { saved } = await libraryApi.saveEdits(items.map((item) => ({ id: localId(item.key), recipe: item.recipe })));
     drawEditedThumbs(saved);
+    editsChanged(saved.map((edit) => edit.id));
     const done = new Set(saved.map((edit) => edit.id));
     return {
       saved: saved.map(toEdit),
