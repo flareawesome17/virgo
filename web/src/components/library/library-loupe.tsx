@@ -89,6 +89,33 @@ export function PhotoView({
     el.scrollTop = scroll.y * (el.scrollHeight - el.clientHeight);
   }, [scroll, zoom.on]);
 
+  // Ctrl + wheel, as in the editor: up zooms in on the pointer, down goes
+  // back out. Added by hand, not as onWheel: React's wheel handlers are
+  // passive and cannot stop the window zooming the whole app instead.
+  const zoomNow = useRef({ zoom, onZoom });
+  useLayoutEffect(() => {
+    zoomNow.current = { zoom, onZoom };
+  });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const { zoom: now, onZoom: set } = zoomNow.current;
+      if (e.deltaY > 0 && now.on) set(NO_ZOOM);
+      else if (e.deltaY < 0 && !now.on) {
+        const img = el.querySelector('img');
+        if (!img) return;
+        const r = img.getBoundingClientRect();
+        const at = (v: number) => Math.min(1, Math.max(0, v));
+        set({ on: true, x: at((e.clientX - r.left) / r.width), y: at((e.clientY - r.top) / r.height) });
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [photo.id, photo.pw, failed]);
+
   // The drive is out: cull on from the small preview the catalog keeps.
   if (failed && photo.thumb) {
     return (

@@ -97,8 +97,10 @@ import {
   type Spot,
   type SpotKind,
 } from '@/lib/photo-edit/spots';
+import { FIT } from '@/lib/photo-edit/stage-zoom';
 import { cn } from '@/lib/utils';
 import { CropOverlay } from './crop-overlay';
+import { useStageZoom } from './use-stage-zoom';
 import { AdjustPanel, type Picking } from './adjust-panel';
 import { MIXER_PREFIX, type CrsPatch, type MixerUi } from './develop-panels';
 import { ASPECTS, CropPanel, FOCUS, QuietButton } from './edit-panels';
@@ -952,6 +954,20 @@ function Workbench({
   const splitShown = split !== null && !before && !cropping ? split : null;
   const masksTool = tool === 'masks';
   const removeTool = tool === 'remove';
+  // Zoomed: drawn larger and moved, with everything on it handed the larger
+  // size. Not while cropping, whose frame is the whole uncropped photo.
+  const { zoom, shown, percent: zoomShown, spaceHeld, setZoom, toggleZoom, panHandlers } = useStageZoom({
+    stageRef,
+    photoKey: file.key,
+    zoomable: !!loaded && !problem && !cropping,
+    fitted: display,
+    stage,
+    drawn: drawnSize,
+    dialogOpen,
+  });
+  // A drag moves the zoomed photo: with Space held under any tool, and without
+  // it where a drag on the photo does nothing else.
+  const dragPans = zoom.scale > 1 && (spaceHeld || (!masksTool && !removeTool && !picking && splitShown === null));
   const dustShown = removeTool && dust !== null && !before ? dust : undefined;
   const selectedMask = view.masks.find((mask) => mask.id === maskSel.mask) ?? null;
   const selectedPart = selectedMask?.parts.find((part) => part.id === maskSel.part) ?? null;
@@ -1013,8 +1029,13 @@ function Workbench({
     if (!engine || !canvas || !loaded || problem) return;
     const frameId = requestAnimationFrame(() => {
       const dpr = window.devicePixelRatio || 1;
-      const width = Math.max(1, Math.round(display.width * dpr));
-      const height = Math.max(1, Math.round(display.height * dpr));
+      // Zoomed far in, the canvas stops growing at 4096 pixels and the page
+      // enlarges it: every pixel is drawn again on each slider move, and the
+      // preview it is drawn from is 2560 across anyway.
+      const most = Math.min(4096, engine.maxTextureSize);
+      const shrink = Math.min(1, most / (Math.max(shown.width, shown.height) * dpr));
+      const width = Math.max(1, Math.round(shown.width * dpr * shrink));
+      const height = Math.max(1, Math.round(shown.height * dpr * shrink));
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       engine.setMattes(photoMattes);
@@ -1022,7 +1043,7 @@ function Workbench({
       engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex, dust: dustShown });
     });
     return () => cancelAnimationFrame(frameId);
-  }, [view, before, drawnGeometry, display.width, display.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown, lensProfile]);
+  }, [view, before, drawnGeometry, shown.width, shown.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown, lensProfile]);
 
   // The histogram reads pixels back, which stalls the GPU: a little behind.
   useEffect(() => {
@@ -2132,10 +2153,11 @@ function Workbench({
         setBrush((b) => ({ ...b, size: brushSlider.toSize(Math.max(0, Math.min(100, brushSlider.fromSize(b.size) + (event.key === ']' ? 5 : -5)))) }));
       }
       else if (event.key === 'Enter' && cropping) chooseTool('edit');
+      else if (key === 'z' && !pasting) toggleZoom();
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, cull, deleteSpot, dialogOpen, editStore.id, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, saveNow, selection, spotSel, startCreating, startPasting, step]);
+  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, cull, deleteSpot, dialogOpen, editStore.id, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, saveNow, selection, spotSel, startCreating, startPasting, step, toggleZoom]);
 
   // ---- what the bars say ----
   const shownSize = outputSize(recipe, original.width, original.height);
@@ -2216,14 +2238,14 @@ function Workbench({
           : removeTool
             ? [['Click', 'A spot to remove'], ['Paint', 'Over a stray thing'], ['Q', 'Back to Edit'], ['[ ]', 'Brush size'], ['/', 'New source'], ['Del', 'Delete the selected spot'], ['Ctrl Z', 'Undo']]
           : masksTool
-            ? [['M', 'Linear'], ['Shift M', 'Radial'], ['K', 'Brush'], ['O', 'Overlay'], ['[ ]', 'Brush size'], ['Delete', 'Remove the chosen part'], ['Ctrl Z', 'Undo'], ['Esc', 'Back to Edit']]
+            ? [['M', 'Linear'], ['Shift M', 'Radial'], ['K', 'Brush'], ['O', 'Overlay'], ['[ ]', 'Brush size'], ['Delete', 'Remove the chosen part'], ['Ctrl Z', 'Undo'], ['Z · Ctrl wheel', 'Zoom'], ['Esc', 'Back to Edit']]
         : cropping
       ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['Enter', 'Done']]
       : presetsTool
         ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], cull ? ['Esc', 'Back to Edit'] : ['P', 'Back to Edit']]
         : cull
-          ? [['\\', 'Before and after'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['P · X', 'Pick, reject'], ['1–5', 'Stars'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ...(selection?.length ? [['Ctrl Shift S', 'Sync settings'] as [string, string]] : []), ['G', 'Back to the grid']]
-          : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save']];
+          ? [['\\', 'Before and after'], ['Ctrl Z', 'Undo'], ['Z · Ctrl wheel', 'Zoom'], ['← →', 'Next photo'], ['P · X', 'Pick, reject'], ['1–5', 'Stars'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ...(selection?.length ? [['Ctrl Shift S', 'Sync settings'] as [string, string]] : []), ['G', 'Back to the grid']]
+          : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['Z · Ctrl wheel', 'Zoom'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save']];
 
   const steps = [...history.steps].reverse();
   const stepValue = (label: string) => {
@@ -2340,9 +2362,12 @@ function Workbench({
         )
       )}
 
-      <div ref={stageRef} className="relative min-w-0 flex-1">
+      <div ref={stageRef} className="relative min-w-0 flex-1 overflow-hidden">
         <div className="absolute inset-0 flex items-center justify-center" style={{ paddingBottom: cropping ? 28 : 0 }}>
-          <div className="relative shadow-[0_8px_32px_rgba(0,0,0,0.5)]" style={{ width: display.width, height: display.height }}>
+          <div
+            className="relative shrink-0 shadow-[0_8px_32px_rgba(0,0,0,0.5)]"
+            style={{ width: shown.width, height: shown.height, transform: zoom.scale > 1 ? `translate(${zoom.x}px, ${zoom.y}px)` : undefined }}
+          >
             <canvas ref={canvasRef} className={cn('block size-full', !loaded && 'opacity-0')} aria-label={before ? 'The photo before editing' : 'The edited photo'} role="img" />
             {lensDragging && loaded && !cropping && (
               <div aria-hidden className={cn('pointer-events-none absolute inset-0', styles.lensGrid)} />
@@ -2400,7 +2425,7 @@ function Workbench({
                 crs={view.crs}
                 lens={drawnLens}
                 original={original}
-                display={display}
+                display={shown}
                 spots={view.spots}
                 selected={spotSel}
                 brush={removeBrush}
@@ -2418,7 +2443,7 @@ function Workbench({
                 crs={view.crs}
                 lens={drawnLens}
                 original={original}
-                display={display}
+                display={shown}
                 part={creating ? null : selectedPart}
                 creating={creating}
                 brush={brush}
@@ -2428,6 +2453,21 @@ function Workbench({
             )}
           </div>
         </div>
+        {dragPans && (
+          <div
+            aria-hidden
+            className="absolute inset-0 z-[5] cursor-grab touch-none select-none active:cursor-grabbing"
+            {...panHandlers}
+          />
+        )}
+        {zoom.scale > 1 && (
+          <div className="absolute bottom-3 left-3 z-[6] flex items-center gap-1 rounded-full bg-[#141414]/90 py-1 pl-2.5 pr-1 text-xs tabular-nums">
+            {zoomShown}%
+            <button type="button" onClick={() => setZoom(FIT)} className={cn('rounded-full px-2 py-0.5 font-semibold hover:bg-white/10', FOCUS)} title="Fit the photo (Z)">
+              Fit
+            </button>
+          </div>
+        )}
         {masksTool && loaded && !problem && !pasting && (
           <MaskBar overlay={overlayOn} onOverlay={setOverlayOn} mask={creating ? null : selectedMask} onPart={(kind, mode) => selectedMask && startCreating(kind, mode, selectedMask.id)} />
         )}
