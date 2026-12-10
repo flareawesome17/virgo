@@ -18,11 +18,16 @@
  *   are written inside the loop rather than in a function.
  * - Children are sampled in pixels, not 0–1, so each comes with its size.
  *
+ * - No 3D textures. A profile's colour table (skia-looks.ts) is a 2D picture,
+ *   one block of rows per value, and the shader mixes two blocks itself.
+ *
  * The brightness base and the curve are 8-bit pictures that pack a 16-bit
  * number into two channels (high, low). Unpacking is linear in the two, so
  * linear filtering still interpolates the number itself.
  */
 import { MAX_MASKS, MAX_SAMPLES } from './masks';
+import { LOOK_TABLE } from './looks';
+import { GAIN_RANGE, TURN_RANGE } from './skia-looks';
 
 export const LOCALITY = 0.65;
 export const EDGE_STOPS = 0.9;
@@ -50,6 +55,7 @@ uniform shader src2;
 uniform shader src3;
 uniform shader base;
 uniform shader curve;
+uniform shader lookTable;
 ${maskChildren}
 
 uniform mat3 uOutToCentred;
@@ -94,6 +100,10 @@ uniform vec3 uLensRed;
 uniform vec3 uLensBlue;
 uniform vec4 uLensVig;
 uniform float uDehaze;
+// The profile (looks.ts, skia-looks.ts): its tone curve (on, p, g, w) and how
+// strongly it and the colour table are drawn, with whether there is a table.
+uniform vec4 uLookTone;
+uniform vec2 uLook;
 uniform float uClarity;
 uniform vec2 uBasePx;
 uniform float uCurveOn;
@@ -165,6 +175,36 @@ vec3 turnHue(vec3 p, float radians) {
   float c = cos(radians);
   float s = sin(radians);
   return p * c + cross(k, p) * s + k * dot(k, p) * (1.0 - c);
+}
+
+/** log2 of a luminance after the profile's tone curve, Amount weighed in stops. */
+float lookLog(float logY) {
+  float yp = pow(exp2(logY), uLookTone.y);
+  float toned = uLookTone.w * yp / (yp + uLookTone.z);
+  return logY + uLook.x * (log2(max(toned, 1e-9)) - logY);
+}
+
+/** One block of the profile's table (a value), filtered across hue and saturation. */
+vec3 lookEntry(float x, float s, float block) {
+  return vec3(lookTable.eval(vec2(x, block * ${f(LOOK_TABLE.saturation)} + s)).rgb) * 255.0 - 128.0;
+}
+
+/** The profile's colour table: each colour's hue turned, saturation and value scaled. */
+vec3 lookColour(vec3 c) {
+  vec3 pc = perceptual(c);
+  float v = max(pc.r, max(pc.g, pc.b));
+  if (v < 1e-5) return c;
+  float x = hueOf(pc) / 360.0 * ${f(LOOK_TABLE.hue)} + 0.5;
+  float s = clamp(satOf(pc), 0.0, 1.0) * ${f(LOOK_TABLE.saturation - 1)} + 0.5;
+  float vv = clamp(v, 0.0, 1.0) * ${f(LOOK_TABLE.value - 1)};
+  float v0 = min(floor(vv), ${f(LOOK_TABLE.value - 2)});
+  vec3 raw = mix(lookEntry(x, s, v0), lookEntry(x, s, v0 + 1.0), vv - v0) / 127.0;
+  vec3 e = vec3(raw.r * ${f(TURN_RANGE)}, 1.0 + raw.g * ${f(GAIN_RANGE)}, 1.0 + raw.b * ${f(GAIN_RANGE)});
+  pc = turnHue(pc, radians(e.x * uLook.x));
+  float g = lum(pc);
+  pc = g + (pc - g) * max(1.0 + (e.y - 1.0) * uLook.x, 0.0);
+  pc *= max(1.0 + (e.z - 1.0) * uLook.x, 0.0);
+  return linearOf(pc);
 }
 
 float inBand(float h, float from, float to) {
@@ -436,9 +476,19 @@ ${maskPick || '        shp = vec4(0.0);'}
     c = c * t + 0.75 * (1.0 - t);
   }
 
+  // The profile: the look the photo starts from, under every Light slider but
+  // Exposure, as a camera's own curve is.
+  if (uLookTone.x > 0.5) {
+    float l0 = log2(max(lum(c), 1e-6));
+    c *= exp2(lookLog(l0) - l0);
+  }
+  if (uLook.y > 0.5) c = lookColour(c);
+
   float L = max(lum(c), 1e-6);
   float logL = log2(L);
   float around = unpack(baseTex) * ${f(LOG_SPAN)} + (${f(LOG_FLOOR)}) + exposure;
+  // The neighbourhood through the same curve, so Clarity and the zones see what the pixel does.
+  if (uLookTone.x > 0.5) around = lookLog(around);
   float edge = logL - around;
   around = mix(logL, around, ${LOCALITY.toFixed(2)} * exp(-edge * edge * ${(1 / (2 * EDGE_STOPS * EDGE_STOPS)).toFixed(3)}));
 

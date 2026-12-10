@@ -37,6 +37,8 @@ import {
 import { levelAngle } from './auto-straighten';
 import { applySpots } from './cpu-spots';
 import { CURVE_SIZE, bakeCurves, curvesInUse } from './curve';
+import { TABLE_HEIGHT, TABLE_WIDTH, phoneLook, type PhoneLook } from './skia-looks';
+import type { LookId } from './looks';
 import { calibrationMatrix, effectsFrom, gradingFrom, mixerFrom, needsNeighbours, whiteBalanceGains } from './develop';
 import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFrom } from './geometry';
 import { lensWarp, type LensProfile, type LensWarp } from './lens';
@@ -243,6 +245,8 @@ export class PhotoEngine {
   private base: { image: SkImage; shader: SkShader; width: number; height: number } | null = null;
   private baseKey = '';
   private curve: SkShader | null = null;
+  private lookTable: SkShader | null = null;
+  private lookBaked: LookId | null = null;
   private curveBaked = '';
   private maskLayers: { key: string; shader: SkShader }[] = [];
   private mattes: MatteSet = {};
@@ -381,6 +385,15 @@ export class PhotoEngine {
     return this.curve;
   }
 
+  /** The profile's colour table (skia-looks.ts), made again only for another look. */
+  private lookShader(profile: PhoneLook): SkShader | null {
+    if (!profile.table || !profile.id) return null;
+    if (this.lookTable && this.lookBaked === profile.id) return this.lookTable;
+    this.lookTable = shaderOf(imageFrom(profile.table, TABLE_WIDTH, TABLE_HEIGHT));
+    this.lookBaked = profile.id;
+    return this.lookTable;
+  }
+
   private blankShader(): SkShader {
     if (!this.blank) this.blank = shaderOf(imageFrom(Uint8Array.from({ length: 8 * 8 * 4 }, (_, i) => (i % 4 === 3 ? 255 : 0)), 8, 8));
     return this.blank;
@@ -423,6 +436,8 @@ export class PhotoEngine {
     const base = this.baseFor(gains, preview);
     const curveOn = curvesInUse(recipe.crs);
     const curve = curveOn ? this.curveShader(recipe) : base.shader;
+    const profile = phoneLook(recipe.crs);
+    const lookTable = this.lookShader(profile) ?? base.shader;
     const masks = maskUniforms(recipe.masks);
     const maskChildren = this.maskShaders(recipe.masks, masks);
     const effect = effectFor(maskChildren.length);
@@ -475,6 +490,8 @@ export class PhotoEngine {
       uLensBlue: lens?.blue ?? [1, 0, 0],
       uLensVig: [lens?.gv ?? 0, ...(lens?.vignetting ?? [0, 0, 0])],
       uDehaze: fx.dehaze,
+      uLookTone: profile.tone,
+      uLook: profile.look,
       uClarity: fx.clarity,
       uBasePx: [base.width, base.height],
       uCurveOn: curveOn ? 1 : 0,
@@ -506,7 +523,7 @@ export class PhotoEngine {
       uMaskColour: Array.from(masks.colour),
       uMaskSamples: Array.from(masks.samples),
     };
-    return effect.makeShaderWithChildren(processUniforms(effect, uniforms), [...sources.shaders, base.shader, curve, ...maskChildren]);
+    return effect.makeShaderWithChildren(processUniforms(effect, uniforms), [...sources.shaders, base.shader, curve, lookTable, ...maskChildren]);
   }
 
   /**
@@ -687,6 +704,8 @@ export class PhotoEngine {
     this.sources = null;
     this.base = null;
     this.curve = null;
+    this.lookTable = null;
+    this.lookBaked = null;
     this.maskLayers = [];
     this.mattes = {};
     this.picks = null;
