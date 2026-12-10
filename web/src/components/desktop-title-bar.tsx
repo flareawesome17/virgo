@@ -179,6 +179,21 @@ export function DesktopTitleBar({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Ctrl + wheel, and a touchpad's pinch, which arrives as one, zoomed the
+  // whole window, text and all, the way a browser zooms a page: the surest
+  // sign that the app is a web page. Here it zooms photos only (the editor,
+  // the viewer and the Loupe each catch it for their own), and nothing else.
+  // Ctrl + and Ctrl − still size the whole app, for anyone who needs it larger.
+  // Not passive, or the browser would not let it be stopped.
+  useEffect(() => {
+    if (!IS_DESKTOP) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) e.preventDefault();
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, []);
+
   const minimise = useCallback(() => run('minimize', 'minimise'), [run]);
   const toggle = useCallback(() => run('toggleMaximize', 'resize'), [run]);
   const close = useCallback(() => run('close', 'close'), [run]);
