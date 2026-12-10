@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { toast } from 'sonner';
 import {
-  ArrowLeft, Clock, Columns2, FolderSearch, LayoutGrid, Loader2, Maximize2, Plus, Search, SlidersHorizontal, Undo2,
+  AlertTriangle, ArrowLeft, Clock, CloudUpload, Columns2, FolderSearch, LayoutGrid, Loader2, Maximize2, Plus, Search, SlidersHorizontal, Undo2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FOCUS, QuietButton } from '@/components/editor/edit-panels';
@@ -30,6 +30,9 @@ import { PreviewMaker } from './preview-maker';
 import { EditStoreProvider } from '@/components/editor/edit-store';
 import { PhotoEditor, type Cull } from '@/components/editor/photo-editor';
 import { localEditStore, localFile, localId, localKey } from './local-edit-store';
+import { SendDialog } from './send-dialog';
+import { SendingView, sendingLabel } from './sending-view';
+import { useSender } from './sender';
 
 type View = 'grid' | 'loupe' | 'compare';
 
@@ -73,6 +76,11 @@ export function LibraryScreen() {
   const [flash, setFlash] = useState<{ text: string; key: number } | null>(null);
   const [capsLock, setCapsLock] = useState(false);
   const [adding, setAdding] = useState<{ path: string | null } | null>(null);
+  // Send to Virgo (L3): its dialog, and the view of a send under way.
+  const [sendOpen, setSendOpen] = useState(false);
+  const [showSending, setShowSending] = useState(false);
+  const sender = useSender();
+  const sendState = sendingLabel(sender);
   const [menu, setMenu] = useState<{ root: LibraryRoot; x: number; y: number } | null>(null);
   const [removing, setRemoving] = useState<LibraryRoot | null>(null);
   const [keeperId, setKeeperId] = useState<number | null>(null);
@@ -284,7 +292,8 @@ export function LibraryScreen() {
 
   // ---------------------------------------------------------------- keys
 
-  const dialogOpen = !!adding || !!removing || !!menu;
+  // The Sending view counts too: culling keys would act on a photo not on screen.
+  const dialogOpen = !!adding || !!removing || !!menu || sendOpen || showSending;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       setCapsLock(e.getModifierState?.('CapsLock') ?? false);
@@ -361,6 +370,11 @@ export function LibraryScreen() {
   }, [lib]);
 
   // ---------------------------------------------------------------- reading out
+
+  // A new album's name, suggested: the shoot on screen, or the only one there is.
+  const sendName = source.kind === 'root'
+    ? roots.find((r) => r.id === source.root)?.name ?? ''
+    : roots.length === 1 ? roots[0].name : '';
 
   const sourceName = source.kind === 'all'
     ? 'All photos'
@@ -442,6 +456,23 @@ export function LibraryScreen() {
         </QuietButton>
         <QuietButton onClick={undo} label="Undo (Ctrl Z)"><Undo2 size={14} aria-hidden /></QuietButton>
         <QuietButton onClick={() => void startAdd()}><Plus size={14} aria-hidden />Add photos</QuietButton>
+        {sendState ? (
+          <QuietButton onClick={() => setShowSending(true)} pressed={showSending}>
+            {sendState.tone === 'going' ? <CloudUpload size={14} className="text-[#E09A6A]" aria-hidden />
+              : sendState.tone === 'stopped' ? <AlertTriangle size={14} className="text-[#F08A72]" aria-hidden />
+                : <Clock size={14} className="text-[#E09A6A]" aria-hidden />}
+            {sendState.text}
+          </QuietButton>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setSendOpen(true)}
+            disabled={roots.length === 0}
+            className={cn('inline-flex h-7 items-center gap-1.5 rounded-[7px] bg-[#A85D35] px-3 font-semibold text-white hover:bg-[#B86A40] disabled:opacity-35', FOCUS)}
+          >
+            <CloudUpload size={14} aria-hidden />Send to Virgo
+          </button>
+        )}
       </header>
 
       {progress && (
@@ -471,6 +502,7 @@ export function LibraryScreen() {
               onSource={(s) => {
                 setSource(s);
                 setView('grid');
+                setShowSending(false);
               }}
               onAdd={() => void startAdd()}
               onRootMenu={(root, el) => {
@@ -482,7 +514,12 @@ export function LibraryScreen() {
         )}
 
         <main className="flex min-w-0 flex-1 flex-col">
-          {roots.length === 0 ? (
+          {showSending ? (
+            <SendingView
+              onBack={() => setShowSending(false)}
+              onSendMore={() => setSendOpen(true)}
+            />
+          ) : roots.length === 0 ? (
             <Welcome onAdd={() => void startAdd()} />
           ) : view === 'grid' ? (
             visible.length === 0 ? (
@@ -587,6 +624,20 @@ export function LibraryScreen() {
           />
         )}
         {adding && <AddShootDialog initialPath={adding.path} onClose={() => setAdding(null)} onAdded={added} />}
+        {sendOpen && (
+          <SendDialog
+            picks={all.filter((p) => p.flag === 1 && inSource(p, source))}
+            selected={all.filter((p) => selected.has(p.id))}
+            filtered={visible}
+            roots={roots}
+            suggestedName={sendName}
+            onClose={() => setSendOpen(false)}
+            onSent={() => {
+              setSendOpen(false);
+              setShowSending(true);
+            }}
+          />
+        )}
       </div>
 
       <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#303030] px-3.5 py-1.5 text-xs text-[#A19D97]">
@@ -596,7 +647,10 @@ export function LibraryScreen() {
           </span>
         ))}
         <span className="flex-1" />
-        <span>Culling and editing work offline{picks ? ` · ${countText(picks)} pick${picks === 1 ? '' : 's'} here` : ''}</span>
+        <span>
+          {sendState?.tone === 'going' ? `${sendState.text} · culling and editing work as usual` : 'Culling and editing work offline'}
+          {picks ? ` · ${countText(picks)} pick${picks === 1 ? '' : 's'} here` : ''}
+        </span>
       </footer>
 
       {developing && developFiles[developAt] && (

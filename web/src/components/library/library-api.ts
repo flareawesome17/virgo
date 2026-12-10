@@ -4,7 +4,8 @@
  * lib/library/guard.ts). None of them go to Virgo: they work offline.
  */
 import type {
-  FolderInspection, KeptName, LibraryPhoto, LibraryRoot, LibraryStatus, LocalEdit, LocalLensChoice, LocalVersion, PhotoChange,
+  FolderInspection, KeptName, LibraryPhoto, LibraryRoot, LibrarySend, LibraryStatus, LocalEdit, LocalLensChoice, LocalVersion,
+  NewSend, PhotoChange, SendChange, SendItem, SendItemChange, SendItemState,
 } from '@/lib/library/types';
 
 const HEADERS = { 'X-Virgo-Library': '1' };
@@ -62,6 +63,15 @@ export const libraryApi = {
     call<{ choice: LocalLensChoice | null }>('lens-choices', { method: 'POST', json: { camera, lens, focal } }),
   kept: <T>(name: KeptName) => call<{ value: T; savedAt: number } | null>(`kept?name=${name}`),
   keep: (name: KeptName, value: unknown) => call<void>(`kept?name=${name}`, { method: 'PUT', json: value }),
+  // Send to Virgo (L3): the queue, kept in the catalog.
+  sends: () => call<LibrarySend[]>('sends'),
+  createSend: (input: NewSend) => call<LibrarySend>('sends', { method: 'POST', json: input }),
+  changeSend: (id: number, change: SendChange) => call<LibrarySend>(`sends?id=${id}`, { method: 'PATCH', json: change }),
+  retrySend: (id: number) => call<LibrarySend>(`sends?id=${id}`, { method: 'PATCH', json: { retry: true } }),
+  cancelSend: (id: number) => call<void>(`sends?id=${id}`, { method: 'DELETE' }),
+  sendItems: (send: number, state: SendItemState, limit = 50, after = -1) =>
+    call<SendItem[]>(`sends/items?send=${send}&state=${state}&limit=${limit}&after=${after}`),
+  changeSendItem: (change: SendItemChange) => call<LibrarySend>('sends/items', { method: 'PATCH', json: change }),
   /** The photo's own file, straight from the drive. */
   async original(id: number, signal?: AbortSignal): Promise<Blob> {
     const response = await fetch(`/desktop-library/original/${id}`, { headers: HEADERS, cache: 'no-store', signal });

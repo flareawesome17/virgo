@@ -249,3 +249,152 @@ export function readCameraDetails(original: Uint8Array): CameraDetails | null {
   for (const key of Object.keys(details) as (keyof CameraDetails)[]) if (details[key] === undefined) delete details[key];
   return Object.keys(details).length ? details : null;
 }
+
+// ---------------------------------------------------------------- writing
+
+/**
+ * What a copy made from a RAW says about itself (Send to Virgo, L3).
+ *
+ * A RAW is not a JPEG, so `cameraDetails` has no Exif block to lift from it,
+ * and a copy without one sorts in the album by the day it was sent, not the
+ * moment it was taken. This writes a small block from what the Library
+ * already knows: when, the camera, the lens and the exposure.
+ */
+export interface WrittenDetails {
+  make?: string | null;
+  model?: string | null;
+  lens?: string | null;
+  /** Local time as the camera recorded it, `YYYY-MM-DDTHH:MM:SS(.mmm)`. */
+  taken?: string | null;
+  iso?: number | null;
+  /** Seconds. */
+  shutter?: number | null;
+  aperture?: number | null;
+  focal?: number | null;
+  width: number;
+  height: number;
+}
+
+const TAG_SOFTWARE = 0x0131;
+const TAG_EXPOSURE = 0x829a;
+const TAG_ISO = 0x8827;
+const TAG_EXIF_VERSION = 0x9000;
+const TAG_TAKEN = 0x9003;
+const TAG_DIGITIZED = 0x9004;
+const TAG_SUBSEC_TAKEN = 0x9291;
+const TYPE_UNDEFINED = 7;
+
+interface Field {
+  tag: number;
+  type: number;
+  count: number;
+  bytes: Uint8Array;
+}
+
+function asciiField(tag: number, text: string): Field {
+  // Exif's ASCII is seven-bit; anything else is dropped rather than mangled.
+  const clean = [...text].filter((ch) => ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) < 0x7f).join('').slice(0, 250);
+  const bytes = new Uint8Array(clean.length + 1);
+  for (let i = 0; i < clean.length; i++) bytes[i] = clean.charCodeAt(i);
+  return { tag, type: TYPE_ASCII, count: bytes.length, bytes };
+}
+
+function numberField(tag: number, type: typeof TYPE_SHORT | typeof TYPE_LONG, value: number): Field {
+  const bytes = new Uint8Array(type === TYPE_SHORT ? 2 : 4);
+  const view = new DataView(bytes.buffer);
+  if (type === TYPE_SHORT) view.setUint16(0, Math.min(Math.max(Math.round(value), 0), 0xffff), true);
+  else view.setUint32(0, Math.min(Math.max(Math.round(value), 0), 0xffffffff), true);
+  return { tag, type, count: 1, bytes };
+}
+
+function rationalField(tag: number, numerator: number, denominator: number): Field {
+  const bytes = new Uint8Array(8);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, Math.round(numerator), true);
+  view.setUint32(4, Math.round(denominator), true);
+  return { tag, type: TYPE_RATIONAL, count: 1, bytes };
+}
+
+/** An exposure time as cameras write it: 1/250, not 0.004. */
+function exposureField(seconds: number): Field {
+  if (seconds < 1) return rationalField(TAG_EXPOSURE, 1, Math.round(1 / seconds));
+  return rationalField(TAG_EXPOSURE, seconds * 10, 10);
+}
+
+const usable = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+/** 2024-05-01T10:20:30.120 → "2024:05:01 10:20:30" and "120". */
+function exifTime(taken: string | null | undefined): { when: string; subsec: string | null } | null {
+  const m = taken?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?/);
+  if (!m) return null;
+  return { when: `${m[1]}:${m[2]}:${m[3]} ${m[4]}:${m[5]}:${m[6]}`, subsec: m[7] ?? null };
+}
+
+function ifdLength(fields: Field[]): number {
+  let length = 2 + fields.length * 12 + 4;
+  for (const field of fields) if (field.bytes.length > 4) length += field.bytes.length + (field.bytes.length % 2);
+  return length;
+}
+
+/** Writes one directory at `at`, its long values straight after it. */
+function writeIfd(out: Uint8Array, view: DataView, at: number, fields: Field[], next: number): void {
+  view.setUint16(at, fields.length, true);
+  let data = at + 2 + fields.length * 12 + 4;
+  fields.forEach((field, i) => {
+    const entry = at + 2 + i * 12;
+    view.setUint16(entry, field.tag, true);
+    view.setUint16(entry + 2, field.type, true);
+    view.setUint32(entry + 4, field.count, true);
+    if (field.bytes.length <= 4) out.set(field.bytes, entry + 8);
+    else {
+      view.setUint32(entry + 8, data, true);
+      out.set(field.bytes, data);
+      data += field.bytes.length + (field.bytes.length % 2);
+    }
+  });
+  view.setUint32(at + 2 + fields.length * 12, next, true);
+}
+
+/** An Exif segment (APP1) for a copy `width` × `height`, upright, ready for `withCameraDetails`. */
+export function writtenCameraDetails(info: WrittenDetails): Uint8Array {
+  const ifd0: Field[] = [];
+  if (info.make) ifd0.push(asciiField(TAG_MAKE, info.make));
+  if (info.model) ifd0.push(asciiField(TAG_MODEL, info.model));
+  ifd0.push(numberField(TAG_ORIENTATION, TYPE_SHORT, 1));
+  ifd0.push(asciiField(TAG_SOFTWARE, 'Virgo'));
+  const pointer = numberField(TAG_EXIF_IFD, TYPE_LONG, 0);
+  ifd0.push(pointer);
+
+  const exif: Field[] = [];
+  if (usable(info.shutter)) exif.push(exposureField(info.shutter));
+  if (usable(info.aperture)) exif.push(rationalField(TAG_F_NUMBER, info.aperture * 10, 10));
+  if (usable(info.iso)) exif.push(numberField(TAG_ISO, TYPE_SHORT, info.iso));
+  exif.push({ tag: TAG_EXIF_VERSION, type: TYPE_UNDEFINED, count: 4, bytes: new Uint8Array([0x30, 0x32, 0x33, 0x32]) });
+  const time = exifTime(info.taken);
+  if (time) {
+    exif.push(asciiField(TAG_TAKEN, time.when));
+    exif.push(asciiField(TAG_DIGITIZED, time.when));
+    if (time.subsec) exif.push(asciiField(TAG_SUBSEC_TAKEN, time.subsec));
+  }
+  if (usable(info.focal)) exif.push(rationalField(TAG_FOCAL, info.focal * 10, 10));
+  exif.push(numberField(TAG_PIXEL_X, TYPE_LONG, info.width));
+  exif.push(numberField(TAG_PIXEL_Y, TYPE_LONG, info.height));
+  if (info.lens) exif.push(asciiField(TAG_LENS_MODEL, info.lens));
+
+  ifd0.sort((a, b) => a.tag - b.tag);
+  exif.sort((a, b) => a.tag - b.tag);
+  const exifAt = 8 + ifdLength(ifd0);
+  new DataView(pointer.bytes.buffer).setUint32(0, exifAt, true);
+  const tiffLength = exifAt + ifdLength(exif);
+
+  const head = 4 + EXIF_HEADER.length;
+  const out = new Uint8Array(head + tiffLength);
+  out.set([0xff, APP1, ((out.length - 2) >> 8) & 0xff, (out.length - 2) & 0xff], 0);
+  out.set(EXIF_HEADER, 4);
+  const view = new DataView(out.buffer, head);
+  const tiff = out.subarray(head);
+  tiff.set([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00], 0);
+  writeIfd(tiff, view, 8, ifd0, 0);
+  writeIfd(tiff, view, exifAt, exif, 0);
+  return out;
+}

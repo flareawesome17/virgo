@@ -13,7 +13,9 @@
 import { join, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdirSync } from 'node:fs';
-import type { Flag, LibraryFolder, LibraryPhoto, PhotoChange } from './types';
+import type {
+  Flag, LibraryFolder, LibraryPhoto, LibrarySend, NewSend, PhotoChange, SendChange, SendItem, SendItemChange, SendItemState,
+} from './types';
 import type { RawMeta } from './raw-meta';
 
 type SqlValue = string | number | bigint | null | Uint8Array;
@@ -128,15 +130,46 @@ CREATE TABLE IF NOT EXISTS kept (
   value TEXT NOT NULL,
   saved_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sends (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL,
+  album_id TEXT,
+  album_name TEXT NOT NULL,
+  workspace_id TEXT,
+  workspace_name TEXT,
+  new_album INTEGER NOT NULL DEFAULT 0,
+  long_edge INTEGER,
+  quality INTEGER NOT NULL,
+  sections INTEGER NOT NULL DEFAULT 0,
+  section_ids TEXT NOT NULL DEFAULT '{}',
+  paused INTEGER NOT NULL DEFAULT 0,
+  problem TEXT,
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS send_items (
+  send_id INTEGER NOT NULL REFERENCES sends(id) ON DELETE CASCADE,
+  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  section TEXT,
+  state TEXT NOT NULL DEFAULT 'waiting',
+  error TEXT,
+  sent_key TEXT,
+  bytes INTEGER,
+  sent_at INTEGER,
+  PRIMARY KEY (send_id, photo_id)
+);
+CREATE INDEX IF NOT EXISTS send_items_waiting ON send_items (send_id, state, position);
 `;
 
 /**
  * 1: L1, the cull. 2: L2a, edits, versions, lens choices, the presets kept
  * for offline, and xmp_develop (the sidecar holds develop settings Virgo
  * wrote, so a reset knows to take them out again). 3: L2b, edits.thumb_for
- * (which edit the grid's edited thumbnail shows).
+ * (which edit the grid's edited thumbnail shows). 4: L3, sends and
+ * send_items (Send to Virgo's queue, kept so it survives quitting).
  */
-const VERSION = 3;
+const VERSION = 4;
 
 interface Held {
   db: Database;
@@ -687,4 +720,168 @@ export function thumbsLeft(rootIds: number[]): number {
     WHERE thumb = 0 AND missing = 0 AND preview_offset IS NOT NULL
       AND root_id IN (${rootIds.map(() => '?').join(',')})`).get(...rootIds);
   return Number(r?.n ?? 0);
+}
+
+// ---------------------------------------------------------------- sending (L3)
+
+/** Finished sends kept for the list after they are done. */
+const FINISHED_KEPT = 10;
+
+function toSend(r: Row): LibrarySend {
+  let sectionIds: Record<string, string> = {};
+  try {
+    sectionIds = JSON.parse(String(r.section_ids)) as Record<string, string>;
+  } catch {
+    // Unreadable: the sections are looked up again.
+  }
+  return {
+    id: Number(r.id),
+    account: String(r.account),
+    albumId: r.album_id == null ? null : String(r.album_id),
+    albumName: String(r.album_name),
+    workspaceId: r.workspace_id == null ? null : String(r.workspace_id),
+    workspaceName: r.workspace_name == null ? null : String(r.workspace_name),
+    newAlbum: Number(r.new_album) === 1,
+    longEdge: r.long_edge == null ? null : Number(r.long_edge),
+    quality: Number(r.quality),
+    sections: Number(r.sections) === 1,
+    sectionIds,
+    paused: Number(r.paused) === 1,
+    problem: r.problem == null ? null : String(r.problem),
+    createdAt: Number(r.created_at),
+    finishedAt: r.finished_at == null ? null : Number(r.finished_at),
+    total: Number(r.total ?? 0),
+    sent: Number(r.sent ?? 0),
+    failed: Number(r.failed ?? 0),
+    skipped: Number(r.skipped ?? 0),
+    waiting: Number(r.waiting ?? 0),
+    bytes: Number(r.sent_bytes ?? 0),
+  };
+}
+
+const SEND_COLUMNS = `s.*,
+  (SELECT count(*) FROM send_items i WHERE i.send_id = s.id) AS total,
+  (SELECT count(*) FROM send_items i WHERE i.send_id = s.id AND i.state = 'sent') AS sent,
+  (SELECT count(*) FROM send_items i WHERE i.send_id = s.id AND i.state = 'failed') AS failed,
+  (SELECT count(*) FROM send_items i WHERE i.send_id = s.id AND i.state = 'skipped') AS skipped,
+  (SELECT count(*) FROM send_items i WHERE i.send_id = s.id AND i.state = 'waiting') AS waiting,
+  (SELECT coalesce(sum(i.bytes), 0) FROM send_items i WHERE i.send_id = s.id AND i.state = 'sent') AS sent_bytes`;
+
+/** Every send still going, then the latest finished ones; oldest first within each. */
+export function sends(): LibrarySend[] {
+  const going = sql(`SELECT ${SEND_COLUMNS} FROM sends s WHERE s.finished_at IS NULL ORDER BY s.id`).all().map(toSend);
+  const done = sql(`SELECT ${SEND_COLUMNS} FROM sends s WHERE s.finished_at IS NOT NULL ORDER BY s.finished_at DESC LIMIT ?`).all(FINISHED_KEPT).map(toSend);
+  return [...going, ...done.reverse()];
+}
+
+export function sendById(id: number): LibrarySend | null {
+  const r = sql(`SELECT ${SEND_COLUMNS} FROM sends s WHERE s.id = ?`).get(id);
+  return r ? toSend(r) : null;
+}
+
+/** Queues a send; photos no longer in the catalog are left out. Null when none are left. */
+export function createSend(input: NewSend): LibrarySend | null {
+  const id = transaction(() => {
+    const made = sql(`INSERT INTO sends (account, album_id, album_name, workspace_id, workspace_name, new_album, long_edge, quality, sections, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      input.account, input.albumId, input.albumName, input.workspaceId, input.workspaceName,
+      input.albumId ? 0 : 1, input.longEdge, input.quality, input.sections ? 1 : 0, Date.now(),
+    );
+    const sendId = Number(made.lastInsertRowid);
+    let position = 0;
+    for (const photo of input.photos) {
+      if (!sql('SELECT 1 FROM photos WHERE id = ?').get(photo.id)) continue;
+      sql('INSERT OR IGNORE INTO send_items (send_id, photo_id, position, section) VALUES (?, ?, ?, ?)').run(sendId, photo.id, position++, photo.section);
+    }
+    if (position === 0) {
+      sql('DELETE FROM sends WHERE id = ?').run(sendId);
+      return null;
+    }
+    return sendId;
+  });
+  return id == null ? null : sendById(id);
+}
+
+export function changeSend(id: number, change: SendChange): LibrarySend | null {
+  if (change.paused !== undefined) sql('UPDATE sends SET paused = ? WHERE id = ?').run(change.paused ? 1 : 0, id);
+  if (change.albumId !== undefined) sql('UPDATE sends SET album_id = ? WHERE id = ?').run(change.albumId, id);
+  if (change.problem !== undefined) sql('UPDATE sends SET problem = ? WHERE id = ?').run(change.problem, id);
+  if (change.sectionIds !== undefined) sql('UPDATE sends SET section_ids = ? WHERE id = ?').run(JSON.stringify(change.sectionIds), id);
+  return sendById(id);
+}
+
+/** Cancels a send. What it already sent stays in the album. */
+export function removeSend(id: number): boolean {
+  return Number(sql('DELETE FROM sends WHERE id = ?').run(id).changes) > 0;
+}
+
+function toSendItem(r: Row): SendItem {
+  return {
+    sendId: Number(r.send_id),
+    photoId: Number(r.photo_id),
+    position: Number(r.position),
+    section: r.section == null ? null : String(r.section),
+    state: String(r.state) as SendItemState,
+    error: r.error == null ? null : String(r.error),
+    key: r.sent_key == null ? null : String(r.sent_key),
+    bytes: r.bytes == null ? null : Number(r.bytes),
+    sentAt: r.sent_at == null ? null : Number(r.sent_at),
+    name: String(r.name),
+    dir: String(r.dir),
+    root: Number(r.root_id),
+    v: Number(r.mtime),
+    et: r.et == null ? null : Number(r.et),
+    thumb: Number(r.thumb) === 1,
+    missing: Number(r.missing) === 1,
+    taken: r.taken == null ? null : String(r.taken),
+    camera: r.camera == null ? null : String(r.camera),
+    lens: r.lens == null ? null : String(r.lens),
+    iso: r.iso == null ? null : Number(r.iso),
+    shutter: r.shutter == null ? null : Number(r.shutter),
+    aperture: r.aperture == null ? null : Number(r.aperture),
+    focal: r.focal == null ? null : Number(r.focal),
+  };
+}
+
+const ITEM_COLUMNS = `i.*, p.name, p.dir, p.root_id, p.mtime, p.thumb, p.missing,
+  p.taken, p.camera, p.lens, p.iso, p.shutter, p.aperture, p.focal,
+  (SELECT e.thumb_for FROM edits e WHERE e.photo_id = p.id AND e.thumb_for = e.updated_at) AS et`;
+
+/**
+ * A send's photos in one state: waiting ones in the order they go, the rest
+ * newest first. `after` skips waiting ones up to that position.
+ */
+export function sendItems(sendId: number, state: SendItemState, limit = 50, after = -1): SendItem[] {
+  if (state === 'waiting') {
+    return sql(`SELECT ${ITEM_COLUMNS} FROM send_items i JOIN photos p ON p.id = i.photo_id
+      WHERE i.send_id = ? AND i.state = 'waiting' AND i.position > ? ORDER BY i.position LIMIT ?`).all(sendId, after, limit).map(toSendItem);
+  }
+  return sql(`SELECT ${ITEM_COLUMNS} FROM send_items i JOIN photos p ON p.id = i.photo_id
+    WHERE i.send_id = ? AND i.state = ? ORDER BY coalesce(i.sent_at, 0) DESC, i.position DESC LIMIT ?`).all(sendId, state, limit).map(toSendItem);
+}
+
+/**
+ * Records what happened to one photo. A send with nothing left waiting is
+ * finished; one sent back to waiting (Try again) is not any more.
+ */
+export function changeSendItem(change: SendItemChange): LibrarySend | null {
+  transaction(() => {
+    sql(`UPDATE send_items SET state = ?, error = ?, sent_key = coalesce(?, sent_key), bytes = coalesce(?, bytes),
+      sent_at = CASE WHEN ? = 'sent' THEN ? ELSE sent_at END WHERE send_id = ? AND photo_id = ?`).run(
+      change.state, change.error ?? null, change.key ?? null, change.bytes ?? null, change.state, Date.now(), change.sendId, change.photoId,
+    );
+    const left = Number(sql("SELECT count(*) AS n FROM send_items WHERE send_id = ? AND state = 'waiting'").get(change.sendId)?.n ?? 0);
+    if (left === 0) sql('UPDATE sends SET finished_at = coalesce(finished_at, ?) WHERE id = ?').run(Date.now(), change.sendId);
+    else sql('UPDATE sends SET finished_at = NULL WHERE id = ?').run(change.sendId);
+  });
+  return sendById(change.sendId);
+}
+
+/** Every failed photo of a send back to waiting. */
+export function retrySendFailures(sendId: number): LibrarySend | null {
+  transaction(() => {
+    const changed = Number(sql("UPDATE send_items SET state = 'waiting', error = NULL WHERE send_id = ? AND state = 'failed'").run(sendId).changes);
+    if (changed) sql('UPDATE sends SET finished_at = NULL WHERE id = ?').run(sendId);
+  });
+  return sendById(sendId);
 }
