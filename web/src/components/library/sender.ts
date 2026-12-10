@@ -24,6 +24,7 @@ import type { LibraryRoot, LibrarySend, NewSend, SendItem } from '@/lib/library/
 import { countText } from '@/lib/library/view';
 import { libraryApi } from './library-api';
 import { draw, lensContext, prepare, type LensContext, type Prepared } from './send-render';
+import { startRoundTrip, stopRoundTrip } from './round-trip';
 
 /** Copies uploading at once. */
 export const SEND_UPLOADS = 4;
@@ -37,6 +38,7 @@ const ENGINE_IDLE_MS = 30_000;
 export const STORAGE_FULL_TEXT = 'Your Virgo storage is full. Free some space or get more, then press Try again.';
 const ALBUM_GONE_TEXT = 'The album isn’t there any more, or you can’t add to it now. Cancel this send and send the photos again.';
 const SIGN_IN_TEXT = 'Sign in to Virgo again, then press Try again.';
+const NOT_IN_ALBUM_TEXT = 'This photo isn’t in the album any more, so there’s nothing to update. Skip it, or send it again.';
 
 export interface Working {
   photoId: number;
@@ -276,8 +278,9 @@ async function loop(id: number, account: string): Promise<void> {
     if (ended?.finishedAt != null && !announced.has(send.id)) {
       announced.add(send.id);
       const photos = `${countText(ended.sent)} photo${ended.sent === 1 ? '' : 's'}`;
-      if (ended.failed) toast.warning(`Sent ${photos} to ${ended.albumName}`, { description: `${countText(ended.failed)} couldn’t be sent. They’re listed in the Photo editor.` });
-      else toast.success(`Sent ${photos} to ${ended.albumName}`);
+      const said = ended.auto ? `Brought ${ended.albumName} up to date: ${photos}` : `Sent ${photos} to ${ended.albumName}`;
+      if (ended.failed) toast.warning(said, { description: `${countText(ended.failed)} couldn’t be sent. They’re listed in the Photo editor.` });
+      else toast.success(said);
     }
     // Nothing moved and nothing said why: wait a little rather than spin.
     if (!moved && id === runId) await nap(5000);
@@ -347,7 +350,7 @@ async function work(send: LibrarySend, signal: AbortSignal): Promise<boolean> {
   const stopUploads = () => uploadsStop.abort();
   signal.addEventListener('abort', stopUploads);
 
-  const upload = async (item: SendItem, blob: Blob, name: string) => {
+  const upload = async (item: SendItem, blob: Blob, name: string, editAt: number) => {
     setWorking(item, 'uploading', 0);
     try {
       const file = new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() });
@@ -355,6 +358,9 @@ async function work(send: LibrarySend, signal: AbortSignal): Promise<boolean> {
         contentType: 'image/jpeg',
         scope: 'albums',
         albumId: album,
+        // An update goes in place of the copy already there (L4): its link,
+        // the client's pick and its section stay.
+        replacing: item.replaces ?? undefined,
         signal: uploadsStop.signal,
         onProgress: (fraction) => {
           inFlight.set(item.photoId, fraction * file.size);
@@ -366,17 +372,24 @@ async function work(send: LibrarySend, signal: AbortSignal): Promise<boolean> {
       inFlight.delete(item.photoId);
       doneBytes += file.size;
       // The photo is in the album now; a section that couldn't be set doesn't undo that.
-      try {
-        const section = await sectionId(item.section);
-        if (section) await albumSectionsApi.assign(album, [result.key], section);
-      } catch {
-        // It stays unsorted in the album.
+      if (!item.replaces) {
+        try {
+          const section = await sectionId(item.section);
+          if (section) await albumSectionsApi.assign(album, [result.key], section);
+        } catch {
+          // It stays unsorted in the album.
+        }
       }
-      await libraryApi.changeSendItem({ sendId: send.id, photoId: item.photoId, state: 'sent', key: result.key, bytes: file.size });
+      await libraryApi.changeSendItem({ sendId: send.id, photoId: item.photoId, state: 'sent', key: result.key, bytes: file.size, editAt });
       moved = true;
       refreshSoon();
     } catch (err) {
       if (uploadsStop.signal.aborted) return;
+      // The photo being updated was deleted from the album: only it is affected.
+      if (item.replaces && err instanceof ApiError && err.status === 404) {
+        await fail(item, NOT_IN_ALBUM_TEXT);
+        return;
+      }
       const stop = offline(err)
         ? err
         : isStorageFull(err)
@@ -451,6 +464,7 @@ async function work(send: LibrarySend, signal: AbortSignal): Promise<boolean> {
 
       setWorking(item, 'drawing');
       let copy: { blob: Blob; name: string } | null = null;
+      const { editAt } = prepared;
       try {
         try {
           copy = await draw(prepared, engineNow(), { longEdge: send.longEdge, quality: send.quality }, lens);
@@ -469,7 +483,7 @@ async function work(send: LibrarySend, signal: AbortSignal): Promise<boolean> {
 
       while (uploads.size >= SEND_UPLOADS) await Promise.race(uploads);
       if (fatal) throw fatal;
-      const sending: Promise<void> = upload(item, copy.blob, copy.name).finally(() => uploads.delete(sending));
+      const sending: Promise<void> = upload(item, copy.blob, copy.name, editAt).finally(() => uploads.delete(sending));
       uploads.add(sending);
     }
     await Promise.allSettled([...uploads]);
@@ -545,8 +559,13 @@ export function useLibrarySender(
   const { account, checking, unreachable } = session;
   useEffect(() => {
     if (!IS_DESKTOP || checking) return;
-    if (account) startSender(account);
-    else holdSender(unreachable);
+    if (account) {
+      startSender(account);
+      startRoundTrip(account);
+    } else {
+      holdSender(unreachable);
+      stopRoundTrip();
+    }
   }, [account, checking, unreachable]);
   useEffect(() => {
     if (!IS_DESKTOP) return;

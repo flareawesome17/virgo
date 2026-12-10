@@ -14,8 +14,10 @@ import { join, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdirSync } from 'node:fs';
 import type {
-  Flag, LibraryFolder, LibraryPhoto, LibrarySend, NewSend, PhotoChange, SendChange, SendItem, SendItemChange, SendItemState,
+  AlbumRemoval, Flag, LibraryFolder, LibraryPhoto, LibrarySend, NewSend, PhotoChange, SendChange, SendItem, SendItemChange,
+  SendItemState, VirgoAlbum, VirgoAlbumChange,
 } from './types';
+import { sectionFor } from './send-plan';
 import type { RawMeta } from './raw-meta';
 
 type SqlValue = string | number | bigint | null | Uint8Array;
@@ -144,6 +146,7 @@ CREATE TABLE IF NOT EXISTS sends (
   section_ids TEXT NOT NULL DEFAULT '{}',
   paused INTEGER NOT NULL DEFAULT 0,
   problem TEXT,
+  auto INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   finished_at INTEGER
 );
@@ -157,9 +160,37 @@ CREATE TABLE IF NOT EXISTS send_items (
   sent_key TEXT,
   bytes INTEGER,
   sent_at INTEGER,
+  replaces TEXT,
+  edit_at INTEGER,
   PRIMARY KEY (send_id, photo_id)
 );
 CREATE INDEX IF NOT EXISTS send_items_waiting ON send_items (send_id, state, position);
+CREATE INDEX IF NOT EXISTS send_items_photo ON send_items (photo_id, state);
+CREATE INDEX IF NOT EXISTS send_items_key ON send_items (sent_key);
+CREATE TABLE IF NOT EXISTS virgo_albums (
+  account TEXT NOT NULL,
+  album_id TEXT NOT NULL,
+  album_name TEXT NOT NULL,
+  root_id INTEGER REFERENCES roots(id) ON DELETE SET NULL,
+  dir TEXT,
+  long_edge INTEGER,
+  quality INTEGER NOT NULL,
+  sections INTEGER NOT NULL DEFAULT 0,
+  keep_in_step INTEGER NOT NULL DEFAULT 0,
+  ask_first INTEGER NOT NULL DEFAULT 1,
+  reject_removes INTEGER NOT NULL DEFAULT 0,
+  picks_back INTEGER NOT NULL DEFAULT 1,
+  picks_synced_at INTEGER,
+  gone INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (account, album_id)
+);
+CREATE TABLE IF NOT EXISTS client_picks (
+  account TEXT NOT NULL,
+  album_id TEXT NOT NULL,
+  file_key TEXT NOT NULL,
+  seen_at INTEGER NOT NULL,
+  PRIMARY KEY (account, album_id, file_key)
+);
 `;
 
 /**
@@ -167,9 +198,13 @@ CREATE INDEX IF NOT EXISTS send_items_waiting ON send_items (send_id, state, pos
  * for offline, and xmp_develop (the sidecar holds develop settings Virgo
  * wrote, so a reset knows to take them out again). 3: L2b, edits.thumb_for
  * (which edit the grid's edited thumbnail shows). 4: L3, sends and
- * send_items (Send to Virgo's queue, kept so it survives quitting).
+ * send_items (Send to Virgo's queue, kept so it survives quitting). 5: L4,
+ * the round trip: send_items.replaces and edit_at (an update, and which edit
+ * a photo went up with), sends.auto (the queue Update and "kept in step"
+ * add to), virgo_albums (each album photos went to, with its settings) and
+ * client_picks (what the client picked there, as Virgo last said).
  */
-const VERSION = 4;
+const VERSION = 5;
 
 interface Held {
   db: Database;
@@ -198,9 +233,15 @@ function held(): Held {
   // And one from L2a has edits without thumb_for.
   const editColumns = db.prepare("SELECT name FROM pragma_table_info('edits')").all().map((r) => String(r.name));
   if (editColumns.length && !editColumns.includes('thumb_for')) db.exec('ALTER TABLE edits ADD COLUMN thumb_for INTEGER');
+  // And one from L3 has its send queue without what L4 records.
+  const itemColumns = db.prepare("SELECT name FROM pragma_table_info('send_items')").all().map((r) => String(r.name));
+  if (itemColumns.length && !itemColumns.includes('replaces')) {
+    db.exec('ALTER TABLE send_items ADD COLUMN replaces TEXT; ALTER TABLE send_items ADD COLUMN edit_at INTEGER; ALTER TABLE sends ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;');
+  }
   db.exec(SCHEMA);
   db.exec(`PRAGMA user_version = ${VERSION}`);
   holder.__virgoLibraryCatalog = { db, statements: new Map() };
+  noteEarlierAlbums();
   return holder.__virgoLibraryCatalog;
 }
 
@@ -384,7 +425,14 @@ const PHOTO_COLUMNS = `id, root_id, dir, name, size, mtime, taken, camera, lens,
   EXISTS (SELECT 1 FROM edits e WHERE e.photo_id = photos.id) AS edited,
   (SELECT e.updated_at FROM edits e WHERE e.photo_id = photos.id AND e.thumb_for = e.updated_at) AS et`;
 
-function toPhoto(r: Row): LibraryPhoto {
+/** What each photo is on Virgo, worked out once for a whole list. */
+interface RoundTrip {
+  albums: Map<number, string[]>;
+  changed: Set<number>;
+  client: Set<number>;
+}
+
+function toPhoto(r: Row, trip?: RoundTrip): LibraryPhoto {
   const turned = Number(r.orientation) >= 5;
   const num = (v: SqlValue) => (v == null ? null : Number(v));
   return {
@@ -412,6 +460,9 @@ function toPhoto(r: Row): LibraryPhoto {
     missing: r.missing === 1,
     edited: Number(r.edited) === 1,
     et: num(r.et),
+    albums: trip?.albums.get(Number(r.id)) ?? [],
+    changed: trip?.changed.has(Number(r.id)) ?? false,
+    client: trip?.client.has(Number(r.id)) ?? false,
   };
 }
 
@@ -421,7 +472,8 @@ export function photos(rootId: number | null): LibraryPhoto[] {
   const rows = rootId == null
     ? sql(`SELECT ${PHOTO_COLUMNS} FROM photos ${order}`).all()
     : sql(`SELECT ${PHOTO_COLUMNS} FROM photos WHERE root_id = ? ${order}`).all(rootId);
-  return rows.map(toPhoto);
+  const trip = roundTrip();
+  return rows.map((r) => toPhoto(r, trip));
 }
 
 export interface PhotoFile {
@@ -756,6 +808,7 @@ function toSend(r: Row): LibrarySend {
     skipped: Number(r.skipped ?? 0),
     waiting: Number(r.waiting ?? 0),
     bytes: Number(r.sent_bytes ?? 0),
+    auto: Number(r.auto ?? 0) === 1,
   };
 }
 
@@ -791,12 +844,14 @@ export function createSend(input: NewSend): LibrarySend | null {
     let position = 0;
     for (const photo of input.photos) {
       if (!sql('SELECT 1 FROM photos WHERE id = ?').get(photo.id)) continue;
-      sql('INSERT OR IGNORE INTO send_items (send_id, photo_id, position, section) VALUES (?, ?, ?, ?)').run(sendId, photo.id, position++, photo.section);
+      sql('INSERT OR IGNORE INTO send_items (send_id, photo_id, position, section, replaces) VALUES (?, ?, ?, ?, ?)')
+        .run(sendId, photo.id, position++, photo.section, photo.replaces ?? null);
     }
     if (position === 0) {
       sql('DELETE FROM sends WHERE id = ?').run(sendId);
       return null;
     }
+    if (input.albumId) noteAlbum(sendId);
     return sendId;
   });
   return id == null ? null : sendById(id);
@@ -804,7 +859,10 @@ export function createSend(input: NewSend): LibrarySend | null {
 
 export function changeSend(id: number, change: SendChange): LibrarySend | null {
   if (change.paused !== undefined) sql('UPDATE sends SET paused = ? WHERE id = ?').run(change.paused ? 1 : 0, id);
-  if (change.albumId !== undefined) sql('UPDATE sends SET album_id = ? WHERE id = ?').run(change.albumId, id);
+  if (change.albumId !== undefined) {
+    sql('UPDATE sends SET album_id = ? WHERE id = ?').run(change.albumId, id);
+    noteAlbum(id);
+  }
   if (change.problem !== undefined) sql('UPDATE sends SET problem = ? WHERE id = ?').run(change.problem, id);
   if (change.sectionIds !== undefined) sql('UPDATE sends SET section_ids = ? WHERE id = ?').run(JSON.stringify(change.sectionIds), id);
   return sendById(id);
@@ -824,6 +882,7 @@ function toSendItem(r: Row): SendItem {
     state: String(r.state) as SendItemState,
     error: r.error == null ? null : String(r.error),
     key: r.sent_key == null ? null : String(r.sent_key),
+    replaces: r.replaces == null ? null : String(r.replaces),
     bytes: r.bytes == null ? null : Number(r.bytes),
     sentAt: r.sent_at == null ? null : Number(r.sent_at),
     name: String(r.name),
@@ -867,8 +926,9 @@ export function sendItems(sendId: number, state: SendItemState, limit = 50, afte
 export function changeSendItem(change: SendItemChange): LibrarySend | null {
   transaction(() => {
     sql(`UPDATE send_items SET state = ?, error = ?, sent_key = coalesce(?, sent_key), bytes = coalesce(?, bytes),
-      sent_at = CASE WHEN ? = 'sent' THEN ? ELSE sent_at END WHERE send_id = ? AND photo_id = ?`).run(
-      change.state, change.error ?? null, change.key ?? null, change.bytes ?? null, change.state, Date.now(), change.sendId, change.photoId,
+      edit_at = coalesce(?, edit_at), sent_at = CASE WHEN ? = 'sent' THEN ? ELSE sent_at END WHERE send_id = ? AND photo_id = ?`).run(
+      change.state, change.error ?? null, change.key ?? null, change.bytes ?? null, change.editAt ?? null, change.state, Date.now(),
+      change.sendId, change.photoId,
     );
     const left = Number(sql("SELECT count(*) AS n FROM send_items WHERE send_id = ? AND state = 'waiting'").get(change.sendId)?.n ?? 0);
     if (left === 0) sql('UPDATE sends SET finished_at = coalesce(finished_at, ?) WHERE id = ?').run(Date.now(), change.sendId);
@@ -884,4 +944,267 @@ export function retrySendFailures(sendId: number): LibrarySend | null {
     if (changed) sql('UPDATE sends SET finished_at = NULL WHERE id = ?').run(sendId);
   });
   return sendById(sendId);
+}
+
+// ---------------------------------------------------------------- the round trip (L4)
+
+/**
+ * Each photo's latest copy in each album it was sent to: its key there, and
+ * the edit it went up with. A later send of the same photo to the same album
+ * (an update) is the one that counts. SQLite takes the bare columns from the
+ * row max() picked.
+ */
+const LATEST = `SELECT s.account, s.album_id, i.photo_id, i.sent_key, i.edit_at, max(i.sent_at) AS sent_at
+  FROM send_items i JOIN sends s ON s.id = i.send_id
+  WHERE i.state = 'sent' AND s.album_id IS NOT NULL AND i.sent_key IS NOT NULL
+  GROUP BY s.account, s.album_id, i.photo_id`;
+
+/**
+ * The copy in the album is older than the photo's edit. Sends from before L4
+ * didn't record the edit, so for those an edit saved after the copy went up
+ * is the sign.
+ */
+const CHANGED = `(CASE WHEN l.edit_at IS NOT NULL THEN l.edit_at != coalesce(e.updated_at, 0)
+  ELSE coalesce(e.updated_at, 0) > l.sent_at END)`;
+
+/** Not already waiting to replace it. */
+const NOT_QUEUED = `NOT EXISTS (SELECT 1 FROM send_items w WHERE w.photo_id = l.photo_id AND w.state = 'waiting' AND w.replaces = l.sent_key)`;
+
+const LIVE = `JOIN virgo_albums a ON a.account = l.account AND a.album_id = l.album_id AND a.gone = 0`;
+
+function roundTrip(): RoundTrip {
+  const albums = new Map<number, string[]>();
+  const changed = new Set<number>();
+  const client = new Set<number>();
+  const rows = sql(`SELECT l.photo_id, l.album_id, ${CHANGED} AND ${NOT_QUEUED} AS changed,
+      EXISTS (SELECT 1 FROM client_picks c WHERE c.account = l.account AND c.album_id = l.album_id AND c.file_key = l.sent_key) AS client
+    FROM (${LATEST}) l ${LIVE} LEFT JOIN edits e ON e.photo_id = l.photo_id`).all();
+  for (const r of rows) {
+    const id = Number(r.photo_id);
+    const list = albums.get(id);
+    if (list) list.push(String(r.album_id));
+    else albums.set(id, [String(r.album_id)]);
+    if (Number(r.changed) === 1) changed.add(id);
+    if (Number(r.client) === 1) client.add(id);
+  }
+  return { albums, changed, client };
+}
+
+/**
+ * Records the album a send goes to, the first time with the folder its
+ * photos came from (when they all came from one), and each time with the
+ * size and sections it was last sent at, which updates and "kept in step"
+ * use.
+ */
+function noteAlbum(sendId: number): void {
+  const s = sql('SELECT account, album_id, album_name, long_edge, quality, sections FROM sends WHERE id = ?').get(sendId);
+  if (!s || s.album_id == null) return;
+  const from = sql(`SELECT p.root_id, p.dir FROM send_items i JOIN photos p ON p.id = i.photo_id WHERE i.send_id = ?`).all(sendId);
+  let root: number | null = from.length ? Number(from[0].root_id) : null;
+  let dir: string | null = from.length ? String(from[0].dir) : null;
+  for (const r of from) {
+    if (Number(r.root_id) !== root) {
+      root = null;
+      dir = null;
+      break;
+    }
+    // The folder they all share: Reception and Reception/Speeches → Reception.
+    while (dir && dir !== String(r.dir) && !String(r.dir).startsWith(`${dir}/`)) dir = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '';
+  }
+  sql(`INSERT INTO virgo_albums (account, album_id, album_name, root_id, dir, long_edge, quality, sections)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (account, album_id) DO UPDATE SET album_name = excluded.album_name, long_edge = excluded.long_edge,
+      quality = excluded.quality, sections = excluded.sections, gone = 0`).run(
+    s.account, s.album_id, s.album_name, root, root == null ? null : dir, s.long_edge, s.quality, s.sections,
+  );
+}
+
+/**
+ * Albums sent to before L4 recorded them: from the first send to each, for
+ * the folder, then the latest, for its settings. Cheap once they all are.
+ */
+function noteEarlierAlbums(): void {
+  const missing = sql(`SELECT min(s.id) AS first, max(s.id) AS last FROM sends s
+    WHERE s.album_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM virgo_albums a WHERE a.account = s.account AND a.album_id = s.album_id)
+    GROUP BY s.account, s.album_id`).all();
+  for (const r of missing) {
+    noteAlbum(Number(r.first));
+    if (Number(r.last) !== Number(r.first)) noteAlbum(Number(r.last));
+  }
+}
+
+function toVirgoAlbum(r: Row): VirgoAlbum {
+  return {
+    account: String(r.account),
+    albumId: String(r.album_id),
+    albumName: String(r.album_name),
+    root: r.root_id == null ? null : Number(r.root_id),
+    dir: r.dir == null ? null : String(r.dir),
+    longEdge: r.long_edge == null ? null : Number(r.long_edge),
+    quality: Number(r.quality),
+    sections: Number(r.sections) === 1,
+    keepInStep: Number(r.keep_in_step) === 1,
+    askFirst: Number(r.ask_first) === 1,
+    rejectRemoves: Number(r.reject_removes) === 1,
+    picksBack: Number(r.picks_back) === 1,
+    picksSyncedAt: r.picks_synced_at == null ? null : Number(r.picks_synced_at),
+    gone: Number(r.gone) === 1,
+    sent: Number(r.sent ?? 0),
+    changed: Number(r.changed ?? 0),
+    client: Number(r.client ?? 0),
+    waiting: Number(r.waiting ?? 0),
+  };
+}
+
+/** The albums photos were sent to from here, for one account, newest first. */
+export function virgoAlbums(account: string): VirgoAlbum[] {
+  return sql(`WITH l AS (${LATEST})
+    SELECT a.*,
+      (SELECT count(*) FROM l WHERE l.account = a.account AND l.album_id = a.album_id) AS sent,
+      (SELECT count(*) FROM l LEFT JOIN edits e ON e.photo_id = l.photo_id
+        WHERE l.account = a.account AND l.album_id = a.album_id AND ${CHANGED} AND ${NOT_QUEUED}) AS changed,
+      (SELECT count(*) FROM l JOIN client_picks c ON c.account = l.account AND c.album_id = l.album_id AND c.file_key = l.sent_key
+        WHERE l.account = a.account AND l.album_id = a.album_id) AS client,
+      (SELECT count(*) FROM send_items i JOIN sends s ON s.id = i.send_id
+        WHERE s.account = a.account AND s.album_id = a.album_id AND i.state = 'waiting') AS waiting
+    FROM virgo_albums a WHERE a.account = ?
+    ORDER BY (SELECT max(s.created_at) FROM sends s WHERE s.account = a.account AND s.album_id = a.album_id) DESC`).all(account).map(toVirgoAlbum);
+}
+
+export function virgoAlbum(account: string, albumId: string): VirgoAlbum | null {
+  return virgoAlbums(account).find((a) => a.albumId === albumId) ?? null;
+}
+
+export function changeVirgoAlbum(account: string, albumId: string, change: VirgoAlbumChange): VirgoAlbum | null {
+  const columns: [keyof VirgoAlbumChange, string][] = [
+    ['keepInStep', 'keep_in_step'], ['askFirst', 'ask_first'], ['rejectRemoves', 'reject_removes'], ['picksBack', 'picks_back'], ['gone', 'gone'],
+  ];
+  for (const [field, column] of columns) {
+    const value = change[field];
+    if (value !== undefined) sql(`UPDATE virgo_albums SET ${column} = ? WHERE account = ? AND album_id = ?`).run(value ? 1 : 0, account, albumId);
+  }
+  return virgoAlbum(account, albumId);
+}
+
+/**
+ * Keeps what the client has picked in an album, as Virgo says now. With
+ * "Bring client picks back as picks" on, a photo newly picked there is picked
+ * here too, unless it was rejected here: that is the photographer's call.
+ * Answers with how many were newly picked.
+ */
+export function setClientPicks(account: string, albumId: string, keys: string[]): number {
+  return transaction(() => {
+    const album = sql('SELECT picks_back FROM virgo_albums WHERE account = ? AND album_id = ?').get(account, albumId);
+    if (!album) return 0;
+    const had = new Set(sql('SELECT file_key FROM client_picks WHERE account = ? AND album_id = ?').all(account, albumId).map((r) => String(r.file_key)));
+    const now = new Set(keys);
+    for (const key of had) if (!now.has(key)) sql('DELETE FROM client_picks WHERE account = ? AND album_id = ? AND file_key = ?').run(account, albumId, key);
+    const added = keys.filter((key) => !had.has(key));
+    const at = Date.now();
+    for (const key of added) sql('INSERT OR IGNORE INTO client_picks (account, album_id, file_key, seen_at) VALUES (?, ?, ?, ?)').run(account, albumId, key, at);
+    sql('UPDATE virgo_albums SET picks_synced_at = ?, gone = 0 WHERE account = ? AND album_id = ?').run(at, account, albumId);
+    if (Number(album.picks_back) !== 1 || !added.length) return 0;
+    let picked = 0;
+    for (const chunk of chunks(added)) {
+      const r = sql(`UPDATE photos SET flag = 1 WHERE flag = 0 AND id IN (
+          SELECT i.photo_id FROM send_items i JOIN sends s ON s.id = i.send_id
+          WHERE s.account = ? AND s.album_id = ? AND i.state = 'sent' AND i.sent_key IN (${chunk.map(() => '?').join(',')}))`)
+        .run(account, albumId, ...chunk);
+      picked += Number(r.changes);
+    }
+    return picked;
+  });
+}
+
+/**
+ * The album's send that updates and "kept in step" add to: the one of theirs
+ * still going, or a new one at the album's settings.
+ */
+function autoSend(a: VirgoAlbum): number {
+  const going = sql('SELECT id FROM sends WHERE account = ? AND album_id = ? AND auto = 1 AND finished_at IS NULL ORDER BY id DESC LIMIT 1')
+    .get(a.account, a.albumId);
+  if (going) return Number(going.id);
+  const made = sql(`INSERT INTO sends (account, album_id, album_name, new_album, long_edge, quality, sections, auto, created_at)
+    VALUES (?, ?, ?, 0, ?, ?, ?, 1, ?)`).run(a.account, a.albumId, a.albumName, a.longEdge, a.quality, a.sections ? 1 : 0, Date.now());
+  return Number(made.lastInsertRowid);
+}
+
+/** Puts photos into the album's own send, each new or back to waiting. */
+function addToAutoSend(a: VirgoAlbum, items: { photoId: number; section: string | null; replaces: string | null }[]): number {
+  if (!items.length) return 0;
+  const sendId = autoSend(a);
+  let position = Number(sql('SELECT coalesce(max(position), -1) AS n FROM send_items WHERE send_id = ?').get(sendId)?.n ?? -1);
+  for (const item of items) {
+    sql(`INSERT INTO send_items (send_id, photo_id, position, section, replaces) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (send_id, photo_id) DO UPDATE SET state = 'waiting', error = NULL, position = excluded.position,
+        section = excluded.section, replaces = excluded.replaces`).run(sendId, item.photoId, ++position, item.section, item.replaces);
+  }
+  sql('UPDATE sends SET finished_at = NULL, problem = NULL WHERE id = ?').run(sendId);
+  return items.length;
+}
+
+/** Sent photos edited since, as replacements for the copies in the album. */
+function changedIn(a: VirgoAlbum): { photoId: number; section: null; replaces: string }[] {
+  return sql(`SELECT l.photo_id, l.sent_key FROM (${LATEST}) l LEFT JOIN edits e ON e.photo_id = l.photo_id
+    WHERE l.account = ? AND l.album_id = ? AND ${CHANGED} AND ${NOT_QUEUED}`)
+    .all(a.account, a.albumId)
+    .map((r) => ({ photoId: Number(r.photo_id), section: null, replaces: String(r.sent_key) }));
+}
+
+/**
+ * Queues the changed photos in the album (all of them, or those among
+ * `photoIds`) to replace their copies there: Update.
+ */
+export function queueUpdates(account: string, albumId: string, photoIds?: number[]): number {
+  return transaction(() => {
+    const a = virgoAlbum(account, albumId);
+    if (!a || a.gone) return 0;
+    const only = photoIds ? new Set(photoIds) : null;
+    return addToAutoSend(a, changedIn(a).filter((c) => !only || only.has(c.photoId)));
+  });
+}
+
+/**
+ * One round of "Keep it in step with this folder": picks in the folder that
+ * aren't in the album yet are queued, and, unless it asks first, changed
+ * edits too. Rejected photos to take out of the album come back for the page
+ * to remove, with that on.
+ */
+export function stepAlbum(account: string, albumId: string): { queued: number; removals: AlbumRemoval[] } {
+  return transaction(() => {
+    const a = virgoAlbum(account, albumId);
+    if (!a || a.gone || !a.keepInStep || a.root == null) return { queued: 0, removals: [] };
+    const inFolder = a.dir ? `AND (p.dir = ? OR p.dir LIKE ? ESCAPE '\\')` : '';
+    const folderArgs = a.dir ? [a.dir, `${a.dir.replace(/[\\%_]/g, (c) => `\\${c}`)}/%`] : [];
+    const fresh = sql(`SELECT p.id, p.root_id, p.dir FROM photos p
+      WHERE p.root_id = ? ${inFolder} AND p.flag = 1 AND p.missing = 0
+        AND NOT EXISTS (SELECT 1 FROM send_items i JOIN sends s ON s.id = i.send_id
+          WHERE i.photo_id = p.id AND s.account = ? AND s.album_id = ? AND i.state IN ('sent', 'waiting', 'failed'))
+      ORDER BY COALESCE(p.taken, '9999'), p.name`).all(a.root, ...folderArgs, a.account, a.albumId);
+    const rootRows = roots();
+    const items: { photoId: number; section: string | null; replaces: string | null }[] = fresh.map((r) => ({
+      photoId: Number(r.id),
+      section: a.sections ? sectionFor({ root: Number(r.root_id), dir: String(r.dir) }, rootRows) : null,
+      replaces: null,
+    }));
+    if (!a.askFirst) items.push(...changedIn(a));
+    const queued = addToAutoSend(a, items);
+    const removals = a.rejectRemoves
+      ? sql(`SELECT l.photo_id, l.sent_key FROM (${LATEST}) l JOIN photos p ON p.id = l.photo_id
+          WHERE l.account = ? AND l.album_id = ? AND p.flag = -1`).all(a.account, a.albumId)
+        .map((r) => ({ photoId: Number(r.photo_id), key: String(r.sent_key) }))
+      : [];
+    return { queued, removals };
+  });
+}
+
+/** Photos taken out of the album: they count as not sent there any more. */
+export function removedFromAlbum(account: string, albumId: string, photoIds: number[]): void {
+  transaction(() => {
+    for (const chunk of chunks(photoIds)) {
+      sql(`DELETE FROM send_items WHERE photo_id IN (${chunk.map(() => '?').join(',')})
+        AND send_id IN (SELECT id FROM sends WHERE account = ? AND album_id = ?)`).run(...chunk, account, albumId);
+    }
+  });
 }

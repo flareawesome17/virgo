@@ -2,14 +2,15 @@
 
 /**
  * The Library's side columns: where the photos come from (folders on this
- * computer, and sets), and what one photo is (its histogram, cull and details).
+ * computer, sets, and the albums on Virgo they were sent to), and what one
+ * photo is (its histogram, cull, details, and where it is on Virgo).
  */
 import { useEffect, useState } from 'react';
-import { Flag, FolderOpen, HardDrive, Images, MoreHorizontal, Plus, X } from 'lucide-react';
+import { Cloud, Flag, FolderOpen, HardDrive, Heart, Images, MoreHorizontal, Plus, RefreshCw, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { HistogramView } from '@/components/editor/edit-panels';
 import { countPixels, type Histogram } from '@/lib/photo-edit/histogram';
-import type { LibraryPhoto, LibraryRoot } from '@/lib/library/types';
+import type { LibraryPhoto, LibraryRoot, VirgoAlbum } from '@/lib/library/types';
 import { LABELS } from '@/lib/library/xmp';
 import {
   bytesText, countText, exposureText, extText, sizeText, takenText, type Source,
@@ -65,6 +66,7 @@ function SourceRow({
 export function SourcesPanel({
   roots,
   photos,
+  albums,
   source,
   onSource,
   onAdd,
@@ -72,12 +74,23 @@ export function SourcesPanel({
 }: {
   roots: LibraryRoot[];
   photos: LibraryPhoto[];
+  /** Albums sent to from here (L4), for the account signed in. */
+  albums: VirgoAlbum[];
   source: Source;
   onSource: (source: Source) => void;
   onAdd: () => void;
   onRootMenu: (root: LibraryRoot, anchor: HTMLElement) => void;
 }) {
-  const picks = photos.reduce((n, p) => n + (p.flag === 1 && !p.missing ? 1 : 0), 0);
+  let picks = 0;
+  let client = 0;
+  let changed = 0;
+  for (const p of photos) {
+    if (p.missing) continue;
+    if (p.flag === 1) picks += 1;
+    if (p.client) client += 1;
+    if (p.changed) changed += 1;
+  }
+  const shown = albums.filter((a) => !a.gone || source.kind === 'album' && source.album === a.albumId);
   const total = roots.reduce((n, r) => n + r.count, 0);
   const isRoot = (id: number, dir: string | null) => source.kind === 'root' && source.root === id && source.dir === dir;
   return (
@@ -134,6 +147,40 @@ export function SourcesPanel({
       )}
       <GroupHead>Sets</GroupHead>
       <SourceRow label="Picks" count={countText(picks)} on={source.kind === 'picks'} icon={<Flag size={14} aria-hidden />} onClick={() => onSource({ kind: 'picks' })} />
+      {(client > 0 || source.kind === 'client') && (
+        <SourceRow
+          label="Client picks"
+          count={countText(client)}
+          on={source.kind === 'client'}
+          icon={<Heart size={14} className="text-[#D95B6B]" fill="#D95B6B" aria-hidden />}
+          onClick={() => onSource({ kind: 'client' })}
+        />
+      )}
+      {(changed > 0 || source.kind === 'changed') && (
+        <SourceRow
+          label="Changed since sent"
+          count={countText(changed)}
+          on={source.kind === 'changed'}
+          icon={<RefreshCw size={14} className="text-[#E09A6A]" aria-hidden />}
+          onClick={() => onSource({ kind: 'changed' })}
+        />
+      )}
+      {shown.length > 0 && (
+        <>
+          <GroupHead>On Virgo</GroupHead>
+          {shown.map((a) => (
+            <SourceRow
+              key={a.albumId}
+              label={a.albumName}
+              count={countText(a.sent)}
+              on={source.kind === 'album' && source.album === a.albumId}
+              icon={<Cloud size={14} aria-hidden />}
+              dim={a.gone}
+              onClick={() => onSource({ kind: 'album', album: a.albumId })}
+            />
+          ))}
+        </>
+      )}
     </nav>
   );
 }
@@ -179,19 +226,27 @@ export function PhotoPanel({
   photo,
   count,
   folderName,
+  albums,
   onFlag,
   onRating,
   onLabel,
+  onUpdate,
 }: {
   photo: LibraryPhoto | null;
   /** How many are selected, when more than one. */
   count: number;
   folderName: string | null;
+  /** Albums sent to from here, to name the ones the photo is in. */
+  albums: VirgoAlbum[];
   onFlag: (flag: -1 | 0 | 1) => void;
   onRating: (n: number) => void;
   onLabel: (label: string | null) => void;
+  /** Sends the photo's newest edit to the albums it is in, in place. */
+  onUpdate: (photo: LibraryPhoto) => void;
 }) {
   const histogram = useHistogram(photo);
+  // The albums it is in that this account sent to (another account's aren't named).
+  const inAlbums = photo ? albums.filter((a) => photo.albums.includes(a.albumId)) : [];
   if (!photo) {
     return <div className="px-3.5 py-4 text-[13px] text-[#A19D97]">Choose a photo to see its details.</div>;
   }
@@ -248,6 +303,34 @@ export function PhotoPanel({
           </div>
         </div>
       </Section>
+      {count <= 1 && inAlbums.length > 0 && (
+        <Section title="On Virgo">
+          <div className="flex flex-col gap-2">
+            {photo.client && (
+              <div className="flex items-center gap-2 font-semibold text-[#ECEAE7]">
+                <Heart size={14} className="text-[#D95B6B]" fill="#D95B6B" aria-hidden />The client picked this
+              </div>
+            )}
+            <div className="text-[#C9C5BF]">
+              In {inAlbums.map((a) => a.albumName).join(', ')}
+            </div>
+            {photo.changed ? (
+              <>
+                <p className="text-xs leading-[17px] text-[#A19D97]">Edited since it was sent. Updating replaces it in the album in place: its link and the client’s pick stay.</p>
+                <button
+                  type="button"
+                  onClick={() => onUpdate(photo)}
+                  className="inline-flex h-7 w-fit items-center gap-1.5 rounded-[7px] bg-[#2A2A2A] px-3 font-semibold text-[#ECEAE7] hover:bg-[#333]"
+                >
+                  <RefreshCw size={13} aria-hidden />Update in the album
+                </button>
+              </>
+            ) : (
+              <p className="text-xs leading-[17px] text-[#A19D97]">Editing it marks it to be updated there.</p>
+            )}
+          </div>
+        </Section>
+      )}
       <Section title="Details">
         {details.filter(([, v]) => v).map(([k, v]) => (
           <div key={k} className="grid min-h-[22px] grid-cols-[70px_1fr] gap-2">

@@ -14,10 +14,10 @@ import {
 import { cn } from '@/lib/utils';
 import { FOCUS, QuietButton } from '@/components/editor/edit-panels';
 import { pickFolder, canPickFolder, revealInFolder } from '@/lib/desktop';
-import type { Flag, LibraryPhoto, LibraryRoot } from '@/lib/library/types';
+import type { Flag, LibraryPhoto, LibraryRoot, VirgoAlbum, VirgoAlbumChange } from '@/lib/library/types';
 import { LABELS } from '@/lib/library/xmp';
 import {
-  burstAround, countText, flagCounts, inSource, NO_FILTERS, timeLeftText, timeText, visiblePhotos,
+  burstAround, countText, flagCounts, inSource, knownSource, NO_FILTERS, timeLeftText, timeText, visiblePhotos,
   type FlagFilter, type Filters, type Source,
 } from '@/lib/library/view';
 import { libraryApi } from './library-api';
@@ -32,7 +32,9 @@ import { PhotoEditor, type Cull } from '@/components/editor/photo-editor';
 import { localEditStore, localFile, localId, localKey } from './local-edit-store';
 import { SendDialog } from './send-dialog';
 import { SendingView, sendingLabel } from './sending-view';
-import { useSender } from './sender';
+import { useSender, wakeSender } from './sender';
+import { refreshAlbums, stepSoon, syncPicksSoon, useRoundTrip } from './round-trip';
+import { RoundTripBar } from './round-trip-bar';
 
 type View = 'grid' | 'loupe' | 'compare';
 
@@ -51,8 +53,8 @@ export function LibraryScreen() {
 
   const [chosenSource, setSource] = useState<Source>(() => {
     try {
-      const s = typeof window === 'undefined' ? null : (JSON.parse(localStorage.getItem(SOURCE_KEY) ?? 'null') as Source | null);
-      if (s && (s.kind === 'all' || s.kind === 'picks' || s.kind === 'root')) return s;
+      const s = typeof window === 'undefined' ? null : knownSource(JSON.parse(localStorage.getItem(SOURCE_KEY) ?? 'null'));
+      if (s) return s;
     } catch {
       // A source from an older version: start at all photos.
     }
@@ -81,6 +83,8 @@ export function LibraryScreen() {
   const [showSending, setShowSending] = useState(false);
   const sender = useSender();
   const sendState = sendingLabel(sender);
+  // The round trip (L4): albums sent to, client picks, updates.
+  const trip = useRoundTrip();
   const [menu, setMenu] = useState<{ root: LibraryRoot; x: number; y: number } | null>(null);
   const [removing, setRemoving] = useState<LibraryRoot | null>(null);
   const [keeperId, setKeeperId] = useState<number | null>(null);
@@ -91,6 +95,53 @@ export function LibraryScreen() {
   const [developAt, setDevelopAt] = useState(0);
 
   useEffect(() => localStorage.setItem(THUMB_KEY, String(thumb)), [thumb]);
+
+  // Opening the Library reads the client's picks now; picks that came back
+  // as picks here reload the photos.
+  useEffect(() => syncPicksSoon(), []);
+  const reload = lib.reload;
+  useEffect(() => {
+    if (trip.photosChangedAt) void reload();
+  }, [trip.photosChangedAt, reload]);
+  // A cull or an edit: the album counts again, and a round of keeping in step.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void refreshAlbums();
+      stepSoon();
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [all]);
+
+  const updateInAlbums = useCallback(async (albumIds: string[], photoIds: number[]) => {
+    const account = trip.account;
+    if (!account) {
+      toast.error('Sign in to Virgo to update the album.');
+      return;
+    }
+    let queued = 0;
+    try {
+      for (const id of albumIds) queued += (await libraryApi.queueUpdates(account, id, photoIds)).queued;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The Library couldn’t do that. Try again.');
+      return;
+    }
+    wakeSender();
+    void refreshAlbums();
+    void reload();
+    if (queued) toast.success(`Updating ${countText(queued)} photo${queued === 1 ? '' : 's'} on Virgo`, { description: 'They replace the copies in the album as they go up.' });
+    else toast('Those are up to date already.');
+  }, [trip.account, reload]);
+
+  const changeAlbum = useCallback(async (album: VirgoAlbum, change: VirgoAlbumChange) => {
+    try {
+      await libraryApi.changeVirgoAlbum(album.account, album.albumId, change);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The Library couldn’t do that. Try again.');
+      return;
+    }
+    await refreshAlbums();
+    if (change.keepInStep || change.askFirst === false || change.rejectRemoves) stepSoon();
+  }, []);
   useEffect(() => localStorage.setItem(SOURCE_KEY, JSON.stringify(chosenSource)), [chosenSource]);
 
   // A folder taken out since it was chosen: land somewhere that exists.
@@ -101,6 +152,20 @@ export function LibraryScreen() {
   }, [chosenSource, lib.roots]);
 
   const visible = useMemo(() => visiblePhotos(all, source, filters), [all, source, filters]);
+  // Sent photos edited since, here, and the albums they're in; and client picks here.
+  const { changedHere, changedAlbums, clientHere } = useMemo(() => {
+    const ids: number[] = [];
+    const albums = new Set<string>();
+    let client = 0;
+    for (const p of all) {
+      if (p.missing || !inSource(p, source)) continue;
+      if (p.client) client += 1;
+      if (!p.changed) continue;
+      ids.push(p.id);
+      for (const a of p.albums) if (source.kind !== 'album' || a === source.album) albums.add(a);
+    }
+    return { changedHere: ids, changedAlbums: [...albums], clientHere: client };
+  }, [all, source]);
   const counts = useMemo(() => flagCounts(all, source, filters), [all, source, filters]);
   const indexOf = useMemo(() => new Map(visible.map((p, i) => [p.id, i])), [visible]);
   // Files moved or deleted outside Virgo: out of the grid, their cull kept in case they come back.
@@ -305,7 +370,10 @@ export function LibraryScreen() {
         if (key === 'z' && !e.shiftKey) undo();
         else if (key === 'a' && view === 'grid') setSelected(new Set(visible.map((p) => p.id)));
         else if (key === 'd' && view === 'grid') setSelected(current ? new Set([current.id]) : new Set());
-        else handled = false;
+        else if (key === 'f' && e.shiftKey) {
+          setSource({ kind: 'client' });
+          setView('grid');
+        } else handled = false;
       } else if (key === 'p') setFlag(1);
       else if (key === 'x') setFlag(-1);
       else if (key === 'u') setFlag(0);
@@ -380,7 +448,13 @@ export function LibraryScreen() {
     ? 'All photos'
     : source.kind === 'picks'
       ? 'Picks'
-      : (() => {
+      : source.kind === 'client'
+        ? 'Client picks'
+        : source.kind === 'changed'
+          ? 'Changed since sent'
+          : source.kind === 'album'
+            ? trip.albums.find((a) => a.albumId === source.album)?.albumName ?? 'Album on Virgo'
+            : (() => {
         const r = roots.find((x) => x.id === source.root);
         return source.dir ? source.dir.split('/').pop() ?? source.dir : r?.name ?? 'Library';
       })();
@@ -491,6 +565,21 @@ export function LibraryScreen() {
       {view === 'grid' && roots.length > 0 && (
         <FilterBar filters={filters} counts={counts} onFilters={setFilters} />
       )}
+      {view === 'grid' && roots.length > 0 && !showSending && (
+        <RoundTripBar
+          source={source}
+          albums={trip.albums}
+          changed={changedHere}
+          changedAlbums={changedAlbums}
+          clientCount={clientHere}
+          syncing={trip.syncing}
+          signedIn={!!trip.account}
+          onSource={(s) => setSource(s)}
+          onUpdate={updateInAlbums}
+          onSync={syncPicksSoon}
+          onChange={(album, change) => void changeAlbum(album, change)}
+        />
+      )}
 
       <div className="relative flex min-h-0 flex-1">
         {view !== 'compare' && (
@@ -498,6 +587,7 @@ export function LibraryScreen() {
             <SourcesPanel
               roots={roots}
               photos={all}
+              albums={trip.albums}
               source={source}
               onSource={(s) => {
                 setSource(s);
@@ -593,6 +683,8 @@ export function LibraryScreen() {
               photo={current}
               count={view === 'grid' ? selected.size : 1}
               folderName={folderName}
+              albums={trip.albums}
+              onUpdate={(p) => void updateInAlbums(p.albums, [p.id])}
               onFlag={(flag) => setFlag(flag)}
               onRating={(n) => cull({ rating: n }, n ? `${n} star${n === 1 ? '' : 's'}` : 'No stars', undefined, { advance: false })}
               onLabel={(label) => cull({ label }, label ?? 'No label', undefined, { advance: false })}
@@ -768,6 +860,12 @@ function Nothing({ source, filters, onClear, scanning }: { source: Source; filte
           <p className="flex items-center gap-2"><Loader2 size={14} className="animate-spin" aria-hidden />Finding the photos…</p>
         ) : source.kind === 'picks' ? (
           <p>No picks yet. Press P on a photo to pick it.</p>
+        ) : source.kind === 'client' ? (
+          <p>The client hasn’t picked any of the photos sent from here yet. Their picks show up here as they make them.</p>
+        ) : source.kind === 'changed' ? (
+          <p>Every photo sent from here is up to date on Virgo.</p>
+        ) : source.kind === 'album' ? (
+          <p>None of the photos sent to this album are in the Library now.</p>
         ) : (
           <p>There are no photos in this folder.</p>
         )}

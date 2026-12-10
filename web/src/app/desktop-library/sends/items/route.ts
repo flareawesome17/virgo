@@ -33,6 +33,7 @@ export async function PATCH(request: Request): Promise<Response> {
   const error = typeof b.error === 'string' ? b.error.slice(0, 500) : null;
   const key = typeof b.key === 'string' && b.key.length <= 500 ? b.key : null;
   const bytes = Number.isInteger(b.bytes) && Number(b.bytes) >= 0 ? Number(b.bytes) : null;
-  const send = changeSendItem({ sendId, photoId, state, error, key, bytes });
+  const editAt = Number.isInteger(b.editAt) && Number(b.editAt) >= 0 ? Number(b.editAt) : null;
+  const send = changeSendItem({ sendId, photoId, state, error, key, bytes, editAt });
   return send ? Response.json(send, { headers: NO_STORE }) : jsonError(404, 'That send isn’t there any more.');
 }

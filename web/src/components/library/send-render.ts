@@ -34,6 +34,8 @@ const HEAD_BYTES = 256 * 1024;
 export interface Prepared {
   item: SendItem;
   recipe: Recipe;
+  /** The edit's updatedAt (0 for none), recorded with the copy so a later edit shows it is out of date. */
+  editAt: number;
   preview: ImageBitmap;
   previewDeep?: DeepPixels;
   /** The photograph's full size, upright. */
@@ -68,6 +70,7 @@ export async function lensContext(): Promise<LensContext> {
 export async function prepare(item: SendItem, engine: Pick<PhotoEngine, 'canDrawDeep' | 'maxTextureSize'>, signal: AbortSignal): Promise<Prepared> {
   const edit = await libraryApi.edit(item.photoId);
   const recipe = normaliseRecipe(edit.recipe);
+  const editAt = edit.updatedAt ?? 0;
   const raw = isRawFile({ contentType: '', originalName: item.name, key: localKey(item.photoId) });
 
   if (raw) {
@@ -83,7 +86,7 @@ export async function prepare(item: SendItem, engine: Pick<PhotoEngine, 'canDraw
       ? { width: large.width, height: large.height, data: large.deep }
       : await createImageBitmap(new ImageData(large.rgba!, large.width, large.height));
     return {
-      item, recipe, preview,
+      item, recipe, editAt, preview,
       previewDeep: small.deep ? { width: small.width, height: small.height, data: small.deep } : undefined,
       size: small.full,
       full,
@@ -104,7 +107,7 @@ export async function prepare(item: SendItem, engine: Pick<PhotoEngine, 'canDraw
   const preview = await previewOf(decoded, PREVIEW_EDGE);
   if (full !== decoded) decoded.close();
   return {
-    item, recipe, preview, size, full, camera: null, head,
+    item, recipe, editAt, preview, size, full, camera: null, head,
     release: () => {
       preview.close();
       full.close();
