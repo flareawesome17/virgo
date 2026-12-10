@@ -565,7 +565,7 @@ function Filmstrip({
             )}
           >
             {(file.thumbnailUrl ?? file.blurDataUrl) && (
-              <img src={file.thumbnailUrl ?? file.blurDataUrl ?? undefined} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
+              <img src={file.thumbnailUrl ?? file.blurDataUrl ?? undefined} alt="" loading="lazy" draggable={false} className="size-full object-contain" />
             )}
             {flag === 1 && (
               <span className="absolute bottom-[3px] left-[3px] grid size-3.5 place-items-center rounded-full bg-[#ECEAE7]" aria-hidden>
@@ -1038,27 +1038,30 @@ function Workbench({
   const savedRef = useRef<Recipe>(opened);
   const pendingRef = useRef<Recipe | null>(null);
   const timerRef = useRef<number | null>(null);
-  const sendRef = useRef<() => void>(() => {});
-  const sendNow = () => {
+  const sendRef = useRef<() => Promise<boolean> | null>(() => null);
+  /** Sends what is waiting: whether it was kept, or null when nothing was waiting. */
+  const sendNow = (): Promise<boolean> | null => {
     const recipeToSend = pendingRef.current;
     pendingRef.current = null;
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = null;
-    if (!recipeToSend || !keepsEdits) return;
+    if (!recipeToSend || !keepsEdits) return null;
     const previous = savedRef.current;
     savedRef.current = recipeToSend;
     setSaveState('saving');
     const request: Promise<PhotoEdit | void> = isDefaultRecipe(recipeToSend)
       ? editStore.reset(file.key)
       : editStore.save(file.key, recipeToSend as unknown as Record<string, unknown>);
-    request.then(
+    return request.then(
       (result) => {
         queryClient.setQueryData<PhotoEdit>(photoEditKey(file.key), result ?? { key: file.key, recipe: null, updatedAt: null });
         setSaveState((state) => (state === 'saving' ? 'saved' : state));
+        return true;
       },
       () => {
         savedRef.current = previous;
         setSaveState('failed');
+        return false;
       },
     );
   };
@@ -1073,7 +1076,7 @@ function Workbench({
     timerRef.current = window.setTimeout(() => sendRef.current(), AUTOSAVE_MS);
   }, [history.recipe, keepsEdits]);
   // Leaving the photo sends what is waiting rather than dropping it.
-  useEffect(() => () => sendRef.current(), []);
+  useEffect(() => () => void sendRef.current(), []);
   useEffect(() => {
     markEdited(file.key, !isDefaultRecipe(history.recipe));
   }, [file.key, history.recipe, markEdited]);
@@ -1085,6 +1088,25 @@ function Workbench({
     history.commit(pending);
     setDraft(null);
   }, [history, setDraft]);
+
+  /**
+   * Ctrl S where edits are only ever kept (the Library): keep them now rather
+   * than after the autosave's pause, and say so. Edits save themselves, so
+   * this is mostly the reassurance a person looks for after Ctrl S.
+   */
+  const saveNow = useCallback(() => {
+    if (!keepsEdits) return;
+    commitDraft();
+    const latest = recipeRef.current;
+    if (!sameRecipe(latest, savedRef.current)) pendingRef.current = latest;
+    const where = editStore.keptText(openedEdit);
+    // Nothing waiting: a failed send puts its recipe back as unsaved, so this one is all kept.
+    const request = sendRef.current() ?? Promise.resolve(true);
+    void request.then((kept) => {
+      if (kept) toast.success('Saved', { id: 'editor-saved', description: where });
+      else toast.error('Couldn’t save your edit', { id: 'editor-saved', description: 'Press Ctrl S to try again.' });
+    });
+  }, [commitDraft, editStore, keepsEdits, openedEdit]);
 
   const onSliderDraft = useCallback(
     (key: SliderKey, value: number) => setDraft({ ...(draftRef.current ?? history.recipe), [key]: value }),
@@ -2024,7 +2046,8 @@ function Workbench({
       }
       if (mod && key === 's') {
         event.preventDefault();
-        if (loaded && editStore.id === 'album') setSaveOpen(true);
+        if (editStore.id !== 'album') saveNow();
+        else if (loaded) setSaveOpen(true);
         return;
       }
       if (mod && event.shiftKey && key === 'n') {
@@ -2110,7 +2133,7 @@ function Workbench({
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, cull, deleteSpot, dialogOpen, editStore.id, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, selection, spotSel, startCreating, startPasting, step]);
+  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, cull, deleteSpot, dialogOpen, editStore.id, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, saveNow, selection, spotSel, startCreating, startPasting, step]);
 
   // ---- what the bars say ----
   const shownSize = outputSize(recipe, original.width, original.height);
@@ -2155,11 +2178,23 @@ function Workbench({
         <SplitSquareHorizontal size={14} aria-hidden />
         Before
       </QuietButton>
-      {/* Saving goes into an album: for the Library's photos that is Send to Virgo, later (L3). */}
-      {editStore.id === 'album' && (
+      {/* Saving a copy goes into an album; the Library's photos go there by Send to Virgo. */}
+      {editStore.id === 'album' ? (
         <QuietButton onClick={() => setSaveOpen(true)} disabled={!loaded} title="Save (Ctrl S)">
           Save…
         </QuietButton>
+      ) : (
+        keepsEdits && (
+          // The Library keeps every change by itself: this says where that stands, and saves now when pressed.
+          <QuietButton onClick={saveNow} title={`${status[saveState]} (Ctrl S saves now)`} className={saveState === 'failed' ? 'text-[#E09A6A]' : undefined}>
+            {saveState === 'saving' || saveState === 'pending' ? (
+              <Loader2 size={14} className="animate-spin" aria-hidden />
+            ) : (
+              <Check size={14} aria-hidden />
+            )}
+            {saveState === 'failed' ? 'Not saved' : saveState === 'saved' ? 'Saved' : 'Saving…'}
+          </QuietButton>
+        )
       )}
       <QuietButton fill onClick={finish}>
         <Check size={14} aria-hidden />
