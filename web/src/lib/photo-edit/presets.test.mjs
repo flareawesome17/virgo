@@ -6,11 +6,14 @@ import { fromCameraRaw, kelvinToTemp, parseLrTemplate, parseXmp, readPresetFiles
 import {
   APPLY_DEFAULTS,
   VIRGO_PRESETS,
+  MASKS_NOTE,
   applyPreset,
   changedGroups,
   crsGroup,
+  currentNotes,
   describeSettings,
   pasteGroups,
+  presetFromApi,
   readPresetSettings,
   settingsFrom,
 } from './presets.ts';
@@ -389,5 +392,71 @@ describe('lens corrections in presets and paste (Phase 7)', () => {
     assert.equal(pasted.crs.LensProfileFocalLength, 35);
     assert.equal(pasted.crs.LensProfileVignettingScale, 150);
     assert.equal(pasted.crs.LensProfileEnable, 1);
+  });
+});
+
+describe('presets imported before profiles and masks settled (desktop review, 2026-12-11)', () => {
+  const OLD_PROFILE = 'Uses the “Default Color” profile, which can’t be read here. The colour may differ a little.';
+  const OLD_MASKS = 'Its masks are left out for now: masks come in a later update. Import it again then to bring them.';
+
+  it('reads “Default Color” as the photo’s own profile, on import and in presets already saved', () => {
+    const imported = fromCameraRaw(parseXmp(XMP.replace('crs:Name="Adobe Color"', 'crs:Name="Default Color"')), 'Dark Moody.xmp', 'xmp');
+    assert.equal(imported.settings.crs.CameraProfile, undefined);
+    assert.ok(!imported.settings.groups.includes('profile'));
+    assert.ok(!imported.notes.some((note) => /profile/.test(note)), imported.notes.join(' | '));
+
+    const saved = readPresetSettings({ v: 1, groups: ['light', 'profile'], values: { exposure: 0.3 }, crs: { CameraProfile: 'Default Color' } });
+    assert.equal(saved.crs.CameraProfile, undefined);
+    assert.deepEqual(saved.groups, ['light']);
+    // Applying it leaves the photo's own profile alone.
+    const photo = { ...freshRecipe(), crs: { CameraProfile: 'Virgo Vivid' } };
+    assert.equal(applyPreset(photo, saved).crs.CameraProfile, 'Virgo Vivid');
+  });
+
+  it('keeps a profile that is not a default one', () => {
+    const saved = readPresetSettings({ v: 1, groups: ['profile'], values: {}, crs: { CameraProfile: 'Adobe Landscape' } });
+    assert.equal(saved.crs.CameraProfile, 'Adobe Landscape');
+    assert.deepEqual(saved.groups, ['profile']);
+  });
+
+  it('shows old notes as they would be written today', () => {
+    const preset = presetFromApi({
+      id: 'p1',
+      name: 'Dark Moody',
+      group: 'Imported · dark-moody',
+      settings: { v: 1, groups: ['light'], values: { exposure: 0.3 }, crs: {} },
+      source: { file: 'Dark Moody.lrtemplate', kind: 'lrtemplate', importedAt: '2026-12-10', notes: [OLD_PROFILE, OLD_MASKS, 'Uses Auto white balance, which is left out. Set it by hand with Temp and Tint.'] },
+    });
+    assert.deepEqual(preset.source.notes, [MASKS_NOTE, 'Uses Auto white balance, which is left out. Set it by hand with Temp and Tint.']);
+    assert.deepEqual(
+      currentNotes(['Uses the “Adobe Portrait” profile, which can’t be read here. The colour may differ a little.']),
+      ['Its “Adobe Portrait” profile is drawn with Virgo’s Portrait, the nearest look here.'],
+    );
+  });
+
+  it('says a group with nothing in it puts the photo’s back to the start', () => {
+    const changes = describeSettings({ v: 1, groups: ['grading', 'light'], values: { exposure: 0.3 }, crs: {} });
+    assert.equal(changes.find((change) => change.group === 'light')?.detail, '1 setting');
+    assert.equal(changes.find((change) => change.group === 'grading')?.detail, 'back to the start');
+  });
+
+  it('imports the .xmp alone when a pack carries the same preset as .lrtemplate too', async () => {
+    const pack = zip([
+      ['dark-moody/Dark Moody.lrtemplate', LRTEMPLATE.replace(/Matte pastel/g, 'Dark Moody'), true],
+      ['dark-moody/Dark Moody.xmp', XMP, true],
+      ['dark-moody/Other.lrtemplate', LRTEMPLATE, true],
+    ]);
+    const result = await readPresetFiles([{ name: 'dark-moody.zip', bytes: pack }]);
+    assert.deepEqual(result.presets.map((p) => `${p.file} ${p.kind}`), ['dark-moody/Dark Moody.xmp xmp', 'dark-moody/Other.lrtemplate lrtemplate']);
+    assert.deepEqual(result.skipped.map((s) => s.file), ['dark-moody/Dark Moody.lrtemplate']);
+    assert.deepEqual(result.failures, []);
+  });
+
+  it('pairs them by title too, when the files are named differently', async () => {
+    const result = await readPresetFiles([
+      { name: 'Matte (old).lrtemplate', bytes: new TextEncoder().encode(LRTEMPLATE) },
+      { name: 'matte.xmp', bytes: new TextEncoder().encode(XMP.replace('Golden 02 &#183; film', 'Matte pastel')) },
+    ]);
+    assert.deepEqual(result.skipped.map((s) => s.file), ['Matte (old).lrtemplate']);
   });
 });

@@ -11,6 +11,7 @@
 
 import { crsDrawn, crsStart, profileLabel } from './crs';
 import { LENS_CHOICE_KEYS } from './lens';
+import { isDefaultProfile, profileNote } from './looks';
 
 /** A photo's own lens choice: never kept in a preset or pasted, so each photo uses its own lens. */
 const OWN_LENS = new Set<string>(LENS_CHOICE_KEYS);
@@ -184,6 +185,21 @@ export function readPresetSettings(value: unknown): PresetSettings {
     const wholeCrop = groupSpec('crop').fields.includes(field as RecipeField) && 'crop' in given;
     if (!(field in given) && !wholeCrop) delete values[field];
   }
+  // A preset imported before default profile names were understood keeps
+  // "Default Color" as its profile. It names none, so the photo keeps its own,
+  // as the same preset imported today does.
+  let dropped = false;
+  for (const name of ['CameraProfile', 'LookName']) {
+    const profile = settings.crs[name];
+    if (typeof profile === 'string' && isDefaultProfile(profile)) {
+      delete settings.crs[name];
+      dropped = true;
+    }
+  }
+  if (dropped && !('CameraProfile' in settings.crs) && !('LookName' in settings.crs)) {
+    delete settings.crs.LookAmount;
+    settings.groups = settings.groups.filter((key) => key !== 'profile');
+  }
   return settings;
 }
 
@@ -342,7 +358,8 @@ export function describeSettings(settings: PresetSettings): Change[] {
       count = names.length;
       drawn &&= names.every(crsDrawn);
     }
-    let detail = `${count} setting${count === 1 ? '' : 's'}`;
+    // A Camera Raw group the preset includes with nothing in it puts the photo's back to the start.
+    let detail = count === 0 && isCrsGroup(group.key) ? 'back to the start' : `${count} setting${count === 1 ? '' : 's'}`;
     if (group.key === 'colour' && settings.values.mono) detail = `black & white${count > 1 ? `, ${count - 1} more` : ''}`;
     if (group.key === 'masks') {
       const masks = (settings.values.masks ?? []).length;
@@ -352,7 +369,7 @@ export function describeSettings(settings: PresetSettings): Change[] {
       const spots = (settings.values.spots ?? []).length;
       detail = spots === 0 ? 'takes spots away' : `${spots} spot${spots === 1 ? '' : 's'}`;
     }
-    if (group.key === 'profile') detail = profileLabel(settings.crs.CameraProfile ?? settings.crs.LookName) ?? 'a profile';
+    if (group.key === 'profile' && count > 0) detail = profileLabel(settings.crs.CameraProfile ?? settings.crs.LookName) ?? 'a profile';
     return { group: group.key, label: group.label, detail, drawn };
   });
 }
@@ -437,13 +454,44 @@ export function presetFromApi(row: {
   };
 }
 
+/** Lightroom's masks aren't read (lightroom.ts says so on import). */
+export const MASKS_NOTE = 'Its masks are left out: Lightroom’s masks can’t be read here. Make them again in Masks.';
+
+/** Notes older versions wrote on import, which no longer hold. */
+const OLD_MASKS_NOTE = 'Its masks are left out for now: masks come in a later update. Import it again then to bring them.';
+const OLD_PROFILE_NOTE = /^Uses the “(.+)” profile, which can’t be read here\. The colour may differ a little\.$/;
+
+/**
+ * A preset's import notes as Virgo would write them today. They are kept from
+ * the day it was imported, and two have changed since: masks never came in
+ * from Lightroom, and profiles are drawn now (or, for a default one, need no
+ * note at all).
+ */
+export function currentNotes(notes: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const note of notes) {
+    if (note === OLD_MASKS_NOTE) {
+      out.push(MASKS_NOTE);
+      continue;
+    }
+    const profile = OLD_PROFILE_NOTE.exec(note)?.[1];
+    if (profile !== undefined) {
+      const now = isDefaultProfile(profile) ? null : profileNote(profile);
+      if (now) out.push(now);
+      continue;
+    }
+    out.push(note);
+  }
+  return [...new Set(out)];
+}
+
 function readSource(value: Record<string, unknown> | null): PresetSource | null {
   if (!value) return null;
   const kind = value.kind === 'lrtemplate' ? 'lrtemplate' : 'xmp';
   return {
     file: typeof value.file === 'string' ? value.file : '',
     kind,
-    notes: Array.isArray(value.notes) ? value.notes.filter((note): note is string => typeof note === 'string') : [],
+    notes: currentNotes(Array.isArray(value.notes) ? value.notes.filter((note): note is string => typeof note === 'string') : []),
     importedAt: typeof value.importedAt === 'string' ? value.importedAt : '',
   };
 }

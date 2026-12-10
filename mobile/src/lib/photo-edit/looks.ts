@@ -204,16 +204,40 @@ export function isVirgoLook(name: string): boolean {
   return BY_NAME.has(name.trim().toLowerCase());
 }
 
+/**
+ * Whether another app's profile name means "the photo's own default", as
+ * Lightroom's "Default Color" does. A preset naming one leaves the profile as
+ * it is, as one naming Adobe Standard or Adobe Color does.
+ */
+export function isDefaultProfile(name: string): boolean {
+  return /\bdefault\b/i.test(name) && !isVirgoLook(name);
+}
+
+/** What an imported preset says about the profile it names; nothing when it is one of Virgo's own looks. */
+export function profileNote(name: string): string | null {
+  const { look, known } = nearestLook(name);
+  if (look.name === name) return null;
+  return known
+    ? `Its “${name}” profile is drawn with Virgo’s ${look.label}, the nearest look here.`
+    : `Its “${name}” profile isn’t here, so Virgo’s ${look.label} is used. The colour may differ.`;
+}
+
+/** The profile a recipe names, if any; a default one (isDefaultProfile) names none. */
+function namedProfile(crs: CrsSettings): string | null {
+  const named = typeof crs.CameraProfile === 'string' && crs.CameraProfile ? crs.CameraProfile : typeof crs.LookName === 'string' && crs.LookName ? crs.LookName : null;
+  return named && !isDefaultProfile(named) ? named : null;
+}
+
 /** The look a photo is drawn with: its own choice, else Standard for a RAW and none for anything else. */
 export function lookFor(crs: CrsSettings, raw: boolean): LookSpec | null {
-  const named = typeof crs.CameraProfile === 'string' && crs.CameraProfile ? crs.CameraProfile : typeof crs.LookName === 'string' && crs.LookName ? crs.LookName : null;
+  const named = namedProfile(crs);
   const look = named ? lookNamed(named) : raw ? lookNamed(DEFAULT_RAW_LOOK) : null;
   return look && look.id !== 'plain' ? look : null;
 }
 
 /** The profile the panel shows as chosen. */
 export function chosenLook(crs: CrsSettings, raw: boolean): LookSpec | null {
-  const named = typeof crs.CameraProfile === 'string' && crs.CameraProfile ? crs.CameraProfile : typeof crs.LookName === 'string' && crs.LookName ? crs.LookName : null;
+  const named = namedProfile(crs);
   if (named) return lookNamed(named);
   return raw ? lookNamed(DEFAULT_RAW_LOOK) : null;
 }

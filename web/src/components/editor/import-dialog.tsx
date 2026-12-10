@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { AlertTriangle, Check, Loader2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, Minus, Upload, X } from 'lucide-react';
 import { readPresetFiles, type ImportResult, type ImportedPreset } from '@/lib/photo-edit/lightroom';
 import { groupSpec, type GroupKey } from '@/lib/photo-edit/presets';
 import { cn } from '@/lib/utils';
@@ -155,6 +155,7 @@ export function ImportDialog({
                   ? 'no presets found'
                   : `${presets.length} preset${presets.length === 1 ? '' : 's'}${withNote ? ` · ${withNote} with a note` : ''}`}
                 {result.failures.length ? ` · ${result.failures.length} not read` : ''}
+                {result.skipped.length ? ` · ${result.skipped.length} left out as copies` : ''}
               </span>
             </div>
             <ul className="min-h-0 flex-1 overflow-y-auto px-5 pb-1" aria-label="What will be imported">
@@ -170,6 +171,15 @@ export function ImportDialog({
                     <div className="text-xs leading-[17px] text-[#A19D97]">{rowNote(preset)}</div>
                   </div>
                   <span className="whitespace-nowrap text-xs text-[#C9C5BF]">.{preset.kind} · {rowStatus(preset)}</span>
+                </li>
+              ))}
+              {result.skipped.map((copy) => (
+                <li key={copy.file} className="grid grid-cols-[20px_1fr] items-start gap-2.5 border-t border-[#303030] py-2.5">
+                  <Minus size={16} className="mt-px text-[#A19D97]" aria-label="Left out" />
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold text-[#C9C5BF]">{copy.file.split('/').pop()}</div>
+                    <div className="text-xs leading-[17px] text-[#A19D97]">{copy.message}</div>
+                  </div>
                 </li>
               ))}
               {result.failures.map((failure) => (
