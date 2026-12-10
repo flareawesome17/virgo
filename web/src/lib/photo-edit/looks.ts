@@ -23,7 +23,7 @@
  */
 import type { CrsSettings } from './recipe';
 
-export type LookId = 'plain' | 'standard' | 'portrait' | 'landscape' | 'vivid' | 'flat';
+export type LookId = 'plain' | 'standard' | 'portrait' | 'landscape' | 'vivid' | 'flat' | 'camera';
 
 export interface LookSpec {
   id: LookId;
@@ -143,7 +143,23 @@ export const LOOKS: readonly LookSpec[] = [
 
 export const DEFAULT_RAW_LOOK = 'Virgo Standard';
 
-const BY_NAME = new Map(LOOKS.map((look) => [look.name.toLowerCase(), look]));
+/**
+ * Camera Matching: the photo as its own camera draws it, fitted from the
+ * camera's JPEGs (camera-match.ts). Not one of LOOKS: it has no curve or table
+ * of its own, and is only offered for a RAW whose camera has a good fit. The
+ * engine draws Standard in its place when there is none.
+ */
+export const CAMERA_LOOK: LookSpec = {
+  id: 'camera',
+  name: 'Virgo Camera Matching',
+  label: 'Camera',
+  description: 'As your camera draws it, learnt from your own photos.',
+  contrast: 1,
+  grey: 0.18,
+  colour: null,
+};
+
+const BY_NAME = new Map([...LOOKS, CAMERA_LOOK].map((look) => [look.name.toLowerCase(), look]));
 
 /**
  * Lightroom's and the camera makers' profile names, as the nearest look here.
@@ -180,7 +196,7 @@ export function profileSettings(crs: CrsSettings): CrsSettings {
 }
 
 export function lookById(id: LookId): LookSpec {
-  return LOOKS.find((look) => look.id === id)!;
+  return id === 'camera' ? CAMERA_LOOK : LOOKS.find((look) => look.id === id)!;
 }
 
 /** Whether a stored name is one of Virgo's own looks (not one read from another app). */

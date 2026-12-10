@@ -40,7 +40,8 @@ import { MAX_MASKS, MAX_SAMPLES, maskUniforms, type Mask, type MaskUniforms } fr
 import { drawShapes, maskSize, shapeKey, type MatteSet } from './masks-raster';
 import { countPixels, type Histogram } from './histogram';
 import { lensWarp, type LensProfile, type LensWarp } from './lens';
-import { LOOK_TABLE, lookAmount, lookFor, lookTable, lookTone, type LookId, type LookSpec } from './looks';
+import { FIT_TONE, fitUsable, type CameraFit } from './camera-match';
+import { LOOK_TABLE, lookAmount, lookById, lookFor, lookTable, lookTone, type LookId, type LookSpec } from './looks';
 import { RAW_LIFT_EV } from './raw';
 import type { Recipe } from './recipe';
 import type { DeepPixels } from './source';
@@ -147,11 +148,16 @@ const DEVELOP = `${COMMON}
 uniform sampler2D uSrc;
 uniform sampler2D uBase;
 uniform sampler2D uCurve;
-// The profile (looks.ts): its tone curve (on, p, g, w), its colour table, and
-// how strongly both are applied with whether the table is on.
+// The profile (looks.ts): its tone curve (x: 0 off, 1 a look's S, 2 a fitted
+// camera's table; then p, g, w), its colour table and that table's size, and
+// how strongly both are applied with which table it is (1 a look's, 2 a
+// fitted camera's; camera-match.ts).
 uniform mediump sampler3D uLookTable;
+uniform vec3 uLookDims;
 uniform vec4 uLookTone;
 uniform vec2 uLook;
+uniform float uToneTable[${FIT_TONE.knots}];
+uniform vec4 uToneSpan;
 uniform mat3 uOutToCentred;
 uniform mat3 uCentredToSource;
 uniform vec2 uHalf;
@@ -295,6 +301,19 @@ float plum(vec3 c) { return pow(max(lum(c), 0.0), 1.0 / GAMMA); }
 
 /** log2 of a luminance after the profile's tone curve, Amount weighed in stops. */
 float lookLog(float logY) {
+  if (uLookTone.x > 1.5) {
+    // A fitted camera's curve: log₂ in, log₂ out, straight on past its ends.
+    const float K = ${FIT_TONE.knots.toFixed(1)};
+    float t = (logY - uToneSpan.x) / (uToneSpan.y - uToneSpan.x) * (K - 1.0);
+    float out_;
+    if (t <= 0.0) out_ = uToneTable[0] + (logY - uToneSpan.x) * uToneSpan.z;
+    else if (t >= K - 1.0) out_ = uToneTable[${FIT_TONE.knots - 1}] + (logY - uToneSpan.y) * uToneSpan.w;
+    else {
+      int i = min(int(floor(t)), ${FIT_TONE.knots - 2});
+      out_ = mix(uToneTable[i], uToneTable[i + 1], t - float(i));
+    }
+    return logY + uLook.x * (out_ - logY);
+  }
   float yp = pow(exp2(logY), uLookTone.y);
   float toned = uLookTone.w * yp / (yp + uLookTone.z);
   return logY + uLook.x * (log2(max(toned, 1e-9)) - logY);
@@ -305,13 +324,23 @@ vec3 lookColour(vec3 c) {
   vec3 pc = perceptual(c);
   float v = max(pc.r, max(pc.g, pc.b));
   if (v < 1e-5) return c;
-  vec3 n = vec3(${LOOK_TABLE.hue.toFixed(1)}, ${LOOK_TABLE.saturation.toFixed(1)}, ${LOOK_TABLE.value.toFixed(1)});
+  vec3 n = uLookDims;
   vec3 at = vec3(
     hueOf(pc) / 360.0 + 0.5 / n.x,
     (clamp(satOf(pc), 0.0, 1.0) * (n.y - 1.0) + 0.5) / n.y,
     (clamp(v, 0.0, 1.0) * (n.z - 1.0) + 0.5) / n.z
   );
   vec3 e = texture(uLookTable, at).rgb;
+  if (uLook.y > 1.5) {
+    // A fitted camera's: the grey part times a gain, the chroma times a
+    // complex gain (turned and scaled at once), as camera-match.ts fits it.
+    float cr = 1.0 + (e.x - 1.0) * uLook.x;
+    float ci = e.y * uLook.x;
+    float m = 1.0 + (e.z - 1.0) * uLook.x;
+    float grey = (pc.r + pc.g + pc.b) / 3.0;
+    vec3 chroma = pc - grey;
+    return linear(m * grey + cr * chroma + ci * cross(vec3(0.57735027), chroma));
+  }
   pc = turnHue(pc, radians(e.x * uLook.x));
   float g = lum(pc);
   pc = g + (pc - g) * max(1.0 + (e.y - 1.0) * uLook.x, 0.0);
@@ -867,6 +896,10 @@ export class PhotoEngine {
   /** The profile's colour table, and which look it holds. */
   private lookTex: WebGLTexture | null = null;
   private lookBaked: LookId | null = null;
+  /** The photo's camera as fitted (camera-match.ts), for Camera Matching; its table, and which fit that is. */
+  private cameraFit: CameraFit | null = null;
+  private cameraTex: WebGLTexture | null = null;
+  private cameraBaked = '';
   /** A small copy of the photograph, linear RGB, for the colour pickers. */
   private picks: { data: Float32Array; width: number; height: number } | null = null;
   /** The masks' brushes and gradients, one layer a shown mask; see masks-raster.ts. */
@@ -1093,6 +1126,45 @@ export class PhotoEngine {
     return this.curve;
   }
 
+  /**
+   * The fitted camera Camera Matching draws this photo with: the one for its
+   * camera, or null when there is none good enough (it then draws Standard).
+   */
+  setCameraFit(fit: CameraFit | null): void {
+    this.cameraFit = fitUsable(fit) ? fit : null;
+  }
+
+  /** A fitted camera's colour table as a 3D texture, made again only for another fit. */
+  private cameraTexture(fit: CameraFit): WebGLTexture {
+    const { gl } = this;
+    const key = `${fit.camera}|${fit.style}|${fit.fittedAt}`;
+    if (this.cameraTex && this.cameraBaked === key) return this.cameraTex;
+    if (!this.cameraTex) {
+      const texture = gl.createTexture();
+      if (!texture) throw new EditorUnsupported();
+      this.cameraTex = texture;
+    }
+    const [H, S, V] = fit.dims;
+    const table = new Float32Array(H * S * V * 4);
+    for (let c = 0; c < H * S * V; c++) {
+      table[c * 4] = fit.table[c * 3];
+      table[c * 4 + 1] = fit.table[c * 3 + 1];
+      table[c * 4 + 2] = fit.table[c * 3 + 2];
+      table[c * 4 + 3] = 1;
+    }
+    gl.bindTexture(gl.TEXTURE_3D, this.cameraTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, H, S, V, 0, gl.RGBA, gl.FLOAT, table);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    this.cameraBaked = key;
+    return this.cameraTex;
+  }
+
   /** The look's colour table as a 3D texture (hue wraps round), made again only for another look. */
   private lookTexture(look: LookSpec): WebGLTexture | null {
     const { gl } = this;
@@ -1199,15 +1271,29 @@ export class PhotoEngine {
     gl.uniform1i(u('uCurve'), 2);
 
     // The profile; a RAW's sensor white sits RAW_LIFT_EV above the screen's.
-    const look = lookFor(recipe.crs, this.raw);
+    // Camera Matching draws the photo's fitted camera, or Standard without one
+    // (and nothing on a photo that is not a RAW: its camera already drew it).
+    let look = lookFor(recipe.crs, this.raw);
+    const fit = look?.id === 'camera' ? (this.raw ? this.cameraFit : null) : null;
+    if (look?.id === 'camera' && !fit) look = this.raw ? lookById('standard') : null;
     const amount = look ? lookAmount(recipe.crs) : 0;
-    const tone = look && amount > 0 ? lookTone(look, this.raw, this.raw ? 2 ** RAW_LIFT_EV : 1) : null;
-    const table = look && amount > 0 ? this.lookTexture(look) : null;
     gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_3D, table);
     gl.uniform1i(u('uLookTable'), 4);
-    gl.uniform4f(u('uLookTone'), tone?.on ? 1 : 0, tone?.p ?? 1, tone?.g ?? 1, tone?.w ?? 1);
-    gl.uniform2f(u('uLook'), amount, table ? 1 : 0);
+    if (fit && amount > 0) {
+      gl.bindTexture(gl.TEXTURE_3D, this.cameraTexture(fit));
+      gl.uniform3f(u('uLookDims'), fit.dims[0], fit.dims[1], fit.dims[2]);
+      gl.uniform1fv(u('uToneTable'), fit.tone);
+      gl.uniform4f(u('uToneSpan'), FIT_TONE.lo, FIT_TONE.hi, fit.toneEnds[0], fit.toneEnds[1]);
+      gl.uniform4f(u('uLookTone'), 2, 1, 1, 1);
+      gl.uniform2f(u('uLook'), amount, 2);
+    } else {
+      const tone = look && amount > 0 ? lookTone(look, this.raw, this.raw ? 2 ** RAW_LIFT_EV : 1) : null;
+      const table = look && amount > 0 ? this.lookTexture(look) : null;
+      gl.bindTexture(gl.TEXTURE_3D, table);
+      gl.uniform3f(u('uLookDims'), LOOK_TABLE.hue, LOOK_TABLE.saturation, LOOK_TABLE.value);
+      gl.uniform4f(u('uLookTone'), tone?.on ? 1 : 0, tone?.p ?? 1, tone?.g ?? 1, tone?.w ?? 1);
+      gl.uniform2f(u('uLook'), amount, table ? 1 : 0);
+    }
 
     const lens = before ? null : this.lensWarp(recipe);
     const mapping = sourceMapping(geometry, warpFrom(recipe.crs), this.original.width, this.original.height, lens);
@@ -1779,6 +1865,7 @@ export class PhotoEngine {
     if (this.preview) gl.deleteTexture(this.preview);
     if (this.curve) gl.deleteTexture(this.curve);
     if (this.lookTex) gl.deleteTexture(this.lookTex);
+    if (this.cameraTex) gl.deleteTexture(this.cameraTex);
     if (this.maskArray) gl.deleteTexture(this.maskArray);
     this.dropTarget(this.baseA);
     this.dropTarget(this.baseB);
@@ -1795,6 +1882,8 @@ export class PhotoEngine {
     this.curve = null;
     this.lookTex = null;
     this.lookBaked = null;
+    this.cameraTex = null;
+    this.cameraBaked = '';
     this.maskArray = null;
     this.maskKeys = [];
     this.picks = null;

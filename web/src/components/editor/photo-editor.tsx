@@ -26,6 +26,8 @@ import { crsNumber, crsSpec, normaliseCrs } from '@/lib/photo-edit/crs';
 import { mixerBands, neutralBalance, whiteBalanceGains } from '@/lib/photo-edit/develop';
 import { EditorUnsupported, PhotoEngine, type Histogram } from '@/lib/photo-edit/engine';
 import { cameraDetails, withCameraDetails } from '@/lib/photo-edit/exif';
+import { useCameraFits } from './use-camera-fits';
+import { fitUsable } from '@/lib/photo-edit/camera-match';
 import { cameraKey, lensKey, lensName as lensDisplayName, lensWarp, lookupLens, withoutLensChoice, type CameraDetails, type LensLookup, type LensRow, type LensTable } from '@/lib/photo-edit/lens';
 import { loadLensTable } from '@/lib/photo-edit/lens-table';
 import {
@@ -946,29 +948,37 @@ function Workbench({
   );
   const view = preview ?? profileView ?? recipe;
   const committed = history.recipe;
+  // Camera Matching: this RAW's camera as the Library has fitted it, if well enough.
+  const cameraFits = useCameraFits();
+  const cameraFit = useMemo(() => {
+    const key = isRaw && photoCamera ? cameraKey(photoCamera) : null;
+    return (key && cameraFits.find((fit) => fit.camera === key && fitUsable(fit))) || null;
+  }, [cameraFits, isRaw, photoCamera]);
   const drawThumb = useCallback(
     (look: LookSpec) => {
       const engine = engineRef.current;
       if (!engine || !loaded) return null;
       try {
+        engine.setCameraFit(cameraFit);
         return engine.renderSmall({ ...committed, crs: withLook(committed.crs, look, isRaw) }, THUMB_EDGE);
       } catch {
         return null;
       }
     },
-    [committed, isRaw, loaded],
+    [committed, isRaw, loaded, cameraFit],
   );
   const profileUi: ProfileUi | undefined = useMemo(
     () =>
       loaded
         ? {
             raw: isRaw,
+            camera: cameraFit ? { name: cameraFit.name, photos: cameraFit.photos } : null,
             drawThumb,
             onChoose: (look: LookSpec) => history.commit({ ...history.recipe, crs: withLook(history.recipe.crs, look, isRaw) }),
             onHover: setProfileHover,
           }
         : undefined,
-    [loaded, isRaw, drawThumb, history],
+    [loaded, isRaw, drawThumb, history, cameraFit],
   );
   const selected = presets.presets.find((preset) => preset.id === presetUi.selectedId) ?? null;
   const shownPreset = hover ?? selected;
@@ -1077,11 +1087,12 @@ function Workbench({
       if (canvas.height !== height) canvas.height = height;
       engine.setMattes(photoMattes);
       engine.setLensProfile(lensProfile);
+      engine.setCameraFit(cameraFit);
       const region = zoomed ? inSight(canvas, stageRef.current) : undefined;
       engine.draw(view, { before, geometry: drawnGeometry, background: [0.1, 0.1, 0.1], split: splitShown ?? undefined, overlay: overlayIndex, dust: dustShown, region });
     });
     return () => cancelAnimationFrame(frameId);
-  }, [view, before, drawnGeometry, shown.width, shown.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown, lensProfile, zoomed, zoom.x, zoom.y, stage.width, stage.height]);
+  }, [view, before, drawnGeometry, shown.width, shown.height, loaded, problem, splitShown, overlayIndex, photoMattes, dustShown, lensProfile, cameraFit, zoomed, zoom.x, zoom.y, stage.width, stage.height]);
 
   // The histogram reads pixels back, which stalls the GPU: a little behind.
   useEffect(() => {
@@ -1090,10 +1101,11 @@ function Workbench({
     const timer = window.setTimeout(() => {
       engine.setMattes(photoMattes);
       engine.setLensProfile(lensProfile);
+      engine.setCameraFit(cameraFit);
       setHistogram(engine.histogram(view, before));
     }, draft || preview ? 140 : 40);
     return () => window.clearTimeout(timer);
-  }, [view, before, loaded, problem, draft, preview, photoMattes, lensProfile]);
+  }, [view, before, loaded, problem, draft, preview, photoMattes, lensProfile, cameraFit]);
 
   // ---- saving the recipe ----
   const savedRef = useRef<Recipe>(opened);

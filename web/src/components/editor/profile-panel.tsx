@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
-import { LOOKS, chosenLook, lookAmount, type LookSpec } from '@/lib/photo-edit/looks';
+import { MIN_PHOTOS } from '@/lib/photo-edit/camera-match';
+import { CAMERA_LOOK, LOOKS, chosenLook, lookAmount, type LookSpec } from '@/lib/photo-edit/looks';
 import type { CrsSettings } from '@/lib/photo-edit/recipe';
 import { cn } from '@/lib/utils';
 import type { CrsPatch } from './develop-panels';
@@ -12,6 +13,8 @@ import { FOCUS, SliderRow } from './edit-panels';
 export interface ProfileUi {
   /** The photo is a RAW: Standard is its default, and Plain shows the sensor's colour. */
   raw: boolean;
+  /** Camera Matching for this RAW's camera, when the Library has fitted it well enough. */
+  camera?: { name: string; photos: number } | null;
   /** The photo drawn small with a look, for the browser; null before it has loaded. A new function when the edit changes. */
   drawThumb: (look: LookSpec) => ImageData | null;
   onChoose: (look: LookSpec) => void;
@@ -32,10 +35,16 @@ function dataUrl(image: ImageData): string {
 }
 
 /** A look's name as this photo reads it: Plain is "None" on a JPEG, whose camera already gave it a look. */
-function nameOf(look: LookSpec, raw: boolean): { label: string; description: string } {
+function nameOf(look: LookSpec, ui: Pick<ProfileUi, 'raw' | 'camera'>): { label: string; description: string } {
+  const { raw, camera } = ui;
   if (look.id === 'plain' && !raw) return { label: 'None', description: 'The photo as its camera made it.' };
   // A JPEG keeps its camera's contrast: Flat only quietens its colour (looks.ts, lookTone).
   if (look.id === 'flat' && !raw) return { label: look.label, description: 'Quieter colour, a start for grading.' };
+  if (look.id === 'camera') {
+    return camera
+      ? { label: look.label, description: `The ${camera.name}’s own colour and contrast, learnt from ${camera.photos} of your photos.` }
+      : { label: look.label, description: 'This camera isn’t learnt on this computer yet, so it’s drawn with Standard.' };
+  }
   return look;
 }
 
@@ -59,19 +68,23 @@ export function ProfileControls({
   const chosen = chosenLook(crs, ui.raw) ?? LOOKS.find((look) => look.id === 'plain')!;
   const amount = Math.round(lookAmount(crs) * 100);
   const { onHover, drawThumb } = ui;
+  // Camera Matching first, for a RAW whose camera is learnt (or that already chose it).
+  const offered = ui.raw && (ui.camera || chosen.id === 'camera') ? [CAMERA_LOOK, ...LOOKS] : LOOKS;
 
   // Thumbnails while the browser is open, drawn again a moment after the edit changes.
   useEffect(() => {
     if (!open) return;
     const timer = window.setTimeout(() => {
       const next: Partial<Record<LookSpec['id'], string>> = {};
-      for (const look of LOOKS) {
+      for (const look of offered) {
         const image = drawThumb(look);
         if (image) next[look.id] = dataUrl(image);
       }
       setThumbs(next);
     }, 120);
     return () => window.clearTimeout(timer);
+    // offered only changes with the photo, which makes a new drawThumb.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, drawThumb]);
 
   // Closing the browser, or the panel, takes any preview away.
@@ -95,13 +108,13 @@ export function ProfileControls({
           aria-expanded={open}
           aria-haspopup="listbox"
           onClick={() => setOpen((o) => !o)}
-          title={nameOf(chosen, ui.raw).description}
+          title={nameOf(chosen, ui).description}
           className={cn(
             'flex h-7 items-center justify-between gap-2 rounded-md bg-white/[0.06] px-2.5 text-left font-medium text-[#ECEAE7] hover:bg-white/[0.1]',
             FOCUS,
           )}
         >
-          <span className="truncate">{nameOf(chosen, ui.raw).label}</span>
+          <span className="truncate">{nameOf(chosen, ui).label}</span>
           <ChevronDown size={14} aria-hidden className={cn('shrink-0 text-[#A19D97] transition-transform', open && 'rotate-180')} />
         </button>
       </div>
@@ -118,9 +131,9 @@ export function ProfileControls({
           onMouseLeave={() => onHover(null)}
           className="grid grid-cols-3 gap-1.5 pb-1 pt-1.5"
         >
-          {LOOKS.map((look) => {
+          {offered.map((look) => {
             const on = look.id === chosen.id;
-            const { label, description } = nameOf(look, ui.raw);
+            const { label, description } = nameOf(look, ui);
             const thumb = thumbs[look.id];
             return (
               <button
@@ -156,6 +169,11 @@ export function ProfileControls({
               </button>
             );
           })}
+          {ui.raw && !ui.camera && (
+            <p className="col-span-3 px-0.5 pt-1 text-[11px] leading-snug text-[#A19D97]">
+              Camera Matching appears here once the Library has learnt this camera from {MIN_PHOTOS} or more of its RAWs.
+            </p>
+          )}
         </div>
       )}
       {chosen.id !== 'plain' && (

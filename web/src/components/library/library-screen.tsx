@@ -38,6 +38,7 @@ import { SendingView, sendingLabel } from './sending-view';
 import { useSender, wakeSender } from './sender';
 import { refreshAlbums, stepSoon, syncPicksSoon, useRoundTrip } from './round-trip';
 import { RoundTripBar } from './round-trip-bar';
+import { useCameraFitting, type Fitting } from './camera-fitting';
 
 type View = 'grid' | 'loupe' | 'compare';
 
@@ -471,7 +472,9 @@ export function LibraryScreen() {
   const folderName = current ? (current.dir ? current.dir.split('/').pop() ?? current.dir : rootOf(current)?.name ?? null) : null;
 
   const picks = counts.picks;
-  const progress = useProgress(lib.status, lib.previewsFrom, all, online);
+  // Camera Matching is fitted behind everything else: no folder being read, every preview made.
+  const fitting = useCameraFitting(lib.photos !== null && !lib.status.jobs.some((j) => j.kind === 'scan' || j.kind === 'copy') && lib.status.thumbsLeft === 0);
+  const progress = useProgress(lib.status, lib.previewsFrom, all, online, fitting);
 
   if (lib.failed) {
     return (
@@ -983,6 +986,7 @@ function useProgress(
   from: { at: number; left: number } | null,
   all: LibraryPhoto[],
   online: Set<number>,
+  fitting: Fitting | null,
 ): { title: string; detail: string; share: number | null } | null {
   const withPreviews = useMemo(() => all.filter((p) => p.pw && !p.missing && online.has(p.root)).length, [all, online]);
   const scan = status.jobs.find((j) => j.kind === 'scan');
@@ -1012,6 +1016,13 @@ function useProgress(
       title: `Copying “${copy.rootName}” to the backup`,
       detail: `${Math.round(share * 100)}% · ${countText(copy.done)} of ${countText(copy.total)} files`,
       share,
+    };
+  }
+  if (fitting) {
+    return {
+      title: `Learning how the ${fitting.name} draws its photos`,
+      detail: `${Math.round(fitting.done * 100)}% · for Camera Matching in Edit`,
+      share: fitting.done,
     };
   }
   return null;
