@@ -9,7 +9,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CloudUpload, Loader2, Search, X } from 'lucide-react';
-import type { Album, Workspace } from '@/api';
+import { formatBytes, type Album, type Workspace } from '@/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useInfiniteAlbums } from '@/hooks/useAlbums';
 import { useUsage } from '@/hooks/useUsage';
@@ -20,7 +20,9 @@ import {
   DEFAULT_LONG_EDGE, DEFAULT_QUALITY, estimateBytes, sectionCounts, sectionFor, SIZE_CHOICES, sizeLabel,
 } from '@/lib/library/send-plan';
 import type { LibraryPhoto, LibraryRoot, LibrarySend } from '@/lib/library/types';
-import { bytesText, countText } from '@/lib/library/view';
+// Sizes as the rest of Virgo counts them (the status bar, Storage, the plans),
+// so the space here matches the space shown everywhere else.
+import { countText } from '@/lib/library/view';
 import { queueSend } from './sender';
 
 type What = 'picks' | 'selected' | 'filter';
@@ -313,7 +315,7 @@ export function SendDialog({
                 {SIZE_CHOICES.map((edge) => (
                   <Chip key={String(edge)} on={size === edge} onClick={() => setSize(edge)}>
                     {sizeLabel(edge)}
-                    {edge !== 2048 && chosen.length > 0 ? ` · about ${bytesText(each(edge))} each` : ''}
+                    {edge !== 2048 && chosen.length > 0 ? ` · about ${formatBytes(each(edge))} each` : ''}
                   </Chip>
                 ))}
                 <Chip on={size === 'custom'} onClick={() => setSize('custom')}>Custom…</Chip>
@@ -322,7 +324,7 @@ export function SendDialog({
                 <label className="flex items-center gap-2.5">
                   <span className="text-[#C9C5BF]">Long edge</span>
                   <input type="number" min={256} max={30000} step={1} value={custom} onChange={(e) => setCustom(Number(e.target.value))} className={cn(INPUT, 'w-24 tabular-nums')} aria-label="Long edge in pixels" />
-                  <span className="text-[#A19D97]">px · about {bytesText(each(longEdge))} each</span>
+                  <span className="text-[#A19D97]">px · about {formatBytes(each(longEdge))} each</span>
                 </label>
               )}
               <label className="grid grid-cols-[100px_1fr_32px] items-center gap-2.5">
@@ -333,7 +335,7 @@ export function SendDialog({
 
               <Sub>Space on Virgo</Sub>
               {!yours ? (
-                <p className="text-xs leading-4 text-[#A19D97]">About {bytesText(need)} for these. They count against the album owner’s storage, not yours.</p>
+                <p className="text-xs leading-4 text-[#A19D97]">About {formatBytes(need)} for these. They count against the album owner’s storage, not yours.</p>
               ) : storageLimitBytes ? (
                 <>
                   <div className="flex h-2 overflow-hidden rounded-full bg-[#3A3431]" aria-hidden>
@@ -341,22 +343,22 @@ export function SendDialog({
                     <div className={over ? 'bg-[#D9534F]' : 'bg-[#E09A6A]'} style={{ width: `${meterAdd}%` }} />
                   </div>
                   <div className="flex justify-between text-xs tabular-nums text-[#A19D97]">
-                    <span>{bytesText(storageUsedBytes)} used</span>
+                    <span>{formatBytes(storageUsedBytes)} used</span>
                     <span className={over ? 'text-[#F08A72]' : 'text-[#C9C5BF]'}>
-                      {over ? `This needs ${bytesText(need)} · ${bytesText(free)} free` : `+ about ${bytesText(need)} for these`}
+                      {over ? `This needs ${formatBytes(need)} · ${formatBytes(free)} free` : `+ about ${formatBytes(need)} for these`}
                     </span>
-                    <span>{bytesText(storageLimitBytes)}</span>
+                    <span>{formatBytes(storageLimitBytes)}</span>
                   </div>
                 </>
               ) : (
-                <p className="text-xs text-[#A19D97]">About {bytesText(need)} for these.</p>
+                <p className="text-xs text-[#A19D97]">About {formatBytes(need)} for these.</p>
               )}
               {over && (
                 <div className="flex gap-2 rounded-lg bg-[rgba(217,83,79,.12)] px-3 py-2.5">
                   <AlertTriangle size={14} className="mt-px shrink-0 text-[#F08A72]" aria-hidden />
                   <span className="text-xs leading-[17px] text-[#C9C5BF]">
                     {sizeLabel(longEdge)} needs more space than you have.{' '}
-                    {fits !== null ? `${sizeLabel(fits)} fits (about ${bytesText(estimateBytes(chosen, fits, quality))}). ` : ''}
+                    {fits !== null ? `${sizeLabel(fits)} fits (about ${formatBytes(estimateBytes(chosen, fits, quality))}). ` : ''}
                     Or send fewer photos, or{' '}
                     <Link href="/settings/plans" className="font-semibold underline">get more space</Link>.
                   </span>
