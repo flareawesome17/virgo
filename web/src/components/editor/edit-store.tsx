@@ -62,6 +62,14 @@ export interface EditStore {
   loadOriginal(file: StoredFile, signal?: AbortSignal): Promise<Blob>;
   /** Where the desktop app's RAW decoder reads this RAW from (`original` is what loadOriginal gave). */
   rawSource(file: StoredFile, original: Blob): RawSource;
+  /**
+   * Where the decoder reads this RAW from without it being loaded into the
+   * page first, for photos the desktop app has on this computer. Without it,
+   * a RAW is loaded (loadOriginal) and handed to rawSource.
+   */
+  directRawSource?(file: StoredFile): RawSource;
+  /** Whether the editor may load the photos either side ahead of time: cheap only when they are on this computer. */
+  loadsAhead?: boolean;
   presets: PresetsBackend;
   /** What the footer says while the edit is kept. */
   keptText(opened: OpenedEdit | undefined): string;

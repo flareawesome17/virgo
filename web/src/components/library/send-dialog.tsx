@@ -24,6 +24,7 @@ import type { LibraryPhoto, LibraryRoot, LibrarySend } from '@/lib/library/types
 // so the space here matches the space shown everywhere else.
 import { countText } from '@/lib/library/view';
 import { queueSend } from './sender';
+import { useModal } from './use-modal';
 
 type What = 'picks' | 'selected' | 'filter';
 type Size = number | null | 'custom';
@@ -122,6 +123,7 @@ export function SendDialog({
   const [quality, setQuality] = useState(first.quality);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const dialogRef = useModal<HTMLFormElement>(onClose, !sending);
 
   // Only your own workspaces can have an album made in them.
   const { workspaces: listed, isLoading: workspacesLoading } = useWorkspaces({ limit: 100, orderBy: 'name', direction: 'asc' }, { enabled: isAuthenticated });
@@ -194,6 +196,8 @@ export function SendDialog({
   return (
     <div className="absolute inset-0 z-30 flex items-start justify-center overflow-y-auto bg-[rgba(10,8,7,.62)] px-4 py-6">
       <form
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="send-title"
@@ -201,10 +205,7 @@ export function SendDialog({
           e.preventDefault();
           void send();
         }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && !sending) onClose();
-        }}
-        className="flex w-full max-w-[560px] flex-col rounded-xl bg-[#262321] text-[13px] text-[#ECEAE7] shadow-[0_0_0_1px_#3A3431,0_18px_48px_rgba(0,0,0,.6)]"
+        className="flex w-full max-w-[560px] flex-col rounded-xl bg-[#262321] text-[13px] text-[#ECEAE7] outline-none shadow-[0_0_0_1px_#3A3431,0_18px_48px_rgba(0,0,0,.6)]"
       >
         <div className="flex items-center gap-2.5 px-[18px] pb-2 pt-4">
           <h2 id="send-title" className="flex-1 text-[17px] font-bold">Send to Virgo</h2>

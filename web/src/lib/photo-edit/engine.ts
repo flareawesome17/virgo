@@ -783,6 +783,15 @@ function masksNeedNeighbours(masks: readonly Mask[]): boolean {
 /** The overlay's colour, linear-light sRGB of a warm red. */
 const OVERLAY_COLOUR: [number, number, number] = [0.92, 0.22, 0.2];
 
+/** [x, y, width, height] cut to 0–right and 0–top, as gl.scissor takes it. */
+function clipBox(x: number, y: number, width: number, height: number, right: number, top: number): [number, number, number, number] {
+  const x0 = Math.max(0, Math.floor(x));
+  const y0 = Math.max(0, Math.floor(y));
+  const x1 = Math.min(right, Math.ceil(x + width));
+  const y1 = Math.min(top, Math.ceil(y + height));
+  return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)];
+}
+
 export class PhotoEngine {
   private readonly gl: WebGL2RenderingContext;
   private readonly luma: Program;
@@ -1385,10 +1394,12 @@ export class PhotoEngine {
    * Draws into the canvas at its own pixel size. `geometry` defaults to the
    * recipe's; the crop tool passes the whole frame instead. With `split`
    * (0–1), the part left of that line is drawn as it was before editing.
+   * With `region`, only that part of the canvas is drawn: zoomed in, the
+   * canvas is many times the window and most of it is out of sight.
    */
   draw(
     recipe: Recipe,
-    { before = false, geometry = recipe, background = [0.1, 0.1, 0.1], split, overlay = -1, dust }: {
+    { before = false, geometry = recipe, background = [0.1, 0.1, 0.1], split, overlay = -1, dust, region }: {
       before?: boolean;
       geometry?: Geometry;
       background?: [number, number, number];
@@ -1397,18 +1408,24 @@ export class PhotoEngine {
       overlay?: number;
       /** Find dust: the photograph as spots on black, at this sensitivity (0–100). */
       dust?: number;
+      /** The part of the canvas to draw, in its pixels from the top left: [x, y, width, height]. */
+      region?: readonly [number, number, number, number];
     } = {},
   ): void {
     if (!this.preview || this.lost) return;
     const { gl } = this;
     const { width, height } = this.canvas;
+    // Scissor boxes count from the bottom left.
+    const box: [number, number, number, number] = region ? clipBox(region[0], height - region[1] - region[3], region[2], region[3], width, height) : [0, 0, width, height];
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(...box);
     this.setDevelop(recipe, geometry, this.previewSource(recipe.spots), before, background, { width, height }, overlay, dust);
     this.pass(null, width, height);
-    if (split === undefined || before || split <= 0 || dust !== undefined) return;
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(0, 0, Math.round(width * Math.min(1, split)), height);
-    this.setDevelop(recipe, geometry, this.previewSource(recipe.spots), true, background, { width, height });
-    this.pass(null, width, height);
+    if (split !== undefined && !before && split > 0 && dust === undefined) {
+      gl.scissor(...clipBox(box[0], box[1], box[2], box[3], Math.round(width * Math.min(1, split)), height));
+      this.setDevelop(recipe, geometry, this.previewSource(recipe.spots), true, background, { width, height });
+      this.pass(null, width, height);
+    }
     gl.disable(gl.SCISSOR_TEST);
   }
 
@@ -1524,6 +1541,121 @@ export class PhotoEngine {
       gl.deleteTexture(texture);
     }
     return out;
+  }
+
+  /**
+   * renderFull without holding the page while the graphics card works: each
+   * tile is read back into a buffer the card fills in its own time, and the
+   * page waits for it between frames. For Send and Export, which draw photo
+   * after photo while someone goes on culling and editing.
+   */
+  async renderFullAsync(full: ImageBitmap | DeepPixels, recipe: Recipe, longEdge?: number): Promise<ImageData> {
+    if ('data' in full !== this.deep) throw new Error('The saved copy was drawn from the wrong kind of pixels.');
+    if (!this.preview || this.lost) throw new Error('The editor lost its graphics. Close it and open the photo again.');
+    const { gl } = this;
+    const size = outputSize(recipe, this.original.width, this.original.height);
+    const factor = longEdge ? Math.min(1, longEdge / Math.max(size.width, size.height)) : 1;
+    const width = Math.max(1, Math.round(size.width * factor));
+    const height = Math.max(1, Math.round(size.height * factor));
+    const sourceScale = (factor * full.width) / this.original.width;
+    const mipmaps = sourceScale < 0.8 || needsNeighbours(effectsFrom(recipe.crs)) || masksNeedNeighbours(recipe.masks);
+    const texture = 'data' in full ? await this.textureInStrips(full, mipmaps) : this.texture(full.width, full.height, full, mipmaps);
+    if (recipe.spots.length) {
+      this.applySpots(texture, full.width, full.height, recipe.spots);
+      if (mipmaps) {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
+    }
+    const tile = Math.min(EXPORT_TILE, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number);
+    const target = this.target(tile, tile);
+    const out = new ImageData(width, height);
+    const buffer = new Uint8Array(tile * tile * 4);
+    const pack = gl.createBuffer();
+    if (!pack) throw new EditorUnsupported();
+    try {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, buffer.byteLength, gl.STREAM_READ);
+      // Nothing else draws with this engine while it waits, so this holds for every tile.
+      const u = this.setDevelop(recipe, recipe, { texture, width: full.width, height: full.height, mipmaps }, false, [0, 0, 0], { width, height });
+      for (let y0 = 0; y0 < height; y0 += tile) {
+        for (let x0 = 0; x0 < width; x0 += tile) {
+          const tw = Math.min(tile, width - x0);
+          const th = Math.min(tile, height - y0);
+          gl.uniform4f(u('uTile'), x0 / width, y0 / height, tw / width, th / height);
+          this.pass(target, tw, th);
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+          gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+          await this.finished();
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+          gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, buffer, 0, tw * th * 4);
+          // readPixels starts at the bottom row.
+          for (let row = 0; row < th; row++) {
+            const from = (th - 1 - row) * tw * 4;
+            out.data.set(buffer.subarray(from, from + tw * 4), ((y0 + row) * width + x0) * 4);
+          }
+        }
+      }
+    } finally {
+      if (!this.lost) {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        gl.deleteBuffer(pack);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        this.dropTarget(target);
+        gl.deleteTexture(texture);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * A deep (RAW) photo handed to the graphics card a band of rows at a time,
+   * letting the page move between bands: a 24-megapixel RAW is 190 MB of
+   * half-floats, which in one call holds the page for a good part of a second.
+   */
+  private async textureInStrips(source: DeepPixels, mipmaps: boolean): Promise<WebGLTexture> {
+    const { gl } = this;
+    const texture = this.texture(source.width, source.height, undefined, false, true);
+    const rows = Math.max(1, Math.floor((8 << 20) / (source.width * 8)));
+    try {
+      for (let y = 0; y < source.height; y += rows) {
+        if (this.lost) throw new Error('The editor lost its graphics. Close it and open the photo again.');
+        const band = Math.min(rows, source.height - y);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, source.width, band, gl.RGBA, gl.HALF_FLOAT, source.data.subarray(y * source.width * 4, (y + band) * source.width * 4));
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    } catch (err) {
+      if (!this.lost) gl.deleteTexture(texture);
+      throw err;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    if (mipmaps) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    }
+    return texture;
+  }
+
+  /** Resolves once the graphics card has done everything asked of it so far, without blocking the page. */
+  private async finished(): Promise<void> {
+    const { gl } = this;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) throw new EditorUnsupported();
+    gl.flush();
+    try {
+      for (;;) {
+        if (this.lost) throw new Error('The editor lost its graphics. Close it and open the photo again.');
+        const state = gl.clientWaitSync(sync, 0, 0);
+        if (state === gl.ALREADY_SIGNALED || state === gl.CONDITION_SATISFIED) return;
+        if (state === gl.WAIT_FAILED) throw new Error('The graphics card stopped answering.');
+        await new Promise((resolve) => setTimeout(resolve, 4));
+      }
+    } finally {
+      gl.deleteSync(sync);
+    }
   }
 
   dispose(): void {

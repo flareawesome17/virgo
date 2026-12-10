@@ -12,6 +12,7 @@ import { requestBlob } from '@/api/client';
 import type { StoredFile } from '@/api';
 import { IS_DESKTOP } from '@/lib/desktop';
 import { isRawType, rawTypeForName, readDeveloped, type Developed, type DevelopedHeader, type DevelopOptions } from './raw';
+import type { RawJob, RawReply } from './raw.worker';
 
 /** Set after the bucket refuses once, so later photos skip straight to the API. */
 let bucketRefusesPages = false;
@@ -93,6 +94,9 @@ export type RawSource = { libraryId: number } | { blob: Blob };
 export async function developRaw(source: RawSource, options: DevelopOptions, signal?: AbortSignal): Promise<Developed> {
   if (!IS_DESKTOP) throw new Error(RAW_NEEDS_DESKTOP);
   const query = new URLSearchParams({ half: options.half ? '1' : '0', edge: String(options.maxEdge) });
+  const url = 'libraryId' in source ? `/desktop-editor/develop?id=${source.libraryId}&${query}` : `/desktop-editor/develop?${query}`;
+  const pool = rawWorkers();
+  if (pool) return inWorker(pool, { url, body: 'blob' in source ? source.blob : undefined, options: { deep: options.deep, rgba: options.rgba } }, signal);
   const headers = { 'X-Virgo-Library': '1' };
   const response =
     'libraryId' in source
@@ -109,4 +113,59 @@ export async function developRaw(source: RawSource, options: DevelopOptions, sig
     throw new Error('This RAW file could not be opened.');
   }
   return readDeveloped(header, await response.arrayBuffer(), options);
+}
+
+// The pixels are turned into the engine's off the page's thread (raw.worker.ts):
+// two workers, as the decoder runs two photos side by side.
+const RAW_WORKERS = 2;
+let workers: { worker: Worker; busy: number }[] | null | undefined;
+let nextJob = 1;
+const waiting = new Map<number, { resolve: (out: Developed) => void; reject: (err: Error) => void }>();
+
+function rawWorkers(): { worker: Worker; busy: number }[] | null {
+  if (workers !== undefined) return workers;
+  if (typeof Worker === 'undefined') return (workers = null);
+  try {
+    workers = Array.from({ length: RAW_WORKERS }, () => {
+      const worker = new Worker(new URL('./raw.worker.ts', import.meta.url), { type: 'module', name: 'virgo-raw' });
+      worker.onmessage = (event: MessageEvent<RawReply>) => {
+        const reply = event.data;
+        const job = waiting.get(reply.id);
+        if (!job) return;
+        waiting.delete(reply.id);
+        if (reply.ok) job.resolve(reply.out);
+        else job.reject(reply.aborted ? new DOMException('Aborted', 'AbortError') : new Error(reply.message));
+      };
+      return { worker, busy: 0 };
+    });
+  } catch {
+    workers = null;
+  }
+  return workers;
+}
+
+function inWorker(pool: { worker: Worker; busy: number }[], job: Omit<RawJob, 'id'>, signal?: AbortSignal): Promise<Developed> {
+  if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  const slot = pool.reduce((a, b) => (b.busy < a.busy ? b : a));
+  const id = nextJob++;
+  slot.busy++;
+  return new Promise<Developed>((resolve, reject) => {
+    const abort = () => slot.worker.postMessage({ abort: id });
+    signal?.addEventListener('abort', abort, { once: true });
+    const done = () => {
+      slot.busy--;
+      signal?.removeEventListener('abort', abort);
+    };
+    waiting.set(id, {
+      resolve: (out) => {
+        done();
+        resolve(out);
+      },
+      reject: (err) => {
+        done();
+        reject(err);
+      },
+    });
+    slot.worker.postMessage({ id, ...job } satisfies RawJob);
+  });
 }

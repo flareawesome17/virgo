@@ -34,12 +34,30 @@ export const RAW_TYPES: Readonly<Record<string, string>> = {
   iiq: 'image/x-phaseone-iiq',
 };
 
-const RAW_TYPE_SET = new Set(Object.values(RAW_TYPES));
+/**
+ * Older RAW kinds the desktop Library opens from the computer (its decoder
+ * reads them) but that can't be uploaded, so they stay out of RAW_TYPES.
+ */
+export const LIBRARY_RAW_TYPES: Readonly<Record<string, string>> = {
+  crw: 'image/x-canon-crw',
+  erf: 'image/x-epson-erf',
+  mos: 'image/x-leaf-mos',
+  sr2: 'image/x-sony-sr2',
+  srf: 'image/x-sony-srf',
+};
+
+const RAW_TYPE_SET = new Set([...Object.values(RAW_TYPES), ...Object.values(LIBRARY_RAW_TYPES)]);
 
 /** The RAW type a file name says it is, or null for anything else. */
 export function rawTypeForName(name: string | null | undefined): string | null {
   const ext = name?.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
   return (ext && RAW_TYPES[ext]) || null;
+}
+
+/** The RAW type of a photo in the desktop Library, which opens a few more kinds than can be uploaded. */
+export function libraryRawType(name: string | null | undefined): string | null {
+  const ext = name?.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
+  return (ext && (RAW_TYPES[ext] ?? LIBRARY_RAW_TYPES[ext])) || null;
 }
 
 export function isRawType(contentType: string | null | undefined): boolean {

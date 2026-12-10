@@ -93,6 +93,17 @@ export const libraryApi = {
     }
     return response.blob();
   },
+  /** Whether `dir` is a folder that's there, for Export; resolves to it as the system writes it. */
+  exportFolder: (dir: string) => call<{ dir: string }>(`export?dir=${encodeURIComponent(dir)}`),
+  /** Writes one exported JPEG into `dir`; resolves to the name it got (a taken name gets a number). */
+  async exportPhoto(dir: string, name: string, jpeg: Blob, signal?: AbortSignal): Promise<{ name: string; path: string }> {
+    const response = await fetch(`/desktop-library/export?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`, {
+      method: 'POST', headers: { ...HEADERS, 'Content-Type': 'image/jpeg' }, body: jpeg, signal,
+    });
+    const body = (await response.json().catch(() => null)) as { name?: string; path?: string; message?: string } | null;
+    if (!response.ok || !body?.name) throw new LibraryError(body?.message ?? 'The photo couldn’t be written to the folder.');
+    return { name: body.name, path: body.path ?? '' };
+  },
 };
 
 export const previewUrl = (p: Pick<LibraryPhoto, 'id' | 'v'>) => `/desktop-library/preview/${p.id}?v=${p.v}`;

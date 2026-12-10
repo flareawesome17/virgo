@@ -13,6 +13,7 @@ import {
   RAW_LIFT_EV,
   fromHalf,
   isRawType,
+  libraryRawType,
   rawProblem,
   rawTables,
   rawTypeForName,
@@ -53,6 +54,20 @@ describe('RAW kinds', () => {
     assert.ok(!isRawType('image/heic'));
     assert.ok(!isRawType(null));
     assert.ok(RAW_ACCEPT.split(',').includes('.cr3'));
+  });
+
+  it('opens every RAW kind the Library lists, without letting the older ones be uploaded', async () => {
+    const { RAW_EXTENSIONS } = await import('../library/raw-meta.ts');
+    for (const ext of RAW_EXTENSIONS) {
+      const type = libraryRawType(`_DSC0001.${ext.toUpperCase()}`);
+      assert.ok(type, `${ext} has no type`);
+      assert.ok(isRawType(type), `${ext} isn't taken as a RAW`);
+    }
+    assert.equal(libraryRawType('a.jpg'), null);
+    for (const ext of ['crw', 'erf', 'mos', 'sr2', 'srf']) {
+      assert.equal(rawTypeForName(`a.${ext}`), null);
+      assert.ok(!RAW_ACCEPT.split(',').includes(`.${ext}`));
+    }
   });
 });
 
