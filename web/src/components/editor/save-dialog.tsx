@@ -12,6 +12,19 @@ import { FOCUS, QuietButton } from './edit-panels';
  */
 export type SaveWhere = 'replace' | 'album' | 'computer';
 
+/**
+ * The album section the saved photo is filed under. keep: where the
+ * original is (a copy joins it; a replacement stays put). none: no section.
+ */
+export type SectionChoice =
+  | { kind: 'keep' }
+  | { kind: 'none' }
+  | { kind: 'existing'; id: string }
+  | { kind: 'new'; name: string };
+
+/** What a new section is called until the person types something else. */
+export const NEW_SECTION_NAME = 'Edited';
+
 export interface SaveChoices {
   where: SaveWhere;
   /** Long edge in pixels, or null for full size. */
@@ -21,6 +34,8 @@ export interface SaveChoices {
   keepDetails: boolean;
   /** Without the extension. Ignored for replace, which keeps the photo's own name. */
   name: string;
+  /** Ignored for computer. */
+  section: SectionChoice;
 }
 
 const SIZES: { value: number | null; label: string }[] = [
@@ -37,6 +52,8 @@ function scaled(size: { width: number; height: number }, longEdge: number | null
 export function SaveDialog({
   albumName,
   canReplace,
+  sections,
+  initialSection,
   defaultName,
   size,
   saving,
@@ -48,6 +65,10 @@ export function SaveDialog({
   albumName: string | null;
   /** Whether this person may delete the photo, and so may save over it. */
   canReplace: boolean;
+  /** The album's sections, or null when this person can't file photos into them. */
+  sections: { id: string; name: string }[] | null;
+  /** The choice last made in this album. */
+  initialSection: SectionChoice;
   defaultName: string;
   size: { width: number; height: number };
   saving: boolean;
@@ -61,6 +82,8 @@ export function SaveDialog({
   const [quality, setQuality] = useState(92);
   const [keepDetails, setKeepDetails] = useState(true);
   const [name, setName] = useState(defaultName);
+  const [section, setSection] = useState<SectionChoice>(initialSection);
+  const [newName, setNewName] = useState(initialSection.kind === 'new' ? initialSection.name : NEW_SECTION_NAME);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -78,6 +101,11 @@ export function SaveDialog({
 
   const out = scaled(size, longEdge);
   const trimmed = name.trim();
+  const newTrimmed = newName.trim();
+  const fileable = !!sections && where !== 'computer';
+  const sectionValue = section.kind === 'existing' ? `s:${section.id}` : section.kind;
+  const chosenSection: SectionChoice = section.kind === 'new' ? { kind: 'new', name: newTrimmed } : section;
+  const sectionReady = !fileable || section.kind !== 'new' || !!newTrimmed;
   const option = (value: SaveWhere, title: string, detail: string, disabled = false) => (
     <label
       className={cn(
@@ -164,6 +192,38 @@ export function SaveDialog({
             <input type="checkbox" checked={keepDetails} onChange={(event) => setKeepDetails(event.target.checked)} className="accent-[#E09A6A]" />
             Keep the camera details and date
           </label>
+          {fileable && (
+            <div className="grid grid-cols-[88px_1fr] items-center gap-2 sm:col-span-2">
+              <label htmlFor="save-section" className="text-[#C9C5BF]">Section</label>
+              <div className="flex min-w-0 flex-wrap gap-2">
+                <select
+                  id="save-section"
+                  value={sectionValue}
+                  onChange={(event) => {
+                    const v = event.target.value;
+                    setSection(v.startsWith('s:') ? { kind: 'existing', id: v.slice(2) } : v === 'new' ? { kind: 'new', name: newTrimmed } : { kind: v as 'keep' | 'none' });
+                  }}
+                  className={cn('h-7 min-w-0 max-w-full rounded-[7px] bg-[#2A2A2A] px-2 text-[#ECEAE7]', FOCUS)}
+                >
+                  <option value="keep">{where === 'replace' ? 'Leave it where it is' : 'Same as the original'}</option>
+                  <option value="none">No section</option>
+                  {sections!.map((s) => <option key={s.id} value={`s:${s.id}`}>{s.name}</option>)}
+                  <option value="new">New section…</option>
+                </select>
+                {section.kind === 'new' && (
+                  <div className="flex h-7 min-w-[160px] flex-1 items-center rounded-[7px] bg-[#2A2A2A] focus-within:ring-2 focus-within:ring-[#E09A6A]/70">
+                    <input
+                      aria-label="New section name"
+                      value={newName}
+                      onChange={(event) => setNewName(event.target.value)}
+                      maxLength={60}
+                      className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[#ECEAE7] outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           {where !== 'replace' && <div className="grid grid-cols-[88px_1fr] items-center gap-2 sm:col-span-2">
             <label htmlFor="save-name" className="text-[#C9C5BF]">Name</label>
             <div className="flex h-7 items-center rounded-[7px] bg-[#2A2A2A] pr-2.5 focus-within:ring-2 focus-within:ring-[#E09A6A]/70">
@@ -178,7 +238,7 @@ export function SaveDialog({
           </span>
           <span className="flex-1" />
           <QuietButton onClick={onClose} disabled={saving}>Cancel</QuietButton>
-          <QuietButton fill disabled={saving || (where !== 'replace' && !trimmed)} onClick={() => onSave({ where, longEdge, quality, keepDetails, name: trimmed })}>
+          <QuietButton fill disabled={saving || (where !== 'replace' && !trimmed) || !sectionReady} onClick={() => onSave({ where, longEdge, quality, keepDetails, name: trimmed, section: chosenSection })}>
             {saving ? (progress != null ? `Uploading ${Math.round(progress * 100)}%` : 'Saving…') : where === 'replace' ? 'Save over the original' : where === 'album' ? 'Save a copy' : 'Save'}
           </QuietButton>
         </div>
