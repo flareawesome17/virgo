@@ -587,6 +587,12 @@ export class PublicAlbumController {
       stream.on('error', () => res.destroy());
       stream.pipe(res);
       await new Promise<void>((resolve) => res.on('close', () => resolve()));
+      // The client left part way (a phone dropping a download that went quiet
+      // asks again at once). pipe() only stops feeding a closed response; the
+      // read from storage stayed open behind it, paused, holding one of the
+      // storage client's connections and a half-written cache file until
+      // storage itself gave up on it. Closing it lets go of both.
+      if (!stream.readableEnded && !stream.destroyed) stream.destroy();
       return true;
     } catch (err) {
       if (res.headersSent) return true;

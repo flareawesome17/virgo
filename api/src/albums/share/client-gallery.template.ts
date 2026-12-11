@@ -815,34 +815,61 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
     if (phone) {
       const ios = !/Android/i.test(ua);
       const BATCH_FILES = 10, BATCH_BYTES = 200 * 1024 * 1024, FETCH_MAX = 400 * 1024 * 1024;
+      // Originals are fetched three at a time. An original nobody has
+      // downloaded yet comes to the host from storage overseas at under a
+      // megabyte a second, however fast the phone's own line is; one after
+      // another, ten photographs were four minutes of "Preparing" before the
+      // first could be saved, with a bar that moved once a photograph. Three
+      // arrive in about the time one did.
+      // Nothing is waited on for ever, either: a request with no answer within
+      // FIRST_MS, or a download gone quiet for QUIET_MS (a dropped signal, a
+      // phone that was put away), is dropped and asked for again.
+      const AT_ONCE = 3, FIRST_MS = 45000, QUIET_MS = 30000;
       const saver = el('saver'), go = el('saverGo'), stop = el('saverStop');
       let job = null;
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+      const width = (done, total) => (total ? Math.min(100, Math.round((done / total) * 100)) + '%' : '0%');
       const show = (title, text, done, total) => {
         el('saverTitle').textContent = title; el('saverText').textContent = text;
-        el('saverFill').style.width = total ? Math.round((done / total) * 100) + '%' : '0%';
+        el('saverFill').style.width = width(done, total);
         say(text);
       };
+      // The same line and bar, moved as the bytes arrive: several times a
+      // second, so it is not read out the way a new step is.
+      const tick = (text, done, total) => { el('saverText').textContent = text; el('saverFill').style.width = width(done, total); };
+      const megabytes = (bytes) => { const mb = bytes / 1048576; return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'; };
+      const sizeOf = (files) => files.reduce((sum, file) => sum + (file.sizeBytes || 0), 0);
       const hint = (text) => { el('saverHint').textContent = text; };
-      const finish = (title, text) => { if (job) { job.stopped = true; if (job.release) job.release(); } go.hidden = true; stop.textContent = 'Done'; hint(''); show(title, text, 1, 1); };
+      // Whatever is still on its way is let go of, not left to finish unseen.
+      const drop = (current) => { Array.from(current.pulls).forEach((pull) => pull.abort()); current.pulls.clear(); };
+      const finish = (title, text) => { if (job) { job.stopped = true; drop(job); if (job.release) job.release(); } go.hidden = true; stop.textContent = 'Done'; hint(''); show(title, text, 1, 1); };
       const close = () => {
-        if (job) { job.stopped = true; if (job.cancel) job.cancel(); if (job.release) job.release(); }
+        if (job) { job.stopped = true; drop(job); if (job.cancel) job.cancel(); if (job.release) job.release(); }
         job = null; saver.classList.remove('open'); document.body.style.overflow = '';
       };
       stop.addEventListener('click', close);
       const sharesFiles = () => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] })); } catch (error) { return false; } };
       const saveName = (file) => file.downloadName || file.originalName || 'Virgo file';
+      const pausing = async () => { hint('Taking a short pause, then carrying on…'); await wait(20000); hint('Keep this page open until it finishes.'); };
 
-      // A limit (the page's own, or the photographer's monthly allowance) is
-      // a 429; the first kind lifts within the minute, so it is waited out.
-      async function fetchSoon(url, current) {
+      // One page of the list. A limit (the page's own, or the photographer's
+      // monthly allowance) is a 429; the first kind lifts within the minute,
+      // so it is waited out. No answer at all is asked for again.
+      async function listing(url, current) {
         for (let tries = 0; ; tries++) {
-          const response = await fetch(url, { credentials: 'omit' });
-          if (response.status !== 429 || tries >= 2 || current.stopped) return response;
-          hint('Taking a short pause, then carrying on…');
-          await wait(20000);
-          hint('Keep this page open until it finishes.');
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, FIRST_MS);
+          if (ctrl) current.pulls.add(ctrl);
+          let status = 0;
+          try {
+            const response = await fetch(url, ctrl ? { credentials: 'omit', signal: ctrl.signal } : { credentials: 'omit' });
+            if (response.ok) return await response.json();
+            status = response.status;
+          } catch (error) { status = 0; }
+          finally { clearTimeout(timer); if (ctrl) current.pulls.delete(ctrl); }
+          if (current.stopped || tries >= 2 || (status && status !== 429)) throw new Error('list');
+          if (status === 429) await pausing(); else await wait(1500);
         }
       }
       async function everyFile(picked, current) {
@@ -851,43 +878,71 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
           const p = new URLSearchParams(); p.set('limit', '100');
           if (picked) p.set('picked', 'true');
           if (cursor) p.set('cursor', cursor);
-          const response = await fetchSoon(base + '/data?' + p.toString(), current);
-          if (!response.ok) throw new Error('list');
-          const page = await response.json();
+          const page = await listing(base + '/data?' + p.toString(), current);
           page.files.forEach((file) => { if (file.downloadUrl) files.push(file); });
           cursor = page.nextCursor;
           show('Getting ready', 'Finding your files… ' + files.length, 0, 0);
         } while (cursor && !current.stopped);
         return files;
       }
-      async function original(file, current) {
-        const response = await fetchSoon(fileDownload(file), current);
-        if (response.status === 429) throw new Error('paused');
-        if (!response.ok) throw new Error('file');
-        const blob = await response.blob();
-        // The host sends the bytes as octet-stream; Photos needs the real type.
-        return new File([blob], saveName(file), { type: file.contentType || blob.type || 'application/octet-stream' });
+      // One original's bytes, once. XMLHttpRequest rather than fetch: it says
+      // how much has arrived, which is what moves the bar and what tells a
+      // slow download from a dead one, and it keeps the bytes as one blob.
+      const pull = (file, current, onBytes) => new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        let timer = 0, got = 0;
+        const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => xhr.abort(), ms); };
+        const end = (settle, value) => { clearTimeout(timer); current.pulls.delete(xhr); settle(value); };
+        xhr.open('GET', fileDownload(file)); xhr.responseType = 'blob';
+        xhr.onreadystatechange = () => { if (xhr.readyState === 2) arm(QUIET_MS); };
+        xhr.onprogress = (event) => { arm(QUIET_MS); onBytes(event.loaded - got); got = event.loaded; };
+        xhr.onload = () => end(resolve, { status: xhr.status, blob: xhr.response });
+        xhr.onerror = xhr.onabort = () => end(reject, new Error('cut'));
+        current.pulls.add(xhr); arm(FIRST_MS); xhr.send();
+      });
+      // The original, asked for up to three times. onBytes hears every byte
+      // as it arrives, and hears them taken back when a try is thrown away.
+      async function original(file, current, onBytes) {
+        for (let tries = 0; ; tries++) {
+          let counted = 0, got = null;
+          const count = (bytes) => { counted += bytes; if (onBytes) onBytes(bytes); };
+          try { got = await pull(file, current, count); } catch (error) { got = null; }
+          if (got && got.status >= 200 && got.status < 300) {
+            // The host sends the bytes as octet-stream; Photos needs the real type.
+            return new File([got.blob], saveName(file), { type: file.contentType || got.blob.type || 'application/octet-stream' });
+          }
+          if (onBytes && counted) onBytes(-counted);
+          if (got && got.status !== 429) throw new Error('file');
+          if (current.stopped || tries >= 2) throw new Error(got ? 'paused' : 'cut');
+          if (got) await pausing(); else await wait(1500);
+        }
       }
       const handOver = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; a.hidden = true; document.body.append(a); a.click(); a.remove(); };
 
-      // Android, and an iPhone too old to share files: one download after another.
+      // Android, and an iPhone too old to share files: one download after
+      // another, the next few already on their way while one is handed over.
       async function downloadEach(files, current) {
-        let done = 0, failed = 0;
-        for (let i = 0; i < files.length && !current.stopped; i++) {
-          const file = files[i];
-          show('Saving to your phone', 'Saving ' + (i + 1) + ' of ' + files.length + ' · ' + saveName(file), i, files.length);
-          try {
-            if ((file.sizeBytes || 0) > FETCH_MAX) handOver(fileDownload(file), saveName(file));
-            else { const href = URL.createObjectURL(await original(file, current)); handOver(href, saveName(file)); setTimeout(() => URL.revokeObjectURL(href), 60000); }
-            done++;
-          } catch (error) {
-            if (error && error.message === 'paused') throw error;
-            // Refused outright: skip it. Cut off on the way: the browser can
-            // still fetch it itself.
-            if (error && error.message === 'file') failed++;
-            else { handOver(fileDownload(file), saveName(file)); done++; }
+        const total = sizeOf(files);
+        let done = 0, failed = 0, bytes = 0, label = '';
+        const onBytes = (n) => { bytes += n; if (label) tick(label, bytes, total); };
+        for (let start = 0; start < files.length && !current.stopped; start += AT_ONCE) {
+          const group = files.slice(start, start + AT_ONCE);
+          // Past FETCH_MAX a film is too much to hold; the browser fetches it.
+          const pulls = group.map((file) => ((file.sizeBytes || 0) > FETCH_MAX ? null : original(file, current, onBytes).then((ready) => ({ ready }), (error) => ({ error }))));
+          for (let i = 0; i < group.length && !current.stopped; i++) {
+            const file = group[i], name = saveName(file);
+            label = 'Saving ' + (start + i + 1) + ' of ' + files.length + ' · ' + name;
+            show('Saving to your phone', label, total ? bytes : start + i, total || files.length);
+            const got = pulls[i] ? await pulls[i] : null;
+            if (current.stopped) return;
+            if (got && got.ready) { const href = URL.createObjectURL(got.ready); handOver(href, name); setTimeout(() => URL.revokeObjectURL(href), 60000); done++; }
+            else if (got && got.error && got.error.message === 'paused') throw got.error;
+            // Refused outright: skip it. Cut off on the way, or too large to
+            // hold: the browser can still fetch it itself.
+            else if (got && got.error && got.error.message === 'file') failed++;
+            else { handOver(fileDownload(file), name); bytes += file.sizeBytes || 0; done++; }
+            await wait(700);
           }
-          await wait(700);
         }
         if (current.stopped) return;
         finish('Saved to your phone', plural(done, 'file', 'files') + ' saved. ' + (ios ? 'Find them in the Files app, in Downloads.' : 'Find them in your gallery, in the Download folder.') + (failed ? ' ' + plural(failed, 'file', 'files') + ' could not be saved.' : ''));
@@ -911,25 +966,38 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
       async function shareInBatches(files, current) {
         const media = files.filter((f) => (kindOf(f) === 'image' || kindOf(f) === 'video') && (f.sizeBytes || 0) <= FETCH_MAX);
         const left = files.length - media.length;
-        let index = 0, saved = 0, failed = 0;
-        while (index < media.length && !current.stopped) {
-          const batch = []; let bytes = 0;
+        const total = sizeOf(media);
+        let index = 0, saved = 0, failed = 0, bytes = 0, settled = 0, paused = false;
+        // "Preparing 4 of 17", then how much has arrived: the count is the photograph
+        // being waited for, and the megabytes move for as long as anything is
+        // arriving, which is what says it has not stopped.
+        const line = () => 'Preparing ' + Math.min(media.length, settled + 1) + ' of ' + media.length + (total ? ' · ' + megabytes(bytes) + ' of ' + megabytes(total) : '');
+        const onBytes = (n) => { bytes += n; tick(line(), total ? bytes : settled, total || media.length); };
+        while (index < media.length && !current.stopped && !paused) {
+          const batch = []; let batchBytes = 0;
           while (index + batch.length < media.length && batch.length < BATCH_FILES) {
             const next = media[index + batch.length];
-            if (batch.length && bytes + (next.sizeBytes || 0) > BATCH_BYTES) break;
-            batch.push(next); bytes += next.sizeBytes || 0;
+            if (batch.length && batchBytes + (next.sizeBytes || 0) > BATCH_BYTES) break;
+            batch.push(next); batchBytes += next.sizeBytes || 0;
           }
-          const ready = [];
+          const got = batch.map(() => null); let next = 0;
           hint('Keep this page open until it finishes.');
-          for (let i = 0; i < batch.length && !current.stopped; i++) {
-            show('Getting photos ready', 'Preparing ' + (index + i + 1) + ' of ' + media.length, index + i, media.length);
-            try { ready.push(await original(batch[i], current)); }
-            catch (error) { if (error && error.message === 'paused') throw error; failed++; }
-          }
+          show('Getting photos ready', line(), total ? bytes : settled, total || media.length);
+          const worker = async () => {
+            while (next < batch.length && !current.stopped && !paused) {
+              const i = next++;
+              try { got[i] = await original(batch[i], current, onBytes); }
+              catch (error) { if (error && error.message === 'paused') paused = true; else failed++; }
+              settled++;
+              if (!current.stopped) tick(line(), total ? bytes : settled, total || media.length);
+            }
+          };
+          await Promise.all(batch.slice(0, AT_ONCE).map(worker));
           if (current.stopped) return;
+          // In the album's order, whichever arrived first.
+          const ready = got.filter(Boolean);
           if (ready.length) {
-            const last = index + batch.length;
-            show('Ready to save', (index + 1) + '–' + last + ' of ' + media.length + ' ready.', index, media.length);
+            show('Ready to save', plural(ready.length, 'item is', 'items are') + ' ready (' + Math.min(media.length, index + batch.length) + ' of ' + media.length + ').', total ? bytes : settled, total || media.length);
             const ok = await tapToSave(ready, 'Save ' + plural(ready.length, 'item', 'items') + ' to Photos', current);
             if (current.stopped) return;
             if (ok) saved += ready.length; else failed += ready.length;
@@ -937,6 +1005,8 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
           index += batch.length;
         }
         if (current.stopped) return;
+        // The month ran out part way: what had arrived was still saved above.
+        if (paused) { finish('Downloads are paused', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved to Photos. ' : '') + 'This gallery can’t send more downloads right now. Try again later, or ask your photographer.'); return; }
         const notes = [];
         if (failed) notes.push(plural(failed, 'file', 'files') + ' could not be saved.');
         if (left) notes.push(plural(left, 'file', 'files') + ' (audio, documents or very large films) can’t go to Photos. Download ' + (left === 1 ? 'it' : 'those') + ' on a computer.');
@@ -946,13 +1016,20 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
       async function start(picked) {
         if (inApp) { tell('To save to your phone, open this page in Safari or Chrome.'); return; }
         if (job) return;
-        const current = { stopped: false, cancel: null, release: null };
+        const current = { stopped: false, cancel: null, release: null, pulls: new Set() };
         job = current;
         stop.textContent = 'Stop'; go.hidden = true; hint('Keep this page open until it finishes.');
         saver.classList.add('open'); document.body.style.overflow = 'hidden';
         show('Getting ready', 'Finding your files…', 0, 0);
-        // A phone that sleeps mid-way stops the downloads with it.
-        try { if (navigator.wakeLock) { const lock = await navigator.wakeLock.request('screen'); current.release = () => { current.release = null; lock.release().catch(() => {}); }; } } catch (error) { /* not offered: carry on */ }
+        // A phone that sleeps mid-way stops the downloads with it. Asked for,
+        // never waited on: the downloads must not hang on a phone that is slow
+        // to answer, or never does.
+        try {
+          if (navigator.wakeLock) navigator.wakeLock.request('screen').then((lock) => {
+            const release = () => { current.release = null; lock.release().catch(() => {}); };
+            if (current.stopped) release(); else current.release = release;
+          }, () => { /* refused (low power mode): carry on */ });
+        } catch (error) { /* not offered: carry on */ }
         try {
           const files = await everyFile(picked, current);
           if (current.stopped) return;
