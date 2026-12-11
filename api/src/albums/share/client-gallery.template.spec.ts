@@ -252,6 +252,41 @@ describe('saving everything on a phone', () => {
     expect(photosButton([photo, photo, photo])).toBe('Save 3 Images');
     expect(photosButton([film, film])).toBe('Save 2 Videos');
     expect(photosButton([photo, film, photo])).toBe('Save 3 Items');
-    expect(script).toContain('“Save to Files” would keep them out of Photos.');
+    expect(script).toContain("hint('“Save to Files” would keep ' + them + ' out of Photos.');");
+  });
+
+  // Ten at a time meant a tap and a sheet every ten photographs. The album is
+  // one save now, cut into parts only past what one save may hold.
+  it('saves the whole album in one step, not ten photographs at a time', () => {
+    expect(script).not.toContain('BATCH_FILES');
+    expect(script).toContain('part.length < SAVE_FILES');
+    expect(script).toContain("go.textContent = 'Save ' + (files.length === 1 ? 'it' : 'all ' + files.length) + ' to Photos'");
+  });
+
+  // Safari ends a page that holds too much without a word, so the page cannot
+  // ask first. What it can do is not ask the same phone for as much again.
+  it('asks a phone that died holding a save for half as much from then on', () => {
+    const limits = /const SAVE_FILES = [^;]*;/.exec(script)?.[0] ?? '';
+    const source = /const kept = \{[\s\S]*?const lowerLimit = [^\n]*\n/.exec(script)?.[0] ?? '';
+    const store = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, String(value)),
+      removeItem: (key: string) => void store.delete(key),
+    };
+    const { saveLimit, lowerLimit } = new Script(
+      '(() => {' + limits + source + ' return { saveLimit, lowerLimit }; })()',
+    ).runInNewContext({ localStorage }) as { saveLimit: () => number; lowerLimit: (held: number) => void };
+    const MB = 1024 * 1024;
+    expect(saveLimit()).toBe(500 * MB);
+    lowerLimit(306 * MB);
+    expect(saveLimit()).toBe(153 * MB);
+    // Never below what is known to work.
+    lowerLimit(153 * MB);
+    expect(saveLimit()).toBe(120 * MB);
+    // A phone whose storage cannot be written is simply asked for the usual.
+    store.clear();
+    expect(saveLimit()).toBe(500 * MB);
+    expect(script).toContain("if (died > 0) { lowerLimit(died); kept.drop(HELD); }");
   });
 });
