@@ -15,6 +15,7 @@ import {
   EraserIcon,
   EyeIcon,
   EyeOffIcon,
+  LassoIcon,
   MinusIcon,
   MonitorIcon,
   MountainSnowIcon,
@@ -26,6 +27,7 @@ import {
   Trash2Icon,
   CircleDashedIcon,
   UserIcon,
+  WandSparklesIcon,
   type LucideIcon,
 } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -53,6 +55,7 @@ import { EDITOR, TRACKS } from './theme';
 
 export const PART_ICONS: Record<PartKind, LucideIcon> = {
   brush: BrushIcon,
+  lasso: LassoIcon,
   linear: RectangleHorizontalIcon,
   radial: CircleDashedIcon,
   colour: PipetteIcon,
@@ -65,6 +68,7 @@ export const PART_ICONS: Record<PartKind, LucideIcon> = {
 /** What to do on the photo while a part is being made. */
 export const MAKING_HINTS: Record<Creating['kind'], string> = {
   brush: 'Paint where the change goes',
+  lasso: 'Draw round what the change goes on',
   linear: 'Drag from where it’s full to where it fades',
   radial: 'Drag out from the middle of the oval',
   colour: 'Tap a colour in the photo',
@@ -80,6 +84,8 @@ export function partHint(part: MaskPart | null): string | null {
       return 'Drag the ends, or the middle line to move it';
     case 'brush':
       return 'Paint to add to it';
+    case 'lasso':
+      return 'Drag inside it to move it';
     case 'colour':
       return 'Tap another colour to add it';
     case 'brightness':
@@ -399,6 +405,29 @@ function BrushControls({ brush, onBrush }: { brush: BrushSettings; onBrush: (bru
       />
       <EditSlider label="Feather" value={brush.feather} min={0} max={100} step={1} start={60} format={(v) => String(Math.round(v))} onDraft={(v) => onBrush({ ...brush, feather: Math.round(v) })} onCommit={() => {}} />
       <EditSlider label="Flow" value={brush.flow} min={1} max={100} step={1} start={60} format={(v) => String(Math.round(v))} onDraft={(v) => onBrush({ ...brush, flow: Math.round(v) })} onCommit={() => {}} />
+      <EditSlider
+        label="Density"
+        value={brush.density}
+        min={1}
+        max={100}
+        step={1}
+        start={100}
+        format={(v) => String(Math.round(v))}
+        onDraft={(v) => onBrush({ ...brush, density: Math.round(v) })}
+        onCommit={() => {}}
+      />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
+        <SmallButton
+          label="Auto Mask"
+          icon={WandSparklesIcon}
+          fill={brush.auto}
+          onPress={() => onBrush({ ...brush, auto: !brush.auto })}
+          accessibilityLabel={brush.auto ? 'Turn Auto Mask off' : 'Turn Auto Mask on'}
+        />
+        <Text style={{ flex: 1, color: EDITOR.soft, fontSize: 12, lineHeight: 16 }}>
+          {brush.auto ? 'Stops at edges: keep the middle of the brush on what you paint.' : 'Density is the most one stroke lays down.'}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -437,6 +466,14 @@ function PartControls({
           <BrushControls brush={brush} onBrush={onBrush} />
         </View>
       );
+    case 'lasso':
+      return (
+        <View>
+          {title}
+          <EditSlider label="Feather" value={part.feather} min={0} max={100} step={1} start={20} format={(v) => String(Math.round(v))} onDraft={(v) => onDraft({ ...part, feather: Math.round(v) })} onCommit={() => onCommit('Lasso feather')} />
+          <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 6 }}>To change its shape, add or take away another lasso.</Text>
+        </View>
+      );
     case 'colour':
       return (
         <View>
@@ -465,6 +502,7 @@ function PartControls({
 
 const KINDS: { kind: Creating['kind']; label: string; detail: string }[] = [
   { kind: 'brush', label: 'Brush', detail: 'Paint where the change goes' },
+  { kind: 'lasso', label: 'Lasso', detail: 'Draw round what the change goes on' },
   { kind: 'linear', label: 'Linear', detail: 'A soft edge across the photo, like a sky' },
   { kind: 'radial', label: 'Radial', detail: 'An oval, soft at the edge' },
   { kind: 'colour', label: 'Colour range', detail: 'Tap a colour; everything like it' },

@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { Fragment, useState, type ReactNode } from 'react';
-import { Eye, EyeOff, Minus, MoreHorizontal, Plus, X } from 'lucide-react';
+import { Eye, EyeOff, Lasso, Minus, MoreHorizontal, Plus, X } from 'lucide-react';
 import type { FindStatus } from '@/lib/photo-edit/detect';
 import { MODELS, type ModelName } from '@/lib/photo-edit/detect-models';
 import {
@@ -63,6 +63,7 @@ const ICONS: Record<'subject' | 'sky' | 'background' | PartKind | 'people', Reac
       <path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z" />
     </Icon>
   ),
+  lasso: <Lasso size={16} aria-hidden />,
   linear: (
     <Icon>
       <rect x="3" y="3" width="18" height="18" rx="2" />
@@ -103,6 +104,7 @@ const TILES: { key: keyof typeof ICONS; label: string; kind: PartKind | null; ba
   { key: 'sky', label: 'Sky', kind: 'sky', title: 'Finds the sky, on this computer' },
   { key: 'background', label: 'Background', kind: 'background', title: 'Everything but the subject' },
   { key: 'brush', label: 'Brush', kind: 'brush', title: 'Paint where it applies (K)' },
+  { key: 'lasso', label: 'Lasso', kind: 'lasso', title: 'Draw round what it applies to (L)' },
   { key: 'linear', label: 'Linear', kind: 'linear', title: 'A fade across the photo (M)' },
   { key: 'radial', label: 'Radial', kind: 'radial', title: 'An oval, soft at its edge (Shift M)' },
   { key: 'colour', label: 'Colour', kind: 'colour', title: 'Wherever a colour you pick appears' },
@@ -331,6 +333,67 @@ export function MaskList({
   );
 }
 
+/** The brush's settings: for the next stroke, so they show while one is being made as well as for a chosen brush. */
+function BrushControls({ brush, onBrush }: { brush: BrushSettings; onBrush: (brush: BrushSettings) => void }) {
+  return (
+    <>
+      <SliderRow
+        spec={{ key: 'mask-brush-size', label: 'Size', min: 0, max: 100, step: 1 }}
+        value={brushSlider.fromSize(brush.size)}
+        start={brushSlider.fromSize(0.04)}
+        format={(v) => String(Math.round(v))}
+        onDraft={(v) => onBrush({ ...brush, size: brushSlider.toSize(v) })}
+        onCommit={() => {}}
+      />
+      <SliderRow
+        spec={{ key: 'mask-brush-feather', label: 'Feather', min: 0, max: 100, step: 1 }}
+        value={brush.feather}
+        start={60}
+        format={(v) => String(Math.round(v))}
+        onDraft={(feather) => onBrush({ ...brush, feather })}
+        onCommit={() => {}}
+      />
+      <SliderRow
+        spec={{ key: 'mask-brush-flow', label: 'Flow', min: 1, max: 100, step: 1 }}
+        value={brush.flow}
+        start={60}
+        format={(v) => String(Math.round(v))}
+        onDraft={(flow) => onBrush({ ...brush, flow })}
+        onCommit={() => {}}
+      />
+      <SliderRow
+        spec={{ key: 'mask-brush-density', label: 'Density', min: 1, max: 100, step: 1 }}
+        value={brush.density}
+        start={100}
+        format={(v) => String(Math.round(v))}
+        onDraft={(density) => onBrush({ ...brush, density })}
+        onCommit={() => {}}
+      />
+      <div className="flex gap-1.5 pt-1">
+        <QuietButton pressed={!brush.erase} onClick={() => onBrush({ ...brush, erase: false })} className="h-6 px-2.5 text-xs">
+          Paint
+        </QuietButton>
+        <QuietButton pressed={brush.erase} onClick={() => onBrush({ ...brush, erase: true })} className="h-6 px-2.5 text-xs" title="Or hold Alt while painting">
+          Erase
+        </QuietButton>
+        <span className="flex-1" />
+        <QuietButton
+          pressed={brush.auto}
+          onClick={() => onBrush({ ...brush, auto: !brush.auto })}
+          className="h-6 px-2.5 text-xs"
+          title="Keeps each dab to colours like the one under the brush’s middle, so it stops at edges (A)"
+        >
+          Auto Mask
+        </QuietButton>
+      </div>
+      <Hint>
+        Paint on the photo. Hold Alt to erase; [ and ] change the size. Density is the most one stroke lays down. With Auto Mask on, keep the middle of the brush on what you
+        are painting.
+      </Hint>
+    </>
+  );
+}
+
 // ---------------------------------------------------------------- the floating bar
 
 const ADDABLE: { kind: PartKind; label: string }[] = [
@@ -338,6 +401,7 @@ const ADDABLE: { kind: PartKind; label: string }[] = [
   { kind: 'sky', label: 'Sky' },
   { kind: 'background', label: 'Background' },
   { kind: 'brush', label: 'Brush' },
+  { kind: 'lasso', label: 'Lasso' },
   { kind: 'linear', label: 'Linear gradient' },
   { kind: 'radial', label: 'Radial gradient' },
   { kind: 'colour', label: 'Colour range' },
@@ -453,6 +517,7 @@ export function MaskPanel({
   part,
   brush,
   onBrush,
+  creatingBrush = false,
   onDraft,
   onCommit,
   onAdjustDraft,
@@ -470,6 +535,8 @@ export function MaskPanel({
   onRetry: () => void;
   brush: BrushSettings;
   onBrush: (brush: BrushSettings) => void;
+  /** A brush is being started: its settings show before the first stroke. */
+  creatingBrush?: boolean;
   /** The mask, changed while a slider moves. */
   onDraft: (mask: Mask) => void;
   onCommit: (label?: string) => void;
@@ -492,8 +559,14 @@ export function MaskPanel({
           A mask changes part of the photo: a sky darker, a face brighter, the edges softer. Add one on the left, then move its sliders here.
         </p>
         <p className="text-xs leading-[17px] text-[#A19D97]">
-          Drag a Linear or Radial gradient across the photo, paint with the Brush, or click the photo for a Colour or Brightness range.
+          Drag a Linear or Radial gradient across the photo, paint with the Brush, draw round something with the Lasso, or click the photo for a Colour or Brightness range.
         </p>
+        {creatingBrush && (
+          <div className="border-t border-[#303030] pt-2">
+            <h3 className="pb-1 text-[13px] font-semibold">Brush</h3>
+            <BrushControls brush={brush} onBrush={onBrush} />
+          </div>
+        )}
       </aside>
     );
   }
@@ -633,45 +706,11 @@ export function MaskPanel({
               </QuietButton>
             )}
           </div>
-          {part.kind === 'brush' && (
-            <>
-              <SliderRow
-                spec={{ key: 'mask-brush-size', label: 'Size', min: 0, max: 100, step: 1 }}
-                value={brushSlider.fromSize(brush.size)}
-                start={brushSlider.fromSize(0.04)}
-                format={(v) => String(Math.round(v))}
-                onDraft={(v) => onBrush({ ...brush, size: brushSlider.toSize(v) })}
-                onCommit={() => {}}
-              />
-              <SliderRow
-                spec={{ key: 'mask-brush-feather', label: 'Feather', min: 0, max: 100, step: 1 }}
-                value={brush.feather}
-                start={60}
-                format={(v) => String(Math.round(v))}
-                onDraft={(feather) => onBrush({ ...brush, feather })}
-                onCommit={() => {}}
-              />
-              <SliderRow
-                spec={{ key: 'mask-brush-flow', label: 'Flow', min: 1, max: 100, step: 1 }}
-                value={brush.flow}
-                start={60}
-                format={(v) => String(Math.round(v))}
-                onDraft={(flow) => onBrush({ ...brush, flow })}
-                onCommit={() => {}}
-              />
-              <div className="flex gap-1.5 pt-1">
-                <QuietButton pressed={!brush.erase} onClick={() => onBrush({ ...brush, erase: false })} className="h-6 px-2.5 text-xs">
-                  Paint
-                </QuietButton>
-                <QuietButton pressed={brush.erase} onClick={() => onBrush({ ...brush, erase: true })} className="h-6 px-2.5 text-xs" title="Or hold Alt while painting">
-                  Erase
-                </QuietButton>
-              </div>
-              <Hint>Paint on the photo. Hold Alt to erase; [ and ] change the size.</Hint>
-            </>
-          )}
+          {part.kind === 'brush' && <BrushControls brush={brush} onBrush={onBrush} />}
           {part.kind === 'radial' && partRow('feather', 'Feather', part.feather, (feather) => ({ ...part, feather }))}
           {part.kind === 'radial' && <Hint>Drag the middle to move it, the edge dots to size and turn it.</Hint>}
+          {part.kind === 'lasso' && partRow('feather', 'Feather', part.feather, (feather) => ({ ...part, feather }))}
+          {part.kind === 'lasso' && <Hint>Drag its outline to move it. To change its shape, add or take away another lasso.</Hint>}
           {part.kind === 'linear' && <Hint>Full at the solid line, gone by the last one. Drag the dots or the middle line.</Hint>}
           {isDetected(part) && (
             <>

@@ -408,7 +408,7 @@ export class PhotoEngine {
       const key = `${size.width}x${size.height}:${shapeKey(masks[index], this.mattes)}`;
       const kept = this.maskLayers[slot];
       if (kept && kept.key === key) return kept.shader;
-      const shader = shaderOf(drawLayer(masks[index], size.width, size.height, this.mattes));
+      const shader = shaderOf(drawLayer(masks[index], size.width, size.height, this.mattes, this.preview));
       this.maskLayers[slot] = { key, shader };
       return shader;
     });
