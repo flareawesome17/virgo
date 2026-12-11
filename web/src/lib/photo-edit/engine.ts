@@ -37,7 +37,7 @@ export { whiteBalanceGains };
 export { countPixels, type Histogram };
 import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFrom } from './geometry';
 import { MAX_MASKS, MAX_SAMPLES, maskUniforms, type Mask, type MaskUniforms } from './masks';
-import { drawShapes, maskSize, shapeKey, type MatteSet } from './masks-raster';
+import { drawShapes, maskSize, shapeKey, type Guide, type MatteSet } from './masks-raster';
 import { countPixels, type Histogram } from './histogram';
 import { lensWarp, type LensProfile, type LensWarp } from './lens';
 import { FIT_TONE, fitUsable, type CameraFit } from './camera-match';
@@ -976,6 +976,10 @@ export class PhotoEngine {
   private maskKeys: string[] = [];
   /** The subject and sky found in this photo so far. */
   private mattes: MatteSet = {};
+  /** The preview at the mask layers' size, for Auto Mask strokes; made the first time one is drawn. */
+  private guide: Guide | null = null;
+  private guideFrom: ImageBitmap | null = null;
+  private guides = 0;
   /** The photo's lens profile, if lens corrections found one (see lens.ts). */
   private lensProfile: LensProfile | null = null;
   readonly maxTextureSize: number;
@@ -1125,6 +1129,8 @@ export class PhotoEngine {
     this.maskLayerSize = maskSize(original.width, original.height);
     this.maskKeys = [];
     this.mattes = {};
+    this.guide = null;
+    this.guideFrom = preview;
   }
 
   /** The subject and sky found in this photo; masks that use them draw again on the next render. */
@@ -1314,13 +1320,27 @@ export class PhotoEngine {
       const { width, height } = this.maskLayerSize;
       const key = `${width}x${height}:${shapeKey(mask, this.mattes)}`;
       if (this.maskKeys[slot] === key) return;
-      const { layer } = drawShapes(mask, width, height, this.mattes);
+      const auto = mask.parts.some((p) => p.kind === 'brush' && p.strokes.some((s) => s.auto));
+      const { layer } = drawShapes(mask, width, height, this.mattes, auto ? (this.guideFor(width, height) ?? undefined) : undefined);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot, width, height, 1, gl.RGBA, gl.UNSIGNED_BYTE, layer);
       this.maskKeys[slot] = key;
     });
     return uniforms;
+  }
+
+  /** The photo's own colours at the mask layers' size, for Auto Mask. */
+  private guideFor(width: number, height: number): Guide | null {
+    if (this.guide) return this.guide;
+    const from = this.guideFrom;
+    if (!from) return null;
+    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : Object.assign(document.createElement('canvas'), { width, height });
+    const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+    if (!context) return null;
+    context.drawImage(from, 0, 0, width, height);
+    this.guide = { id: `g${++this.guides}`, data: context.getImageData(0, 0, width, height).data, width, height };
+    return this.guide;
   }
 
   private setDevelop(
@@ -2008,6 +2028,8 @@ export class PhotoEngine {
     this.maskArray = null;
     this.maskKeys = [];
     this.picks = null;
+    this.guide = null;
+    this.guideFrom = null;
     // Not loseContext(): React mounts twice in development, and the second
     // engine gets the same canvas, whose context would then be dead. The
     // browser frees the context with the canvas.

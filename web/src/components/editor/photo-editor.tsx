@@ -414,7 +414,8 @@ function Opening({ file }: { file: StoredFile }) {
 const CREATING_HINTS: Record<MadeKind, [string, string][]> = {
   linear: [['Drag', 'From where it is full to where it fades out'], ['Esc', 'Cancel']],
   radial: [['Drag', 'From the middle outward'], ['Shift', 'A circle'], ['Esc', 'Cancel']],
-  brush: [['Paint', 'Where it should apply'], ['Alt', 'Erase'], ['[ ]', 'Brush size'], ['Esc', 'Stop']],
+  brush: [['Paint', 'Where it should apply'], ['Alt', 'Erase'], ['[ ]', 'Brush size'], ['A', 'Auto Mask'], ['Esc', 'Stop']],
+  lasso: [['Drag', 'Round what it applies to'], ['Esc', 'Cancel']],
   colour: [['Click', 'A colour in the photo'], ['Esc', 'Cancel']],
   brightness: [['Click', 'A brightness in the photo'], ['Esc', 'Cancel']],
 };
@@ -760,7 +761,7 @@ function Workbench({
   const [maskSel, setMaskSel] = useState<{ mask: string | null; part: string | null }>({ mask: null, part: null });
   const [creating, setCreating] = useState<(Creating & { mask: string | null; newId: string; name: string }) | null>(null);
   const [overlayOn, setOverlayOn] = useState(true);
-  const [brush, setBrush] = useState<BrushSettings>({ ...BRUSH_DEFAULTS, erase: false });
+  const [brush, setBrush] = useState<BrushSettings>({ ...BRUSH_DEFAULTS, auto: false, erase: false });
   // The Remove tool: the chosen spot, the brush new spots are made with, and Find dust.
   const [spotSel, setSpotSel] = useState<string | null>(null);
   const [removeBrush, setRemoveBrush] = useState<RemoveBrush>(REMOVE_BRUSH);
@@ -2228,6 +2229,11 @@ function Workbench({
       else if (key === 'x' && cropping) onSwap();
       else if (key === 'm' && !pasting) startCreating(event.shiftKey ? 'radial' : 'linear');
       else if (key === 'k' && !pasting) startCreating('brush');
+      else if (key === 'l' && !pasting) startCreating('lasso');
+      else if (key === 'a' && masksTool && !pasting) {
+        toast(brush.auto ? 'Auto Mask off' : 'Auto Mask on', { duration: 1200 });
+        setBrush((b) => ({ ...b, auto: !b.auto }));
+      }
       else if (key === 's' && event.shiftKey && !pasting) startCreating('subject');
       else if (key === 'o' && masksTool) setOverlayOn((on) => !on);
       else if ((event.key === 'Delete' || event.key === 'Backspace') && masksTool && !creating) removeChosen();
@@ -2239,7 +2245,7 @@ function Workbench({
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [chooseTool, clip, commitDraft, copyEdits, creating, cropping, cull, deleteSpot, dialogOpen, editStore.id, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, saveNow, selection, spotSel, startCreating, startPasting, step, toggleZoom]);
+  }, [brush.auto, chooseTool, clip, commitDraft, copyEdits, creating, cropping, cull, deleteSpot, dialogOpen, editStore.id, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, saveNow, selection, spotSel, startCreating, startPasting, step, toggleZoom]);
 
   // ---- what the bars say ----
   const shownSize = outputSize(recipe, original.width, original.height);
@@ -2604,6 +2610,7 @@ function Workbench({
           part={creating ? null : selectedPart}
           brush={brush}
           onBrush={setBrush}
+          creatingBrush={creating?.kind === 'brush'}
           onDraft={draftMask}
           onCommit={commitDraft}
           onAdjustDraft={onMaskAdjust}

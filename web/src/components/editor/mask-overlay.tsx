@@ -4,9 +4,13 @@ import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactP
 import { outputPoint, outputSize, sourceMapping, sourcePoint, warpFrom, type Geometry } from '@/lib/photo-edit/geometry';
 import type { LensWarp } from '@/lib/photo-edit/lens';
 import {
+  LASSO_DEFAULTS,
+  movedLasso,
   newId,
   packPoints,
+  unpackPoints,
   type BrushPart,
+  type LassoPart,
   type LinearPart,
   type MaskPart,
   type MadeKind,
@@ -28,6 +32,10 @@ export interface BrushSettings {
   size: number;
   feather: number;
   flow: number;
+  /** The most one stroke lays down, 1–100. */
+  density: number;
+  /** Auto Mask: each dab keeps to colours like the one under its middle. */
+  auto: boolean;
   erase: boolean;
 }
 
@@ -39,6 +47,8 @@ type Drag =
   | { what: 'linear'; from: [number, number]; part: LinearPart }
   | { what: 'radial'; from: [number, number]; part: RadialPart; shift: boolean }
   | { what: 'brush'; part: BrushPart; stroke: Stroke; points: number[]; last: [number, number] }
+  | { what: 'lasso'; mode: PartMode; points: number[]; last: [number, number] }
+  | { what: 'shift'; part: LassoPart; from: [number, number] }
   | { what: 'start' | 'end' | 'line'; part: LinearPart; from: [number, number] }
   | { what: 'centre' | 'rx' | 'ry'; part: RadialPart; from: [number, number] };
 
@@ -86,6 +96,8 @@ export function MaskOverlay({
   });
   const [cursor, setCursor] = useState<[number, number] | null>(null);
   const [erasing, setErasing] = useState(false);
+  // A lasso being drawn, on screen.
+  const [trail, setTrail] = useState<[number, number][] | null>(null);
 
   const W = original.width;
   const H = original.height;
@@ -113,7 +125,7 @@ export function MaskOverlay({
 
   const painting = creating?.kind === 'brush' || (!creating && part?.kind === 'brush');
   const picking = creating ? creating.kind === 'colour' || creating.kind === 'brightness' : part?.kind === 'colour' || part?.kind === 'brightness';
-  const making = creating?.kind === 'linear' || creating?.kind === 'radial';
+  const making = creating?.kind === 'linear' || creating?.kind === 'radial' || creating?.kind === 'lasso';
 
   // ---------------------------------------------------------------- pointer
 
@@ -132,9 +144,21 @@ export function MaskOverlay({
     } else if (creating?.kind === 'radial') {
       const made: RadialPart = { id: newId(), kind: 'radial', mode: creating.mode, cx: round(point[0]), cy: round(point[1]), rx: 0.15, ry: 0.15, angle: 0, feather: 50 };
       drag.current = { what: 'radial', from: [px, py], part: made, shift: event.shiftKey };
+    } else if (creating?.kind === 'lasso') {
+      drag.current = { what: 'lasso', mode: creating.mode, points: [point[0], point[1]], last: [event.clientX, event.clientY] };
+      const [u, v] = at(event);
+      setTrail([[u * display.width, v * display.height]]);
     } else if (painting) {
       const base: BrushPart = !creating && part?.kind === 'brush' ? part : { id: newId(), kind: 'brush', mode: creating?.mode ?? 'add', strokes: [] };
-      const stroke: Stroke = { size: brush.size, feather: brush.feather, flow: brush.flow, erase: brush.erase || event.altKey, points: '' };
+      const stroke: Stroke = {
+        size: brush.size,
+        feather: brush.feather,
+        flow: brush.flow,
+        erase: brush.erase || event.altKey,
+        ...(brush.density < 100 ? { density: brush.density } : {}),
+        ...(brush.auto ? { auto: true as const } : {}),
+        points: '',
+      };
       const points = [point[0], point[1]];
       drag.current = { what: 'brush', part: base, stroke, points, last: [event.clientX, event.clientY] };
       onShape(withStroke(base, stroke, points), 'draft');
@@ -144,11 +168,12 @@ export function MaskOverlay({
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
-  const grab = (what: 'start' | 'end' | 'line' | 'centre' | 'rx' | 'ry') => (event: ReactPointerEvent<SVGElement>) => {
-    if (event.button !== 0 || !part || (part.kind !== 'linear' && part.kind !== 'radial')) return;
+  const grab = (what: 'start' | 'end' | 'line' | 'centre' | 'rx' | 'ry' | 'shift') => (event: ReactPointerEvent<SVGElement>) => {
+    if (event.button !== 0 || !part || (part.kind !== 'linear' && part.kind !== 'radial' && part.kind !== 'lasso')) return;
     event.stopPropagation();
     const from = sourcePx(event as unknown as ReactPointerEvent);
-    drag.current = part.kind === 'linear' ? { what: what as 'start', part, from } : { what: what as 'centre', part, from };
+    drag.current =
+      part.kind === 'lasso' ? { what: 'shift', part, from } : part.kind === 'linear' ? { what: what as 'start', part, from } : { what: what as 'centre', part, from };
     boxRef.current?.setPointerCapture(event.pointerId);
   };
 
@@ -174,6 +199,16 @@ export function MaskOverlay({
         onShape(d.part, 'draft');
         return;
       }
+      case 'lasso': {
+        if (Math.hypot(event.clientX - d.last[0], event.clientY - d.last[1]) < 3) return;
+        d.last = [event.clientX, event.clientY];
+        d.points.push(px / W, py / H);
+        setTrail((points) => [...(points ?? []), [u * display.width, v * display.height]]);
+        return;
+      }
+      case 'shift':
+        onShape(movedLasso(d.part, (px - d.from[0]) / W, (py - d.from[1]) / H), 'draft');
+        return;
       case 'brush': {
         const r = Math.max(1, d.stroke.size * long * scale);
         if (Math.hypot(event.clientX - d.last[0], event.clientY - d.last[1]) < Math.max(2, r * 0.15)) return;
@@ -240,6 +275,10 @@ export function MaskOverlay({
       onShape(short ? { ...p, rx: 0.15, ry: 0.15 } : p, 'commit');
     } else if (d.what === 'brush') {
       onShape(withStroke(d.part, d.stroke, d.points), 'commit');
+    } else if (d.what === 'lasso') {
+      setTrail(null);
+      const made = lassoFrom(d.points, d.mode, W * scale, H * scale);
+      if (made) onShape(made, 'commit');
     } else {
       onShape(currentPart.current ?? d.part, 'commit');
     }
@@ -308,6 +347,25 @@ export function MaskOverlay({
     if (ry) handles.push(<Knob key="ry" at={ry} onPointerDown={grab('ry')} label="Height" hollow />);
   }
 
+  if (part?.kind === 'lasso' && !creating) {
+    const points = unpackPoints(part.points);
+    const step = Math.max(2, Math.floor(points.length / 2 / 600) * 2);
+    const outline: string[] = [];
+    for (let i = 0; i + 1 < points.length; i += step) {
+      const p = toScreen(points[i], points[i + 1]);
+      if (p) outline.push(`${p[0].toFixed(1)},${p[1].toFixed(1)}`);
+    }
+    const shape = outline.join(' ');
+    handles.push(
+      <g key="lasso">
+        <polygon points={shape} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />
+        <polygon points={shape} fill="transparent" stroke="white" strokeWidth={1.25} className="cursor-move" onPointerDown={grab('shift')}>
+          <title>Drag to move</title>
+        </polygon>
+      </g>,
+    );
+  }
+
   const brushRadius = Math.max(2, brush.size * long * scale);
   const active = painting || picking || making || handles.length > 0;
 
@@ -327,6 +385,12 @@ export function MaskOverlay({
     >
       <svg className="absolute inset-0 size-full" aria-hidden>
         {handles}
+        {trail && trail.length > 1 && (
+          <g pointerEvents="none">
+            <polyline points={trail.map((p) => p.join(',')).join(' ')} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />
+            <polyline points={trail.map((p) => p.join(',')).join(' ')} fill="white" fillOpacity={0.12} stroke="white" strokeWidth={1.25} strokeDasharray="5 4" />
+          </g>
+        )}
         {painting && cursor && (
           <g pointerEvents="none">
             <circle cx={cursor[0]} cy={cursor[1]} r={brushRadius} fill="none" stroke="black" strokeOpacity={0.55} strokeWidth={3} />
@@ -340,6 +404,7 @@ export function MaskOverlay({
               strokeOpacity={0.6}
               strokeDasharray="3 3"
             />
+            {brush.auto && <circle cx={cursor[0]} cy={cursor[1]} r={2.5} fill="white" stroke="black" strokeOpacity={0.6} />}
             {(brush.erase || erasing) && <line x1={cursor[0] - 5} y1={cursor[1]} x2={cursor[0] + 5} y2={cursor[1]} stroke="white" strokeWidth={1.5} />}
             {!(brush.erase || erasing) && (
               <path d={`M${cursor[0] - 5} ${cursor[1]}h10M${cursor[0]} ${cursor[1] - 5}v10`} stroke="white" strokeWidth={1.5} />
@@ -349,6 +414,30 @@ export function MaskOverlay({
       </svg>
     </div>
   );
+}
+
+/**
+ * A lasso from the points a drag went through, closed back to its start;
+ * null for a drag too small to hold anything (`width` × `height` is the
+ * photo on screen, in pixels).
+ */
+function lassoFrom(points: number[], mode: PartMode, width: number, height: number): LassoPart | null {
+  let kept = points;
+  // Long outlines keep every other point until they fit what a part may hold.
+  while (kept.length / 2 > STROKE_POINTS) kept = kept.filter((_, i) => i % 4 < 2);
+  if (kept.length < 6) return null;
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (let i = 0; i < kept.length; i += 2) {
+    left = Math.min(left, kept[i]);
+    right = Math.max(right, kept[i]);
+    top = Math.min(top, kept[i + 1]);
+    bottom = Math.max(bottom, kept[i + 1]);
+  }
+  if ((right - left) * width < 6 || (bottom - top) * height < 6) return null;
+  return { id: newId(), kind: 'lasso', mode, points: packPoints(kept), feather: LASSO_DEFAULTS.feather };
 }
 
 /** `part` with one more stroke, whose points so far are `points`. */

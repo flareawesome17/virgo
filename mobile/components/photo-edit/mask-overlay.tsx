@@ -10,9 +10,23 @@
 import { Fragment, useMemo, useRef, useState, type ReactElement } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Svg, { Circle, Line, Polyline } from 'react-native-svg';
+import Svg, { Circle, Line, Polygon, Polyline } from 'react-native-svg';
 import { outputPoint, outputSize, sourceMapping, sourcePoint, warpFrom, type Geometry } from '@/src/lib/photo-edit/geometry';
-import { newId, packPoints, type BrushPart, type LinearPart, type MadeKind, type MaskPart, type PartMode, type RadialPart, type Stroke } from '@/src/lib/photo-edit/masks';
+import {
+  LASSO_DEFAULTS,
+  movedLasso,
+  newId,
+  packPoints,
+  unpackPoints,
+  type BrushPart,
+  type LassoPart,
+  type LinearPart,
+  type MadeKind,
+  type MaskPart,
+  type PartMode,
+  type RadialPart,
+  type Stroke,
+} from '@/src/lib/photo-edit/masks';
 import type { LensWarp } from '@/src/lib/photo-edit/lens';
 import type { CrsSettings } from '@/src/lib/photo-edit/recipe';
 import { EDITOR } from './theme';
@@ -28,6 +42,10 @@ export interface BrushSettings {
   size: number;
   feather: number;
   flow: number;
+  /** The most one stroke lays down, 1–100. */
+  density: number;
+  /** Auto Mask: each dab keeps to colours like the one under its middle. */
+  auto: boolean;
   erase: boolean;
 }
 
@@ -41,6 +59,8 @@ type Drag =
   | { what: 'linear'; from: [number, number]; part: LinearPart }
   | { what: 'radial'; from: [number, number]; part: RadialPart }
   | { what: 'brush'; part: BrushPart; stroke: Stroke; points: number[]; last: [number, number] }
+  | { what: 'lasso'; mode: PartMode; points: number[]; last: [number, number] }
+  | { what: 'shift'; part: LassoPart; from: [number, number] }
   | { what: 'start' | 'end' | 'line'; part: LinearPart; from: [number, number] }
   | { what: 'centre' | 'rx' | 'ry'; part: RadialPart; from: [number, number] };
 
@@ -78,6 +98,8 @@ export function MaskOverlay({
   // Screen points to one of the photograph's pixels: the crop's scale, near enough under a warp.
   const scale = display.width / outputSize(geometry, W, H).width;
   const [finger, setFinger] = useState<[number, number] | null>(null);
+  // A lasso being drawn, on screen.
+  const [trail, setTrail] = useState<[number, number][] | null>(null);
 
   const toScreen = (x: number, y: number): [number, number] | null => {
     const p = outputPoint(mapping, x, y);
@@ -87,7 +109,7 @@ export function MaskOverlay({
 
   const painting = creating?.kind === 'brush' || (!creating && part?.kind === 'brush');
   const picking = creating ? creating.kind === 'colour' || creating.kind === 'brightness' : part?.kind === 'colour' || part?.kind === 'brightness';
-  const making = creating?.kind === 'linear' || creating?.kind === 'radial';
+  const making = creating?.kind === 'linear' || creating?.kind === 'radial' || creating?.kind === 'lasso';
 
   // ---------------------------------------------------------------- handles
 
@@ -101,8 +123,8 @@ export function MaskOverlay({
 
   // ---------------------------------------------------------------- touch
 
-  const latest = useRef({ mapping, W, H, long, scale, display, part, creating, brush, painting, picking, linearAt, radialAt, onShape, onPick });
-  latest.current = { mapping, W, H, long, scale, display, part, creating, brush, painting, picking, linearAt, radialAt, onShape, onPick };
+  const latest = useRef({ mapping, W, H, long, scale, display, part, creating, brush, painting, picking, linearAt, radialAt, onShape, onPick, toScreen });
+  latest.current = { mapping, W, H, long, scale, display, part, creating, brush, painting, picking, linearAt, radialAt, onShape, onPick, toScreen };
   const drag = useRef<Drag | null>(null);
   // The part as last drafted, for a handle drag's commit.
   const drafted = useRef<MaskPart | null>(null);
@@ -158,9 +180,20 @@ export function MaskOverlay({
         } else if (made?.kind === 'radial') {
           const p: RadialPart = { id: newId(), kind: 'radial', mode: made.mode, cx: round(point[0]), cy: round(point[1]), rx: 0.15, ry: 0.15, angle: 0, feather: 50 };
           drag.current = { what: 'radial', from: [px, py], part: p };
+        } else if (made?.kind === 'lasso') {
+          drag.current = { what: 'lasso', mode: made.mode, points: [point[0], point[1]], last: [event.x, event.y] };
+          setTrail([[event.x, event.y]]);
         } else if (paints) {
           const base: BrushPart = !made && chosen?.kind === 'brush' ? chosen : { id: newId(), kind: 'brush', mode: made?.mode ?? 'add', strokes: [] };
-          const stroke: Stroke = { size: b.size, feather: b.feather, flow: b.flow, erase: b.erase, points: '' };
+          const stroke: Stroke = {
+            size: b.size,
+            feather: b.feather,
+            flow: b.flow,
+            erase: b.erase,
+            ...(b.density < 100 ? { density: b.density } : {}),
+            ...(b.auto ? { auto: true as const } : {}),
+            points: '',
+          };
           const points = [round(point[0]), round(point[1])];
           drag.current = { what: 'brush', part: base, stroke, points, last: [event.x, event.y] };
           setFinger([event.x, event.y]);
@@ -174,6 +207,9 @@ export function MaskOverlay({
           const offLine = Math.abs(((event.x - midway[0]) * dx + (event.y - midway[1]) * dy) / length);
           const what = nearest({ start: line.a, end: line.b }) ?? (offLine <= REACH ? 'line' : null);
           if (what) drag.current = { what, part: chosen, from: [px, py] };
+        } else if (chosen?.kind === 'lasso') {
+          // Anywhere inside the outline, or a finger's reach from it, moves it.
+          if (insideLasso(chosen, point[0], point[1]) || nearLasso(chosen, event.x, event.y, latest.current.toScreen)) drag.current = { what: 'shift', part: chosen, from: [px, py] };
         } else if (chosen?.kind === 'radial' && ring) {
           // The nearest dot wins: on a small oval the size dots sit within a finger of the middle.
           const what = nearest({ centre: ring.centre, rx: ring.rx, ry: ring.ry }) ?? (insideRing(chosen, px, py, w, h, latest.current.long) ? 'centre' : null);
@@ -195,6 +231,15 @@ export function MaskOverlay({
           case 'radial':
             d.part = { ...d.part, rx: round(Math.max(0.005, Math.abs(px - d.from[0]) / l)), ry: round(Math.max(0.005, Math.abs(py - d.from[1]) / l)) };
             shape(d.part);
+            return;
+          case 'lasso':
+            if (Math.hypot(event.x - d.last[0], event.y - d.last[1]) < 3) return;
+            d.last = [event.x, event.y];
+            d.points.push(px / w, py / h);
+            setTrail((points) => [...(points ?? []), [event.x, event.y]]);
+            return;
+          case 'shift':
+            shape(movedLasso(d.part, (px - d.from[0]) / w, (py - d.from[1]) / h));
             return;
           case 'brush': {
             setFinger([event.x, event.y]);
@@ -262,6 +307,10 @@ export function MaskOverlay({
           commit(short ? { ...p, rx: 0.15, ry: 0.15 } : p, 'commit');
         } else if (d.what === 'brush') {
           commit(withStroke(d.part, d.stroke, d.points), 'commit');
+        } else if (d.what === 'lasso') {
+          setTrail(null);
+          const made = lassoFrom(d.points, d.mode, w * s, h * s);
+          if (made) commit(made, 'commit');
         } else if (drafted.current) {
           commit(drafted.current, 'commit');
         }
@@ -308,6 +357,27 @@ export function MaskOverlay({
     if (radialAt.rx) lines.push(<Knob key="rx" at={radialAt.rx} sizing />);
     if (radialAt.ry) lines.push(<Knob key="ry" at={radialAt.ry} sizing />);
   }
+  if (part?.kind === 'lasso' && !creating) {
+    const points = unpackPoints(part.points);
+    const step = Math.max(2, Math.floor(points.length / 2 / 400) * 2);
+    const outline: string[] = [];
+    for (let i = 0; i + 1 < points.length; i += step) {
+      const p = toScreen(points[i], points[i + 1]);
+      if (p) outline.push(`${p[0].toFixed(1)},${p[1].toFixed(1)}`);
+    }
+    const shape = outline.join(' ');
+    lines.push(
+      <Polygon key="lasso-shadow" points={shape} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />,
+      <Polygon key="lasso" points={shape} fill="none" stroke="white" strokeWidth={1.5} />,
+    );
+  }
+  if (trail && trail.length > 1) {
+    const shape = trail.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    lines.push(
+      <Polyline key="trail-shadow" points={shape} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />,
+      <Polyline key="trail" points={shape} fill="white" fillOpacity={0.12} stroke="white" strokeWidth={1.5} strokeDasharray="5 4" />,
+    );
+  }
   const brushRadius = Math.max(4, brush.size * long * scale);
   const active = painting || picking || making || lines.length > 0;
 
@@ -338,6 +408,50 @@ export function MaskOverlay({
       </View>
     </GestureDetector>
   );
+}
+
+/** Whether a point (0–1 of the photograph) is inside a lasso's outline. */
+function insideLasso(part: LassoPart, x: number, y: number): boolean {
+  const p = unpackPoints(part.points);
+  let inside = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    if (p[i + 1] > y !== p[j + 1] > y && x < ((p[j] - p[i]) * (y - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) inside = !inside;
+  }
+  return inside;
+}
+
+/** Whether a touch on screen is within a finger's reach of a lasso's outline. */
+function nearLasso(part: LassoPart, x: number, y: number, toScreen: (x: number, y: number) => [number, number] | null): boolean {
+  const p = unpackPoints(part.points);
+  for (let i = 0; i + 1 < p.length; i += 2) {
+    const at = toScreen(p[i], p[i + 1]);
+    if (at && Math.hypot(at[0] - x, at[1] - y) <= REACH) return true;
+  }
+  return false;
+}
+
+/**
+ * A lasso from the points a drag went through, closed back to its start;
+ * null for a drag too small to hold anything (`width` × `height` is the
+ * photo on screen, in points).
+ */
+function lassoFrom(points: number[], mode: PartMode, width: number, height: number): LassoPart | null {
+  let kept = points;
+  // Long outlines keep every other point until they fit what a part may hold.
+  while (kept.length / 2 > STROKE_POINTS) kept = kept.filter((_, i) => i % 4 < 2);
+  if (kept.length < 6) return null;
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (let i = 0; i < kept.length; i += 2) {
+    left = Math.min(left, kept[i]);
+    right = Math.max(right, kept[i]);
+    top = Math.min(top, kept[i + 1]);
+    bottom = Math.max(bottom, kept[i + 1]);
+  }
+  if ((right - left) * width < 12 || (bottom - top) * height < 12) return null;
+  return { id: newId(), kind: 'lasso', mode, points: packPoints(kept), feather: LASSO_DEFAULTS.feather };
 }
 
 /** Whether a photograph pixel is inside a radial part's ring. */

@@ -2,8 +2,8 @@
  * Masks: local adjustments painted, dragged or picked onto part of a photo
  * (board 178).
  *
- * A mask is a list of parts (a brush, a linear or radial gradient, a colour
- * or brightness range, or the subject, sky or background found on this
+ * A mask is a list of parts (a brush, a lasso outline, a linear or radial
+ * gradient, a colour or brightness range, or the subject, sky or background found on this
  * computer), each adding to the mask, taking away from it, or
  * keeping it only where the part is. The mask carries its own Light, Colour,
  * Effects and Detail sliders, added to the photo's own where the mask is,
@@ -26,7 +26,7 @@ const MAX_STROKES = 400;
 const MAX_POINTS_TEXT = 16_384;
 
 export type PartMode = 'add' | 'subtract' | 'intersect';
-export type PartKind = 'brush' | 'linear' | 'radial' | 'colour' | 'brightness' | DetectedKind;
+export type PartKind = 'brush' | 'lasso' | 'linear' | 'radial' | 'colour' | 'brightness' | DetectedKind;
 /** Parts found in the photo by a model on this computer; background is the subject turned around. */
 export type DetectedKind = 'subject' | 'sky' | 'background';
 /** Parts made on the picture by hand: dragged, painted or picked. */
@@ -42,6 +42,13 @@ export interface Stroke {
   flow: number;
   /** Takes away from the brush instead of adding. */
   erase: boolean;
+  /** The most the stroke lays down however often it passes, 1–99; left out at 100. */
+  density?: number;
+  /**
+   * Auto Mask: each dab keeps to colours like the one under its middle, so
+   * the stroke stops at an edge. Worked out from the photo's own pixels.
+   */
+  auto?: true;
   points: string;
 }
 
@@ -83,6 +90,14 @@ export interface BrushPart extends PartBase {
   strokes: Stroke[];
 }
 
+/** An outline drawn by hand, filled; packed like a stroke's points and closed back to its start. */
+export interface LassoPart extends PartBase {
+  kind: 'lasso';
+  points: string;
+  /** How softly its edge fades, 0 sharp to 100 (LASSO_FEATHER of the longer side). */
+  feather: number;
+}
+
 /** Colours picked from the photo; Refine widens or narrows what counts as the same. */
 export interface ColourPart extends PartBase {
   kind: 'colour';
@@ -109,7 +124,7 @@ export interface DetectedPart extends PartBase {
   kind: DetectedKind;
 }
 
-export type MaskPart = LinearPart | RadialPart | BrushPart | ColourPart | BrightnessPart | DetectedPart;
+export type MaskPart = LinearPart | RadialPart | BrushPart | LassoPart | ColourPart | BrightnessPart | DetectedPart;
 
 export type LocalKey =
   | 'exposure'
@@ -247,6 +262,7 @@ const LOCAL_KEYS = new Set<string>(LOCAL_SLIDERS.map((spec) => spec.key));
 
 export const PART_NAMES: Record<PartKind, string> = {
   brush: 'Brush',
+  lasso: 'Lasso',
   linear: 'Linear gradient',
   radial: 'Radial gradient',
   colour: 'Colour range',
@@ -256,10 +272,84 @@ export const PART_NAMES: Record<PartKind, string> = {
   background: 'Background',
 };
 
-export const BRUSH_DEFAULTS = { size: 0.04, feather: 60, flow: 60 };
+export const BRUSH_DEFAULTS = { size: 0.04, feather: 60, flow: 60, density: 100 };
+export const LASSO_DEFAULTS = { feather: 20 };
 
-export function isGeometric(part: MaskPart): part is LinearPart | RadialPart | BrushPart {
-  return part.kind === 'brush' || part.kind === 'linear' || part.kind === 'radial';
+/** A lasso's edge at Feather 100: its blur's spread, a fraction of the photo's longer side. */
+export const LASSO_FEATHER = 0.025;
+
+/** Auto Mask: colours this close (RMS, 0–1) to a dab's middle are kept whole, this far gone. */
+export const AUTO_NEAR = 0.045;
+export const AUTO_FAR = 0.13;
+
+const smooth = (edge0: number, edge1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+};
+
+/** How much of a brush dab is laid at `t` of its radius out: whole inside the feather, easing to nothing at the edge. */
+export function dabFalloff(t: number, feather: number): number {
+  if (t >= 1) return 0;
+  const inner = Math.min(0.999, Math.max(0, 1 - feather / 100));
+  return 1 - smooth(inner, 1, t);
+}
+
+/** Auto Mask's weight for a pixel against a dab's middle, both gamma-encoded RGB 0–255. */
+export function autoWeight(r: number, g: number, b: number, r0: number, g0: number, b0: number): number {
+  const d = Math.sqrt(((r - r0) ** 2 + (g - g0) ** 2 + (b - b0) ** 2) / 3) / 255;
+  return 1 - smooth(AUTO_NEAR, AUTO_FAR, d);
+}
+
+/** A lasso's blur, in pixels of a layer `long` pixels on its longer side (Gaussian sigma). */
+export function lassoSigma(feather: number, long: number): number {
+  return (feather / 100) * LASSO_FEATHER * long;
+}
+
+/** Each dab's alpha for a stroke: `flow` across one width, as the dabs overlap. */
+export function dabAlpha(stroke: Pick<Stroke, 'flow'>, single: boolean, r: number): number {
+  const flow = stroke.flow / 100;
+  const spacing = Math.max(0.5, r * 0.25);
+  return single ? flow : 1 - (1 - flow) ** (1 / ((2 * r) / spacing));
+}
+
+/** Where a stroke's dabs go, in a layer's pixels: a quarter of the radius apart along its points. */
+export function dabCentres(points: readonly number[], width: number, height: number, r: number): number[] {
+  const spacing = Math.max(0.5, r * 0.25);
+  const out: number[] = [];
+  if (points.length < 2) return out;
+  let px = points[0] * width;
+  let py = points[1] * height;
+  out.push(px, py);
+  let carry = 0;
+  for (let i = 2; i + 1 < points.length; i += 2) {
+    const x = points[i] * width;
+    const y = points[i + 1] * height;
+    const length = Math.hypot(x - px, y - py);
+    let at = spacing - carry;
+    while (at <= length) {
+      const t = at / length;
+      out.push(px + (x - px) * t, py + (y - py) * t);
+      at += spacing;
+    }
+    carry = length - (at - spacing);
+    px = x;
+    py = y;
+  }
+  return out;
+}
+
+/** A lasso moved by `dx`, `dy` (fractions of the photo); points past the edge stop at it. */
+export function movedLasso(part: LassoPart, dx: number, dy: number): LassoPart {
+  const points = unpackPoints(part.points);
+  for (let i = 0; i < points.length; i += 2) {
+    points[i] += dx;
+    points[i + 1] += dy;
+  }
+  return { ...part, points: packPoints(points) };
+}
+
+export function isGeometric(part: MaskPart): part is LinearPart | RadialPart | BrushPart | LassoPart {
+  return part.kind === 'brush' || part.kind === 'lasso' || part.kind === 'linear' || part.kind === 'radial';
 }
 
 export function isDetected(part: MaskPart): part is DetectedPart {
@@ -271,7 +361,7 @@ export function isDetectedKind(kind: PartKind): kind is DetectedKind {
 }
 
 /** Drawn into the mask's layer (shapes and found parts), rather than worked out per pixel from its colour. */
-export function isDrawn(part: MaskPart): part is LinearPart | RadialPart | BrushPart | DetectedPart {
+export function isDrawn(part: MaskPart): part is LinearPart | RadialPart | BrushPart | LassoPart | DetectedPart {
   return isGeometric(part) || isDetected(part);
 }
 
@@ -364,15 +454,25 @@ function partFrom(value: unknown): MaskPart | null {
         const stroke = s as Record<string, unknown>;
         if (typeof stroke.points !== 'string' || !stroke.points || stroke.points.length > MAX_POINTS_TEXT) continue;
         if (!/^[A-Za-z0-9+/]*={0,2}$/.test(stroke.points)) continue;
+        const density = Math.round(clamp(num(stroke.density, BRUSH_DEFAULTS.density), 1, 100));
         strokes.push({
           size: round(clamp(num(stroke.size, BRUSH_DEFAULTS.size), 0.001, 0.5)),
           feather: Math.round(clamp(num(stroke.feather, BRUSH_DEFAULTS.feather), 0, 100)),
           flow: Math.round(clamp(num(stroke.flow, BRUSH_DEFAULTS.flow), 1, 100)),
           erase: stroke.erase === true,
+          ...(density < 100 ? { density } : {}),
+          ...(stroke.auto === true ? { auto: true as const } : {}),
           points: stroke.points,
         });
       }
       return { ...base, kind, strokes };
+    }
+    case 'lasso': {
+      const points = raw.points;
+      if (typeof points !== 'string' || points.length > MAX_POINTS_TEXT || !/^[A-Za-z0-9+/]*={0,2}$/.test(points)) return null;
+      // An outline needs three corners to hold anything.
+      if (unpackPoints(points).length < 6) return null;
+      return { ...base, kind, points, feather: Math.round(clamp(num(raw.feather, LASSO_DEFAULTS.feather), 0, 100)) };
     }
     case 'colour': {
       const samples: [number, number, number][] = [];

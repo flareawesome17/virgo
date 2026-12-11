@@ -408,7 +408,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   const [maskSel, setMaskSel] = useState<{ mask: string | null; part: string | null }>({ mask: null, part: null });
   const [creating, setCreating] = useState<(Creating & { mask: string | null; newId: string; name: string }) | null>(null);
   const [overlayOn, setOverlayOn] = useState(true);
-  const [brush, setBrush] = useState<BrushSettings>({ ...BRUSH_DEFAULTS, erase: false });
+  const [brush, setBrush] = useState<BrushSettings>({ ...BRUSH_DEFAULTS, auto: false, erase: false });
   const [addSheet, setAddSheet] = useState<{ mode: PartMode; target: string | null } | null>(null);
   const selectedMask = recipe.masks.find((mask) => mask.id === maskSel.mask) ?? null;
   const selectedPart = selectedMask ? (selectedMask.parts.find((part) => part.id === maskSel.part) ?? selectedMask.parts[0] ?? null) : null;
