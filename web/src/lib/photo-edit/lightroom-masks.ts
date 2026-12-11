@@ -157,7 +157,8 @@ export function xmpCorrections(from: string, block: string): LrCorrection[] {
 
 /** An .lrtemplate's table as plain data: a list when it has only items. */
 export function plainLua(value: unknown): LrValue {
-  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (value === null) return null;
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
   if (!value || typeof value !== 'object') return null;
   const table = value as { fields: Map<string, unknown>; items: unknown[] };
   if (table.fields.size === 0) return table.items.map(plainLua);

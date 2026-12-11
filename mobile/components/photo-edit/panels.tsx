@@ -1,4 +1,5 @@
 /** Light, Colour and Effects: the editor's slider panels (boards 187–190). */
+import type { ReactNode } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { ApertureIcon, MonitorIcon, PipetteIcon, WandSparklesIcon } from 'lucide-react-native';
 import { cameraName, isZoom, lensName, type LensLookup } from '@/src/lib/photo-edit/lens';
@@ -8,6 +9,7 @@ import { changedGroups, crsGroup } from '@/src/lib/photo-edit/presets';
 import { EditSlider } from './EditSlider';
 import { Chip, ChipRow, Note, PanelHead, Segments, SmallButton } from './bits';
 import type { EditApi } from './edit-api';
+import { TipsButton } from './tips-context';
 import { EDITOR, TRACKS } from './theme';
 
 function RecipeSlider({ spec, edit, track }: { spec: SliderSpec; edit: EditApi; track?: readonly string[] }) {
@@ -53,14 +55,17 @@ function resetKeys(edit: EditApi, keys: readonly SliderKey[], label: string) {
   edit.change(next, label);
 }
 
-export function LightPanel({ edit, onAuto }: { edit: EditApi; onAuto: () => void }) {
+/** `children` sit under the head: the Profile row (board 212). */
+export function LightPanel({ edit, onAuto, children }: { edit: EditApi; onAuto: () => void; children?: ReactNode }) {
   const untouched = LIGHT_KEYS.every((key) => edit.recipe[key] === 0);
   return (
     <View>
       <PanelHead title="Light">
         <SmallButton label="Auto" icon={WandSparklesIcon} onPress={onAuto} accessibilityLabel="Auto: set the light for this photo" />
         <SmallButton label="Reset" onPress={() => resetKeys(edit, LIGHT_KEYS, 'Reset light')} disabled={untouched} accessibilityLabel="Reset the light" />
+        <TipsButton />
       </PanelHead>
+      {children}
       {LIGHT_SLIDERS.map((spec) => (
         <RecipeSlider key={spec.key} spec={spec} edit={edit} />
       ))}
@@ -124,6 +129,7 @@ export function ColourPanel({
           ]}
           onChange={onMode}
         />
+        <TipsButton />
       </PanelHead>
       {mode === 'balance' ? (
         <>
@@ -307,6 +313,7 @@ export function EffectsPanel({ edit, lens }: { edit: EditApi; lens?: LensUi }) {
             edit.change({ ...edit.recipe, crs }, 'Reset effects');
           }}
         />
+        <TipsButton />
       </PanelHead>
       {kept.length > 0 ? (
         <Note icon={MonitorIcon}>
