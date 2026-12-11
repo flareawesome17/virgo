@@ -236,4 +236,57 @@ describe('saving everything on a phone', () => {
   it('lets go of what is still arriving when the client taps Stop', () => {
     expect(script).toContain('job.stopped = true; drop(job); if (job.cancel) job.cancel();');
   });
+
+  // iOS words the button by what is in the batch. Ten photographs were
+  // announced as “Save 10 Items”; the sheet said “Save 10 Images”, and the
+  // tap went to “Save to Files”, which keeps them out of Photos.
+  it('names the Photos button the way the iPhone share sheet words it', () => {
+    const source = /const photosButton = [\s\S]*?\n\s*\};/.exec(script)?.[0] ?? '';
+    const photosButton = new Script('(() => {' + source + ' return photosButton; })()').runInNewContext() as (
+      files: { type: string }[],
+    ) => string;
+    const photo = { type: 'image/jpeg' };
+    const film = { type: 'video/mp4' };
+    expect(photosButton([photo])).toBe('Save Image');
+    expect(photosButton([film])).toBe('Save Video');
+    expect(photosButton([photo, photo, photo])).toBe('Save 3 Images');
+    expect(photosButton([film, film])).toBe('Save 2 Videos');
+    expect(photosButton([photo, film, photo])).toBe('Save 3 Items');
+    expect(script).toContain("hint('“Save to Files” would keep ' + them + ' out of Photos.');");
+  });
+
+  // Ten at a time meant a tap and a sheet every ten photographs. The album is
+  // one save now, cut into parts only past what one save may hold.
+  it('saves the whole album in one step, not ten photographs at a time', () => {
+    expect(script).not.toContain('BATCH_FILES');
+    expect(script).toContain('part.length < SAVE_FILES');
+    expect(script).toContain("go.textContent = 'Save ' + (files.length === 1 ? 'it' : 'all ' + files.length) + ' to Photos'");
+  });
+
+  // Safari ends a page that holds too much without a word, so the page cannot
+  // ask first. What it can do is not ask the same phone for as much again.
+  it('asks a phone that died holding a save for half as much from then on', () => {
+    const limits = /const SAVE_FILES = [^;]*;/.exec(script)?.[0] ?? '';
+    const source = /const kept = \{[\s\S]*?const lowerLimit = [^\n]*\n/.exec(script)?.[0] ?? '';
+    const store = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, String(value)),
+      removeItem: (key: string) => void store.delete(key),
+    };
+    const { saveLimit, lowerLimit } = new Script(
+      '(() => {' + limits + source + ' return { saveLimit, lowerLimit }; })()',
+    ).runInNewContext({ localStorage }) as { saveLimit: () => number; lowerLimit: (held: number) => void };
+    const MB = 1024 * 1024;
+    expect(saveLimit()).toBe(500 * MB);
+    lowerLimit(306 * MB);
+    expect(saveLimit()).toBe(153 * MB);
+    // Never below what is known to work.
+    lowerLimit(153 * MB);
+    expect(saveLimit()).toBe(120 * MB);
+    // A phone whose storage cannot be written is simply asked for the usual.
+    store.clear();
+    expect(saveLimit()).toBe(500 * MB);
+    expect(script).toContain("if (died > 0) { lowerLimit(died); kept.drop(HELD); }");
+  });
 });

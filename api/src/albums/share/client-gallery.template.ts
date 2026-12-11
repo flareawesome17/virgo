@@ -814,7 +814,7 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
     const phone = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (phone) {
       const ios = !/Android/i.test(ua);
-      const BATCH_FILES = 10, BATCH_BYTES = 200 * 1024 * 1024, FETCH_MAX = 400 * 1024 * 1024;
+      const SAVE_FILES = 100, SAVE_BYTES = 500 * 1024 * 1024, SAVE_MIN = 120 * 1024 * 1024, FETCH_MAX = 400 * 1024 * 1024;
       // Originals are fetched three at a time. An original nobody has
       // downloaded yet comes to the host from storage overseas at under a
       // megabyte a second, however fast the phone's own line is; one after
@@ -841,17 +841,40 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
       const megabytes = (bytes) => { const mb = bytes / 1048576; return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'; };
       const sizeOf = (files) => files.reduce((sum, file) => sum + (file.sizeBytes || 0), 0);
       const hint = (text) => { el('saverHint').textContent = text; };
+      // One save holds every photograph of it in the phone's memory at once.
+      // How much a phone will hold is not something Safari tells a page: asked
+      // for too much, it ends the page without a word. So the page notes what
+      // it is holding and clears the note when it lets go in the ordinary way.
+      // A note still there on the next visit means the page died holding that
+      // much, and this phone is asked for half of it for the next month.
+      const kept = {
+        get: (key) => { try { return localStorage.getItem(key); } catch (error) { return null; } },
+        set: (key, value) => { try { localStorage.setItem(key, value); } catch (error) { /* nowhere to keep it */ } },
+        drop: (key) => { try { localStorage.removeItem(key); } catch (error) { /* nothing kept */ } },
+      };
+      const HELD = 'virgo-save-held', LIMIT = 'virgo-save-limit', LIMIT_MS = 30 * 86400000;
+      const saveLimit = () => {
+        const [most, since] = (kept.get(LIMIT) || '').split(':').map(Number);
+        return most >= SAVE_MIN && most < SAVE_BYTES && Date.now() - since < LIMIT_MS ? most : SAVE_BYTES;
+      };
+      const lowerLimit = (held) => kept.set(LIMIT, Math.max(SAVE_MIN, Math.floor(Math.min(held, saveLimit()) / 2)) + ':' + Date.now());
+      // Leaving the page is letting go in the ordinary way.
+      window.addEventListener('pagehide', () => kept.drop(HELD));
       // Whatever is still on its way is let go of, not left to finish unseen.
       const drop = (current) => { Array.from(current.pulls).forEach((pull) => pull.abort()); current.pulls.clear(); };
-      const finish = (title, text) => { if (job) { job.stopped = true; drop(job); if (job.release) job.release(); } go.hidden = true; stop.textContent = 'Done'; hint(''); show(title, text, 1, 1); };
+      const finish = (title, text) => { kept.drop(HELD); if (job) { job.stopped = true; drop(job); if (job.release) job.release(); } go.hidden = true; stop.textContent = 'Done'; hint(''); show(title, text, 1, 1); };
       const close = () => {
+        kept.drop(HELD);
         if (job) { job.stopped = true; drop(job); if (job.cancel) job.cancel(); if (job.release) job.release(); }
         job = null; saver.classList.remove('open'); document.body.style.overflow = '';
       };
       stop.addEventListener('click', close);
       const sharesFiles = () => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] })); } catch (error) { return false; } };
       const saveName = (file) => file.downloadName || file.originalName || 'Virgo file';
-      const pausing = async () => { hint('Taking a short pause, then carrying on…'); await wait(20000); hint('Keep this page open until it finishes.'); };
+      // Chrome saves the first file, then asks once whether this site may
+      // download several; the rest wait on that answer, so the page says so.
+      const KEEP = 'Keep this page open until it finishes.' + (ios ? '' : ' If your browser asks to download multiple files, tap Allow.');
+      const pausing = async () => { hint('Taking a short pause, then carrying on…'); await wait(20000); hint(KEEP); };
 
       // One page of the list. A limit (the page's own, or the photographer's
       // monthly allowance) is a 429; the first kind lifts within the minute,
@@ -945,51 +968,91 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
           }
         }
         if (current.stopped) return;
-        finish('Saved to your phone', plural(done, 'file', 'files') + ' saved. ' + (ios ? 'Find them in the Files app, in Downloads.' : 'Find them in your gallery, in the Download folder.') + (failed ? ' ' + plural(failed, 'file', 'files') + ' could not be saved.' : ''));
+        finish('Saved to your phone', plural(done, 'file', 'files') + ' saved. ' + (ios ? 'Find them in the Files app, in Downloads.' : 'Find them in your gallery, in the Download folder. If your browser asked to download multiple files, the rest save once you tap Allow.') + (failed ? ' ' + plural(failed, 'file', 'files') + ' could not be saved.' : ''));
       }
 
       // iPhone: photos and films go to Photos through the share sheet.
-      const tapToSave = (files, label, current) => new Promise((resolve) => {
+      // The sheet's own name for the button that reaches Photos. It sits beside
+      // “Save to Files”, which keeps the photographs out of Photos, so the page
+      // has to name the right one exactly as iOS words it.
+      const photosButton = (files) => {
+        const films = files.filter((f) => (f.type || '').split('/')[0] === 'video').length;
+        if (files.length === 1) return films ? 'Save Video' : 'Save Image';
+        return 'Save ' + files.length + ' ' + (films === files.length ? 'Videos' : films ? 'Items' : 'Images');
+      };
+      // true: the sheet took them. false: stopped. 'refused': the sheet would
+      // not open on this many. Closed without choosing is neither: the button
+      // comes back for another go.
+      const tapToSave = (files, part, current, done, total) => new Promise((resolve) => {
         current.cancel = () => resolve(false);
-        go.textContent = label; go.hidden = false;
-        hint('Tap the button, then choose “Save ' + (files.length === 1 ? (kindOf(files[0]) === 'video' ? 'Video' : 'Image') : files.length + ' Items') + '”.');
+        const them = files.length === 1 ? 'it' : 'them';
+        show('Ready to save' + part, 'Tap the button, then choose “' + photosButton(files) + '”. That puts ' + them + ' in Photos.', done, total);
+        hint('“Save to Files” would keep ' + them + ' out of Photos.');
+        go.textContent = 'Save ' + (files.length === 1 ? 'it' : 'all ' + files.length) + ' to Photos'; go.hidden = false;
         go.onclick = () => {
           go.hidden = true;
           navigator.share({ files }).then(() => resolve(true), (error) => {
             if (current.stopped) return;
-            // Closed without saving: offer the same batch again.
             if (error && error.name === 'AbortError') { go.hidden = false; return; }
-            resolve(false);
+            resolve('refused');
           });
         };
       });
+      // The whole album in one save: one tap, one sheet. It is cut into parts
+      // only past what one save may hold (saveLimit), and a part is fetched
+      // only once the one before it has been saved, so the phone never holds
+      // more than one.
       async function shareInBatches(files, current) {
         const media = files.filter((f) => (kindOf(f) === 'image' || kindOf(f) === 'video') && (f.sizeBytes || 0) <= FETCH_MAX);
         const left = files.length - media.length;
         const total = sizeOf(media);
-        let index = 0, saved = 0, failed = 0, bytes = 0, settled = 0, paused = false;
+        let saved = 0, failed = 0, bytes = 0, settled = 0, paused = false;
+        // The page died holding a save last time: ask this phone for half.
+        const died = Number(kept.get(HELD));
+        if (died > 0) { lowerLimit(died); kept.drop(HELD); }
+        const limit = saveLimit();
+        const parts = [];
+        for (let at = 0; at < media.length;) {
+          const part = []; let partBytes = 0;
+          while (at + part.length < media.length && part.length < SAVE_FILES) {
+            const next = media[at + part.length];
+            if (part.length && partBytes + (next.sizeBytes || 0) > limit) break;
+            part.push(next); partBytes += next.sizeBytes || 0;
+          }
+          parts.push({ files: part, bytes: partBytes }); at += part.length;
+        }
         // "Preparing 4 of 17", then how much has arrived: the count is the photograph
         // being waited for, and the megabytes move for as long as anything is
         // arriving, which is what says it has not stopped.
         const line = () => 'Preparing ' + Math.min(media.length, settled + 1) + ' of ' + media.length + (total ? ' · ' + megabytes(bytes) + ' of ' + megabytes(total) : '');
         const onBytes = (n) => { bytes += n; tick(line(), total ? bytes : settled, total || media.length); };
-        while (index < media.length && !current.stopped && !paused) {
-          const batch = []; let batchBytes = 0;
-          while (index + batch.length < media.length && batch.length < BATCH_FILES) {
-            const next = media[index + batch.length];
-            if (batch.length && batchBytes + (next.sizeBytes || 0) > BATCH_BYTES) break;
-            batch.push(next); batchBytes += next.sizeBytes || 0;
-          }
+        const bar = () => [total ? bytes : settled, total || media.length];
+        // The sheet refused the set whole: the same files in two halves, a tap
+        // each, and less asked of this phone from now on. Twice at most; a
+        // sheet that refuses a quarter is refusing for some other reason.
+        const saveSet = async (ready, label, depth) => {
+          const result = await tapToSave(ready, label, current, bar()[0], bar()[1]);
+          if (result === true) return ready.length;
+          if (result !== 'refused' || ready.length < 2 || depth > 1 || current.stopped) return 0;
+          lowerLimit(ready.reduce((sum, file) => sum + file.size, 0));
+          const half = Math.ceil(ready.length / 2);
+          const first = await saveSet(ready.slice(0, half), label, depth + 1);
+          return current.stopped ? first : first + (await saveSet(ready.slice(half), label, depth + 1));
+        };
+        for (let p = 0; p < parts.length && !current.stopped && !paused; p++) {
+          const batch = parts[p].files;
+          const label = parts.length > 1 ? ' · part ' + (p + 1) + ' of ' + parts.length : '';
           const got = batch.map(() => null); let next = 0;
-          hint('Keep this page open until it finishes.');
-          show('Getting photos ready', line(), total ? bytes : settled, total || media.length);
+          if (parts[p].bytes) kept.set(HELD, String(parts[p].bytes));
+          hint(KEEP + (parts.length > 1 ? ' This album saves in ' + parts.length + ' parts.' : ''));
+          show('Getting photos ready' + label, line(), bar()[0], bar()[1]);
           const worker = async () => {
             while (next < batch.length && !current.stopped && !paused) {
               const i = next++;
               try { got[i] = await original(batch[i], current, onBytes); }
               catch (error) { if (error && error.message === 'paused') paused = true; else failed++; }
               settled++;
-              if (!current.stopped) tick(line(), total ? bytes : settled, total || media.length);
+              if (!current.stopped) tick(line(), bar()[0], bar()[1]);
             }
           };
           await Promise.all(batch.slice(0, AT_ONCE).map(worker));
@@ -997,20 +1060,19 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
           // In the album's order, whichever arrived first.
           const ready = got.filter(Boolean);
           if (ready.length) {
-            show('Ready to save', plural(ready.length, 'item is', 'items are') + ' ready (' + Math.min(media.length, index + batch.length) + ' of ' + media.length + ').', total ? bytes : settled, total || media.length);
-            const ok = await tapToSave(ready, 'Save ' + plural(ready.length, 'item', 'items') + ' to Photos', current);
+            const took = await saveSet(ready, label, 0);
             if (current.stopped) return;
-            if (ok) saved += ready.length; else failed += ready.length;
+            saved += took; failed += ready.length - took;
           }
-          index += batch.length;
+          kept.drop(HELD);
         }
         if (current.stopped) return;
         // The month ran out part way: what had arrived was still saved above.
-        if (paused) { finish('Downloads are paused', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved to Photos. ' : '') + 'This gallery can’t send more downloads right now. Try again later, or ask your photographer.'); return; }
+        if (paused) { finish('Downloads are paused', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved. ' : '') + 'This gallery can’t send more downloads right now. Try again later, or ask your photographer.'); return; }
         const notes = [];
         if (failed) notes.push(plural(failed, 'file', 'files') + ' could not be saved.');
         if (left) notes.push(plural(left, 'file', 'files') + ' (audio, documents or very large films) can’t go to Photos. Download ' + (left === 1 ? 'it' : 'those') + ' on a computer.');
-        finish(saved ? 'Saved to Photos' : 'Nothing saved', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved to Photos. ' : '') + notes.join(' '));
+        finish(saved ? 'Saved' : 'Nothing saved', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved. Look in Photos; if you chose “Save to Files”, they are in the Files app instead. ' : '') + notes.join(' '));
       }
 
       async function start(picked) {
@@ -1018,7 +1080,7 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
         if (job) return;
         const current = { stopped: false, cancel: null, release: null, pulls: new Set() };
         job = current;
-        stop.textContent = 'Stop'; go.hidden = true; hint('Keep this page open until it finishes.');
+        stop.textContent = 'Stop'; go.hidden = true; hint(KEEP);
         saver.classList.add('open'); document.body.style.overflow = 'hidden';
         show('Getting ready', 'Finding your files…', 0, 0);
         // A phone that sleeps mid-way stops the downloads with it. Asked for,
