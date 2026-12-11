@@ -18,7 +18,7 @@ import {
   isDetected,
   isDrawn,
   lassoSigma,
-  modelFor,
+  matteKeys,
   unpackPoints,
   type BrushPart,
   type DetectedPart,
@@ -30,7 +30,7 @@ import {
   type Stroke,
 } from './masks';
 
-/** A model's answer for one photo: white where it found the subject or sky. */
+/** A model's answer for one photo: white where it found the subject, sky, people or object. */
 export interface MatteImage {
   /** Changes whenever the picture does, so layers drawn from it are drawn again. */
   id: string;
@@ -39,8 +39,14 @@ export interface MatteImage {
   grey?: { data: Uint8Array; width: number; height: number };
 }
 
-/** The mattes found so far for the photo being edited. */
-export type MatteSet = Partial<Record<'subject' | 'sky', MatteImage>>;
+/** The mattes found so far for the photo being edited, by name (see matteKeys). */
+export type MatteSet = Partial<Record<string, MatteImage>>;
+
+/** A matte a mask needs: its name, and for an object the box it is found in. */
+export interface MatteRequest {
+  key: string;
+  box?: [number, number, number, number];
+}
 
 /** The photo's own colours for Auto Mask: gamma-encoded RGBA, upright, any size. */
 export interface Guide {
@@ -308,13 +314,20 @@ function drawLasso(ctx: Context2D, part: LassoPart, width: number, height: numbe
   ctx.restore();
 }
 
-/** The matte scaled onto the layer; the background is it turned around. Nothing until it is found. */
+/**
+ * The matte scaled onto the layer; the background is it turned around, and
+ * areas of people are added together. Nothing until all of it is found.
+ */
 function drawDetected(ctx: Context2D, part: DetectedPart, width: number, height: number, mattes: MatteSet): void {
-  const matte = mattes[modelFor(part.kind)];
-  if (!matte) return;
+  const found = matteKeys(part).map((key) => mattes[key]);
+  if (!found.length || found.some((matte) => !matte)) return;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(matte.image, 0, 0, width, height);
+  found.forEach((matte, i) => {
+    ctx.globalCompositeOperation = i ? 'lighter' : 'source-over';
+    ctx.drawImage(matte!.image, 0, 0, width, height);
+  });
+  ctx.globalCompositeOperation = 'source-over';
   if (part.kind === 'background') {
     ctx.globalCompositeOperation = 'difference';
     ctx.fillStyle = '#fff';
@@ -334,15 +347,20 @@ function drawPart(ctx: Context2D, part: MaskPart, width: number, height: number,
 /** What a mask's layer depends on, to draw it again only when that changes. */
 export function shapeKey(mask: Mask, mattes: MatteSet = {}): string {
   const drawn = mask.parts.filter(isDrawn);
-  const found = [...new Set(drawn.filter(isDetected).map((p) => modelFor(p.kind)))].map((model) => mattes[model]?.id ?? '-');
+  const found = [...new Set(drawn.filter(isDetected).flatMap(matteKeys))].map((key) => mattes[key]?.id ?? '-');
   return JSON.stringify(drawn) + found.join(',');
 }
 
-/** The models a mask's found parts need. */
-export function modelsFor(masks: readonly Mask[]): ('subject' | 'sky')[] {
-  const models = new Set<'subject' | 'sky'>();
-  for (const mask of masks) for (const part of mask.parts) if (isDetected(part)) models.add(modelFor(part.kind));
-  return [...models];
+/** The mattes masks' found parts need, each once. */
+export function mattesFor(masks: readonly Mask[]): MatteRequest[] {
+  const wanted = new Map<string, MatteRequest>();
+  for (const mask of masks) {
+    for (const part of mask.parts) {
+      if (!isDetected(part)) continue;
+      for (const key of matteKeys(part)) if (!wanted.has(key)) wanted.set(key, part.kind === 'object' ? { key, box: part.box } : { key });
+    }
+  }
+  return [...wanted.values()];
 }
 
 /**

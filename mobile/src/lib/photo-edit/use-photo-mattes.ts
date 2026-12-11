@@ -1,6 +1,6 @@
 /**
- * The subject and sky a computer found on this photo, for Subject, Sky and
- * Background masks on the phone (Phase 6b). The phone has no model to find
+ * What a computer found on this photo, for Subject, Sky, Background, People
+ * and Object masks on the phone (Phase 6b, masking Phase 4), by matte name. The phone has no model to find
  * them; the computer saves what it finds (photoEditsApi.saveMatte).
  *
  * Kept here, not in the query cache: that cache is written to disk, and a
@@ -11,7 +11,8 @@ import { Skia } from '@shopify/react-native-skia';
 import { photoEditsApi } from '@/src/api/endpoints/photoEdits';
 import type { MatteImage, MatteSet } from './skia-masks';
 
-type Model = 'subject' | 'sky';
+/** A matte's name: subject, sky, person, an area of people, or object-<8 hex>. */
+type Model = string;
 
 /** How long "no computer has found it" is believed before asking again. */
 const NONE_FOR_MS = 60_000;
@@ -90,10 +91,7 @@ export function usePhotoMattes(photoKey: string, models: readonly Model[]): Phot
   const got = useMemo(() => (answers.key === photoKey ? answers.got : {}), [answers, photoKey]);
   const mattes = useMemo(() => {
     const set: MatteSet = {};
-    for (const model of ['subject', 'sky'] as const) {
-      const matte = got[model];
-      if (matte) set[model] = matte;
-    }
+    for (const [model, matte] of Object.entries(got)) if (matte) set[model] = matte;
     return set;
   }, [got]);
   return {

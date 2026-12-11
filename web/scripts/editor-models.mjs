@@ -1,9 +1,13 @@
-// Gathers what the photo editor's Subject and Sky masks download into one
-// folder, ready to upload to the CDN beside nothing else (Phase 4b):
+// Gathers what the photo editor's Subject, Sky, People and Object masks
+// download into one folder, ready to upload to the CDN beside nothing else
+// (Phase 4b, masking Phase 4):
 //
-//   <dir>/subject-birefnet-lite-v1.onnx      the models, checked against
-//   <dir>/sky-u2net-v1.onnx                  detect-models.ts
-//   <dir>/ort-<version>/...                  onnxruntime-web, copied from node_modules
+//   <dir>/subject-birefnet-lite-v1.onnx                 the models, checked
+//   <dir>/sky-u2net-v1.onnx                             against
+//   <dir>/people-mediapipe-multiclass-v1.onnx           detect-models.ts
+//   <dir>/object-sam2.1-tiny-encoder-v1.onnx
+//   <dir>/object-sam2.1-tiny-decoder-v1.onnx
+//   <dir>/ort-<version>/...                             onnxruntime-web, copied from node_modules
 //
 // Run from web/:  node --experimental-strip-types --no-warnings scripts/editor-models.mjs [dir]
 // The default dir is public/editor-models, which git ignores and `next dev`
@@ -13,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { MODELS, RUNTIME, RUNTIME_DIR } from '../src/lib/photo-edit/detect-models.ts';
+import { RUNTIME, RUNTIME_DIR, modelFiles } from '../src/lib/photo-edit/detect-models.ts';
 
 const dir = resolve(process.argv[2] ?? 'public/editor-models');
 mkdirSync(join(dir, RUNTIME_DIR), { recursive: true });
@@ -36,10 +40,10 @@ const sha256 = (path) =>
   });
 
 let missing = 0;
-for (const [name, spec] of Object.entries(MODELS)) {
+for (const spec of modelFiles()) {
   const path = join(dir, spec.file);
   if (!existsSync(path)) {
-    console.log(`MISSING  ${spec.file} (${name})`);
+    console.log(`MISSING  ${spec.file} (${spec.model})`);
     missing++;
     continue;
   }

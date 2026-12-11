@@ -4,7 +4,7 @@ import type { DatabaseService } from '../database/database.service';
 import type { QuotaService, ResolvedAccess } from '../quota/quota.service';
 import type { StorageService } from '../storage/storage.service';
 import { deflateSync } from 'node:zlib';
-import { checkMattePng, checkRecipe, MAX_RECIPE_BYTES, PhotoEditsService } from './photo-edits.service';
+import { checkMatteModel, checkMattePng, checkRecipe, MAX_OBJECT_MATTES, MAX_RECIPE_BYTES, PhotoEditsService } from './photo-edits.service';
 
 const KEY = 'users/owner/albums/photo.jpg';
 
@@ -317,6 +317,27 @@ describe('photo mattes (Phase 6b)', () => {
     const body = png(64, 64).toString('base64');
     await expect(service.saveMatte('collab', KEY, 'subject', body)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.saveMatte('collab', KEY, 'face', body)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('knows the people areas and object boxes the editor finds, and nothing else', () => {
+    for (const model of ['subject', 'sky', 'person', 'hair', 'face-skin', 'body-skin', 'clothes', 'accessories', 'object-0a1b2c3d']) {
+      expect(checkMatteModel(model)).toBe(model);
+    }
+    for (const model of ['background', 'people', 'eyes', 'object-', 'object-0A1B2C3D', 'object-0a1b2c3d4', 'object-xyz12345', '', 7]) {
+      expect(() => checkMatteModel(model)).toThrow(BadRequestException);
+    }
+  });
+
+  it('keeps an object matte, and trims the photo to the last few objects', async () => {
+    const { service, queries } = setup({ access: 'manage' });
+    const body = png(64, 64).toString('base64');
+    await expect(service.saveMatte('manager', KEY, 'object-0a1b2c3d', body)).resolves.toMatchObject({ model: 'object-0a1b2c3d' });
+    const trim = queries.find((q) => q.sql.includes('delete from photo_edit_mattes'));
+    expect(trim?.params).toEqual([KEY, MAX_OBJECT_MATTES]);
+
+    const people = setup({ access: 'manage' });
+    await people.service.saveMatte('manager', KEY, 'hair', body);
+    expect(people.queries.some((q) => q.sql.includes('delete from photo_edit_mattes'))).toBe(false);
   });
 
   it('answers null before a computer has found it, and the PNG after', async () => {

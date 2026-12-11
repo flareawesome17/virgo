@@ -4,12 +4,14 @@
  *
  * The same masks as the computer's (src/lib/photo-edit/masks.ts): a mask
  * made here opens there, and one made there opens and changes here. Subject,
- * Sky and Background are found by the computer's model; the phone draws them
- * from what it found (use-photo-mattes.ts) and can add them once it has.
+ * Sky, Background, People and Object are found by the computer's models; the
+ * phone draws them from what it found (use-photo-mattes.ts) and can add all
+ * but Object once it has. An object is boxed on the computer.
  */
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import {
+  BoxIcon,
   BrushIcon,
   ContrastIcon,
   EraserIcon,
@@ -27,6 +29,7 @@ import {
   Trash2Icon,
   CircleDashedIcon,
   UserIcon,
+  UsersIcon,
   WandSparklesIcon,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -37,10 +40,15 @@ import {
   LOCAL_SLIDERS,
   MAX_SAMPLES,
   PART_NAMES,
+  PERSON_AREAS,
+  PERSON_AREA_NAMES,
+  describeAreas,
   isDetected,
   maskCrsUse,
-  modelFor,
+  matteKeys,
+  matteWords,
   type DetectedKind,
+  type PersonArea,
   type LocalKey,
   type Mask,
   type MaskPart,
@@ -64,6 +72,8 @@ export const PART_ICONS: Record<PartKind, LucideIcon> = {
   subject: UserIcon,
   sky: MountainSnowIcon,
   background: ScanFaceIcon,
+  people: UsersIcon,
+  object: BoxIcon,
 };
 
 /** What to do on the photo while a part is being made. */
@@ -185,8 +195,8 @@ export interface MasksPanelProps {
   creating: (Creating & { name: string; mask: string | null }) | null;
   overlay: boolean;
   brush: BrushSettings;
-  /** Models a shown mask needs that no computer has found for this photo. */
-  missing: ('subject' | 'sky')[];
+  /** Mattes a shown mask needs that no computer has found for this photo. */
+  missing: string[];
   mattesLoading: boolean;
   mattesFailed: boolean;
   onRetryMattes: () => void;
@@ -284,8 +294,8 @@ export function MasksPanel(props: MasksPanelProps) {
   }
 
   const value = (key: LocalKey) => mask.adjust[key] ?? 0;
-  const found = mask.parts.filter(isDetected).map((p) => modelFor(p.kind));
-  const lacking = missing.filter((model) => found.includes(model));
+  const found = mask.parts.filter(isDetected).flatMap(matteKeys);
+  const lacking = matteWords(missing.filter((key) => found.includes(key)));
   return (
     <View>
       {chooser}
@@ -313,14 +323,14 @@ export function MasksPanel(props: MasksPanelProps) {
         <Note icon={MonitorIcon} tone={props.mattesFailed ? 'warning' : 'plain'}>
           {props.mattesFailed ? (
             <Text onPress={props.onRetryMattes} accessibilityRole="button">
-              Couldn’t get the {lacking.join(' and ')} the computer found. <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Try again</Text>
+              Couldn’t get {lacking} the computer found. <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Try again</Text>
             </Text>
           ) : props.mattesLoading ? (
-            `Getting the ${lacking.join(' and ')} the computer found…`
+            `Getting ${lacking} the computer found…`
           ) : (
             <>
               <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Open this photo on the computer once. </Text>
-              Its {lacking.join(' and ')} hasn’t been found there yet, so this phone can’t draw that part. It’s kept.
+              {lacking.charAt(0).toUpperCase() + lacking.slice(1)} hasn’t been found there yet, so this phone can’t draw that part. It’s kept.
             </>
           )}
         </Note>
@@ -461,6 +471,41 @@ function PartControls({
     </Text>
   );
   switch (part.kind) {
+    case 'people': {
+      const choose = (area: PersonArea | null) => {
+        let areas: PersonArea[] | undefined;
+        if (area) {
+          const now = part.areas ?? [];
+          // From whole people, a tap keeps to that area alone.
+          const next = !now.length ? [area] : now.includes(area) ? now.filter((a) => a !== area) : [...now, area];
+          const ordered = PERSON_AREAS.filter((a) => next.includes(a));
+          areas = ordered.length && ordered.length < PERSON_AREAS.length ? ordered : undefined;
+        }
+        const { areas: _gone, ...rest } = part;
+        void _gone;
+        onDraft(areas ? { ...rest, areas } : rest);
+        onCommit(`People: ${describeAreas(areas).toLowerCase()}`);
+      };
+      return (
+        <View>
+          {title}
+          <ChipRow>
+            <Chip label="Whole people" on={!part.areas?.length} onPress={() => choose(null)} />
+            {PERSON_AREAS.map((area) => (
+              <Chip key={area} label={PERSON_AREA_NAMES[area]} on={!part.areas?.length || part.areas.includes(area)} onPress={() => choose(area)} />
+            ))}
+          </ChipRow>
+          <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 6 }}>Everyone in the photo, as the computer found them.</Text>
+        </View>
+      );
+    }
+    case 'object':
+      return (
+        <View>
+          {title}
+          <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 6 }}>Boxed and found on the computer. The phone draws it and keeps it.</Text>
+        </View>
+      );
     case 'radial':
       return (
         <View>
@@ -522,7 +567,11 @@ const FOUND: { kind: DetectedKind; label: string; detail: string }[] = [
   { kind: 'subject', label: 'Subject', detail: 'The people or the thing the photo is of' },
   { kind: 'sky', label: 'Sky', detail: 'Everything that’s sky' },
   { kind: 'background', label: 'Background', detail: 'All but the subject' },
+  { kind: 'people', label: 'People', detail: 'Everyone, or only their hair, skin or clothes' },
 ];
+
+/** The matte a found part on the add sheet needs to be there first. */
+const FOUND_NEEDS: Record<string, 'subject' | 'sky' | 'people'> = { subject: 'subject', sky: 'sky', background: 'subject', people: 'people' };
 
 function KindRow({ icon: Icon, label, detail, disabled = false, onPress }: { icon: LucideIcon; label: string; detail: string; disabled?: boolean; onPress: () => void }) {
   const { isDark } = useTheme();
@@ -561,14 +610,14 @@ export function AddMaskSheet({
   /** The mask being added to or taken from; null for a new mask. */
   target: Mask | null;
   /** Which of the computer's finds this photo has. */
-  found: { subject: boolean; sky: boolean };
+  found: { subject: boolean; sky: boolean; people: boolean };
   onClose: () => void;
   onPick: (kind: PartKind) => void;
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const title = target ? (mode === 'subtract' ? `Take away from ${target.name}` : `Add to ${target.name}`) : 'Add a mask';
-  const usable = FOUND.filter((f) => found[modelFor(f.kind)]);
+  const usable = FOUND.filter((f) => found[FOUND_NEEDS[f.kind]]);
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}>
@@ -585,7 +634,7 @@ export function AddMaskSheet({
           <>
             <KindRow
               icon={UserIcon}
-              label={usable.length ? 'More found parts' : 'Subject, Sky, Background'}
+              label={usable.length ? 'More found parts' : 'Subject, Sky, Background, People'}
               detail="Found on the computer for now"
               disabled
               onPress={() => {}}
@@ -593,8 +642,8 @@ export function AddMaskSheet({
             <View className="flex-row gap-2.5 p-3 rounded-[14px] bg-muted mt-1.5">
               <MonitorIcon size={18} color={palette.mutedForeground} />
               <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
-                A Subject or Sky mask made on the computer opens here and its sliders work. Finding them on the phone needs a model too big to download
-                for now.
+                A Subject, Sky, People or Object mask made on the computer opens here and its sliders work. Finding them on the phone needs models too
+                big to download for now.
               </Text>
             </View>
           </>

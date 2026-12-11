@@ -31,9 +31,9 @@ import type { LensWarp } from '@/src/lib/photo-edit/lens';
 import type { CrsSettings } from '@/src/lib/photo-edit/recipe';
 import { EDITOR } from './theme';
 
-/** A part being made: what it is, and whether it adds or takes away. */
+/** A part being made: what it is, and whether it adds or takes away. Objects are boxed on the computer. */
 export interface Creating {
-  kind: MadeKind;
+  kind: Exclude<MadeKind, 'object'>;
   mode: PartMode;
 }
 

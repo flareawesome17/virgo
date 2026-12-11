@@ -32,10 +32,14 @@ const MAX_POINTS_TEXT = 16_384;
 
 export type PartMode = 'add' | 'subtract' | 'intersect';
 export type PartKind = 'brush' | 'lasso' | 'linear' | 'radial' | 'colour' | 'brightness' | DetectedKind;
-/** Parts found in the photo by a model on this computer; background is the subject turned around. */
-export type DetectedKind = 'subject' | 'sky' | 'background';
-/** Parts made on the picture by hand: dragged, painted or picked. */
-export type MadeKind = Exclude<PartKind, DetectedKind>;
+/**
+ * Parts found in the photo by a model on this computer; background is the
+ * subject turned around. People are found by their areas (hair, skin,
+ * clothes); an object is whatever a model finds inside a box drawn round it.
+ */
+export type DetectedKind = 'subject' | 'sky' | 'background' | 'people' | 'object';
+/** Parts made on the picture by hand: dragged, painted or picked; an object's box is dragged too. */
+export type MadeKind = Exclude<PartKind, DetectedKind> | 'object';
 
 /** One brush stroke. Points are packed; see packPoints. */
 export interface Stroke {
@@ -125,9 +129,43 @@ export interface BrightnessPart extends PartBase {
  * which one is kept, never its pixels, so a preset or a paste carries it to
  * other photos and it fits each.
  */
-export interface DetectedPart extends PartBase {
-  kind: DetectedKind;
+export interface WholePart extends PartBase {
+  kind: 'subject' | 'sky' | 'background';
 }
+
+/** The areas of people the People part can keep to, as the model names them. */
+export const PERSON_AREAS = ['hair', 'face-skin', 'body-skin', 'clothes', 'accessories'] as const;
+export type PersonArea = (typeof PERSON_AREAS)[number];
+
+export const PERSON_AREA_NAMES: Record<PersonArea, string> = {
+  hair: 'Hair',
+  'face-skin': 'Face skin',
+  'body-skin': 'Body skin',
+  clothes: 'Clothes',
+  accessories: 'Accessories',
+};
+
+/**
+ * Everyone in the photo, or only some of their areas. Like the subject, only
+ * the choice is kept, so it fits each photo a preset or a paste carries it to.
+ */
+export interface PeoplePart extends PartBase {
+  kind: 'people';
+  /** Only these areas, in PERSON_AREAS order; left out for whole people. */
+  areas?: PersonArea[];
+}
+
+/**
+ * What a model finds inside a box drawn round it: the box is kept, in
+ * fractions of the photograph, and the thing found in it again.
+ */
+export interface ObjectPart extends PartBase {
+  kind: 'object';
+  /** Left, top, right, bottom, fractions of the photograph. */
+  box: [number, number, number, number];
+}
+
+export type DetectedPart = WholePart | PeoplePart | ObjectPart;
 
 export type MaskPart = LinearPart | RadialPart | BrushPart | LassoPart | ColourPart | BrightnessPart | DetectedPart;
 
@@ -389,6 +427,8 @@ export const PART_NAMES: Record<PartKind, string> = {
   subject: 'Subject',
   sky: 'Sky',
   background: 'Background',
+  people: 'People',
+  object: 'Object',
 };
 
 export const BRUSH_DEFAULTS = { size: 0.04, feather: 60, flow: 60, density: 100 };
@@ -476,7 +516,7 @@ export function isDetected(part: MaskPart): part is DetectedPart {
 }
 
 export function isDetectedKind(kind: PartKind): kind is DetectedKind {
-  return kind === 'subject' || kind === 'sky' || kind === 'background';
+  return kind === 'subject' || kind === 'sky' || kind === 'background' || kind === 'people' || kind === 'object';
 }
 
 /** Drawn into the mask's layer (shapes and found parts), rather than worked out per pixel from its colour. */
@@ -484,14 +524,89 @@ export function isDrawn(part: MaskPart): part is LinearPart | RadialPart | Brush
   return isGeometric(part) || isDetected(part);
 }
 
-/** Parts a mask has one of at most: the ranges, and each found part. */
+/** Parts a mask has one of at most: the ranges, and each found part but objects, which can be several. */
 export function isSingle(kind: PartKind): boolean {
-  return kind === 'colour' || kind === 'brightness' || isDetectedKind(kind);
+  return kind === 'colour' || kind === 'brightness' || (isDetectedKind(kind) && kind !== 'object');
 }
 
-/** The model a found part needs: the background is the subject's. */
-export function modelFor(kind: DetectedKind): 'subject' | 'sky' {
-  return kind === 'sky' ? 'sky' : 'subject';
+/** The models that find parts: the background is the subject's. */
+export type FinderModel = 'subject' | 'sky' | 'people' | 'object';
+
+/** The model a found part needs. */
+export function modelFor(kind: DetectedKind): FinderModel {
+  return kind === 'sky' ? 'sky' : kind === 'people' ? 'people' : kind === 'object' ? 'object' : 'subject';
+}
+
+/** The smallest side of an object's box, a fraction of the photograph. */
+export const MIN_OBJECT_BOX = 0.01;
+
+/** A short name for an object box, the same on every computer and phone: "object-" and 8 hex digits. */
+export function objectKey(box: readonly number[]): string {
+  let hash = 0x811c9dc5;
+  const text = box.map((v) => v.toFixed(4)).join(',');
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `object-${hash.toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * The found pictures ("mattes") a found part is drawn from, by name: the
+ * subject's for the subject and the background, one per area of people
+ * ("person" for whole people), one per object box.
+ */
+export function matteKeys(part: DetectedPart): string[] {
+  if (part.kind === 'people') return part.areas?.length ? [...part.areas] : ['person'];
+  if (part.kind === 'object') return [objectKey(part.box)];
+  return [part.kind === 'sky' ? 'sky' : 'subject'];
+}
+
+/** The model that makes a matte, from its name. */
+export function modelOfMatte(key: string): FinderModel {
+  if (key === 'subject' || key === 'sky') return key;
+  return key.startsWith('object-') ? 'object' : 'people';
+}
+
+/** Mattes by name, in words and once each: "the subject and the people's hair". */
+export function matteWords(keys: readonly string[]): string {
+  const words = [
+    ...new Set(
+      keys.map((key) =>
+        key === 'subject' || key === 'sky'
+          ? `the ${key}`
+          : key === 'person'
+            ? 'the people'
+            : key.startsWith('object-')
+              ? 'an object'
+              : `the people’s ${(PERSON_AREA_NAMES[key as PersonArea] ?? key).toLowerCase()}`,
+      ),
+    ),
+  ];
+  return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
+/** Whole people, or which of their areas, in words: "Hair and face skin". */
+export function describeAreas(areas: readonly PersonArea[] | undefined): string {
+  if (!areas?.length) return 'Whole people';
+  const names = areas.map((a, i) => (i ? PERSON_AREA_NAMES[a].toLowerCase() : PERSON_AREA_NAMES[a]));
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** Areas as kept: known ones, once each, in PERSON_AREAS order; undefined for all or none. */
+export function areasFrom(value: unknown): PersonArea[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const kept = PERSON_AREAS.filter((area) => value.includes(area));
+  return kept.length && kept.length < PERSON_AREAS.length ? kept : undefined;
+}
+
+/** A box as kept: inside the photo, its corners in order, at least MIN_OBJECT_BOX a side; null if it can't be. */
+export function boxFrom(value: unknown): [number, number, number, number] | null {
+  if (!Array.isArray(value) || value.length !== 4 || !value.every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  const [a, b, c, d] = (value as number[]).map((v) => Math.min(1, Math.max(0, v)));
+  const box = [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)].map((v) => round(v)) as [number, number, number, number];
+  if (box[2] - box[0] < MIN_OBJECT_BOX || box[3] - box[1] < MIN_OBJECT_BOX) return null;
+  return box;
 }
 
 export function newId(): string {
@@ -612,6 +727,14 @@ function partFrom(value: unknown): MaskPart | null {
     case 'sky':
     case 'background':
       return { ...base, kind };
+    case 'people': {
+      const areas = areasFrom(raw.areas);
+      return { ...base, kind, ...(areas ? { areas } : {}) };
+    }
+    case 'object': {
+      const box = boxFrom(raw.box);
+      return box ? { ...base, kind, box } : null;
+    }
     default:
       return null;
   }
@@ -977,6 +1100,7 @@ export function describeMaskChange(before: readonly Mask[], after: readonly Mask
     if (b.parts.length < a.parts.length) return `${b.name}: remove a part`;
     const part = b.parts.find((p, j) => JSON.stringify(p) !== JSON.stringify(a.parts[j]));
     if (part?.kind === 'brush') return `${b.name}: brush`;
+    if (part?.kind === 'people') return `${b.name}: ${describeAreas(part.areas).toLowerCase()}`;
     return `${b.name}: ${part ? PART_NAMES[part.kind].toLowerCase() : 'shape'}`;
   }
   return 'Masks';

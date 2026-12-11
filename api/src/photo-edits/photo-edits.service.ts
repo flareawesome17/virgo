@@ -20,8 +20,13 @@ export const MAX_VERSIONS = 50;
 /** The longest a version's name may be. */
 export const MAX_VERSION_NAME = 80;
 /** The models whose answers the computer keeps for the phone. */
-export const MATTE_MODELS = ['subject', 'sky'] as const;
-export type MatteModel = (typeof MATTE_MODELS)[number];
+/** Mattes by name (web masks.ts matteKeys): one a model, or one an area of people. */
+export const MATTE_MODELS = ['subject', 'sky', 'person', 'hair', 'face-skin', 'body-skin', 'clothes', 'accessories'] as const;
+/** An object's matte: "object-" and 8 hex digits naming the box it was found in. */
+export const OBJECT_MATTE = /^object-[0-9a-f]{8}$/;
+/** Object mattes kept a photo: the boxes saved last. */
+export const MAX_OBJECT_MATTES = 16;
+export type MatteModel = (typeof MATTE_MODELS)[number] | `object-${string}`;
 /** A matte's longest edge, as the computer's models make them. */
 export const MAX_MATTE_EDGE = 1024;
 /** A matte's PNG, at most: under the API's 100 KB body once in base64. */
@@ -304,8 +309,9 @@ export class PhotoEditsService {
   }
 
   /**
-   * The subject or sky the computer found on this photo, for the phone,
-   * which has no model to find it (Phase 6b). Null until a computer has.
+   * The subject, sky, people or an object the computer found on this photo,
+   * for the phone, which has no model to find it (Phase 6b, masking Phase 4).
+   * Null until a computer has.
    */
   async matte(userId: string, key: string, model: unknown): Promise<PhotoMatte | null> {
     const which = checkMatteModel(model);
@@ -342,6 +348,20 @@ export class PhotoEditsService {
        returning made_at`,
       [key, which, width, height, bytes, userId],
     );
+    // Boxes drawn and redrawn would pile up: only the last few objects are kept.
+    if (OBJECT_MATTE.test(which)) {
+      await this.db.query(
+        `delete from photo_edit_mattes
+          where key = $1 and model like 'object-%'
+            and model not in (
+              select model from photo_edit_mattes
+               where key = $1 and model like 'object-%'
+               order by made_at desc, model
+               limit $2
+            )`,
+        [key, MAX_OBJECT_MATTES],
+      );
+    }
     return { key, model: which, madeAt: (row?.made_at ?? new Date()).toISOString() };
   }
 
@@ -486,8 +506,8 @@ export function checkFocal(value: unknown): number | null {
 }
 
 export function checkMatteModel(model: unknown): MatteModel {
-  if (typeof model === 'string' && (MATTE_MODELS as readonly string[]).includes(model)) return model as MatteModel;
-  throw new BadRequestException('That is not a subject or a sky.');
+  if (typeof model === 'string' && ((MATTE_MODELS as readonly string[]).includes(model) || OBJECT_MATTE.test(model))) return model as MatteModel;
+  throw new BadRequestException('That is not something the editor finds.');
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

@@ -21,7 +21,7 @@ import { loadCameraFits } from '@/components/editor/use-camera-fits';
 import { bakedProfileFor } from '@/components/editor/use-user-profiles';
 import { loadLensTable } from '@/lib/photo-edit/lens-table';
 import { maskFinder } from '@/lib/photo-edit/detect';
-import { modelsFor, type MatteSet } from '@/lib/photo-edit/masks-raster';
+import { mattesFor, type MatteSet } from '@/lib/photo-edit/masks-raster';
 import { normaliseRecipe, type CrsSettings, type Recipe } from '@/lib/photo-edit/recipe';
 import { outputSize } from '@/lib/photo-edit/geometry';
 import { libraryRawType } from '@/lib/photo-edit/raw';
@@ -221,7 +221,7 @@ export async function draw(
 
   // The subject and sky, found as the editor finds them (kept, so a photo opened there since needs no second look).
   const mattes: MatteSet = {};
-  for (const model of modelsFor(recipe.masks)) mattes[model] = await maskFinder().find(localKey(item.photoId), model, prepared.preview);
+  for (const request of mattesFor(recipe.masks)) mattes[request.key] = await maskFinder().find(localKey(item.photoId), request, prepared.preview);
   engine.setMattes(mattes);
 
   let profile = null;

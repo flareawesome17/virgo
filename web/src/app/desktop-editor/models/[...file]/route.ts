@@ -1,6 +1,7 @@
 /**
- * The sky finder and its runtime, from the desktop app's own folder (L2a), so
- * Sky and Background masks work with no internet once they have come down.
+ * The sky, people and object finders and their runtime, from the desktop
+ * app's own folder (L2a, masking Phase 4), so those masks work with no
+ * internet once they have come down.
  *
  * The first request for a file downloads it from Virgo's storage, in parts
  * side by side (parted-download.ts), and passes it on in order as it arrives,
@@ -71,9 +72,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     settle(false);
     console.warn(`[editor models] ${name}:`, err instanceof Error ? err.message : err);
     if (err instanceof PartedDownloadError && err.wrongAnswer) {
-      return jsonError(502, 'Couldn’t download the sky finder. Try again later.');
+      return jsonError(502, 'Couldn’t download the mask finder. Try again later.');
     }
-    return jsonError(503, 'The sky finder needs one download. Connect to the internet and try again; after that it works offline.');
+    return jsonError(503, 'The mask finder needs one download. Connect to the internet and try again; after that it works offline.');
   }
 
   mkdirSync(dirname(path), { recursive: true });

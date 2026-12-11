@@ -17,6 +17,36 @@ export function toTensor(rgba: ArrayLike<number>, width: number, height: number)
   return out;
 }
 
+/** RGBA pixels as the people model reads them: interleaved R, G, B from -1 to 1 (MediaPipe's 127.5 ± 127.5). */
+export function toTensorSigned(rgba: ArrayLike<number>, width: number, height: number): Float32Array {
+  const n = width * height;
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) out[i * 3 + c] = rgba[i * 4 + c] / 127.5 - 1;
+  }
+  return out;
+}
+
+/** Interleaved logits for `classes` classes a pixel, as one 0–1 plane per class. */
+export function softmaxPlanes(logits: Float32Array, pixels: number, classes: number): Float32Array[] {
+  const planes = Array.from({ length: classes }, () => new Float32Array(pixels));
+  for (let i = 0; i < pixels; i++) {
+    let top = -Infinity;
+    for (let c = 0; c < classes; c++) top = Math.max(top, logits[i * classes + c]);
+    let sum = 0;
+    for (let c = 0; c < classes; c++) sum += Math.exp(logits[i * classes + c] - top);
+    for (let c = 0; c < classes; c++) planes[c][i] = Math.exp(logits[i * classes + c] - top) / sum;
+  }
+  return planes;
+}
+
+/** The answer SAM is surest of, of the several it gives: its index. */
+export function bestMask(scores: ArrayLike<number>): number {
+  let best = 0;
+  for (let i = 1; i < scores.length; i++) if (scores[i] > scores[best]) best = i;
+  return best;
+}
+
 /** A model's answer as 0–1: some export logits, some already squash them. */
 export function toProbability(values: Float32Array): Float32Array {
   let lo = Infinity;

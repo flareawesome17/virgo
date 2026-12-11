@@ -4,11 +4,14 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Lasso, Minus, MoreHorizontal, Plus, X } from 'lucide-react';
 import type { FindStatus } from '@/lib/photo-edit/detect';
-import { MODELS, type ModelName } from '@/lib/photo-edit/detect-models';
+import { MODELS, modelBytes, type ModelName } from '@/lib/photo-edit/detect-models';
 import {
   LOCAL_SLIDERS,
   MASK_ZONES,
   PART_NAMES,
+  PERSON_AREAS,
+  PERSON_AREA_NAMES,
+  describeAreas,
   hueRgb,
   isDetected,
   maskColourValue,
@@ -41,7 +44,7 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
-const ICONS: Record<'subject' | 'sky' | 'background' | PartKind | 'people', ReactNode> = {
+const ICONS: Record<PartKind, ReactNode> = {
   subject: (
     <Icon>
       <circle cx="12" cy="7" r="4" />
@@ -94,8 +97,15 @@ const ICONS: Record<'subject' | 'sky' | 'background' | PartKind | 'people', Reac
   ),
   people: (
     <Icon>
-      <circle cx="12" cy="7" r="4" />
-      <path d="M5.5 21a6.5 6.5 0 0 1 13 0" />
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+      <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.2a6.5 6.5 0 0 1 3.5 5.8" />
+    </Icon>
+  ),
+  object: (
+    <Icon>
+      <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
+      <path d="m12 7 4.5 2.5v5L12 17l-4.5-2.5v-5Z" />
     </Icon>
   ),
 };
@@ -111,7 +121,8 @@ const TILES: { key: keyof typeof ICONS; label: string; kind: PartKind | null; ba
   { key: 'radial', label: 'Radial', kind: 'radial', title: 'An oval, soft at its edge (Shift M)' },
   { key: 'colour', label: 'Colour', kind: 'colour', title: 'Wherever a colour you pick appears' },
   { key: 'brightness', label: 'Brightness', kind: 'brightness', title: 'Wherever the photo is as bright as you pick' },
-  { key: 'people', label: 'People', kind: null, badge: 'LATER', title: 'Faces, skin, hair and clothes. Later.' },
+  { key: 'people', label: 'People', kind: 'people', title: 'Finds people, or only their hair, skin or clothes, on this computer' },
+  { key: 'object', label: 'Object', kind: 'object', title: 'Draw a box round one thing; it is found on this computer' },
 ];
 
 // ---------------------------------------------------------------- thumbnails
@@ -177,7 +188,7 @@ function findingText(model: ModelName, status: FindStatus): string {
   const label = MODELS[model].label;
   switch (status.phase) {
     case 'download':
-      return `Downloading the ${label} finder (${MB(MODELS[model].bytes)}), only this once`;
+      return `Downloading the ${label} finder (${MB(modelBytes(model))}), only this once`;
     case 'check':
       return `Checking the ${label} finder`;
     case 'prepare':
@@ -329,7 +340,7 @@ export function MaskList({
         <FindingNote finding={finding} onRetry={onRetry} />
       </div>
       <p className="px-3.5 py-3 text-xs leading-[17px] text-[#A19D97]">
-        Subject, Sky and Background are found on this computer, and the photo never leaves it. The first time, each finder downloads once.
+        Subject, Sky, Background, People and Object are found on this computer, and the photo never leaves it. The first time, each finder downloads once.
       </p>
     </aside>
   );
@@ -402,6 +413,8 @@ const ADDABLE: { kind: PartKind; label: string }[] = [
   { kind: 'subject', label: 'Subject' },
   { kind: 'sky', label: 'Sky' },
   { kind: 'background', label: 'Background' },
+  { kind: 'people', label: 'People' },
+  { kind: 'object', label: 'Object' },
   { kind: 'brush', label: 'Brush' },
   { kind: 'lasso', label: 'Lasso' },
   { kind: 'linear', label: 'Linear gradient' },
@@ -725,12 +738,57 @@ export function MaskPanel({
           {part.kind === 'lasso' && partRow('feather', 'Feather', part.feather, (feather) => ({ ...part, feather }))}
           {part.kind === 'lasso' && <Hint>Drag its outline to move it. To change its shape, add or take away another lasso.</Hint>}
           {part.kind === 'linear' && <Hint>Full at the solid line, gone by the last one. Drag the dots or the middle line.</Hint>}
+          {part.kind === 'people' && (
+            <div role="group" aria-label="Which parts of people" className="flex flex-wrap gap-1.5 pb-1 pt-1">
+              {[null, ...PERSON_AREAS].map((area) => {
+                const on = area === null ? !part.areas?.length : !part.areas?.length || part.areas.includes(area);
+                const choose = () => {
+                  let areas: (typeof PERSON_AREAS)[number][] | undefined;
+                  if (area === null) areas = undefined;
+                  else {
+                    const now = part.areas?.length ? part.areas : [];
+                    // From whole people, a click keeps to that area alone.
+                    const next = !part.areas?.length ? [area] : now.includes(area) ? now.filter((a) => a !== area) : [...now, area];
+                    const ordered = PERSON_AREAS.filter((a) => next.includes(a));
+                    areas = ordered.length && ordered.length < PERSON_AREAS.length ? ordered : undefined;
+                  }
+                  const { areas: _gone, ...rest } = part;
+                  void _gone;
+                  const changed = areas ? { ...rest, areas } : rest;
+                  onDraft({ ...mask, parts: mask.parts.map((p) => (p.id === part.id ? changed : p)) });
+                  window.setTimeout(() => onCommit(), 0);
+                };
+                return (
+                  <button
+                    key={area ?? 'all'}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={choose}
+                    className={cn(
+                      'h-6 rounded-full px-2.5 text-xs font-semibold',
+                      on ? 'bg-[#ECEAE7] text-[#161616]' : 'bg-[#2A2A2A] text-[#C9C5BF] hover:bg-[#333333]',
+                      FOCUS,
+                    )}
+                  >
+                    {area === null ? 'Whole people' : PERSON_AREA_NAMES[area]}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {isDetected(part) && (
             <>
               <FindingNote finding={finding} onRetry={onRetry} only={modelFor(part.kind)} />
               <Hint>
-                {part.kind === 'background' ? 'Everything but the subject, ' : part.kind === 'sky' ? 'The sky, ' : 'The main subject, '}
-                found on this computer. Pasted or kept in a preset, it is found again on each photo.
+                {part.kind === 'background'
+                  ? 'Everything but the subject, found on this computer. Pasted or kept in a preset, it is found again on each photo.'
+                  : part.kind === 'sky'
+                    ? 'The sky, found on this computer. Pasted or kept in a preset, it is found again on each photo.'
+                    : part.kind === 'people'
+                      ? `${describeAreas(part.areas)} of everyone in the photo, found on this computer. Pasted or kept in a preset, they are found again on each photo.`
+                      : part.kind === 'object'
+                        ? 'What stands out in the box, found on this computer. To find something else, take this away and draw a new box.'
+                        : 'The main subject, found on this computer. Pasted or kept in a preset, it is found again on each photo.'}
               </Hint>
             </>
           )}
