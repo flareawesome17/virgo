@@ -118,6 +118,10 @@ const SHARED_LIB = [
   'photo-edit/looks.ts',
   // Lens corrections: which lens, and where each pixel moves.
   'photo-edit/lens.ts',
+  // Reading Lightroom presets (.xmp, .lrtemplate) and their masks. The phone
+  // brings presets in too: one reader, or a pack imports differently on each.
+  'photo-edit/lightroom.ts',
+  'photo-edit/lightroom-masks.ts',
 ];
 
 function walk(dir, base = dir, out = []) {
