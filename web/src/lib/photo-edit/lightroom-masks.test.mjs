@@ -178,12 +178,12 @@ describe('Lightroom masks on import', () => {
 
   it('notes sliders Virgo’s masks lack, and leaves a mask that does nothing quietly', () => {
     const read = masksFromLightroom([
-      { from: 'MaskGroupBasedCorrections', data: { What: 'Correction', LocalExposure2012: 0.1, LocalHue: 0.3, CorrectionMasks: [{ What: 'Mask/Gradient', ZeroX: 0, ZeroY: 1, FullX: 0, FullY: 0 }] } },
+      { from: 'MaskGroupBasedCorrections', data: { What: 'Correction', LocalExposure2012: 0.1, LocalMoire: 0.3, CorrectionMasks: [{ What: 'Mask/Gradient', ZeroX: 0, ZeroY: 1, FullX: 0, FullY: 0 }] } },
       { from: 'MaskGroupBasedCorrections', data: { What: 'Correction', LocalExposure2012: 0, CorrectionMasks: [{ What: 'Mask/Gradient', ZeroX: 0, ZeroY: 1, FullX: 0, FullY: 0 }] } },
     ]);
     assert.equal(read.masks.length, 1);
     assert.equal(read.total, 1);
-    assert.deepEqual(maskNotes(read), ['Some of its mask settings (such as hue or moiré) aren’t in Virgo’s masks and are left out.']);
+    assert.deepEqual(maskNotes(read), ['Some of its mask settings (such as moiré or defringe) aren’t in Virgo’s masks and are left out.']);
   });
 
   it('keeps a photo’s own masks as they are', () => {

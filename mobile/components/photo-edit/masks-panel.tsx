@@ -7,6 +7,7 @@
  * Sky and Background are found by the computer's model; the phone draws them
  * from what it found (use-photo-mattes.ts) and can add them once it has.
  */
+import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import {
   BrushIcon,
@@ -45,7 +46,8 @@ import {
 } from '@/src/lib/photo-edit/masks';
 import { formatSliderValue } from '@/src/lib/photo-edit/recipe';
 import { EditSlider } from './EditSlider';
-import { Note, PanelHead, SmallButton } from './bits';
+import { Chip, ChipRow, Note, PanelHead, SmallButton } from './bits';
+import { MaskGrading, MaskSwatch } from './mask-colour';
 import type { BrushSettings, Creating } from './mask-overlay';
 import { EDITOR, TRACKS } from './theme';
 
@@ -196,8 +198,19 @@ export interface MasksPanelProps {
   onDeleteMask: () => void;
 }
 
+/** The mask's sliders a section at a time, as the computer's panel groups them. */
+type SliderSection = 'light' | 'colour' | 'grading' | 'effects' | 'detail';
+const SECTIONS: readonly [SliderSection, string][] = [
+  ['light', 'Light'],
+  ['colour', 'Colour'],
+  ['grading', 'Grading'],
+  ['effects', 'Effects'],
+  ['detail', 'Detail'],
+];
+
 export function MasksPanel(props: MasksPanelProps) {
   const { masks, mask, part, creating, overlay, brush, missing } = props;
+  const [section, setSection] = useState<SliderSection>('light');
   const chooser = (
     <ScrollView
       horizontal
@@ -305,7 +318,15 @@ export function MasksPanel(props: MasksPanelProps) {
         </Note>
       )}
 
-      {LOCAL_SLIDERS.map((spec) => (
+      <ChipRow>
+        {SECTIONS.map(([key, label]) => (
+          <Chip key={key} label={label} on={key === section} onPress={() => setSection(key)} />
+        ))}
+      </ChipRow>
+      {section === 'grading' ? (
+        <MaskGrading mask={mask} onDraft={props.onMaskDraft} onCommit={props.onCommit} />
+      ) : (
+        LOCAL_SLIDERS.filter((spec) => spec.group === section).map((spec) => (
         <EditSlider
           key={spec.key}
           label={spec.label}
@@ -314,11 +335,13 @@ export function MasksPanel(props: MasksPanelProps) {
           max={spec.max}
           step={spec.step}
           format={(v) => formatSliderValue(spec, v)}
-          track={spec.key === 'temp' ? TRACKS.temp : spec.key === 'tint' ? TRACKS.tint : undefined}
+          track={spec.key === 'temp' ? TRACKS.temp : spec.key === 'tint' ? TRACKS.tint : spec.key === 'hue' ? TRACKS.hue : undefined}
           onDraft={(v) => props.onAdjustDraft(spec.key, v)}
           onCommit={() => props.onCommit(`${mask.name} ${spec.label}`)}
         />
-      ))}
+        ))
+      )}
+      {section === 'colour' && <MaskSwatch mask={mask} onDraft={props.onMaskDraft} onCommit={props.onCommit} />}
 
       {part && <PartControls part={part} brush={brush} onBrush={props.onBrush} onDraft={props.onPartDraft} onCommit={props.onCommit} />}
 

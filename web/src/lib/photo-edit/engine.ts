@@ -227,6 +227,10 @@ uniform vec4 uMaskDetail[${MAX_MASKS}];
 uniform vec4 uMaskBright[${MAX_MASKS}];
 uniform vec4 uMaskColour[${MAX_MASKS}];
 uniform vec3 uMaskSamples[${MAX_MASKS * MAX_SAMPLES}];
+uniform vec4 uMaskGrade0[${MAX_MASKS}];
+uniform vec4 uMaskGrade1[${MAX_MASKS}];
+uniform vec4 uMaskGrade2[${MAX_MASKS}];
+uniform float uMaskGradeOn;
 uniform int uOverlay;
 uniform vec3 uOverlayColour;
 
@@ -279,6 +283,9 @@ void bands(float h, out int a, out int b, out float t) {
 float inBand(float h, float from, float to) {
   return smoothstep(from - 15.0, from, h) * (1.0 - smoothstep(to, to + 15.0, h));
 }
+
+/** A mask wheel's push, from its red and green (masks.ts gradePush): blue is what leaves it without brightness. */
+vec3 pushOf(vec2 rg) { return vec3(rg, -(0.2126 * rg.x + 0.7152 * rg.y) / 0.0722); }
 
 vec3 hueColour(float radians) {
   float h = radians / 6.2831853 * 6.0;
@@ -549,11 +556,17 @@ void main() {
   vec4 mLight2 = vec4(0.0);
   vec4 mLook = vec4(0.0);
   vec2 mDetail = vec2(0.0);
+  // How much any mask turns hue here; only whether it is more than nothing counts.
+  float hueTurn = 0.0;
+  // Each mask's weight here, for its grading wheels further on.
+  float mWeight[${MAX_MASKS}];
   float overlay = 0.0;
   for (int i = 0; i < ${MAX_MASKS}; i++) {
     if (i >= uMaskCount) break;
     float cover = maskCover(i, s, src);
     float w = cover * uMaskInfo[i].x;
+    mWeight[i] = w;
+    hueTurn += w * abs(uMaskInfo[i].w);
     mLight += w * uMaskLight[i];
     mLight2 += w * uMaskLight2[i];
     mLook += w * uMaskLook[i];
@@ -658,6 +671,19 @@ void main() {
     c = linear(pc);
   }
 
+  // Each mask's Hue: the colour turned all the way, faded in by how much of
+  // the pixel the mask covers, so a soft edge fades rather than passing
+  // through the colours between.
+  if (hueTurn > 0.0) {
+    vec3 hp = perceptual(c);
+    for (int i = 0; i < ${MAX_MASKS}; i++) {
+      if (i >= uMaskCount) break;
+      float turnBy = uMaskInfo[i].w;
+      if (turnBy != 0.0 && mWeight[i] > 0.0) hp = mix(hp, turnHue(hp, turnBy), mWeight[i]);
+    }
+    c = linear(hp);
+  }
+
   float l = lum(c);
   float hi = max(c.r, max(c.g, c.b));
   float lo = min(c.r, min(c.g, c.b));
@@ -692,6 +718,33 @@ void main() {
       pc *= 1.0 + weights[i] * zone.z * 0.35;
     }
     c = linear(pc);
+  }
+
+  // Each mask's own wheels, over the photo's, by its own Blending and Balance
+  // (masks.ts maskGrade packs them: shadows, midtones, highlights, overall).
+  if (uMaskGradeOn > 0.5) {
+    vec3 pc = perceptual(c);
+    float y = clamp(lum(pc), 0.0, 1.0);
+    vec3 push = vec3(0.0);
+    float lift = 1.0;
+    for (int i = 0; i < ${MAX_MASKS}; i++) {
+      if (i >= uMaskCount) break;
+      float shape = uMaskColour[i].w;
+      float w = mWeight[i];
+      if (shape < 0.0 || w <= 0.0) continue;
+      float balance = fract(shape) / 0.98 * 2.0 - 1.0;
+      float split = 0.5 - balance * 0.25;
+      float spread = 0.2 + floor(shape) / 100.0 * 0.45;
+      float sw = 1.0 - smoothstep(0.0, split + spread * 0.5, y);
+      float hw = smoothstep(split - spread * 0.5, 1.0, y);
+      float mw = clamp(1.0 - sw - hw, 0.0, 1.0);
+      vec4 g0 = uMaskGrade0[i];
+      vec4 g1 = uMaskGrade1[i];
+      vec4 g2 = uMaskGrade2[i];
+      push += w * (sw * pushOf(g0.xy) + mw * pushOf(vec2(g0.w, g1.x)) + hw * pushOf(g1.zw) + pushOf(g2.yz));
+      lift *= 1.0 + w * (sw * g0.z + mw * g1.y + hw * g2.x + g2.w);
+    }
+    c = linear((pc + push) * lift);
   }
 
   if (uVignette.x != 0.0) {
@@ -1302,6 +1355,10 @@ export class PhotoEngine {
     gl.uniform4fv(u('uMaskBright'), masks.brightness);
     gl.uniform4fv(u('uMaskColour'), masks.colour);
     gl.uniform3fv(u('uMaskSamples'), masks.samples);
+    gl.uniform4fv(u('uMaskGrade0'), masks.grade0);
+    gl.uniform4fv(u('uMaskGrade1'), masks.grade1);
+    gl.uniform4fv(u('uMaskGrade2'), masks.grade2);
+    gl.uniform1f(u('uMaskGradeOn'), masks.gradeOn ? 1 : 0);
     gl.uniform1i(u('uOverlay'), overlay >= 0 ? masks.slots.indexOf(overlay) : -1);
     gl.uniform3fv(u('uOverlayColour'), OVERLAY_COLOUR);
     this.bind(0, source.texture);

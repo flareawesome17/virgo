@@ -6,7 +6,9 @@
  * or brightness range, or the subject, sky or background found on this
  * computer), each adding to the mask, taking away from it, or
  * keeping it only where the part is. The mask carries its own Light, Colour,
- * Effects and Detail sliders, added to the photo's own where the mask is.
+ * Effects and Detail sliders, added to the photo's own where the mask is,
+ * and its own colour: a tint and grading wheels (MaskColour), laid over the
+ * photo's own grading where the mask is.
  *
  * Shapes are kept in the photograph's own coordinates (0–1 of the original,
  * y down, before turns and crops), the way Lightroom keeps them, so cropping
@@ -118,6 +120,7 @@ export type LocalKey =
   | 'blacks'
   | 'temp'
   | 'tint'
+  | 'hue'
   | 'saturation'
   | 'texture'
   | 'clarity'
@@ -138,6 +141,77 @@ export interface Mask {
   /** Hidden with the eye: kept, but not drawn. */
   off: boolean;
   adjust: LocalAdjust;
+  /** Its tint and grading wheels; left out when none is set. */
+  colour?: MaskColour;
+}
+
+/** Where a mask's grading wheels act, as the photo's own wheels: Camera Raw's zone names. */
+export const MASK_ZONES = ['Shadow', 'Midtone', 'Highlight', 'Global'] as const;
+export type MaskZone = (typeof MASK_ZONES)[number];
+
+/**
+ * A mask's colour, by the names the photo's own grading uses
+ * (`ColorGradeShadowHue` …), so the same wheels draw both: each wheel's
+ * hue (0–359°), saturation (0–100) and luminance (−100–100), Blending and
+ * Balance between them; and the Colour swatch, a tint over the whole mask
+ * (`SwatchHue`, `SwatchSat`), as Lightroom's mask Color is. One left out
+ * is at its start: 0, or 50 for Blending.
+ */
+export type MaskColourKey =
+  | `ColorGrade${MaskZone}${'Hue' | 'Sat' | 'Lum'}`
+  | 'ColorGradeBlending'
+  | 'ColorGradeBalance'
+  | 'SwatchHue'
+  | 'SwatchSat';
+export type MaskColour = Partial<Record<MaskColourKey, number>>;
+
+/** Each colour setting's range and start. */
+export const MASK_COLOUR_SPECS: Readonly<Record<MaskColourKey, { min: number; max: number; start: number }>> = (() => {
+  const out = {} as Record<MaskColourKey, { min: number; max: number; start: number }>;
+  for (const zone of MASK_ZONES) {
+    out[`ColorGrade${zone}Hue`] = { min: 0, max: 359, start: 0 };
+    out[`ColorGrade${zone}Sat`] = { min: 0, max: 100, start: 0 };
+    out[`ColorGrade${zone}Lum`] = { min: -100, max: 100, start: 0 };
+  }
+  out.ColorGradeBlending = { min: 0, max: 100, start: 50 };
+  out.ColorGradeBalance = { min: -100, max: 100, start: 0 };
+  out.SwatchHue = { min: 0, max: 359, start: 0 };
+  out.SwatchSat = { min: 0, max: 100, start: 0 };
+  return out;
+})();
+
+/** A colour setting, or its start when it is left out. */
+export function maskColourValue(colour: MaskColour | undefined, key: MaskColourKey): number {
+  return colour?.[key] ?? MASK_COLOUR_SPECS[key].start;
+}
+
+/**
+ * `colour` with `patch` laid on: a setting given undefined, or at its
+ * start, is left out; undefined when nothing is left.
+ */
+export function patchMaskColour(colour: MaskColour | undefined, patch: Readonly<Record<string, unknown>>): MaskColour | undefined {
+  const next: MaskColour = { ...colour };
+  for (const [key, value] of Object.entries(patch)) {
+    const spec = MASK_COLOUR_SPECS[key as MaskColourKey];
+    if (!spec) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value === spec.start) delete next[key as MaskColourKey];
+    else next[key as MaskColourKey] = Math.min(spec.max, Math.max(spec.min, value));
+  }
+  return Object.keys(next).length ? next : undefined;
+}
+
+/** A mask without its colour, for Reset and for leaving it out. */
+export function withoutColour(mask: Mask): Mask {
+  const rest = { ...mask };
+  delete rest.colour;
+  return rest;
+}
+
+/** Whether a mask's colour changes anything: a wheel or the swatch with some saturation, or a wheel's luminance. */
+export function colourInUse(colour: MaskColour | undefined): boolean {
+  if (!colour) return false;
+  if (maskColourValue(colour, 'SwatchSat') > 0) return true;
+  return MASK_ZONES.some((zone) => maskColourValue(colour, `ColorGrade${zone}Sat`) > 0 || maskColourValue(colour, `ColorGrade${zone}Lum`) !== 0);
 }
 
 export interface LocalSpec {
@@ -159,6 +233,8 @@ export const LOCAL_SLIDERS: readonly LocalSpec[] = [
   { key: 'blacks', label: 'Blacks', min: -100, max: 100, step: 1, group: 'light' },
   { key: 'temp', label: 'Temp', min: -100, max: 100, step: 1, group: 'colour', track: 'linear-gradient(90deg, #4D7DD8, #D8D3C4, #E0B24D)' },
   { key: 'tint', label: 'Tint', min: -100, max: 100, step: 1, group: 'colour', track: 'linear-gradient(90deg, #5DB35D, #D8D3C4, #C85DC0)' },
+  // Turns every colour in the mask round the wheel, up to half way (±180°) at ±100, as Lightroom's mask Hue.
+  { key: 'hue', label: 'Hue', min: -100, max: 100, step: 1, group: 'colour', track: 'linear-gradient(90deg, #4A62E0, #3AB8C8, #5ABF4A, #E0C23A, #E0503A, #C44AE0, #4A62E0)' },
   { key: 'saturation', label: 'Saturation', min: -100, max: 100, step: 1, group: 'colour' },
   { key: 'texture', label: 'Texture', min: -100, max: 100, step: 1, group: 'effects' },
   { key: 'clarity', label: 'Clarity', min: -100, max: 100, step: 1, group: 'effects' },
@@ -334,6 +410,18 @@ function adjustFrom(value: unknown): LocalAdjust {
   return adjust;
 }
 
+function colourFrom(value: unknown): MaskColour | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const colour: MaskColour = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    const spec = MASK_COLOUR_SPECS[key as MaskColourKey];
+    if (!spec || typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+    const v = Math.round(clamp(raw, spec.min, spec.max));
+    if (v !== spec.start) colour[key as MaskColourKey] = v;
+  }
+  return Object.keys(colour).length ? colour : undefined;
+}
+
 /** Masks from anywhere: capped, clamped, and the unreadable dropped. */
 export function normaliseMasks(value: unknown): Mask[] {
   if (!Array.isArray(value)) return [];
@@ -361,6 +449,7 @@ export function normaliseMasks(value: unknown): Mask[] {
     while (ids.has(id)) id = newId();
     ids.add(id);
     const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 60) : `Mask ${masks.length + 1}`;
+    const colour = colourFrom(raw.colour);
     masks.push({
       id,
       name,
@@ -369,6 +458,7 @@ export function normaliseMasks(value: unknown): Mask[] {
       amount: Math.round(clamp(num(raw.amount, 100), 0, 100)),
       off: raw.off === true,
       adjust: adjustFrom(raw.adjust),
+      ...(colour ? { colour } : {}),
     });
   }
   return masks;
@@ -420,7 +510,7 @@ export interface MaskUniforms {
   count: number;
   /** Which recipe mask each slot draws. */
   slots: number[];
-  /** amount 0–1, invert, has an adding part, unused */
+  /** amount 0–1, invert, has an adding part, Hue's turn in radians */
   info: Float32Array;
   /** exposure (stops), contrast, highlights, shadows (÷100) */
   light: Float32Array;
@@ -432,10 +522,76 @@ export interface MaskUniforms {
   detail: Float32Array;
   /** lo, hi, falloff (0–1), mode */
   brightness: Float32Array;
-  /** mode, radius, sample count, unused */
+  /** mode, radius, sample count, the grading's shape (packGradeShape; −1 when the mask has no colour) */
   colour: Float32Array;
   /** MAX_MASKS × MAX_SAMPLES colours */
   samples: Float32Array;
+  /**
+   * The grading wheels, three vec4 a mask (maskGrade): shadows, midtones,
+   * highlights and overall, each as two of its colour push and a luminance
+   * factor. The swatch is folded into overall.
+   */
+  grade0: Float32Array;
+  grade1: Float32Array;
+  grade2: Float32Array;
+  /** Whether any shown mask has colour: the shader skips the wheels when none has. */
+  gradeOn: boolean;
+}
+
+/** How hard a wheel and the swatch push at full saturation, and a wheel's luminance at ±100; as the photo's own wheels (engine.ts). */
+export const GRADE_PUSH = 0.22;
+export const SWATCH_PUSH = 0.3;
+export const GRADE_LUM = 0.35;
+const LUMA = [0.2126, 0.7152, 0.0722] as const;
+
+/** The shader's hueColour: a fully saturated colour for a hue in degrees. */
+export function hueRgb(degrees: number): [number, number, number] {
+  const h = ((((degrees % 360) + 360) % 360) / 360) * 6;
+  const channel = (offset: number) => clamp(Math.abs(((h + offset) % 6) - 3) - 1, 0, 1);
+  return [channel(0), channel(4), channel(2)];
+}
+
+/**
+ * A wheel's push: its hue's colour less that colour's brightness, at
+ * `strength`. The push has no brightness of its own, so its blue is
+ * whatever makes that so, and only red and green are sent (the shader
+ * rebuilds blue: pushBlue).
+ */
+export function gradePush(hueDegrees: number, strength: number): [number, number] {
+  const c = hueRgb(hueDegrees);
+  const l = LUMA[0] * c[0] + LUMA[1] * c[1] + LUMA[2] * c[2];
+  return [(c[0] - l) * strength, (c[1] - l) * strength];
+}
+
+/** The push's blue, as the shader rebuilds it from red and green. */
+export function pushBlue(r: number, g: number): number {
+  return -(LUMA[0] * r + LUMA[1] * g) / LUMA[2];
+}
+
+/** Blending (0–100) and Balance (−100–100) in one number: whole hundredths of Blending, Balance in the fraction. */
+export function packGradeShape(blending: number, balance: number): number {
+  return Math.round(clamp(blending, 0, 100)) + ((clamp(balance, -100, 100) / 100 + 1) / 2) * 0.98;
+}
+
+export function unpackGradeShape(packed: number): { blending: number; balance: number } {
+  const whole = Math.floor(packed);
+  return { blending: whole, balance: Math.round((((packed - whole) / 0.98) * 2 - 1) * 100) };
+}
+
+/** A mask's twelve grading numbers: per zone (shadows, midtones, highlights, overall) its push's red and green and its luminance factor. */
+export function maskGrade(colour: MaskColour | undefined): number[] {
+  const out: number[] = [];
+  for (const zone of MASK_ZONES) {
+    const sat = maskColourValue(colour, `ColorGrade${zone}Sat`) / 100;
+    let [r, g] = gradePush(maskColourValue(colour, `ColorGrade${zone}Hue`), sat * GRADE_PUSH);
+    if (zone === 'Global') {
+      const [sr, sg] = gradePush(maskColourValue(colour, 'SwatchHue'), (maskColourValue(colour, 'SwatchSat') / 100) * SWATCH_PUSH);
+      r += sr;
+      g += sg;
+    }
+    out.push(r, g, (maskColourValue(colour, `ColorGrade${zone}Lum`) / 100) * GRADE_LUM);
+  }
+  return out;
 }
 
 /** A mask's numbers for the shader. Masks hidden with the eye are left out. */
@@ -451,6 +607,10 @@ export function maskUniforms(masks: readonly Mask[]): MaskUniforms {
     brightness: new Float32Array(MAX_MASKS * 4),
     colour: new Float32Array(MAX_MASKS * 4),
     samples: new Float32Array(MAX_MASKS * MAX_SAMPLES * 3),
+    grade0: new Float32Array(MAX_MASKS * 4),
+    grade1: new Float32Array(MAX_MASKS * 4),
+    grade2: new Float32Array(MAX_MASKS * 4),
+    gradeOn: false,
   };
   masks.forEach((mask, index) => {
     if (mask.off || out.count >= MAX_MASKS) return;
@@ -458,7 +618,7 @@ export function maskUniforms(masks: readonly Mask[]): MaskUniforms {
     out.slots.push(index);
     const a = (key: LocalKey) => mask.adjust[key] ?? 0;
     const adds = mask.parts.some((p) => p.mode === 'add');
-    out.info.set([mask.amount / 100, mask.invert ? 1 : 0, adds ? 1 : 0, 0], i * 4);
+    out.info.set([mask.amount / 100, mask.invert ? 1 : 0, adds ? 1 : 0, (a('hue') / 100) * Math.PI], i * 4);
     out.light.set([a('exposure'), a('contrast') / 100, a('highlights') / 100, a('shadows') / 100], i * 4);
     out.light2.set([a('whites') / 100, a('blacks') / 100, a('temp') / 100, a('tint') / 100], i * 4);
     out.look.set([a('saturation') / 100, a('texture') / 100, a('clarity') / 100, a('dehaze') / 100], i * 4);
@@ -471,8 +631,17 @@ export function maskUniforms(masks: readonly Mask[]): MaskUniforms {
     }
     const colour = mask.parts.find((p): p is ColourPart => p.kind === 'colour');
     if (colour) {
-      out.colour.set([MASK_MODE[colour.mode], 0.03 + (colour.refine / 100) * 0.27, colour.samples.length, 0], i * 4);
+      out.colour.set([MASK_MODE[colour.mode], 0.03 + (colour.refine / 100) * 0.27, colour.samples.length], i * 4);
       colour.samples.forEach((s, j) => out.samples.set(s, (i * MAX_SAMPLES + j) * 3));
+    }
+    const graded = colourInUse(mask.colour);
+    out.colour[i * 4 + 3] = graded ? packGradeShape(maskColourValue(mask.colour, 'ColorGradeBlending'), maskColourValue(mask.colour, 'ColorGradeBalance')) : -1;
+    if (graded) {
+      const g = maskGrade(mask.colour);
+      out.grade0.set(g.slice(0, 4), i * 4);
+      out.grade1.set(g.slice(4, 8), i * 4);
+      out.grade2.set(g.slice(8, 12), i * 4);
+      out.gradeOn = true;
     }
   });
   return out;
@@ -568,6 +737,10 @@ export function describeMaskChange(before: readonly Mask[], after: readonly Mask
     const changed = LOCAL_SLIDERS.filter((spec) => (a.adjust[spec.key] ?? 0) !== (b.adjust[spec.key] ?? 0));
     if (changed.length === 1) return `${b.name}: ${changed[0].label} ${formatLocal(changed[0], b.adjust[changed[0].key] ?? 0)}`;
     if (changed.length > 1) return `${b.name}: sliders`;
+    if (JSON.stringify(a.colour ?? {}) !== JSON.stringify(b.colour ?? {})) {
+      const swatch = (c?: MaskColour) => `${c?.SwatchHue ?? 0} ${c?.SwatchSat ?? 0}`;
+      return `${b.name}: ${swatch(a.colour) !== swatch(b.colour) ? 'colour' : 'colour grading'}`;
+    }
     if (b.parts.length > a.parts.length) {
       const part = b.parts[b.parts.length - 1];
       return `${b.name}: ${part.mode === 'subtract' ? 'take away' : part.mode === 'intersect' ? 'only where' : 'add'} ${PART_NAMES[part.kind].toLowerCase()}`;

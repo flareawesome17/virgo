@@ -522,6 +522,10 @@ export class PhotoEngine {
       uMaskBright: Array.from(masks.brightness),
       uMaskColour: Array.from(masks.colour),
       uMaskSamples: Array.from(masks.samples),
+      uMaskGrade0: Array.from(masks.grade0),
+      uMaskGrade1: Array.from(masks.grade1),
+      uMaskGrade2: Array.from(masks.grade2),
+      uMaskGradeOn: masks.gradeOn ? 1 : 0,
     };
     return effect.makeShaderWithChildren(processUniforms(effect, uniforms), [...sources.shaders, base.shader, curve, lookTable, ...maskChildren]);
   }

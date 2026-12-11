@@ -136,6 +136,10 @@ uniform vec4 uMaskDetail[${MAX_MASKS}];
 uniform vec4 uMaskBright[${MAX_MASKS}];
 uniform vec4 uMaskColour[${MAX_MASKS}];
 uniform vec3 uMaskSamples[${MAX_MASKS * MAX_SAMPLES}];
+uniform vec4 uMaskGrade0[${MAX_MASKS}];
+uniform vec4 uMaskGrade1[${MAX_MASKS}];
+uniform vec4 uMaskGrade2[${MAX_MASKS}];
+uniform float uMaskGradeOn;
 
 const float GAMMA = 2.2;
 
@@ -210,6 +214,9 @@ vec3 lookColour(vec3 c) {
 float inBand(float h, float from, float to) {
   return smoothstep(from - 15.0, from, h) * (1.0 - smoothstep(to, to + 15.0, h));
 }
+
+// A mask wheel's push, from its red and green (masks.ts gradePush): blue is what leaves it without brightness.
+vec3 pushOf(vec2 rg) { return vec3(rg, -(0.2126 * rg.x + 0.7152 * rg.y) / 0.0722); }
 
 vec3 hueColour(float radians) {
   float h = radians / 6.2831853 * 6.0;
@@ -406,7 +413,14 @@ half4 main(float2 xy) {
   vec4 mLight2 = vec4(0.0);
   vec4 mLook = vec4(0.0);
   vec2 mDetail = vec2(0.0);
+  // How much any mask turns hue here; only whether it is more than nothing counts.
+  float hueTurn = 0.0;
+  // Each mask's weight here, for its grading wheels further on.
+  float mWeight[${MAX_MASKS}];
   float overlay = 0.0;
+  for (int i = 0; i < ${MAX_MASKS}; i++) {
+    mWeight[i] = 0.0;
+  }
   for (int i = 0; i < ${MAX_MASKS}; i++) {
     if (float(i) >= uMaskCount) break;
     vec4 info = uMaskInfo[i];
@@ -436,6 +450,8 @@ ${maskPick || '        shp = vec4(0.0);'}
     float m = (info.z > 0.5 ? baseCover : 1.0) * product;
     float cover = info.y > 0.5 ? 1.0 - m : m;
     float w = cover * info.x;
+    mWeight[i] = w;
+    hueTurn += w * abs(info.w);
     mLight += w * uMaskLight[i];
     mLight2 += w * uMaskLight2[i];
     mLook += w * uMaskLook[i];
@@ -536,6 +552,19 @@ ${maskPick || '        shp = vec4(0.0);'}
     c = linearOf(pc);
   }
 
+  // Each mask's Hue: the colour turned all the way, faded in by how much of
+  // the pixel the mask covers, so a soft edge fades rather than passing
+  // through the colours between.
+  if (hueTurn > 0.0) {
+    vec3 hp = perceptual(c);
+    for (int i = 0; i < ${MAX_MASKS}; i++) {
+      if (float(i) >= uMaskCount) break;
+      float turnBy = uMaskInfo[i].w;
+      if (turnBy != 0.0 && mWeight[i] > 0.0) hp = mix(hp, turnHue(hp, turnBy), mWeight[i]);
+    }
+    c = linearOf(hp);
+  }
+
   float l = lum(c);
   float hi = max(c.r, max(c.g, c.b));
   float lo = min(c.r, min(c.g, c.b));
@@ -575,6 +604,34 @@ ${maskPick || '        shp = vec4(0.0);'}
       pc *= 1.0 + weight * zone.z * 0.35;
     }
     c = linearOf(pc);
+  }
+
+  // Each mask's own wheels, over the photo's, by its own Blending and Balance
+  // (masks.ts maskGrade packs them: shadows, midtones, highlights, overall).
+  if (uMaskGradeOn > 0.5) {
+    vec3 pc = perceptual(c);
+    float y = clamp(lum(pc), 0.0, 1.0);
+    vec3 push = vec3(0.0);
+    float lift = 1.0;
+    for (int i = 0; i < ${MAX_MASKS}; i++) {
+      if (float(i) >= uMaskCount) break;
+      float shape = uMaskColour[i].w;
+      float w = mWeight[i];
+      if (shape >= 0.0 && w > 0.0) {
+        float balance = fract(shape) / 0.98 * 2.0 - 1.0;
+        float split = 0.5 - balance * 0.25;
+        float spread = 0.2 + floor(shape) / 100.0 * 0.45;
+        float sw = 1.0 - smoothstep(0.0, split + spread * 0.5, y);
+        float hw = smoothstep(split - spread * 0.5, 1.0, y);
+        float mw = clamp(1.0 - sw - hw, 0.0, 1.0);
+        vec4 g0 = uMaskGrade0[i];
+        vec4 g1 = uMaskGrade1[i];
+        vec4 g2 = uMaskGrade2[i];
+        push += w * (sw * pushOf(g0.xy) + mw * pushOf(vec2(g0.w, g1.x)) + hw * pushOf(g1.zw) + pushOf(g2.yz));
+        lift *= 1.0 + w * (sw * g0.z + mw * g1.y + hw * g2.x + g2.w);
+      }
+    }
+    c = linearOf((pc + push) * lift);
   }
 
   if (uVignette.x != 0.0) {

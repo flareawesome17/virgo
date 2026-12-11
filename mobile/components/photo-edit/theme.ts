@@ -22,4 +22,5 @@ export const EDITOR = {
 export const TRACKS = {
   temp: ['#4F7FD6', '#D9D3C4', '#E8B33E'],
   tint: ['#4FB060', '#D3CDD3', '#C84FC8'],
+  hue: ['#4A62E0', '#3AB8C8', '#5ABF4A', '#E0C23A', '#E0503A', '#C44AE0', '#4A62E0'],
 } as const;
