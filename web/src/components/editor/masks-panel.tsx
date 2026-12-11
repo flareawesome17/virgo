@@ -12,7 +12,9 @@ import {
   hueRgb,
   isDetected,
   maskColourValue,
+  maskCrsUse,
   patchMaskColour,
+  patchMaskCrs,
   withoutColour,
   isSingle,
   modelFor,
@@ -25,7 +27,7 @@ import {
 import { shapeKey, shapeThumbnail, type MatteSet } from '@/lib/photo-edit/masks-raster';
 import { cn } from '@/lib/utils';
 import type { CrsSettings } from '@/lib/photo-edit/recipe';
-import { GradingControls, Hint, ResetLink } from './develop-panels';
+import { CurveControls, GradingControls, Hint, MixerControls, ResetLink, type CrsPatch, type MixerUi } from './develop-panels';
 import { FOCUS, QuietButton, Section, SliderRow, SubHeading } from './edit-panels';
 import type { BrushSettings, Creating } from './mask-overlay';
 
@@ -547,7 +549,16 @@ export function MaskPanel({
   onRemovePart: (part: string) => void;
   onResetSliders: () => void;
 }) {
-  const [open, setOpen] = useState<Record<LocalGroup | 'grading', boolean>>({ light: true, colour: true, grading: true, effects: true, detail: false });
+  const [open, setOpen] = useState<Record<LocalGroup | 'grading' | 'curve' | 'mixer', boolean>>({
+    light: true,
+    curve: false,
+    colour: true,
+    grading: true,
+    mixer: false,
+    effects: true,
+    detail: false,
+  });
+  const [mixerUi, setMixerUi] = useState<MixerUi>({ mode: 'hue', colour: 'Orange' });
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
 
@@ -577,6 +588,8 @@ export function MaskPanel({
   const graded = MASK_ZONES.some(
     (zone) => maskColourValue(mask.colour, `ColorGrade${zone}Sat`) > 0 || maskColourValue(mask.colour, `ColorGrade${zone}Lum`) !== 0,
   );
+  const own = maskCrsUse(mask.crs);
+  const draftCrs = (patch: CrsPatch) => onDraft(patchMaskCrs(mask, patch));
   const draftColour = (patch: Record<string, unknown>) => {
     const colour = patchMaskColour(mask.colour, patch);
     onDraft(colour ? { ...mask, colour } : withoutColour(mask));
@@ -797,9 +810,21 @@ export function MaskPanel({
               specs.map((spec) => row(spec.key))
             )}
           </Section>
+          {group === 'light' && (
+            <Section title="Curve" changed={own.curve} open={open.curve} onToggle={() => setOpen((o) => ({ ...o, curve: !o.curve }))}>
+              <CurveControls crs={mask.crs ?? {}} histogram={null} onDraft={draftCrs} onCommit={() => onCommit()} />
+              <Hint>Bends tones only where the mask is, after the photo’s own curve.</Hint>
+            </Section>
+          )}
           {group === 'colour' && (
             <Section title="Colour grading" changed={graded} open={open.grading} onToggle={() => setOpen((o) => ({ ...o, grading: !o.grading }))}>
               <GradingControls crs={(mask.colour ?? {}) as CrsSettings} onDraft={draftColour} onCommit={() => onCommit(`${mask.name}: colour grading`)} />
+            </Section>
+          )}
+          {group === 'colour' && (
+            <Section title="Colour mixer" changed={own.mixer} open={open.mixer} onToggle={() => setOpen((o) => ({ ...o, mixer: !o.mixer }))}>
+              <MixerControls crs={mask.crs ?? {}} mono={false} ui={mixerUi} onUi={setMixerUi} onDraft={draftCrs} onCommit={() => onCommit()} />
+              <Hint>Moves each colour only where the mask is. A black and white photo leaves it out.</Hint>
             </Section>
           )}
           </Fragment>

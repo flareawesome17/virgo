@@ -7,8 +7,9 @@
  * computer), each adding to the mask, taking away from it, or
  * keeping it only where the part is. The mask carries its own Light, Colour,
  * Effects and Detail sliders, added to the photo's own where the mask is,
- * and its own colour: a tint and grading wheels (MaskColour), laid over the
- * photo's own grading where the mask is.
+ * its own colour: a tint and grading wheels (MaskColour), laid over the
+ * photo's own grading where the mask is; and its own tone curve and colour
+ * mixer (`crs`, by the photo's own Camera Raw names), after the photo's.
  *
  * Shapes are kept in the photograph's own coordinates (0–1 of the original,
  * y down, before turns and crops), the way Lightroom keeps them, so cropping
@@ -17,6 +18,10 @@
  * Pure data and arithmetic, so it can be checked in tests; masks-raster.ts
  * draws the shapes, the engine blends them.
  */
+import { CURVE_KEYS, MIXER_COLOURS, describeCrsChange, isCurveKey, normaliseCrs } from './crs';
+import { CURVE_SIZE, bakeCurves, curvesInUse } from './curve';
+import { mixerFrom } from './develop';
+import type { CrsSettings } from './recipe';
 
 export const MAX_MASKS = 8;
 export const MAX_PARTS = 8;
@@ -158,6 +163,8 @@ export interface Mask {
   adjust: LocalAdjust;
   /** Its tint and grading wheels; left out when none is set. */
   colour?: MaskColour;
+  /** Its own tone curve and colour mixer, by the photo's names (MASK_CRS_NAMES); left out when none is set. */
+  crs?: CrsSettings;
 }
 
 /** Where a mask's grading wheels act, as the photo's own wheels: Camera Raw's zone names. */
@@ -220,6 +227,118 @@ export function withoutColour(mask: Mask): Mask {
   const rest = { ...mask };
   delete rest.colour;
   return rest;
+}
+
+/** The tone curve's region sliders, by Camera Raw's names. */
+const PARAMETRIC_NAMES = [
+  'ParametricShadows',
+  'ParametricDarks',
+  'ParametricLights',
+  'ParametricHighlights',
+  'ParametricShadowSplit',
+  'ParametricMidtoneSplit',
+  'ParametricHighlightSplit',
+];
+
+/**
+ * The photo's settings a mask can have its own of: the tone curve (its
+ * points, its red, green and blue, and its region sliders) and the colour
+ * mixer's hue, saturation and luminance. By the photo's own names, so the
+ * same panels draw both and the same code bakes the curve.
+ */
+export const MASK_CRS_NAMES: ReadonlySet<string> = new Set<string>([
+  ...CURVE_KEYS,
+  ...PARAMETRIC_NAMES,
+  ...MIXER_COLOURS.flatMap((colour) => [`HueAdjustment${colour}`, `SaturationAdjustment${colour}`, `LuminanceAdjustment${colour}`]),
+]);
+
+/** A mask's curve and mixer from anywhere: only its own names, cleaned as the photo's are; undefined when nothing is set. */
+export function maskCrsFrom(value: unknown): CrsSettings | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const picked: CrsSettings = {};
+  for (const [name, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!MASK_CRS_NAMES.has(name)) continue;
+    if (isCurveKey(name)) {
+      if (Array.isArray(raw) && raw.length <= 128 && raw.every((n) => typeof n === 'number' && Number.isFinite(n))) picked[name] = raw.slice();
+    } else if (typeof raw === 'number' && Number.isFinite(raw)) {
+      picked[name] = raw;
+    }
+  }
+  const crs = normaliseCrs(picked);
+  return Object.keys(crs).length ? crs : undefined;
+}
+
+/** `mask` with `patch` laid on its curve and mixer: a name given undefined, or its start, is left out. */
+export function patchMaskCrs(mask: Mask, patch: Readonly<Record<string, unknown>>): Mask {
+  const crs = maskCrsFrom({ ...mask.crs, ...patch });
+  const rest = { ...mask };
+  delete rest.crs;
+  return crs ? { ...rest, crs } : rest;
+}
+
+/** A mask with every setting back at its start (sliders, colour, curve, mixer), its shapes kept. */
+export function resetMaskSettings(mask: Mask): Mask {
+  const rest = { ...mask, adjust: {} };
+  delete rest.colour;
+  delete rest.crs;
+  return rest;
+}
+
+/** Whether a mask's own curve bends anything, and whether its mixer moves any colour. */
+export function maskCrsUse(crs: CrsSettings | undefined): { curve: boolean; mixer: boolean } {
+  if (!crs) return { curve: false, mixer: false };
+  return { curve: curvesInUse(crs), mixer: mixerFrom(crs).inUse };
+}
+
+/** Rows each mask takes in the mask table: its curve's high bytes, its low bytes, its mixer. */
+export const MASK_TABLE_ROWS = 3;
+export const MASK_TABLE_WIDTH = CURVE_SIZE;
+export const MASK_TABLE_HEIGHT = MAX_MASKS * MASK_TABLE_ROWS;
+/** The texel of a mask's mixer row saying whether its curve (red) and mixer (green) are on. */
+export const MASK_TABLE_FLAGS = 9;
+
+/**
+ * Every shown mask's own curve and mixer as one RGBA picture both engines
+ * read, MASK_TABLE_WIDTH × MASK_TABLE_HEIGHT, a mask's rows at its slot in
+ * maskUniforms; null when no mask has either.
+ *
+ * - Rows 3s and 3s+1: the curve baked as the photo's is (bakeCurves), each
+ *   level as a high byte and a low byte, so 16 bits survive 8-bit pixels.
+ * - Row 3s+2: texels 0–7 the mixer's colours (hue, saturation, luminance,
+ *   each its slider + 100), texel 8 the first again for the wrap round to
+ *   red, and texel MASK_TABLE_FLAGS whether the curve and mixer are on.
+ */
+export function maskTable(masks: readonly Mask[]): Uint8Array | null {
+  const shown = masks.filter((mask) => !mask.off).slice(0, MAX_MASKS);
+  const uses = shown.map((mask) => maskCrsUse(mask.crs));
+  if (!uses.some((use) => use.curve || use.mixer)) return null;
+  const table = new Uint8Array(MASK_TABLE_WIDTH * MASK_TABLE_HEIGHT * 4);
+  for (let i = 3; i < table.length; i += 4) table[i] = 255;
+  shown.forEach((mask, slot) => {
+    const use = uses[slot];
+    const at = (row: number, x: number) => ((slot * MASK_TABLE_ROWS + row) * MASK_TABLE_WIDTH + x) * 4;
+    if (use.curve) {
+      const baked = bakeCurves(mask.crs!);
+      for (let i = 0; i < MASK_TABLE_WIDTH; i++) {
+        for (let k = 0; k < 3; k++) {
+          const scaled = clamp(baked[i * 4 + k], 0, 1) * 255;
+          const hi = Math.floor(scaled);
+          table[at(0, i) + k] = hi;
+          table[at(1, i) + k] = Math.round((scaled - hi) * 255);
+        }
+      }
+    }
+    if (use.mixer) {
+      const mixer = mixerFrom(mask.crs!);
+      for (let c = 0; c <= 8; c++) {
+        const j = c % 8;
+        table.set([mixer.hue[j], mixer.saturation[j], mixer.luminance[j]].map((v) => Math.round(v * 100) + 100), at(2, c));
+      }
+    }
+    table[at(2, MASK_TABLE_FLAGS)] = use.curve ? 255 : 0;
+    table[at(2, MASK_TABLE_FLAGS) + 1] = use.mixer ? 255 : 0;
+  });
+  return table;
 }
 
 /** Whether a mask's colour changes anything: a wheel or the swatch with some saturation, or a wheel's luminance. */
@@ -550,6 +669,7 @@ export function normaliseMasks(value: unknown): Mask[] {
     ids.add(id);
     const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 60) : `Mask ${masks.length + 1}`;
     const colour = colourFrom(raw.colour);
+    const crs = maskCrsFrom(raw.crs);
     masks.push({
       id,
       name,
@@ -559,6 +679,7 @@ export function normaliseMasks(value: unknown): Mask[] {
       off: raw.off === true,
       adjust: adjustFrom(raw.adjust),
       ...(colour ? { colour } : {}),
+      ...(crs ? { crs } : {}),
     });
   }
   return masks;
@@ -840,6 +961,14 @@ export function describeMaskChange(before: readonly Mask[], after: readonly Mask
     if (JSON.stringify(a.colour ?? {}) !== JSON.stringify(b.colour ?? {})) {
       const swatch = (c?: MaskColour) => `${c?.SwatchHue ?? 0} ${c?.SwatchSat ?? 0}`;
       return `${b.name}: ${swatch(a.colour) !== swatch(b.colour) ? 'colour' : 'colour grading'}`;
+    }
+    if (JSON.stringify(a.crs ?? {}) !== JSON.stringify(b.crs ?? {})) {
+      const moved = [...MASK_CRS_NAMES].filter((name) => JSON.stringify(a.crs?.[name]) !== JSON.stringify(b.crs?.[name]));
+      const said = describeCrsChange(a.crs ?? {}, b.crs ?? {});
+      // A region slider is named as the curve's, so it reads apart from the mask's own Shadows and Highlights.
+      if (said && moved.length === 1 && /^Parametric/.test(moved[0])) return `${b.name}: curve ${said.charAt(0).toLowerCase()}${said.slice(1)}`;
+      if (said) return `${b.name}: ${said}`;
+      return `${b.name}: ${moved.some((name) => !/Adjustment/.test(name)) ? 'curve' : 'colour mixer'}`;
     }
     if (b.parts.length > a.parts.length) {
       const part = b.parts[b.parts.length - 1];

@@ -43,7 +43,7 @@ import { calibrationMatrix, effectsFrom, gradingFrom, mixerFrom, needsNeighbours
 import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFrom } from './geometry';
 import { lensWarp, type LensProfile, type LensWarp } from './lens';
 import { countPixels, type Histogram } from './histogram';
-import { maskUniforms, type Mask } from './masks';
+import { MASK_TABLE_HEIGHT, MASK_TABLE_WIDTH, MAX_MASKS, maskTable, maskUniforms, type Mask } from './masks';
 import { FULL_CROP, freshRecipe, type Recipe } from './recipe';
 import { drawLayer, maskSize, shapeKey, type MatteSet } from './skia-masks';
 import { LOG_FLOOR, LOG_SPAN, SOURCE_LEVELS, developSource } from './skia-shader';
@@ -246,6 +246,10 @@ export class PhotoEngine {
   private baseKey = '';
   private curve: SkShader | null = null;
   private lookTable: SkShader | null = null;
+  /** The masks' own curves and mixers (masks.ts maskTable), and what they were baked from. */
+  private maskTable: SkShader | null = null;
+  private maskTableBaked = '';
+  private maskTableUsed = false;
   private lookBaked: LookId | null = null;
   private curveBaked = '';
   private maskLayers: { key: string; shader: SkShader }[] = [];
@@ -385,6 +389,17 @@ export class PhotoEngine {
     return this.curve;
   }
 
+  /** The masks' curves and mixers as a table, baked again only when one changed; null when no mask has either. */
+  private maskTableShader(masks: readonly Mask[]): SkShader | null {
+    const key = JSON.stringify(masks.filter((mask) => !mask.off).slice(0, MAX_MASKS).map((mask) => mask.crs ?? null));
+    if (key === this.maskTableBaked) return this.maskTableUsed ? this.maskTable : null;
+    const table = maskTable(masks);
+    this.maskTableBaked = key;
+    this.maskTableUsed = table !== null;
+    if (table) this.maskTable = shaderOf(imageFrom(table, MASK_TABLE_WIDTH, MASK_TABLE_HEIGHT));
+    return table ? this.maskTable : null;
+  }
+
   /** The profile's colour table (skia-looks.ts), made again only for another look. */
   private lookShader(profile: PhoneLook): SkShader | null {
     if (!profile.table || !profile.id) return null;
@@ -440,6 +455,7 @@ export class PhotoEngine {
     const lookTable = this.lookShader(profile) ?? base.shader;
     const masks = maskUniforms(recipe.masks);
     const maskChildren = this.maskShaders(recipe.masks, masks);
+    const maskTableChild = this.maskTableShader(recipe.masks);
     const effect = effectFor(maskChildren.length);
     const fx = effectsFrom(recipe.crs);
     const mixer = mixerFrom(recipe.crs);
@@ -526,8 +542,9 @@ export class PhotoEngine {
       uMaskGrade1: Array.from(masks.grade1),
       uMaskGrade2: Array.from(masks.grade2),
       uMaskGradeOn: masks.gradeOn ? 1 : 0,
+      uMaskTableOn: maskTableChild ? 1 : 0,
     };
-    return effect.makeShaderWithChildren(processUniforms(effect, uniforms), [...sources.shaders, base.shader, curve, lookTable, ...maskChildren]);
+    return effect.makeShaderWithChildren(processUniforms(effect, uniforms), [...sources.shaders, base.shader, curve, lookTable, maskTableChild ?? base.shader, ...maskChildren]);
   }
 
   /**
