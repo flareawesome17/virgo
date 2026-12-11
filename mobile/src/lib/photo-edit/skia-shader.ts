@@ -25,7 +25,7 @@
  * number into two channels (high, low). Unpacking is linear in the two, so
  * linear filtering still interpolates the number itself.
  */
-import { MAX_MASKS, MAX_SAMPLES } from './masks';
+import { MASK_TABLE_FLAGS, MASK_TABLE_ROWS, MASK_TABLE_WIDTH, MAX_MASKS, MAX_SAMPLES } from './masks';
 import { LOOK_TABLE } from './looks';
 import { GAIN_RANGE, TURN_RANGE } from './skia-looks';
 
@@ -56,6 +56,8 @@ uniform shader src3;
 uniform shader base;
 uniform shader curve;
 uniform shader lookTable;
+// Each mask's own curve and mixer (masks.ts maskTable).
+uniform shader maskTable;
 ${maskChildren}
 
 uniform mat3 uOutToCentred;
@@ -140,6 +142,7 @@ uniform vec4 uMaskGrade0[${MAX_MASKS}];
 uniform vec4 uMaskGrade1[${MAX_MASKS}];
 uniform vec4 uMaskGrade2[${MAX_MASKS}];
 uniform float uMaskGradeOn;
+uniform float uMaskTableOn;
 
 const float GAMMA = 2.2;
 
@@ -365,6 +368,21 @@ float curveOne(float x, float row) {
   return v + max(x - 1.0, 0.0);
 }
 
+// A mask slot's own curve at x for one channel: its high and low bytes.
+float maskCurveOne(float slot, float x, float channel) {
+  float u = clamp(x, 0.0, 1.0) * ${f(MASK_TABLE_WIDTH - 1)} + 0.5;
+  float row = slot * ${f(MASK_TABLE_ROWS)};
+  vec4 hi = vec4(maskTable.eval(vec2(u, row + 0.5)));
+  vec4 lo = vec4(maskTable.eval(vec2(u, row + 1.5)));
+  float v = channel < 0.5 ? hi.r + lo.r / 255.0 : channel < 1.5 ? hi.g + lo.g / 255.0 : hi.b + lo.b / 255.0;
+  return v + max(x - 1.0, 0.0);
+}
+
+// A texel of a mask slot's mixer row: a colour band's hue, saturation and luminance, or its switches.
+vec4 maskMixerTexel(float slot, float x) {
+  return vec4(maskTable.eval(vec2(x + 0.5, slot * ${f(MASK_TABLE_ROWS)} + 2.5)));
+}
+
 vec3 opponent(vec3 c) { return vec3(lum(c) * 0.5, c.r - c.g, (c.r + c.g) * 0.5 - c.b); }
 
 void foldRange(float r, float mode, inout float baseCover, inout float product) {
@@ -529,6 +547,20 @@ ${maskPick || '        shp = vec4(0.0);'}
     c = linearOf(vec3(curveOne(pc.r, 0.0), curveOne(pc.g, 1.0), curveOne(pc.b, 2.0)));
   }
 
+  // Each mask's own curve, after the photo's, faded in by how much of the pixel it covers.
+  if (uMaskTableOn > 0.5) {
+    vec3 pc = perceptual(c);
+    for (int i = 0; i < ${MAX_MASKS}; i++) {
+      if (float(i) >= uMaskCount) break;
+      float slot = float(i);
+      if (mWeight[i] > 0.0 && maskMixerTexel(slot, ${f(MASK_TABLE_FLAGS)}).r > 0.5) {
+        vec3 bent = vec3(maskCurveOne(slot, pc.r, 0.0), maskCurveOne(slot, pc.g, 1.0), maskCurveOne(slot, pc.b, 2.0));
+        pc = mix(pc, bent, mWeight[i]);
+      }
+    }
+    c = linearOf(pc);
+  }
+
   if (uMixOn > 0.5 && uMono < 0.5) {
     vec3 pc = perceptual(c);
     float sat = satOf(pc);
@@ -549,6 +581,35 @@ ${maskPick || '        shp = vec4(0.0);'}
     float g = lum(pc);
     pc = g + (pc - g) * max(1.0 + ss * coloured, 0.0);
     pc *= exp2(ls * 0.9 * sat);
+    c = linearOf(pc);
+  }
+
+  // Each mask's own mixer, after the photo's, the same arithmetic faded in by its cover.
+  if (uMaskTableOn > 0.5 && uMono < 0.5) {
+    vec3 pc = perceptual(c);
+    float sat = satOf(pc);
+    float h = hueOf(pc);
+    float band = 0.0;
+    float bt = 0.0;
+    for (int k = 0; k < 8; k++) {
+      if (h >= uCentres[k] && h < uCentres[k + 1]) {
+        band = float(k);
+        bt = (h - uCentres[k]) / (uCentres[k + 1] - uCentres[k]);
+      }
+    }
+    float coloured = smoothstep(0.02, 0.2, sat);
+    for (int i = 0; i < ${MAX_MASKS}; i++) {
+      if (float(i) >= uMaskCount) break;
+      float slot = float(i);
+      if (mWeight[i] > 0.0 && maskMixerTexel(slot, ${f(MASK_TABLE_FLAGS)}).g > 0.5) {
+        vec3 m = mix(maskMixerTexel(slot, band).rgb, maskMixerTexel(slot, band + 1.0).rgb, bt) * 2.55 - 1.0;
+        vec3 q = turnHue(pc, m.x * 0.5236 * coloured);
+        float g = lum(q);
+        q = g + (q - g) * max(1.0 + m.y * coloured, 0.0);
+        q *= exp2(m.z * 0.9 * sat);
+        pc = mix(pc, q, mWeight[i]);
+      }
+    }
     c = linearOf(pc);
   }
 

@@ -1,16 +1,18 @@
 /**
  * A mask's colour on the phone: the Colour swatch (a tint over the whole
- * mask) and its grading wheels, one wheel at a time. The settings are the
- * photo's own grading names kept on the mask (masks.ts MaskColour), so the
- * computer's Masks panel draws the same wheels.
+ * mask), its grading wheels, one wheel at a time, and its own colour mixer.
+ * The settings are the photo's own names kept on the mask (masks.ts
+ * MaskColour and `crs`), so the computer's Masks panel draws the same.
  */
 import { useRef, useState } from 'react';
-import { Text, View, type GestureResponderEvent } from 'react-native';
+import { Pressable, Text, View, type GestureResponderEvent } from 'react-native';
 import { Canvas, Circle, RadialGradient, SweepGradient, vec } from '@shopify/react-native-skia';
+import { MIXER_COLOURS, MIXER_SWATCH, crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
 import { wheelPoint, wheelValue } from '@/src/lib/photo-edit/develop';
-import { MASK_ZONES, hueRgb, maskColourValue, patchMaskColour, withoutColour, type Mask, type MaskZone } from '@/src/lib/photo-edit/masks';
+import { MASK_ZONES, hueRgb, maskColourValue, patchMaskColour, patchMaskCrs, withoutColour, type Mask, type MaskZone } from '@/src/lib/photo-edit/masks';
 import { EditSlider } from './EditSlider';
 import { Chip, ChipRow } from './bits';
+import { MIXER_TRACKS } from './panels';
 import { EDITOR } from './theme';
 
 const HUES = ['#E0503A', '#D84AC0', '#4A62E0', '#3AB8C8', '#5ABF4A', '#E0C23A', '#E0503A'];
@@ -121,6 +123,65 @@ function Wheel({ zone, mask, size, onDraft, onCommit }: MaskColourProps & { zone
         <Circle cx={radius + px * radius} cy={radius - py * radius} r={7} color="rgba(0,0,0,0.5)" />
         <Circle cx={radius + px * radius} cy={radius - py * radius} r={6} color="#FFFFFF" style="stroke" strokeWidth={2} />
       </Canvas>
+    </View>
+  );
+}
+
+/** The mask's own colour mixer, one colour at a time, laid out as the photo's Mixer is. */
+export function MaskMixer({ mask, onDraft, onCommit }: MaskColourProps) {
+  const [colour, setColour] = useState<MixerColour>('Orange');
+  const slider = (prefix: string, label: string, track: readonly string[]) => {
+    const name = `${prefix}${colour}`;
+    const spec = crsSpec(name)!;
+    return (
+      <EditSlider
+        key={name}
+        label={label}
+        value={crsNumber(mask.crs ?? {}, name)}
+        min={spec.min}
+        max={spec.max}
+        step={spec.step}
+        format={(v) => formatCrs(spec, v)}
+        track={track}
+        onDraft={(v) => onDraft(patchMaskCrs(mask, { [name]: v }))}
+        onCommit={() => onCommit(`${mask.name} ${colour.toLowerCase()} ${label.toLowerCase()}`)}
+      />
+    );
+  };
+  return (
+    <View>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Colour" style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 6, paddingBottom: 10, paddingHorizontal: 2 }}>
+        {MIXER_COLOURS.map((c) => {
+          const on = c === colour;
+          return (
+            <Pressable
+              key={c}
+              onPress={() => setColour(c)}
+              accessibilityRole="radio"
+              accessibilityLabel={c}
+              accessibilityState={{ checked: on }}
+              hitSlop={4}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                backgroundColor: MIXER_SWATCH[c],
+                borderWidth: on ? 3 : 0,
+                borderColor: EDITOR.panel,
+                outlineColor: '#FFFFFF',
+                outlineWidth: on ? 2 : 0,
+                outlineStyle: 'solid',
+              }}
+            />
+          );
+        })}
+      </View>
+      {slider('HueAdjustment', 'Hue', MIXER_TRACKS.hue(colour))}
+      {slider('SaturationAdjustment', 'Saturation', MIXER_TRACKS.sat(colour))}
+      {slider('LuminanceAdjustment', 'Luminance', MIXER_TRACKS.lum(colour))}
+      <Text style={{ color: EDITOR.muted, fontSize: 12, lineHeight: 17, marginTop: 6 }}>
+        Moves each colour only where the mask is. A black and white photo leaves it out.
+      </Text>
     </View>
   );
 }

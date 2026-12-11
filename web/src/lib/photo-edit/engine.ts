@@ -36,7 +36,18 @@ import { calibrationMatrix, effectsFrom, gradingFrom, mixerFrom, needsNeighbours
 export { whiteBalanceGains };
 export { countPixels, type Histogram };
 import { type Geometry, mat3ToGl, outputSize, sourceMapping, sourcePoint, warpFrom } from './geometry';
-import { MAX_MASKS, MAX_SAMPLES, maskUniforms, type Mask, type MaskUniforms } from './masks';
+import {
+  MASK_TABLE_FLAGS,
+  MASK_TABLE_HEIGHT,
+  MASK_TABLE_ROWS,
+  MASK_TABLE_WIDTH,
+  MAX_MASKS,
+  MAX_SAMPLES,
+  maskTable,
+  maskUniforms,
+  type Mask,
+  type MaskUniforms,
+} from './masks';
 import { drawShapes, maskSize, shapeKey, type Guide, type MatteSet } from './masks-raster';
 import { countPixels, type Histogram } from './histogram';
 import { lensWarp, type LensProfile, type LensWarp } from './lens';
@@ -231,6 +242,9 @@ uniform vec4 uMaskGrade0[${MAX_MASKS}];
 uniform vec4 uMaskGrade1[${MAX_MASKS}];
 uniform vec4 uMaskGrade2[${MAX_MASKS}];
 uniform float uMaskGradeOn;
+// Each mask's own curve and mixer (masks.ts maskTable), and whether any mask has one.
+uniform sampler2D uMaskTable;
+uniform float uMaskTableOn;
 uniform int uOverlay;
 uniform vec3 uOverlayColour;
 
@@ -467,6 +481,25 @@ float curveAt(float x, int channel) {
   return texture(uCurve, vec2(u, 0.5))[channel] + max(x - 1.0, 0.0);
 }
 
+/** A mask slot's own curve at x for one channel: its high and low bytes (masks.ts maskTable). */
+float maskCurveAt(int slot, float x, int channel) {
+  float u = clamp(x, 0.0, 1.0) * ${((MASK_TABLE_WIDTH - 1) / MASK_TABLE_WIDTH).toFixed(6)} + ${(0.5 / MASK_TABLE_WIDTH).toFixed(6)};
+  float row = float(slot * ${MASK_TABLE_ROWS});
+  float hi = texture(uMaskTable, vec2(u, (row + 0.5) / ${MASK_TABLE_HEIGHT}.0))[channel];
+  float lo = texture(uMaskTable, vec2(u, (row + 1.5) / ${MASK_TABLE_HEIGHT}.0))[channel];
+  return hi + lo / 255.0 + max(x - 1.0, 0.0);
+}
+
+/** A mask slot's switches: x its curve, y its mixer. */
+vec2 maskTableOn(int slot) {
+  return texelFetch(uMaskTable, ivec2(${MASK_TABLE_FLAGS}, slot * ${MASK_TABLE_ROWS} + 2), 0).rg;
+}
+
+/** A mask slot's mixer for one colour band: hue, saturation, luminance, -1 to 1. */
+vec3 maskMixer(int slot, int band) {
+  return texelFetch(uMaskTable, ivec2(band, slot * ${MASK_TABLE_ROWS} + 2), 0).rgb * 2.55 - 1.0;
+}
+
 /** Brightness, red against green, yellow against blue; as masks.ts measures colours. */
 vec3 opponent(vec3 c) { return vec3(lum(c) * 0.5, c.r - c.g, (c.r + c.g) * 0.5 - c.b); }
 
@@ -655,6 +688,18 @@ void main() {
     c = linear(vec3(curveAt(pc.r, 0), curveAt(pc.g, 1), curveAt(pc.b, 2)));
   }
 
+  // Each mask's own curve, after the photo's, faded in by how much of the pixel it covers.
+  if (uMaskTableOn > 0.5) {
+    vec3 pc = perceptual(c);
+    for (int i = 0; i < ${MAX_MASKS}; i++) {
+      if (i >= uMaskCount) break;
+      if (mWeight[i] <= 0.0 || maskTableOn(i).x < 0.5) continue;
+      vec3 bent = vec3(maskCurveAt(i, pc.r, 0), maskCurveAt(i, pc.g, 1), maskCurveAt(i, pc.b, 2));
+      pc = mix(pc, bent, mWeight[i]);
+    }
+    c = linear(pc);
+  }
+
   if (uMixOn > 0.5 && uMono < 0.5) {
     vec3 pc = perceptual(c);
     float sat = satOf(pc);
@@ -668,6 +713,26 @@ void main() {
     float g = lum(pc);
     pc = g + (pc - g) * max(1.0 + ss * coloured, 0.0);
     pc *= exp2(ls * 0.9 * sat);
+    c = linear(pc);
+  }
+
+  // Each mask's own mixer, after the photo's, the same arithmetic faded in by its cover.
+  if (uMaskTableOn > 0.5 && uMono < 0.5) {
+    vec3 pc = perceptual(c);
+    float sat = satOf(pc);
+    int a; int b; float t;
+    bands(hueOf(pc), a, b, t);
+    float coloured = smoothstep(0.02, 0.2, sat);
+    for (int i = 0; i < ${MAX_MASKS}; i++) {
+      if (i >= uMaskCount) break;
+      if (mWeight[i] <= 0.0 || maskTableOn(i).y < 0.5) continue;
+      vec3 m = mix(maskMixer(i, a), maskMixer(i, b), t);
+      vec3 q = turnHue(pc, m.x * 0.5236 * coloured);
+      float g = lum(q);
+      q = g + (q - g) * max(1.0 + m.y * coloured, 0.0);
+      q *= exp2(m.z * 0.9 * sat);
+      pc = mix(pc, q, mWeight[i]);
+    }
     c = linear(pc);
   }
 
@@ -954,6 +1019,10 @@ export class PhotoEngine {
   private histogramTarget: Target | null = null;
   private curve: WebGLTexture | null = null;
   private curveBaked = '';
+  /** The masks' own curves and mixers (masks.ts maskTable), and what they were baked from. */
+  private maskTableTex: WebGLTexture | null = null;
+  private maskTableBaked = '';
+  private maskTableUsed = false;
   /** The source is a RAW (deep or not), which a profile treats as having no look of its own. */
   private raw = false;
   /** The profile's colour table, and which look it holds. */
@@ -1178,6 +1247,31 @@ export class PhotoEngine {
     this.baseKey = key;
   }
 
+  /** The masks' curves and mixers as a table, baked again only when one changed; null when no mask has either. */
+  private maskTableTexture(masks: readonly Mask[]): WebGLTexture | null {
+    const { gl } = this;
+    const key = JSON.stringify(masks.filter((mask) => !mask.off).slice(0, MAX_MASKS).map((mask) => mask.crs ?? null));
+    if (key === this.maskTableBaked) return this.maskTableUsed ? this.maskTableTex : null;
+    const table = maskTable(masks);
+    this.maskTableBaked = key;
+    this.maskTableUsed = table !== null;
+    if (!table) return null;
+    if (!this.maskTableTex) {
+      const texture = gl.createTexture();
+      if (!texture) throw new EditorUnsupported();
+      this.maskTableTex = texture;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.maskTableTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, MASK_TABLE_WIDTH, MASK_TABLE_HEIGHT, 0, gl.RGBA, gl.UNSIGNED_BYTE, table);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    return this.maskTableTex;
+  }
+
   /** The curve table for this recipe, baked again only when the curve changed. */
   private curveTexture(recipe: Recipe): WebGLTexture {
     const { gl } = this;
@@ -1362,6 +1456,7 @@ export class PhotoEngine {
     this.buildBase(gains, small.texture, this.retouchKey);
     const curve = curvesInUse(recipe.crs) ? this.curveTexture(recipe) : null;
     const masks = this.prepareMasks(recipe.masks);
+    const maskTableTex = this.maskTableTexture(recipe.masks);
     const u = this.use(this.develop);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.maskArray);
@@ -1387,6 +1482,9 @@ export class PhotoEngine {
     gl.uniform1i(u('uSrc'), 0);
     gl.uniform1i(u('uBase'), 1);
     gl.uniform1i(u('uCurve'), 2);
+    this.bind(6, maskTableTex ?? this.baseA!.texture);
+    gl.uniform1i(u('uMaskTable'), 6);
+    gl.uniform1f(u('uMaskTableOn'), maskTableTex ? 1 : 0);
 
     // The profile; a RAW's sensor white sits RAW_LIFT_EV above the screen's.
     // Camera Matching draws the photo's fitted camera, or Standard without one
@@ -2002,6 +2100,7 @@ export class PhotoEngine {
     const { gl } = this;
     if (this.preview) gl.deleteTexture(this.preview);
     if (this.curve) gl.deleteTexture(this.curve);
+    if (this.maskTableTex) gl.deleteTexture(this.maskTableTex);
     if (this.lookTex) gl.deleteTexture(this.lookTex);
     if (this.cameraTex) gl.deleteTexture(this.cameraTex);
     if (this.userTex) gl.deleteTexture(this.userTex);

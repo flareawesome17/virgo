@@ -49,7 +49,7 @@ import {
   isDetectedKind,
   maskName,
   newId,
-  withoutColour,
+  resetMaskSettings,
   type DetectedKind,
   type LocalKey,
   type MadeKind,
@@ -2628,7 +2628,7 @@ function Workbench({
             changeMask(selectedMask.id, (m) => ({ ...m, parts: m.parts.filter((p) => p.id !== id) }));
             setMaskSel({ mask: selectedMask.id, part: null });
           }}
-          onResetSliders={() => selectedMask && changeMask(selectedMask.id, (m) => ({ ...withoutColour(m), adjust: {} }), `Reset ${selectedMask.name}`)}
+          onResetSliders={() => selectedMask && changeMask(selectedMask.id, resetMaskSettings, `Reset ${selectedMask.name}`)}
         />
       ) : removeTool ? (
         <RemovePanel

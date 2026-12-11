@@ -150,8 +150,9 @@ export function MixerControls({
   mono: boolean;
   ui: MixerUi;
   onUi: (ui: MixerUi) => void;
-  picking: boolean;
-  onPick: () => void;
+  /** Dragging on the photo to move a colour's slider; left out where that cannot be offered (a mask's mixer). */
+  picking?: boolean;
+  onPick?: () => void;
 }) {
   const slider = (prefix: string, colour: MixerColour, label: string) => {
     const name = `${prefix}${colour}`;
@@ -171,9 +172,11 @@ export function MixerControls({
     <>
       <div className="flex items-center gap-2 pt-2">
         <span className="flex-1 text-[11px] font-semibold uppercase tracking-[0.04em] text-[#A19D97]">{mono ? 'Black & white mix' : 'Colour mixer'}</span>
-        <QuietButton onClick={onPick} pressed={picking} className="h-6 px-2" title="Drag up or down on a colour in the photo (T)">
-          <Pipette size={13} aria-hidden />
-        </QuietButton>
+        {onPick && (
+          <QuietButton onClick={onPick} pressed={picking} className="h-6 px-2" title="Drag up or down on a colour in the photo (T)">
+            <Pipette size={13} aria-hidden />
+          </QuietButton>
+        )}
       </div>
       {mono ? (
         MIXER_COLOURS.map((colour) => slider('GrayMixer', colour, colour))

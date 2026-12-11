@@ -72,7 +72,7 @@ export function LightPanel({ edit, onAuto }: { edit: EditApi; onAuto: () => void
 
 export type ColourMode = 'balance' | 'mixer';
 
-const MIXER_TRACKS: Record<'hue' | 'sat' | 'lum', (colour: MixerColour) => readonly string[]> = {
+export const MIXER_TRACKS: Record<'hue' | 'sat' | 'lum', (colour: MixerColour) => readonly string[]> = {
   hue: (colour) => {
     const i = MIXER_COLOURS.indexOf(colour);
     const before = MIXER_COLOURS[(i + MIXER_COLOURS.length - 1) % MIXER_COLOURS.length];

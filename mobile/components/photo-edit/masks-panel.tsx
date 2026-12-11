@@ -38,6 +38,7 @@ import {
   MAX_SAMPLES,
   PART_NAMES,
   isDetected,
+  maskCrsUse,
   modelFor,
   type DetectedKind,
   type LocalKey,
@@ -49,7 +50,7 @@ import {
 import { formatSliderValue } from '@/src/lib/photo-edit/recipe';
 import { EditSlider } from './EditSlider';
 import { Chip, ChipRow, Note, PanelHead, SmallButton } from './bits';
-import { MaskGrading, MaskSwatch } from './mask-colour';
+import { MaskGrading, MaskMixer, MaskSwatch } from './mask-colour';
 import type { BrushSettings, Creating } from './mask-overlay';
 import { EDITOR, TRACKS } from './theme';
 
@@ -205,11 +206,12 @@ export interface MasksPanelProps {
 }
 
 /** The mask's sliders a section at a time, as the computer's panel groups them. */
-type SliderSection = 'light' | 'colour' | 'grading' | 'effects' | 'detail';
+type SliderSection = 'light' | 'colour' | 'grading' | 'mixer' | 'effects' | 'detail';
 const SECTIONS: readonly [SliderSection, string][] = [
   ['light', 'Light'],
   ['colour', 'Colour'],
   ['grading', 'Grading'],
+  ['mixer', 'Mixer'],
   ['effects', 'Effects'],
   ['detail', 'Detail'],
 ];
@@ -329,8 +331,15 @@ export function MasksPanel(props: MasksPanelProps) {
           <Chip key={key} label={label} on={key === section} onPress={() => setSection(key)} />
         ))}
       </ChipRow>
+      {section === 'light' && maskCrsUse(mask.crs).curve && (
+        <Note icon={MonitorIcon} tone="plain">
+          This mask’s curve was made on a computer. The phone draws it and keeps it.
+        </Note>
+      )}
       {section === 'grading' ? (
         <MaskGrading mask={mask} onDraft={props.onMaskDraft} onCommit={props.onCommit} />
+      ) : section === 'mixer' ? (
+        <MaskMixer mask={mask} onDraft={props.onMaskDraft} onCommit={props.onCommit} />
       ) : (
         LOCAL_SLIDERS.filter((spec) => spec.group === section).map((spec) => (
         <EditSlider
