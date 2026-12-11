@@ -30,7 +30,7 @@ import { downloadOriginal } from '@/src/lib/download-original';
 import { photoEditKey, photoForEditor, type EditorPhoto } from '@/src/lib/photo-edit/editor-handoff';
 import { PhotoEngine, MAX_SAVE_EDGE, type Size } from '@/src/lib/photo-edit/skia-engine';
 import { uprightOriginal } from '@/src/lib/photo-edit/orientation';
-import { missingMattes, modelsFor } from '@/src/lib/photo-edit/skia-masks';
+import { mattesFor, missingMattes } from '@/src/lib/photo-edit/skia-masks';
 import { usePhotoMattes } from '@/src/lib/photo-edit/use-photo-mattes';
 import {
   BRUSH_DEFAULTS,
@@ -415,9 +415,9 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   const overlayId = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
   const overlayIndex = masksTab && overlayOn && overlayId ? recipe.masks.findIndex((mask) => mask.id === overlayId) : -1;
 
-  // The subject and sky the computer found, for Subject, Sky and Background masks.
+  // What the computer found, for Subject, Sky, Background, People and Object masks.
   const wantedModels = useMemo(
-    () => (addSheet ? (['subject', 'sky'] as const) : modelsFor(history.recipe.masks)),
+    () => (addSheet ? ['subject', 'sky', 'person'] : mattesFor(history.recipe.masks)),
     [addSheet, history.recipe.masks],
   );
   const photoMattes = usePhotoMattes(file.key, wantedModels);
@@ -744,7 +744,9 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
       return;
     }
     if (isDetectedKind(kind)) {
-      const part: MaskPart = { id: newId(), kind, mode };
+      // An object is boxed on the computer, which finds it; the phone can't.
+      if (kind === 'object') return;
+      const part = { id: newId(), kind, mode } as MaskPart;
       const id = target ?? newId();
       const masks: Mask[] = target
         ? now.masks.map((mask) => (mask.id === target ? { ...mask, parts: [...mask.parts, part].slice(0, MAX_PARTS) } : mask))
@@ -1186,7 +1188,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
         visible={addSheet !== null}
         mode={addSheet?.mode ?? 'add'}
         target={addTarget}
-        found={{ subject: !!mattes.subject, sky: !!mattes.sky }}
+        found={{ subject: !!mattes.subject, sky: !!mattes.sky, people: !!mattes.person }}
         onClose={() => setAddSheet(null)}
         onPick={(kind) => {
           const asked = addSheet;

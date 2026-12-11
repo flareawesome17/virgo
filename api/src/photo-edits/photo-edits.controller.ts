@@ -135,7 +135,7 @@ export class PhotoEditsController {
   }
 
   /**
-   * The subject or sky a computer found on this photo, for the phone to draw
+   * The subject, sky, people or object a computer found on this photo, for the phone to draw
    * a Subject, Sky or Background mask with. `matte: null` until one has.
    */
   @Get('matte')

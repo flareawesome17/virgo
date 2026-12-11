@@ -4,7 +4,7 @@
  * web/src/lib/photo-edit/masks-raster.ts with Skia's drawing in place of
  * Canvas 2D; the shapes, falloffs and dab spacing are the same.
  *
- * A found subject, sky or background needs the model's matte, which only the
+ * A found subject, sky, background, people or object needs a model's matte, which only the
  * computer makes: it saves what it finds (web matte-share.ts) and the phone
  * draws from that. Until a computer has, those parts draw nothing, and the
  * editor says so (missingMattes) and will not save a copy that would lose them.
@@ -22,7 +22,7 @@ import {
   isDetected,
   isDrawn,
   lassoSigma,
-  modelFor,
+  matteKeys,
   unpackPoints,
   type BrushPart,
   type DetectedPart,
@@ -33,15 +33,15 @@ import {
   type RadialPart,
 } from './masks';
 
-/** A computer's answer for this photo, decoded: white where the subject or sky is. */
+/** A computer's answer for this photo, decoded: white where the subject, sky, people or object is. */
 export interface MatteImage {
   /** Changes whenever the picture does, so layers drawn from it are drawn again. */
   id: string;
   image: SkImage;
 }
 
-/** The mattes the computer saved for the photo being edited. */
-export type MatteSet = Partial<Record<'subject' | 'sky', MatteImage>>;
+/** The mattes the computer saved for the photo being edited, by name (masks.ts matteKeys). */
+export type MatteSet = Partial<Record<string, MatteImage>>;
 
 export const MASK_EDGE = 1536;
 
@@ -51,16 +51,16 @@ export function maskSize(width: number, height: number): { width: number; height
   return { width: Math.max(8, Math.round(width * factor)), height: Math.max(8, Math.round(height * factor)) };
 }
 
-/** The models a mask's found parts need. */
-export function modelsFor(masks: readonly Mask[]): ('subject' | 'sky')[] {
-  const models = new Set<'subject' | 'sky'>();
-  for (const mask of masks) for (const part of mask.parts) if (isDetected(part)) models.add(modelFor(part.kind));
-  return [...models];
+/** The mattes masks' found parts need, by name, each once. */
+export function mattesFor(masks: readonly Mask[]): string[] {
+  const keys = new Set<string>();
+  for (const mask of masks) for (const part of mask.parts) if (isDetected(part)) for (const key of matteKeys(part)) keys.add(key);
+  return [...keys];
 }
 
-/** The models a shown mask needs that no computer has saved for this photo yet. */
-export function missingMattes(masks: readonly Mask[], mattes: MatteSet): ('subject' | 'sky')[] {
-  return modelsFor(masks.filter((mask) => !mask.off)).filter((model) => !mattes[model]);
+/** The mattes a shown mask needs that no computer has saved for this photo yet. */
+export function missingMattes(masks: readonly Mask[], mattes: MatteSet): string[] {
+  return mattesFor(masks.filter((mask) => !mask.off)).filter((key) => !mattes[key]);
 }
 
 function surface(width: number, height: number): SkSurface {
@@ -234,14 +234,20 @@ function drawLasso(canvas: SkCanvas, part: LassoPart, width: number, height: num
   canvas.drawPath(path, paint);
 }
 
-/** The matte scaled onto the layer; the background is it turned around. Nothing until a computer found it. */
+/**
+ * The matte scaled onto the layer; the background is it turned around, and
+ * areas of people are added together. Nothing until a computer found all of it.
+ */
 function drawDetected(canvas: SkCanvas, part: DetectedPart, width: number, height: number, mattes: MatteSet): void {
-  const matte = mattes[modelFor(part.kind)];
-  if (!matte) return;
-  const paint = Skia.Paint();
-  paint.setAntiAlias(true);
-  const whole = Skia.XYWHRect(0, 0, matte.image.width(), matte.image.height());
-  canvas.drawImageRectOptions(matte.image, whole, Skia.XYWHRect(0, 0, width, height), FilterMode.Linear, MipmapMode.None, paint);
+  const found = matteKeys(part).map((key) => mattes[key]);
+  if (!found.length || found.some((matte) => !matte)) return;
+  found.forEach((matte, i) => {
+    const paint = Skia.Paint();
+    paint.setAntiAlias(true);
+    if (i) paint.setBlendMode(BlendMode.Plus);
+    const whole = Skia.XYWHRect(0, 0, matte!.image.width(), matte!.image.height());
+    canvas.drawImageRectOptions(matte!.image, whole, Skia.XYWHRect(0, 0, width, height), FilterMode.Linear, MipmapMode.None, paint);
+  });
   if (part.kind === 'background') {
     const flip = Skia.Paint();
     flip.setColor(Skia.Color('white'));
@@ -261,7 +267,7 @@ function drawPart(canvas: SkCanvas, part: MaskPart, width: number, height: numbe
 /** What a mask's layer depends on, to draw it again only when that changes. */
 export function shapeKey(mask: Mask, mattes: MatteSet = {}): string {
   const drawn = mask.parts.filter(isDrawn);
-  const found = [...new Set(drawn.filter(isDetected).map((p) => modelFor(p.kind)))].map((model) => mattes[model]?.id ?? '-');
+  const found = [...new Set(drawn.filter(isDetected).flatMap(matteKeys))].map((key) => mattes[key]?.id ?? '-');
   return JSON.stringify(drawn) + found.join(',');
 }
 

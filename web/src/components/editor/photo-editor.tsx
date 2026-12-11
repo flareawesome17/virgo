@@ -47,6 +47,8 @@ import {
   MAX_PARTS,
   MAX_SAMPLES,
   isDetectedKind,
+  modelOfMatte,
+  PERSON_AREAS,
   maskName,
   newId,
   resetMaskSettings,
@@ -60,7 +62,7 @@ import {
 } from '@/lib/photo-edit/masks';
 import { maskFinder, type FindStatus } from '@/lib/photo-edit/detect';
 import type { ModelName } from '@/lib/photo-edit/detect-models';
-import { modelsFor, type MatteSet } from '@/lib/photo-edit/masks-raster';
+import { mattesFor, type MatteSet } from '@/lib/photo-edit/masks-raster';
 import { shareMatte } from '@/lib/photo-edit/matte-share';
 import {
   APPLY_DEFAULTS,
@@ -418,6 +420,7 @@ const CREATING_HINTS: Record<MadeKind, [string, string][]> = {
   lasso: [['Drag', 'Round what it applies to'], ['Esc', 'Cancel']],
   colour: [['Click', 'A colour in the photo'], ['Esc', 'Cancel']],
   brightness: [['Click', 'A brightness in the photo'], ['Esc', 'Cancel']],
+  object: [['Drag', 'A box round one thing'], ['Esc', 'Cancel']],
 };
 
 const TOOLS = [
@@ -1055,7 +1058,7 @@ function Workbench({
     [before, lensProfile, view.crs, original.width, original.height],
   );
 
-  // ---- the subject and sky, found on this computer (Phase 4b) ----
+  // ---- the subject, sky, people and objects, found on this computer (Phase 4b, masking Phase 4) ----
   const [mattes, setMattes] = useState<{ key: string; set: MatteSet }>({ key: '', set: {} });
   const [finding, setFinding] = useState<Partial<Record<ModelName, FindStatus>>>(() => Object.fromEntries(maskFinder().status));
   const [findTries, setFindTries] = useState(0);
@@ -1063,32 +1066,42 @@ function Workbench({
   const askedRef = useRef(new Set<string>());
   const failedRef = useRef(new Set<string>());
   const photoMattes = useMemo(() => (mattes.key === file.key ? mattes.set : NO_MATTES), [mattes, file.key]);
-  const neededModels = useMemo(() => modelsFor(view.masks), [view.masks]);
+  const neededMattes = useMemo(() => mattesFor(view.masks), [view.masks]);
   useEffect(() => maskFinder().subscribe((model, status) => setFinding((now) => ({ ...now, [model]: status }))), []);
   // Closing the editor lets the models' memory go; what they found is kept.
   useEffect(() => () => maskFinder().release(), []);
   useEffect(() => {
     if (!loaded) return;
     const finder = maskFinder();
-    for (const model of neededModels) {
-      const key = `${file.key}|${model}`;
-      if (photoMattes[model] || askedRef.current.has(key) || failedRef.current.has(key)) continue;
+    for (const request of neededMattes) {
+      const name = request.key;
+      const key = `${file.key}|${name}`;
+      if (photoMattes[name] || askedRef.current.has(key) || failedRef.current.has(key)) continue;
       askedRef.current.add(key);
-      finder.find(file.key, model, loaded.preview).then(
+      finder.find(file.key, request, loaded.preview).then(
         (matte) => {
           // The phone has no model: it draws these masks from what this computer found.
-          if (matte.grey && editStore.sharesMattes) void shareMatte(file.key, model, matte.grey);
-          setMattes((now) => (now.key === file.key ? { key: now.key, set: { ...now.set, [model]: matte } } : { key: file.key, set: { [model]: matte } }));
+          if (matte.grey && editStore.sharesMattes) {
+            void shareMatte(file.key, name, matte.grey);
+            // The phone keeps to areas of people from what was found here, so every area goes, not only this mask's.
+            if (modelOfMatte(name) === 'people') {
+              for (const other of ['person', ...PERSON_AREAS].filter((k) => k !== name)) {
+                finder.find(file.key, other, loaded.preview).then((m) => m.grey && shareMatte(file.key, other, m.grey), () => {});
+              }
+            }
+          }
+          setMattes((now) => (now.key === file.key ? { key: now.key, set: { ...now.set, [name]: matte } } : { key: file.key, set: { [name]: matte } }));
         },
         (err: Error) => {
           askedRef.current.delete(key);
           if (err.message === 'The editor was closed.') return;
           failedRef.current.add(key);
-          toast.error(`Couldn’t find the ${model}`, { description: err.message });
+          const what = name.startsWith('object-') ? 'the object' : name === 'subject' || name === 'sky' ? `the ${name}` : 'the people';
+          toast.error(`Couldn’t find ${what}`, { description: err.message });
         },
       );
     }
-  }, [file.key, loaded, neededModels, photoMattes, findTries, editStore]);
+  }, [file.key, loaded, neededMattes, photoMattes, findTries, editStore]);
   const retryFinding = useCallback(() => {
     failedRef.current.clear();
     setFinding((now) => Object.fromEntries(Object.entries(now).filter(([, s]) => s?.phase !== 'failed')));
@@ -1954,10 +1967,10 @@ function Workbench({
       await new Promise((resolve) => setTimeout(resolve, 30));
       let canvas: HTMLCanvasElement | null = null;
       try {
-        // A subject or sky still being found is waited for, so the copy has it.
-        const needed = modelsFor(recipeRef.current.masks);
+        // A found part still being found is waited for, so the copy has it.
+        const needed = mattesFor(recipeRef.current.masks);
         const found: MatteSet = {};
-        for (const model of needed) found[model] = await maskFinder().find(file.key, model, loaded.preview);
+        for (const request of needed) found[request.key] = await maskFinder().find(file.key, request, loaded.preview);
         engine.setMattes(found);
         const source = await fullPixels(loaded, engine);
         let image: ImageData;
@@ -2080,9 +2093,9 @@ function Workbench({
     [commitDraft, setTool],
   );
 
-  /** The subject, sky or background: nothing to drag, so it goes straight in and is found. */
+  /** The subject, sky, background or people: nothing to drag, so it goes straight in and is found. */
   const addDetected = useCallback(
-    (kind: DetectedKind, mode: PartMode, target: string | null) => {
+    (kind: Exclude<DetectedKind, 'object'>, mode: PartMode, target: string | null) => {
       const current = draftRef.current ?? history.recipe;
       if (!target && current.masks.length >= MAX_MASKS) {
         toast('A photo can have 8 masks. Delete one to add another.');
@@ -2091,7 +2104,7 @@ function Workbench({
       if (tool !== 'masks') chooseTool('masks');
       else commitDraft();
       setCreating(null);
-      const part: MaskPart = { id: newId(), kind, mode };
+      const part = { id: newId(), kind, mode } as MaskPart;
       const id = target ?? newId();
       const masks: Mask[] = target
         ? current.masks.map((mask) => (mask.id === target ? { ...mask, parts: [...mask.parts, part].slice(0, MAX_PARTS) } : mask))
@@ -2105,7 +2118,8 @@ function Workbench({
   /** Starts making a part: a new mask, or one more part of `target`. */
   const startCreating = useCallback(
     (kind: PartKind, mode: PartMode = 'add', target: string | null = null) => {
-      if (isDetectedKind(kind)) {
+      // An object is found inside a box, which is dragged first like a gradient.
+      if (isDetectedKind(kind) && kind !== 'object') {
         addDetected(kind, mode, target);
         return;
       }

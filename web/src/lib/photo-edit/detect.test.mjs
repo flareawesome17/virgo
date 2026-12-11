@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { boxMean, finishMatte, guidedFilter, hex, matteSize, resize, toProbability, toTensor } from './detect-math.ts';
-import { MODELS, RUNTIME, modelsBase } from './detect-models.ts';
+import { MODELS, PAGE_FILES, RUNTIME, modelBytes, modelFiles, modelsBase } from './detect-models.ts';
 import { coverage, describeMaskChange, isDrawn, maskName, maskUniforms, normaliseMasks } from './masks.ts';
-import { modelsFor } from './masks-raster.ts';
+import { mattesFor } from './masks-raster.ts';
 import { applyPreset, APPLY_DEFAULTS, describeSettings, readPresetSettings, settingsFrom } from './presets.ts';
 import { freshRecipe } from './recipe.ts';
 
@@ -55,8 +55,8 @@ describe('found parts in the mask model', () => {
       { ...mask([{ id: 'b', kind: 'subject', mode: 'add' }]), id: 'm2' },
       { ...mask([{ id: 'c', kind: 'linear', mode: 'add', x0: 0, y0: 0, x1: 0, y1: 1 }]), id: 'm3' },
     ]);
-    assert.deepEqual(modelsFor(masks), ['subject']);
-    assert.deepEqual(modelsFor([...masks, { ...mask([{ id: 'd', kind: 'sky', mode: 'add' }]), id: 'm4' }]).sort(), ['sky', 'subject']);
+    assert.deepEqual(mattesFor(masks), [{ key: 'subject' }]);
+    assert.deepEqual(mattesFor([...masks, { ...mask([{ id: 'd', kind: 'sky', mode: 'add' }]), id: 'm4' }]).map((m) => m.key).sort(), ['sky', 'subject']);
   });
 
   it('carries found parts in a preset, to be found again on each photo', () => {
@@ -134,14 +134,22 @@ describe('the finders’ arithmetic', () => {
 
 describe('the models list', () => {
   it('names every file once, with a hash and a size', () => {
-    const files = Object.values(MODELS).map((m) => m.file);
+    const files = modelFiles().map((m) => m.file);
     assert.equal(new Set(files).size, files.length);
-    for (const spec of Object.values(MODELS)) {
+    assert.equal(files.length, Object.keys(MODELS).length + 1);
+    for (const spec of modelFiles()) {
       assert.match(spec.sha256, /^[0-9a-f]{64}$/);
       assert.ok(spec.bytes > 1_000_000);
       assert.match(spec.file, /-v\d+\.onnx$/);
     }
     assert.match(RUNTIME.version, /^\d+\.\d+\.\d+$/);
+  });
+
+  it('counts both of the object finder’s files, and serves all but the subject’s from the desktop app', () => {
+    assert.equal(modelBytes('object'), MODELS.object.bytes + MODELS.object.decoder.bytes);
+    assert.equal(modelBytes('people'), MODELS.people.bytes);
+    for (const name of [MODELS.sky.file, MODELS.people.file, MODELS.object.file, MODELS.object.decoder.file]) assert.ok(PAGE_FILES[name], name);
+    assert.equal(PAGE_FILES[MODELS.subject.file], undefined);
   });
 
   it('serves from the CDN unless told otherwise', () => {

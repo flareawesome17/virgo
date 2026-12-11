@@ -5,6 +5,7 @@ import { outputPoint, outputSize, sourceMapping, sourcePoint, warpFrom, type Geo
 import type { LensWarp } from '@/lib/photo-edit/lens';
 import {
   LASSO_DEFAULTS,
+  boxFrom,
   movedLasso,
   newId,
   packPoints,
@@ -14,6 +15,7 @@ import {
   type LinearPart,
   type MaskPart,
   type MadeKind,
+  type ObjectPart,
   type PartMode,
   type RadialPart,
   type Stroke,
@@ -48,6 +50,7 @@ type Drag =
   | { what: 'radial'; from: [number, number]; part: RadialPart; shift: boolean }
   | { what: 'brush'; part: BrushPart; stroke: Stroke; points: number[]; last: [number, number] }
   | { what: 'lasso'; mode: PartMode; points: number[]; last: [number, number] }
+  | { what: 'object'; mode: PartMode; from: [number, number]; to: [number, number] }
   | { what: 'shift'; part: LassoPart; from: [number, number] }
   | { what: 'start' | 'end' | 'line'; part: LinearPart; from: [number, number] }
   | { what: 'centre' | 'rx' | 'ry'; part: RadialPart; from: [number, number] };
@@ -98,6 +101,8 @@ export function MaskOverlay({
   const [erasing, setErasing] = useState(false);
   // A lasso being drawn, on screen.
   const [trail, setTrail] = useState<[number, number][] | null>(null);
+  // An object's box being dragged: two corners, fractions of the photograph.
+  const [boxDraft, setBoxDraft] = useState<[[number, number], [number, number]] | null>(null);
 
   const W = original.width;
   const H = original.height;
@@ -125,7 +130,7 @@ export function MaskOverlay({
 
   const painting = creating?.kind === 'brush' || (!creating && part?.kind === 'brush');
   const picking = creating ? creating.kind === 'colour' || creating.kind === 'brightness' : part?.kind === 'colour' || part?.kind === 'brightness';
-  const making = creating?.kind === 'linear' || creating?.kind === 'radial' || creating?.kind === 'lasso';
+  const making = creating?.kind === 'linear' || creating?.kind === 'radial' || creating?.kind === 'lasso' || creating?.kind === 'object';
 
   // ---------------------------------------------------------------- pointer
 
@@ -144,6 +149,9 @@ export function MaskOverlay({
     } else if (creating?.kind === 'radial') {
       const made: RadialPart = { id: newId(), kind: 'radial', mode: creating.mode, cx: round(point[0]), cy: round(point[1]), rx: 0.15, ry: 0.15, angle: 0, feather: 50 };
       drag.current = { what: 'radial', from: [px, py], part: made, shift: event.shiftKey };
+    } else if (creating?.kind === 'object') {
+      drag.current = { what: 'object', mode: creating.mode, from: point, to: point };
+      setBoxDraft([point, point]);
     } else if (creating?.kind === 'lasso') {
       drag.current = { what: 'lasso', mode: creating.mode, points: [point[0], point[1]], last: [event.clientX, event.clientY] };
       const [u, v] = at(event);
@@ -206,6 +214,10 @@ export function MaskOverlay({
         setTrail((points) => [...(points ?? []), [u * display.width, v * display.height]]);
         return;
       }
+      case 'object':
+        d.to = [px / W, py / H];
+        setBoxDraft([d.from, d.to]);
+        return;
       case 'shift':
         onShape(movedLasso(d.part, (px - d.from[0]) / W, (py - d.from[1]) / H), 'draft');
         return;
@@ -275,6 +287,12 @@ export function MaskOverlay({
       onShape(short ? { ...p, rx: 0.15, ry: 0.15 } : p, 'commit');
     } else if (d.what === 'brush') {
       onShape(withStroke(d.part, d.stroke, d.points), 'commit');
+    } else if (d.what === 'object') {
+      setBoxDraft(null);
+      // Too small a box (a click) holds nothing to find.
+      const box = boxFrom([...d.from, ...d.to]);
+      const big = box && (box[2] - box[0]) * W * scale >= 8 && (box[3] - box[1]) * H * scale >= 8;
+      if (box && big) onShape({ id: newId(), kind: 'object', mode: d.mode, box } satisfies ObjectPart, 'commit');
     } else if (d.what === 'lasso') {
       setTrail(null);
       const made = lassoFrom(d.points, d.mode, W * scale, H * scale);
@@ -366,6 +384,15 @@ export function MaskOverlay({
     );
   }
 
+  // An object's box: being drawn, or the chosen object's, which stays where it was drawn.
+  const outlined = boxDraft ?? (part?.kind === 'object' && !creating ? ([[part.box[0], part.box[1]], [part.box[2], part.box[3]]] as [[number, number], [number, number]]) : null);
+  let boxOutline: string | null = null;
+  if (outlined) {
+    const [[ax, ay], [bx, by]] = outlined;
+    const corners = [toScreen(ax, ay), toScreen(bx, ay), toScreen(bx, by), toScreen(ax, by)];
+    if (corners.every(Boolean)) boxOutline = corners.map((p) => `${p![0].toFixed(1)},${p![1].toFixed(1)}`).join(' ');
+  }
+
   const brushRadius = Math.max(2, brush.size * long * scale);
   const active = painting || picking || making || handles.length > 0;
 
@@ -385,6 +412,12 @@ export function MaskOverlay({
     >
       <svg className="absolute inset-0 size-full" aria-hidden>
         {handles}
+        {boxOutline && (
+          <g pointerEvents="none">
+            <polygon points={boxOutline} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />
+            <polygon points={boxOutline} fill={boxDraft ? 'white' : 'none'} fillOpacity={0.1} stroke="white" strokeWidth={1.25} strokeDasharray="6 4" />
+          </g>
+        )}
         {trail && trail.length > 1 && (
           <g pointerEvents="none">
             <polyline points={trail.map((p) => p.join(',')).join(' ')} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />

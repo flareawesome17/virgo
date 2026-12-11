@@ -18,7 +18,7 @@ const shared = new Set<string>();
  * Saves what this computer found for the phone. Quiet: a phone without it
  * says so and asks for the computer, so a failure here costs nothing now.
  */
-export async function shareMatte(photoKey: string, model: 'subject' | 'sky', image: GreyImage): Promise<void> {
+export async function shareMatte(photoKey: string, model: string, image: GreyImage): Promise<void> {
   const id = `${photoKey}|${model}`;
   if (shared.has(id) || typeof CompressionStream === 'undefined') return;
   shared.add(id);

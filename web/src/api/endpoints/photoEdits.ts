@@ -41,7 +41,7 @@ export interface PasteResult {
  */
 export interface PhotoMatte {
   key: string;
-  model: 'subject' | 'sky';
+  model: string;
   width: number;
   height: number;
   /** Base64 of the PNG. */
@@ -104,13 +104,13 @@ export const photoEditsApi = {
   },
 
   /** What a computer found on the photo; null until one has. */
-  async matte(key: string, model: 'subject' | 'sky'): Promise<PhotoMatte | null> {
+  async matte(key: string, model: string): Promise<PhotoMatte | null> {
     const answer = await api.get<{ matte: PhotoMatte | null }>('/photo-edits/matte', { query: { key, model } });
     return answer.matte;
   },
 
   /** Keeps what this computer's model found (base64 of a greyscale PNG). Owners and album managers only. */
-  saveMatte(key: string, model: 'subject' | 'sky', png: string): Promise<{ key: string; model: string; madeAt: string }> {
+  saveMatte(key: string, model: string, png: string): Promise<{ key: string; model: string; madeAt: string }> {
     return api.post<{ key: string; model: string; madeAt: string }>('/photo-edits/matte', { body: { key, model, png } });
   },
 
