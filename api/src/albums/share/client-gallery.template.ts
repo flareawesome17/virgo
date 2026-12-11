@@ -851,7 +851,10 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
       stop.addEventListener('click', close);
       const sharesFiles = () => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] })); } catch (error) { return false; } };
       const saveName = (file) => file.downloadName || file.originalName || 'Virgo file';
-      const pausing = async () => { hint('Taking a short pause, then carrying on…'); await wait(20000); hint('Keep this page open until it finishes.'); };
+      // Chrome saves the first file, then asks once whether this site may
+      // download several; the rest wait on that answer, so the page says so.
+      const KEEP = 'Keep this page open until it finishes.' + (ios ? '' : ' If your browser asks to download multiple files, tap Allow.');
+      const pausing = async () => { hint('Taking a short pause, then carrying on…'); await wait(20000); hint(KEEP); };
 
       // One page of the list. A limit (the page's own, or the photographer's
       // monthly allowance) is a 429; the first kind lifts within the minute,
@@ -945,14 +948,22 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
           }
         }
         if (current.stopped) return;
-        finish('Saved to your phone', plural(done, 'file', 'files') + ' saved. ' + (ios ? 'Find them in the Files app, in Downloads.' : 'Find them in your gallery, in the Download folder.') + (failed ? ' ' + plural(failed, 'file', 'files') + ' could not be saved.' : ''));
+        finish('Saved to your phone', plural(done, 'file', 'files') + ' saved. ' + (ios ? 'Find them in the Files app, in Downloads.' : 'Find them in your gallery, in the Download folder. If your browser asked to download multiple files, the rest save once you tap Allow.') + (failed ? ' ' + plural(failed, 'file', 'files') + ' could not be saved.' : ''));
       }
 
       // iPhone: photos and films go to Photos through the share sheet.
+      // The sheet's own name for the button that reaches Photos. It sits beside
+      // “Save to Files”, which keeps the photographs out of Photos, so the page
+      // has to name the right one exactly as iOS words it.
+      const photosButton = (files) => {
+        const films = files.filter((f) => (f.type || '').split('/')[0] === 'video').length;
+        if (files.length === 1) return films ? 'Save Video' : 'Save Image';
+        return 'Save ' + files.length + ' ' + (films === files.length ? 'Videos' : films ? 'Items' : 'Images');
+      };
       const tapToSave = (files, label, current) => new Promise((resolve) => {
         current.cancel = () => resolve(false);
         go.textContent = label; go.hidden = false;
-        hint('Tap the button, then choose “Save ' + (files.length === 1 ? (kindOf(files[0]) === 'video' ? 'Video' : 'Image') : files.length + ' Items') + '”.');
+        hint('Tap the button, then choose “' + photosButton(files) + '”. “Save to Files” would keep them out of Photos.');
         go.onclick = () => {
           go.hidden = true;
           navigator.share({ files }).then(() => resolve(true), (error) => {
@@ -981,7 +992,7 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
             batch.push(next); batchBytes += next.sizeBytes || 0;
           }
           const got = batch.map(() => null); let next = 0;
-          hint('Keep this page open until it finishes.');
+          hint(KEEP);
           show('Getting photos ready', line(), total ? bytes : settled, total || media.length);
           const worker = async () => {
             while (next < batch.length && !current.stopped && !paused) {
@@ -1006,11 +1017,11 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
         }
         if (current.stopped) return;
         // The month ran out part way: what had arrived was still saved above.
-        if (paused) { finish('Downloads are paused', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved to Photos. ' : '') + 'This gallery can’t send more downloads right now. Try again later, or ask your photographer.'); return; }
+        if (paused) { finish('Downloads are paused', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved. ' : '') + 'This gallery can’t send more downloads right now. Try again later, or ask your photographer.'); return; }
         const notes = [];
         if (failed) notes.push(plural(failed, 'file', 'files') + ' could not be saved.');
         if (left) notes.push(plural(left, 'file', 'files') + ' (audio, documents or very large films) can’t go to Photos. Download ' + (left === 1 ? 'it' : 'those') + ' on a computer.');
-        finish(saved ? 'Saved to Photos' : 'Nothing saved', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved to Photos. ' : '') + notes.join(' '));
+        finish(saved ? 'Saved' : 'Nothing saved', (saved ? plural(saved, 'photo or film', 'photos and films') + ' saved. Look in Photos; if you chose “Save to Files”, they are in the Files app instead. ' : '') + notes.join(' '));
       }
 
       async function start(picked) {
@@ -1018,7 +1029,7 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
         if (job) return;
         const current = { stopped: false, cancel: null, release: null, pulls: new Set() };
         job = current;
-        stop.textContent = 'Stop'; go.hidden = true; hint('Keep this page open until it finishes.');
+        stop.textContent = 'Stop'; go.hidden = true; hint(KEEP);
         saver.classList.add('open'); document.body.style.overflow = 'hidden';
         show('Getting ready', 'Finding your files…', 0, 0);
         // A phone that sleeps mid-way stops the downloads with it. Asked for,
