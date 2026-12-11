@@ -1,3 +1,4 @@
+import { Script } from 'node:vm';
 import { renderClientGallery } from './client-gallery.template';
 import type { PublicAlbumView } from './album-share.service';
 
@@ -196,5 +197,43 @@ describe('saving a photo by holding it', () => {
   it('tells a client in an in-app browser where the original can be saved', () => {
     expect(renderClientGallery(view, 'token-value', 'nonce-value', true)).toContain('const inApp = true;');
     expect(renderClientGallery(view, 'token-value', 'nonce-value')).toContain('const inApp = false;');
+  });
+});
+
+describe('saving everything on a phone', () => {
+  const html = renderClientGallery(view, 'token-value', 'nonce-value');
+  const script = /<script nonce="nonce-value">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+
+  // The page's script is written inside a template string, where a stray
+  // backslash or backtick breaks every button on the page at once.
+  it('is a script that parses', () => {
+    expect(script.length).toBeGreaterThan(1000);
+    expect(() => new Script(script)).not.toThrow();
+  });
+
+  // One after another, ten uncached originals were minutes of "Preparing"
+  // before the first could be saved.
+  it('fetches the originals a few at a time, not one after another', () => {
+    expect(script).toContain('const AT_ONCE = 3');
+    expect(script).toContain('batch.slice(0, AT_ONCE).map(worker)');
+  });
+
+  it('drops a download that has gone quiet and asks for it again', () => {
+    expect(script).toContain('timer = setTimeout(() => xhr.abort(), ms)');
+    expect(script).toContain('xhr.onprogress = (event) => { arm(QUIET_MS)');
+    expect(script).toContain("xhr.onerror = xhr.onabort = () => end(reject, new Error('cut'))");
+  });
+
+  it('shows the megabytes arriving, so a slow download is not taken for a stuck one', () => {
+    expect(script).toContain("megabytes(bytes) + ' of ' + megabytes(total)");
+  });
+
+  it('does not wait on the screen wake lock before starting', () => {
+    expect(script).toContain("navigator.wakeLock.request('screen').then(");
+    expect(script).not.toContain('await navigator.wakeLock');
+  });
+
+  it('lets go of what is still arriving when the client taps Stop', () => {
+    expect(script).toContain('job.stopped = true; drop(job); if (job.cancel) job.cancel();');
   });
 });

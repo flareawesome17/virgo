@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { PassThrough } from 'node:stream';
 import {
   isResumedRange,
   type DownloadAllowanceService,
@@ -183,6 +184,32 @@ describe('a single file', () => {
     expect(allowance.meter).toHaveBeenCalledWith(OWNER, res, expect.any(Function));
     expect(deliveredAfter(allowance, 0)).toEqual([]);
     expect(deliveredAfter(allowance, 1)).toEqual([FILES[0].key]);
+  });
+
+  // pipe() stops feeding a closed response but leaves its source open: the
+  // read from storage sat paused behind it, holding a connection.
+  it('closes the read from storage when the client leaves part way', async () => {
+    const { controller, cache } = routes();
+    cache.lookup.mockResolvedValue(null as never);
+    const stream = new PassThrough();
+    cache.open.mockResolvedValue({ stream, size: 6_000_000, hit: false });
+    const res = response();
+    const listeners: Record<string, () => void> = {};
+    Object.assign(res, {
+      on: (event: string, fn: () => void) => ((listeners[event] = fn), res),
+      once: (event: string, fn: () => void) => ((listeners[event] = fn), res),
+      emit: () => true,
+      write: () => true,
+      end: () => res,
+    });
+
+    const sent = controller.downloadOne('token', 'file-id', request(), res);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(stream.destroyed).toBe(false);
+    listeners.close();
+    await sent;
+
+    expect(stream.destroyed).toBe(true);
   });
 
   it('still resumes a download that was already under way', async () => {
