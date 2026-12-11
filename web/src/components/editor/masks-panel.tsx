@@ -1,14 +1,19 @@
 'use client';
 /* eslint-disable @next/next/no-img-element */
 
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Minus, MoreHorizontal, Plus, X } from 'lucide-react';
 import type { FindStatus } from '@/lib/photo-edit/detect';
 import { MODELS, type ModelName } from '@/lib/photo-edit/detect-models';
 import {
   LOCAL_SLIDERS,
+  MASK_ZONES,
   PART_NAMES,
+  hueRgb,
   isDetected,
+  maskColourValue,
+  patchMaskColour,
+  withoutColour,
   isSingle,
   modelFor,
   type LocalKey,
@@ -19,7 +24,8 @@ import {
 } from '@/lib/photo-edit/masks';
 import { shapeKey, shapeThumbnail, type MatteSet } from '@/lib/photo-edit/masks-raster';
 import { cn } from '@/lib/utils';
-import { Hint, ResetLink } from './develop-panels';
+import type { CrsSettings } from '@/lib/photo-edit/recipe';
+import { GradingControls, Hint, ResetLink } from './develop-panels';
 import { FOCUS, QuietButton, Section, SliderRow, SubHeading } from './edit-panels';
 import type { BrushSettings, Creating } from './mask-overlay';
 
@@ -433,6 +439,7 @@ export function MaskBar({
 type LocalGroup = 'light' | 'colour' | 'effects' | 'detail';
 
 const GROUP_TITLES: Record<LocalGroup, string> = { light: 'Light', colour: 'Colour', effects: 'Effects', detail: 'Detail' };
+const SWATCH_TRACK = 'linear-gradient(90deg, #E0503A, #E0C23A, #5ABF4A, #3AB8C8, #4A62E0, #C44AE0, #E0503A)';
 
 /** Brush Size as the slider shows it, 0–100, against the radius as a share of the long side. */
 export const brushSlider = {
@@ -473,7 +480,7 @@ export function MaskPanel({
   onRemovePart: (part: string) => void;
   onResetSliders: () => void;
 }) {
-  const [open, setOpen] = useState<Record<LocalGroup, boolean>>({ light: true, colour: true, effects: true, detail: false });
+  const [open, setOpen] = useState<Record<LocalGroup | 'grading', boolean>>({ light: true, colour: true, grading: true, effects: true, detail: false });
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
 
@@ -491,7 +498,19 @@ export function MaskPanel({
     );
   }
 
-  const changed = (group: LocalGroup) => LOCAL_SLIDERS.some((spec) => spec.group === group && (mask.adjust[spec.key] ?? 0) !== 0);
+  const changed = (group: LocalGroup) =>
+    LOCAL_SLIDERS.some((spec) => spec.group === group && (mask.adjust[spec.key] ?? 0) !== 0) ||
+    (group === 'colour' && maskColourValue(mask.colour, 'SwatchSat') > 0);
+  const graded = MASK_ZONES.some(
+    (zone) => maskColourValue(mask.colour, `ColorGrade${zone}Sat`) > 0 || maskColourValue(mask.colour, `ColorGrade${zone}Lum`) !== 0,
+  );
+  const draftColour = (patch: Record<string, unknown>) => {
+    const colour = patchMaskColour(mask.colour, patch);
+    onDraft(colour ? { ...mask, colour } : withoutColour(mask));
+  };
+  const swatchHue = maskColourValue(mask.colour, 'SwatchHue');
+  const swatchSat = maskColourValue(mask.colour, 'SwatchSat');
+  const [sr, sg, sb] = hueRgb(swatchHue).map((v) => Math.round((0.55 + (v - 0.55) * Math.max(0.35, swatchSat / 100)) * 255));
   const row = (key: LocalKey) => {
     const spec = LOCAL_SLIDERS.find((s) => s.key === key)!;
     return (
@@ -699,7 +718,8 @@ export function MaskPanel({
       {(Object.keys(GROUP_TITLES) as LocalGroup[]).map((group) => {
         const specs = LOCAL_SLIDERS.filter((spec) => spec.group === group);
         return (
-          <Section key={group} title={GROUP_TITLES[group]} changed={changed(group)} open={open[group]} onToggle={() => setOpen((o) => ({ ...o, [group]: !o[group] }))}>
+          <Fragment key={group}>
+          <Section title={GROUP_TITLES[group]} changed={changed(group)} open={open[group]} onToggle={() => setOpen((o) => ({ ...o, [group]: !o[group] }))}>
             {group === 'light' ? (
               <>
                 {row('exposure')}
@@ -707,10 +727,43 @@ export function MaskPanel({
                 <SubHeading>Tones</SubHeading>
                 {specs.slice(2).map((spec) => row(spec.key))}
               </>
+            ) : group === 'colour' ? (
+              <>
+                {specs.map((spec) => row(spec.key))}
+                <div className="flex items-center gap-2 pt-1">
+                  <SubHeading>Colour</SubHeading>
+                  <span
+                    aria-hidden
+                    className="ml-auto size-4 rounded border border-white/30"
+                    style={{ background: swatchSat ? `rgb(${sr}, ${sg}, ${sb})` : 'transparent' }}
+                  />
+                </div>
+                <SliderRow
+                  spec={{ key: 'mask-swatch-hue', label: 'Hue', min: 0, max: 359, step: 1, track: SWATCH_TRACK }}
+                  value={swatchHue}
+                  format={(v) => `${Math.round(v)}°`}
+                  onDraft={(value) => draftColour({ SwatchHue: Math.round(value), SwatchSat: swatchSat || 25 })}
+                  onCommit={() => onCommit(`${mask.name}: colour`)}
+                />
+                <SliderRow
+                  spec={{ key: 'mask-swatch-sat', label: 'Strength', min: 0, max: 100, step: 1 }}
+                  value={swatchSat}
+                  format={(v) => String(Math.round(v))}
+                  onDraft={(value) => draftColour({ SwatchHue: swatchHue, SwatchSat: Math.round(value) })}
+                  onCommit={() => onCommit(`${mask.name}: colour`)}
+                />
+                <Hint>Tints the whole mask with one colour, as Lightroom’s mask Color does.</Hint>
+              </>
             ) : (
               specs.map((spec) => row(spec.key))
             )}
           </Section>
+          {group === 'colour' && (
+            <Section title="Colour grading" changed={graded} open={open.grading} onToggle={() => setOpen((o) => ({ ...o, grading: !o.grading }))}>
+              <GradingControls crs={(mask.colour ?? {}) as CrsSettings} onDraft={draftColour} onCommit={() => onCommit(`${mask.name}: colour grading`)} />
+            </Section>
+          )}
+          </Fragment>
         );
       })}
       <div className="px-3.5 pb-3">

@@ -15,7 +15,7 @@ import { isDefaultProfile, profileNote } from './looks';
 
 /** A photo's own lens choice: never kept in a preset or pasted, so each photo uses its own lens. */
 const OWN_LENS = new Set<string>(LENS_CHOICE_KEYS);
-import { fitMasks, type Mask } from './masks';
+import { MASK_COLOUR_SPECS, fitMasks, type Mask, type MaskColour, type MaskColourKey } from './masks';
 import type { Spot } from './spots';
 import {
   DEFAULT_RECIPE,
@@ -273,7 +273,14 @@ function scaleMasks(masks: readonly Mask[], amount: number): Mask[] {
   return (JSON.parse(JSON.stringify(masks)) as Mask[]).map((mask) => {
     const adjust: Mask['adjust'] = {};
     for (const [key, value] of Object.entries(mask.adjust)) adjust[key as keyof Mask['adjust']] = (value ?? 0) * amount;
-    return { ...mask, adjust };
+    if (!mask.colour) return { ...mask, adjust };
+    // Saturation, luminance and Balance from nothing; Blending from its middle; hues stay where they are.
+    const colour: MaskColour = {};
+    for (const [key, value] of Object.entries(mask.colour) as [MaskColourKey, number][]) {
+      const start = MASK_COLOUR_SPECS[key].start;
+      colour[key] = /Hue$/.test(key) ? value : start + (value - start) * amount;
+    }
+    return { ...mask, adjust, colour };
   });
 }
 

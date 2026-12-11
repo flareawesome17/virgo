@@ -25,7 +25,7 @@
  *   acts outside unless Flipped.
  */
 
-import { LOCAL_SLIDERS, MAX_MASKS, MAX_PARTS, PART_NAMES, newId, type LocalAdjust, type LocalKey, type Mask, type MaskPart, type PartMode } from './masks';
+import { LOCAL_SLIDERS, MAX_MASKS, MAX_PARTS, PART_NAMES, newId, type LocalAdjust, type LocalKey, type Mask, type MaskColour, type MaskPart, type PartMode } from './masks';
 
 /** A value as either file kind keeps it, read into plain data. */
 export type LrValue = string | number | boolean | null | LrValue[] | { [key: string]: LrValue };
@@ -50,13 +50,26 @@ const LOCALS: [string, LocalKey, number][] = [
   ['LocalTemperature', 'temp', 100],
   ['LocalTint', 'tint', 100],
   ['LocalSaturation', 'saturation', 100],
+  // Lightroom's mask Hue: ±1 for its slider's ±100 (as others read it; Adobe publishes no description).
+  ['LocalHue', 'hue', 100],
   ['LocalTexture', 'texture', 100],
   ['LocalClarity2012', 'clarity', 100],
   ['LocalDehaze', 'dehaze', 100],
   ['LocalSharpness', 'sharpness', 100],
   ['LocalLuminanceNoise', 'noise', 100],
 ];
-const READ_LOCALS = new Set(LOCALS.map(([name]) => name));
+/** Lightroom's mask Color swatch: its hue in degrees and its saturation (0–1, or 0–100 in some files). */
+const SWATCH = ['LocalToningHue', 'LocalToningSaturation'];
+const READ_LOCALS = new Set([...LOCALS.map(([name]) => name), ...SWATCH]);
+
+/** The Color swatch as a mask's colour, at `amount` (Lightroom's CorrectionAmount past 1). */
+function swatchFrom(data: Record<string, LrValue>, amount: number): MaskColour | undefined {
+  const sat = number(data.LocalToningSaturation) ?? 0;
+  if (sat <= 0) return undefined;
+  const percent = clamp((sat <= 1 ? sat * 100 : sat) * Math.max(1, amount), 0, 100);
+  const hue = (((number(data.LocalToningHue) ?? 0) % 360) + 360) % 360;
+  return Math.round(percent) ? { SwatchHue: Math.round(hue) % 360, SwatchSat: Math.round(percent) } : undefined;
+}
 /** Process 2010's sliders, which the 2012 ones above replace. */
 const OLD_LOCALS = new Set(['LocalExposure', 'LocalContrast', 'LocalClarity', 'LocalBrightness', 'LocalToningLuminance']);
 
@@ -281,10 +294,12 @@ export function masksFromLightroom(corrections: readonly LrCorrection[]): LrMask
     const unread = Object.entries(data).some(
       ([name, value]) => /^Local/.test(name) && !READ_LOCALS.has(name) && !OLD_LOCALS.has(name) && typeof value === 'number' && value !== 0,
     );
+    const colour = swatchFrom(data, amount);
+    const changes = Object.keys(adjust).length > 0 || colour !== undefined;
     // A mask that changes nothing Virgo draws, and nothing else either, is left quietly.
-    if (!Object.keys(adjust).length && !unread) continue;
+    if (!changes && !unread) continue;
     out.total++;
-    if (!Object.keys(adjust).length) {
+    if (!changes) {
       out.left++;
       out.extras = true;
       continue;
@@ -344,6 +359,7 @@ export function masksFromLightroom(corrections: readonly LrCorrection[]): LrMask
       amount: Math.round(Math.min(1, amount) * 100),
       off: data.CorrectionActive === false,
       adjust,
+      ...(colour ? { colour } : {}),
     });
   }
   out.reasons = [...reasons];
@@ -367,6 +383,6 @@ export function maskNotes(read: LrMasks): string[] {
     notes.push(`${which} left out${why}. Make ${read.left === 1 ? 'it' : 'them'} again in Masks.`);
   }
   if (read.trimmed) notes.push('Brush touch-ups on its masks are left out, so a mask may reach a little further.');
-  if (read.extras) notes.push('Some of its mask settings (such as hue or moiré) aren’t in Virgo’s masks and are left out.');
+  if (read.extras) notes.push('Some of its mask settings (such as moiré or defringe) aren’t in Virgo’s masks and are left out.');
   return notes;
 }
