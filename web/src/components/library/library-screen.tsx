@@ -9,12 +9,12 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, ArrowLeft, Clock, CloudUpload, Columns2, FolderDown, FolderSearch, LayoutGrid, Loader2, Maximize2, Plus, Search, SlidersHorizontal, Undo2,
+  AlertTriangle, ArrowLeft, Clock, CloudUpload, Columns2, FolderDown, FolderSearch, LayoutGrid, Loader2, Maximize2, Plus, Search, SlidersHorizontal, Smartphone, Undo2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FOCUS, QuietButton } from '@/components/editor/edit-panels';
 import { pickFolder, canPickFolder, revealInFolder } from '@/lib/desktop';
-import type { Flag, LibraryPhoto, LibraryRoot, VirgoAlbum, VirgoAlbumChange } from '@/lib/library/types';
+import type { Flag, LibraryPhoto, LibraryRoot, PhoneEditNote, VirgoAlbum, VirgoAlbumChange } from '@/lib/library/types';
 import { LABELS } from '@/lib/library/xmp';
 import {
   burstAround, countText, flagCounts, inSource, knownSource, NO_FILTERS, timeLeftText, timeText, visiblePhotos,
@@ -39,6 +39,8 @@ import { useSender, wakeSender } from './sender';
 import { refreshAlbums, stepSoon, syncPicksSoon, useRoundTrip } from './round-trip';
 import { RoundTripBar } from './round-trip-bar';
 import { useCameraFitting, type Fitting } from './camera-fitting';
+import { phoneEditsSeen, usePhoneSync, wakePhoneSync } from './phone-sync';
+import { PhoneBanner, PhoneEditSection, phoneLabel, PhonePanel, PhoneStartDialog } from './phone-dialogs';
 
 type View = 'grid' | 'loupe' | 'compare';
 
@@ -91,6 +93,10 @@ export function LibraryScreen() {
   const sendState = sendingLabel(sender);
   // The round trip (L4): albums sent to, client picks, updates.
   const trip = useRoundTrip();
+  // From the computer: shoots also edited on the phone.
+  const phone = usePhoneSync();
+  const [phoneOpen, setPhoneOpen] = useState<'start' | 'panel' | null>(null);
+  const [phoneNotesFor, setPhoneNotes] = useState<{ key: string; notes: PhoneEditNote[] } | null>(null);
   const [menu, setMenu] = useState<{ root: LibraryRoot; x: number; y: number } | null>(null);
   const [removing, setRemoving] = useState<LibraryRoot | null>(null);
   const [keeperId, setKeeperId] = useState<number | null>(null);
@@ -109,6 +115,14 @@ export function LibraryScreen() {
   useEffect(() => {
     if (trip.photosChangedAt) void reload();
   }, [trip.photosChangedAt, reload]);
+  // Edits and marks from the phone reload the photos too; a cull here is a round of keeping the phone in step.
+  useEffect(() => {
+    if (phone.photosChangedAt) void reload();
+  }, [phone.photosChangedAt, reload]);
+  useEffect(() => {
+    const t = setTimeout(wakePhoneSync, 3000);
+    return () => clearTimeout(t);
+  }, [all]);
   // A cull or an edit: the album counts again, and a round of keeping in step.
   useEffect(() => {
     const t = setTimeout(() => {
@@ -364,7 +378,7 @@ export function LibraryScreen() {
   // ---------------------------------------------------------------- keys
 
   // The Sending view counts too: culling keys would act on a photo not on screen.
-  const dialogOpen = !!adding || !!removing || !!menu || sendOpen || exportOpen || showSending;
+  const dialogOpen = !!adding || !!removing || !!menu || sendOpen || exportOpen || showSending || !!phoneOpen;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       setCapsLock(e.getModifierState?.('CapsLock') ?? false);
@@ -464,7 +478,9 @@ export function LibraryScreen() {
           ? 'Changed since sent'
           : source.kind === 'album'
             ? trip.albums.find((a) => a.albumId === source.album)?.albumName ?? 'Album on Virgo'
-            : (() => {
+            : source.kind === 'phone'
+              ? 'Edited on your phone'
+              : (() => {
         const r = roots.find((x) => x.id === source.root);
         return source.dir ? source.dir.split('/').pop() ?? source.dir : r?.name ?? 'Library';
       })();
@@ -472,6 +488,24 @@ export function LibraryScreen() {
   const folderName = current ? (current.dir ? current.dir.split('/').pop() ?? current.dir : rootOf(current)?.name ?? null) : null;
 
   const picks = counts.picks;
+  // The shoot on screen, for Edit on my phone: the folder chosen, or the only one there is.
+  const phoneRoot = source.kind === 'root' || source.kind === 'phone' ? source.root : roots.length === 1 ? roots[0].id : null;
+  const phoneShoot = phone.shoots.find((s) => s.root === phoneRoot) ?? null;
+  const phoneRoots = useMemo(() => new Set(phone.shoots.map((s) => s.root)), [phone.shoots]);
+  const phoneUploading = phone.shoots.find((s) => s.waiting > 0 && !s.problem && !s.stopping) ?? null;
+  const phoneAccount = phone.account;
+  const phoneEdited = phoneShoot?.phoneEdited ?? 0;
+  const notesKey = phoneAccount && phoneRoot != null && phoneEdited ? `${phoneAccount}:${phoneRoot}` : null;
+  useEffect(() => {
+    if (!notesKey || !phoneAccount || phoneRoot == null) return;
+    let live = true;
+    libraryApi.phoneNotes(phoneAccount, phoneRoot).then((notes) => live && setPhoneNotes({ key: notesKey, notes }), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [notesKey, phoneAccount, phoneRoot, phoneEdited, all]);
+  const phoneNotes = useMemo(() => (notesKey && phoneNotesFor?.key === notesKey ? phoneNotesFor.notes : []), [notesKey, phoneNotesFor]);
+  const currentNote = current?.phone === 2 ? phoneNotes.find((n) => n.photoId === current.id) ?? null : null;
   // Camera Matching is fitted behind everything else: no folder being read, every preview made.
   const fitting = useCameraFitting(lib.photos !== null && !lib.status.jobs.some((j) => j.kind === 'scan' || j.kind === 'copy') && lib.status.thumbsLeft === 0);
   const progress = useProgress(lib.status, lib.previewsFrom, all, online, fitting);
@@ -550,6 +584,16 @@ export function LibraryScreen() {
           {exporting.running ? <Loader2 size={14} className="animate-spin text-[#E09A6A]" aria-hidden /> : <FolderDown size={14} aria-hidden />}
           {exporting.running ? `Exporting ${Math.min(exporting.done + exporting.failed + 1, exporting.total)} of ${exporting.total}` : 'Export'}
         </QuietButton>
+        <QuietButton
+          onClick={() => setPhoneOpen(phoneShoot ? 'panel' : 'start')}
+          disabled={roots.length === 0}
+          pressed={!!phoneOpen}
+          title={phoneShoot ? 'This shoot on your phone' : 'Also edit this shoot on your phone, through Virgo'}
+        >
+          {phoneShoot?.problem ? <AlertTriangle size={14} className="text-[#F08A72]" aria-hidden />
+            : <Smartphone size={14} className={phoneShoot ? 'text-[#E09A6A]' : undefined} aria-hidden />}
+          {phoneLabel(phoneShoot)}
+        </QuietButton>
         {sendState ? (
           <QuietButton onClick={() => setShowSending(true)} pressed={showSending}>
             {sendState.tone === 'going' ? <CloudUpload size={14} className="text-[#E09A6A]" aria-hidden />
@@ -585,6 +629,14 @@ export function LibraryScreen() {
       {view === 'grid' && roots.length > 0 && (
         <FilterBar filters={filters} counts={counts} onFilters={setFilters} />
       )}
+      {view === 'grid' && roots.length > 0 && !showSending && phoneShoot && phoneShoot.unseen > 0 && phone.account && (
+        <PhoneBanner
+          count={phoneShoot.unseen}
+          since={phoneNotes.length ? Math.min(...phoneNotes.map((n) => n.at)) : null}
+          onShow={() => setSource({ kind: 'phone', root: phoneShoot.root })}
+          onClose={() => void phoneEditsSeen(phoneShoot.account, phoneShoot.root)}
+        />
+      )}
       {view === 'grid' && roots.length > 0 && !showSending && (
         <RoundTripBar
           source={source}
@@ -615,6 +667,7 @@ export function LibraryScreen() {
                 setShowSending(false);
               }}
               onAdd={() => void startAdd()}
+              phoneRoots={phoneRoots}
               onRootMenu={(root, el) => {
                 const r = el.getBoundingClientRect();
                 setMenu({ root, x: r.right, y: r.bottom });
@@ -709,6 +762,9 @@ export function LibraryScreen() {
               onRating={(n) => cull({ rating: n }, n ? `${n} star${n === 1 ? '' : 's'}` : 'No stars', undefined, { advance: false })}
               onLabel={(label) => cull({ label }, label ?? 'No label', undefined, { advance: false })}
             />
+            {currentNote && phone.account && current && (view !== 'grid' || selected.size <= 1) && (
+              <PhoneEditSection key={current.id} account={phone.account} root={current.root} note={currentNote} onDevelop={openEditor} />
+            )}
           </aside>
         )}
 
@@ -746,6 +802,25 @@ export function LibraryScreen() {
             onClose={() => setExportOpen(false)}
           />
         )}
+        {phoneOpen === 'start' && (
+          <PhoneStartDialog
+            roots={roots}
+            root={phoneRoot}
+            onClose={() => setPhoneOpen(null)}
+            onStarted={(shoot) => {
+              setPhoneOpen('panel');
+              toast.success(`${shoot.name} is going to your phone. Open Photo editor › From the computer there.`, { duration: 6000 });
+            }}
+          />
+        )}
+        {phoneOpen === 'panel' && phoneShoot && (
+          <PhonePanel
+            shoot={phoneShoot}
+            working={phone.working?.root === phoneShoot.root ? phone.working.name : null}
+            offline={phone.offline}
+            onClose={() => setPhoneOpen(null)}
+          />
+        )}
         {sendOpen && (
           <SendDialog
             picks={all.filter((p) => p.flag === 1 && inSource(p, source))}
@@ -770,7 +845,11 @@ export function LibraryScreen() {
         ))}
         <span className="flex-1" />
         <span>
-          {sendState?.tone === 'going' ? `${sendState.text} · culling and editing work as usual` : 'Culling and editing work offline'}
+          {sendState?.tone === 'going'
+            ? `${sendState.text} · culling and editing work as usual`
+            : phoneUploading
+              ? `Copies to your phone: ${countText(phoneUploading.sent)} of ${countText(phoneUploading.sent + phoneUploading.waiting)} · culling and editing work as usual`
+              : 'Culling and editing work offline'}
           {picks ? ` · ${countText(picks)} pick${picks === 1 ? '' : 's'} here` : ''}
         </span>
       </footer>
@@ -896,6 +975,8 @@ function Nothing({ source, filters, onClear, scanning }: { source: Source; filte
           <p>Every photo sent from here is up to date on Virgo.</p>
         ) : source.kind === 'album' ? (
           <p>None of the photos sent to this album are in the Library now.</p>
+        ) : source.kind === 'phone' ? (
+          <p>No photo here has an edit from the phone now.</p>
         ) : (
           <p>There are no photos in this folder.</p>
         )}

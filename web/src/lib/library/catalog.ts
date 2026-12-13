@@ -20,10 +20,10 @@ import type {
 import { sectionFor } from './send-plan';
 import type { RawMeta } from './raw-meta';
 
-type SqlValue = string | number | bigint | null | Uint8Array;
-type Row = Record<string, SqlValue>;
+export type SqlValue = string | number | bigint | null | Uint8Array;
+export type Row = Record<string, SqlValue>;
 
-interface Statement {
+export interface Statement {
   run(...params: SqlValue[]): { changes: number | bigint; lastInsertRowid: number | bigint };
   get(...params: SqlValue[]): Row | undefined;
   all(...params: SqlValue[]): Row[];
@@ -206,6 +206,42 @@ CREATE TABLE IF NOT EXISTS client_picks (
   seen_at INTEGER NOT NULL,
   PRIMARY KEY (account, album_id, file_key)
 );
+CREATE TABLE IF NOT EXISTS phone_shoots (
+  account TEXT NOT NULL,
+  root_id INTEGER NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+  share_id TEXT,
+  name TEXT NOT NULL,
+  which TEXT NOT NULL DEFAULT 'picks',
+  follow INTEGER NOT NULL DEFAULT 1,
+  marks_back INTEGER NOT NULL DEFAULT 1,
+  since TEXT,
+  problem TEXT,
+  stopping INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (account, root_id)
+);
+CREATE TABLE IF NOT EXISTS phone_items (
+  account TEXT NOT NULL,
+  root_id INTEGER NOT NULL,
+  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+  state TEXT NOT NULL DEFAULT 'waiting',
+  key TEXT,
+  bytes INTEGER,
+  error TEXT,
+  synced_edit INTEGER,
+  server_edit TEXT,
+  marks TEXT,
+  from_phone INTEGER NOT NULL DEFAULT 0,
+  phone_edit_at INTEGER,
+  phone_edited_at INTEGER,
+  before_version INTEGER,
+  seen INTEGER NOT NULL DEFAULT 1,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (account, root_id, photo_id),
+  FOREIGN KEY (account, root_id) REFERENCES phone_shoots(account, root_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS phone_items_photo ON phone_items (photo_id);
+CREATE INDEX IF NOT EXISTS phone_items_state ON phone_items (account, root_id, state, photo_id);
 `;
 
 /**
@@ -217,9 +253,13 @@ CREATE TABLE IF NOT EXISTS client_picks (
  * the round trip: send_items.replaces and edit_at (an update, and which edit
  * a photo went up with), sends.auto (the queue Update and "kept in step"
  * add to), virgo_albums (each album photos went to, with its settings) and
- * client_picks (what the client picked there, as Virgo last said).
+ * client_picks (what the client picked there, as Virgo last said). 6: From
+ * the computer (phone editor part 4): phone_shoots (a shoot also edited on
+ * the phone, as a shoot on Virgo) and phone_items (each photo's editing copy
+ * there, and how its edit and marks stand against Virgo's); see
+ * phone-catalog.ts.
  */
-const VERSION = 5;
+const VERSION = 6;
 
 interface Held {
   db: Database;
@@ -266,6 +306,11 @@ function held(): Held {
   return holder.__virgoLibraryCatalog;
 }
 
+/** A prepared statement, kept: for phone-catalog.ts, which works on the same catalog. */
+export function statement(text: string): Statement {
+  return sql(text);
+}
+
 function sql(text: string): Statement {
   const h = held();
   let s = h.statements.get(text);
@@ -276,10 +321,18 @@ function sql(text: string): Statement {
   return s;
 }
 
-/** Runs `work` in one transaction: thousands of writes in one go, not thousands of syncs. */
+let transactionDepth = 0;
+
+/**
+ * Runs `work` in one transaction: thousands of writes in one go, not
+ * thousands of syncs. One inside another joins it (SQLite has no nesting):
+ * phone-catalog.ts saves edits and versions as one change.
+ */
 export function transaction<T>(work: () => T): T {
+  if (transactionDepth > 0) return work();
   const { db } = held();
   db.exec('BEGIN');
+  transactionDepth += 1;
   try {
     const out = work();
     db.exec('COMMIT');
@@ -287,6 +340,8 @@ export function transaction<T>(work: () => T): T {
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
+  } finally {
+    transactionDepth -= 1;
   }
 }
 
@@ -444,7 +499,10 @@ function chunks<T>(items: T[], size = 500): T[][] {
 const PHOTO_COLUMNS = `id, root_id, dir, name, size, mtime, taken, camera, lens, iso, shutter, aperture, focal,
   width, height, orientation, preview_width, preview_height, flag, rating, label, thumb, missing,
   EXISTS (SELECT 1 FROM edits e WHERE e.photo_id = photos.id) AS edited,
-  (SELECT e.updated_at FROM edits e WHERE e.photo_id = photos.id AND e.thumb_for = e.updated_at) AS et`;
+  (SELECT e.updated_at FROM edits e WHERE e.photo_id = photos.id AND e.thumb_for = e.updated_at) AS et,
+  (SELECT CASE WHEN pi.phone_edit_at IS NOT NULL
+      AND pi.phone_edit_at = COALESCE((SELECT e.updated_at FROM edits e WHERE e.photo_id = photos.id), -1) THEN 2 ELSE 1 END
+    FROM phone_items pi WHERE pi.photo_id = photos.id AND pi.state <> 'leaving' LIMIT 1) AS phone`;
 
 /** What each photo is on Virgo, worked out once for a whole list. */
 interface RoundTrip {
@@ -484,6 +542,7 @@ function toPhoto(r: Row, trip?: RoundTrip): LibraryPhoto {
     albums: trip?.albums.get(Number(r.id)) ?? [],
     changed: trip?.changed.has(Number(r.id)) ?? false,
     client: trip?.client.has(Number(r.id)) ?? false,
+    phone: r.phone == null ? 0 : (Number(r.phone) as 1 | 2),
   };
 }
 
@@ -579,6 +638,10 @@ export function changePhotos(change: PhotoChange): number {
         .prepare(`UPDATE photos SET ${sets.join(', ')}, xmp_dirty = ${dirty} WHERE id IN (${marks})`)
         .run(...values, ...chunk);
       changed += Number(r.changes);
+      // Picked or rejected here: "rejects leave the phone" applies to it again (phone-catalog.ts).
+      if (change.flag !== undefined || change.rating !== undefined) {
+        held().db.prepare(`UPDATE phone_items SET from_phone = 0 WHERE photo_id IN (${marks})`).run(...chunk);
+      }
     }
   });
   return changed;

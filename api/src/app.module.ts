@@ -31,6 +31,7 @@ import { DiscoverModule } from './discover/discover.module';
 import { DownloadsModule } from './downloads/downloads.module';
 import { AppsModule } from './apps/apps.module';
 import { PhotoEditsModule } from './photo-edits/photo-edits.module';
+import { ShootsModule } from './shoots/shoots.module';
 import { PhotoPresetsModule } from './photo-presets/photo-presets.module';
 import { MessagesModule } from './messages/messages.module';
 import { ChatCardsModule } from './messages/cards/chat-cards.module';
@@ -91,6 +92,7 @@ import { MoneyModule } from './money/money.module';
     DownloadsModule,
     AppsModule,
     PhotoEditsModule,
+    ShootsModule,
     PhotoPresetsModule,
   ],
   providers: [

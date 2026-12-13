@@ -80,15 +80,17 @@ export async function lensContext(): Promise<LensContext> {
 /** The photo's pixels and edit, ready to draw. */
 /**
  * `longEdge` is the copy's long edge (null for full size): a RAW is developed
- * only as large as that needs.
+ * only as large as that needs. `asShot` leaves the edit out: the phone's
+ * editing copy (phone-sync.ts), which the edit travels beside.
  */
 export async function prepare(
   item: RenderItem,
   engine: Pick<PhotoEngine, 'canDrawDeep' | 'maxTextureSize'>,
   signal: AbortSignal,
   longEdge: number | null = null,
+  { asShot = false }: { asShot?: boolean } = {},
 ): Promise<Prepared> {
-  const edit = await libraryApi.edit(item.photoId);
+  const edit = asShot ? { recipe: null, updatedAt: null } : await libraryApi.edit(item.photoId);
   const recipe = normaliseRecipe(edit.recipe);
   const editAt = edit.updatedAt ?? 0;
   const raw = libraryRawType(item.name) !== null;

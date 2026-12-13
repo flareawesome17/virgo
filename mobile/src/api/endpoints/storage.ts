@@ -59,7 +59,7 @@ const DELETE_TIMEOUT_MS = 90_000;
  * are re-encoded on confirm; an older API refuses 'covers' at upload-url, so
  * nothing is sent to one that could not handle it.
  */
-export type UploadScope = 'albums' | 'avatars' | 'covers' | 'workspaces' | 'misc';
+export type UploadScope = 'albums' | 'avatars' | 'covers' | 'workspaces' | 'misc' | 'shoots';
 
 export interface UploadTicket {
   key: string;

@@ -5,7 +5,7 @@
  * so 12,000 of them scroll as easily as 50.
  */
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Flag, Heart, ImageOff, RefreshCw, SlidersHorizontal, Star, X } from 'lucide-react';
+import { Flag, Heart, ImageOff, RefreshCw, SlidersHorizontal, Smartphone, Star, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { LibraryPhoto } from '@/lib/library/types';
 import { thumbUrl } from './library-api';
@@ -136,7 +136,7 @@ const Cell = memo(function Cell({
   const height = Math.round(thumb / 1.5);
   const status = [
     p.flag === 1 && 'picked', p.flag === -1 && 'rejected', p.rating && `${p.rating} stars`, p.label && `${p.label} label`, p.edited && 'edited',
-    p.client && 'picked by the client', p.changed && 'changed since it was sent',
+    p.client && 'picked by the client', p.changed && 'changed since it was sent', p.phone === 2 && 'edited on your phone',
   ]
     .filter(Boolean).join(', ');
   return (
@@ -191,8 +191,13 @@ const Cell = memo(function Cell({
             <SlidersHorizontal size={10} strokeWidth={2.4} className="text-white" aria-hidden />
           </span>
         )}
-        {(p.client || p.changed) && (
+        {(p.client || p.changed || p.phone === 2) && (
           <span className="absolute right-1 top-1 flex gap-1">
+            {p.phone === 2 && (
+              <span className="grid size-[18px] place-items-center rounded-full bg-black/70" title="Edited on your phone">
+                <Smartphone size={10} strokeWidth={2.6} className="text-[#E09A6A]" aria-hidden />
+              </span>
+            )}
             {p.changed && (
               <span className="grid size-[18px] place-items-center rounded-full bg-black/70" title="Edited since it was sent">
                 <RefreshCw size={10} strokeWidth={2.6} className="text-[#E09A6A]" aria-hidden />

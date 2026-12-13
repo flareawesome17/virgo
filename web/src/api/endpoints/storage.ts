@@ -29,7 +29,7 @@ const DELETE_TIMEOUT_MS = 90_000;
  * are re-encoded on confirm. Only the phone uploads a cover — it crops it to
  * shape first — so 'covers' is here for parity with the mobile client.
  */
-export type UploadScope = 'albums' | 'avatars' | 'covers' | 'workspaces' | 'misc';
+export type UploadScope = 'albums' | 'avatars' | 'covers' | 'workspaces' | 'misc' | 'shoots';
 
 export interface UploadTicket {
   key: string;

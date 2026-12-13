@@ -25,6 +25,7 @@ import { countText } from '@/lib/library/view';
 import { libraryApi } from './library-api';
 import { draw, lensContext, prepare, type LensContext, type Prepared } from './send-render';
 import { startRoundTrip, stopRoundTrip } from './round-trip';
+import { startPhoneSync, stopPhoneSync } from './phone-sync';
 
 /** Copies uploading at once. */
 export const SEND_UPLOADS = 4;
@@ -125,6 +126,21 @@ export async function refreshSends(): Promise<void> {
 
 let engine: PhotoEngine | null = null;
 let engineIdle: ReturnType<typeof setTimeout> | null = null;
+
+/** The engine, for the phone's copies too (phone-sync.ts): one picture on the graphics card at a time. */
+export function libraryEngine(): PhotoEngine {
+  return engineNow();
+}
+
+/** Lets the engine go once nothing has drawn for a while. */
+export function libraryEngineDone(): void {
+  letEngineGoSoon();
+}
+
+/** A send is being worked on: the phone's copies wait for it. */
+export function senderBusy(): boolean {
+  return state.activeId != null;
+}
 
 function engineNow(): PhotoEngine {
   if (engineIdle) clearTimeout(engineIdle);
@@ -562,9 +578,11 @@ export function useLibrarySender(
     if (account) {
       startSender(account);
       startRoundTrip(account);
+      startPhoneSync(account);
     } else {
       holdSender(unreachable);
       stopRoundTrip();
+      stopPhoneSync();
     }
   }, [account, checking, unreachable]);
   useEffect(() => {

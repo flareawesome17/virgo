@@ -6,6 +6,7 @@
 import type {
   FolderInspection, KeptName, LibraryPhoto, LibraryRoot, LibrarySend, LibraryStatus, LocalEdit, LocalLensChoice, LocalVersion,
   AlbumRemoval, NewSend, PhotoChange, SendChange, SendItem, SendItemChange, SendItemState, VirgoAlbum, VirgoAlbumChange,
+  Flag, PhoneEditNote, PhoneItem, PhoneItemState, PhoneShoot, PhoneShootChange, PhoneWhich,
 } from '@/lib/library/types';
 
 const HEADERS = { 'X-Virgo-Library': '1' };
@@ -84,6 +85,22 @@ export const libraryApi = {
     call<{ queued: number; removals: AlbumRemoval[] }>('albums', { method: 'POST', json: { action: 'step', account, albumId } }),
   removedFromAlbum: (account: string, albumId: string, photoIds: number[]) =>
     call<{ removed: number }>('albums', { method: 'POST', json: { action: 'removed', account, albumId, photoIds } }),
+  // From the computer (phone editor part 4): shoots also edited on the phone.
+  phone: (account: string) => call<{ computer: string; shoots: PhoneShoot[] }>(`phone?account=${encodeURIComponent(account)}`),
+  phoneCounts: (account: string, root: number) =>
+    call<Record<PhoneWhich, number>>(`phone?account=${encodeURIComponent(account)}&root=${root}&what=counts`),
+  phoneNotes: (account: string, root: number) =>
+    call<PhoneEditNote[]>(`phone?account=${encodeURIComponent(account)}&root=${root}&what=notes`),
+  phoneItems: (account: string, root: number, state: PhoneItemState, limit = 50, after = 0) =>
+    call<PhoneItem[]>(`phone?account=${encodeURIComponent(account)}&root=${root}&what=items&state=${state}&limit=${limit}&after=${after}`),
+  phoneDo: <T = void>(account: string, root: number, action: string, body: Record<string, unknown> = {}) =>
+    call<T>('phone', { method: 'POST', json: { ...body, account, root, action } }),
+  startPhone: (account: string, root: number, options: { which: PhoneWhich; follow: boolean; marksBack: boolean }) =>
+    call<PhoneShoot>('phone', { method: 'POST', json: { ...options, account, root, action: 'start' } }),
+  changePhone: (account: string, root: number, change: PhoneShootChange) =>
+    call<PhoneShoot>('phone', { method: 'POST', json: { ...change, account, root, action: 'change' } }),
+  phoneMarks: (account: string, root: number, marks: { photoId: number; flag: Flag; rating: number }[]) =>
+    call<{ changed: number }>('phone', { method: 'POST', json: { marks, account, root, action: 'marks' } }),
   /** The photo's own file, straight from the drive. */
   async original(id: number, signal?: AbortSignal): Promise<Blob> {
     const response = await fetch(`/desktop-library/original/${id}`, { headers: HEADERS, cache: 'no-store', signal });

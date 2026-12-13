@@ -56,6 +56,7 @@ import { loadEditorCopy, loadEditorEdit, type OpenedEdit } from '@/src/lib/photo
 import { decodePhoto, drawSavedJpeg, uprightSize } from '@/src/lib/photo-edit/offline/draw-save';
 import { queueSave } from '@/src/lib/photo-edit/offline/pending-saves';
 import { assetIdOf, isPhoneKey, phoneOriginalBytes } from '@/src/lib/photo-edit/phone/phone-photos';
+import { isShootKey } from '@/src/lib/photo-edit/offline/computer-shoots';
 import { keepPhoneEdit } from '@/src/lib/photo-edit/phone/phone-marks';
 import { drawPhonePhoto } from '@/src/lib/photo-edit/phone/phone-export';
 import { ExportSheet } from '@/components/photo-edit/export-sheet';
@@ -1676,7 +1677,8 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       <SavePhotoSheet
         visible={saveSheet}
         albumName={albumName}
-        canAddToAlbum={file.capabilities.manage}
+        // A copy from the computer (From the computer) has no album: its edit goes back to the computer by itself.
+        canAddToAlbum={file.capabilities.manage && !isShootKey(file.key)}
         size={savedSize}
         progress={progress}
         problem={saveProblem}

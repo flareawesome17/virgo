@@ -131,7 +131,14 @@ export async function phoneFileSize(uri: string): Promise<number> {
   return info.exists ? (info.size ?? 0) : 0;
 }
 
-export type PhoneSource = { kind: 'all' } | { kind: 'edited' } | { kind: 'album'; id: string; title: string } | { kind: 'kept'; albumId: string; title: string };
+export type PhoneSource =
+  | { kind: 'all' }
+  | { kind: 'edited' }
+  | { kind: 'album'; id: string; title: string }
+  | { kind: 'kept'; albumId: string; title: string }
+  // From the computer (board 222): the list of shoots, and one shoot.
+  | { kind: 'computer' }
+  | { kind: 'shoot'; shareId: string; title: string };
 
 /**
  * The phone's photos, newest first, a page at a time. Read again whenever

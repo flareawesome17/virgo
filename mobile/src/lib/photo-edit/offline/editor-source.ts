@@ -8,6 +8,7 @@ import { stableCacheKey } from '@/components/RemoteImage';
 import { photoEditKey } from '../editor-handoff';
 import { waitingEdit } from './edits-outbox';
 import { keptCopy, keptEdit } from './kept-albums';
+import { shootCopy, shootEdit } from './computer-shoots';
 import { fileUri, nameFor } from './names';
 import { assetIdOf, isPhoneKey, phoneCopy } from '../phone/phone-photos';
 import { phoneMark } from '../phone/phone-marks';
@@ -78,7 +79,7 @@ async function readFile(uri: string | null): Promise<Uint8Array | null> {
 }
 
 async function fromPhone(file: StoredFile, url: string | null): Promise<{ bytes: Uint8Array; from: CopyFrom } | null> {
-  const kept = await readFile(keptCopy(file.key));
+  const kept = (await readFile(keptCopy(file.key))) ?? (await readFile(shootCopy(file.key)));
   if (kept) return { bytes: kept, from: 'kept' };
   if (url) {
     const cached = await readFile(cacheFile(url).uri);
@@ -154,7 +155,7 @@ export async function loadEditorEdit(queryClient: QueryClient, key: string): Pro
     const row = rows?.find((entry) => entry.key === key);
     if (row) known.push(row);
   }
-  const kept = keptEdit(key);
+  const kept = keptEdit(key) ?? shootEdit(key);
   if (kept) known.push(kept);
   if (!known.length) return { recipe: null, from: 'unknown' };
   known.sort((a, b) => time(b.updatedAt) - time(a.updatedAt));

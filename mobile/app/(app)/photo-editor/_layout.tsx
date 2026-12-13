@@ -5,6 +5,7 @@ export default function PhoneEditorLayout() {
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0E0D0C' } }}>
       <Stack.Screen name="view" options={{ animation: 'fade' }} />
+      <Stack.Screen name="shoot" options={{ animation: 'fade' }} />
       <Stack.Screen name="edit" options={{ animation: 'fade', gestureEnabled: false }} />
     </Stack>
   );
