@@ -3,11 +3,14 @@
  * tiles drawn from this photo, and how strongly. The phone edits JPEGs, whose
  * camera already gave them a look, so "None" is the default and a profile is
  * applied gently, as the computer applies one to a JPEG.
+ *
+ * Folded to one line under Light's head (board 212), "Profile  None ▾", so
+ * the sliders stay in view; a tap opens the tiles.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Canvas, Group, Picture } from '@shopify/react-native-skia';
-import { InfoIcon } from 'lucide-react-native';
+import { ChevronDownIcon, ChevronUpIcon, InfoIcon } from 'lucide-react-native';
 import { LOOKS, chosenLook, lookAmount, nearestLook, type LookSpec } from '@/src/lib/photo-edit/looks';
 import { EditSlider } from './EditSlider';
 import { Note } from './bits';
@@ -41,20 +44,45 @@ export function ProfileRow({
   const named = typeof crs.CameraProfile === 'string' && crs.CameraProfile ? crs.CameraProfile : typeof crs.LookName === 'string' && crs.LookName ? crs.LookName : null;
   // A profile only the desktop app has (Camera Matching, or one someone brought there).
   const elsewhere = named && (chosen.id === 'camera' || !nearestLook(named).known) ? named : null;
+  const [open, setOpen] = useState(false);
+  const Chevron = open ? ChevronUpIcon : ChevronDownIcon;
 
   return (
     <View style={{ paddingBottom: 6 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 36 }}>
-        <Text accessibilityRole="header" style={{ flex: 1, color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>
-          Profile
-        </Text>
-        <Text style={{ color: EDITOR.muted, fontSize: 13 }}>{elsewhere ?? phoneLabel(chosen)}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 }}>
+        <Text style={{ color: EDITOR.muted, fontSize: 13 }}>Profile</Text>
+        <Pressable
+          onPress={() => setOpen((now) => !now)}
+          accessibilityRole="button"
+          accessibilityLabel={`Profile: ${elsewhere ?? phoneLabel(chosen)}. ${open ? 'Hide' : 'Show'} the profiles`}
+          accessibilityState={{ expanded: open }}
+          style={({ pressed }) => ({
+            height: 28,
+            maxWidth: '75%',
+            paddingLeft: 10,
+            paddingRight: 8,
+            borderRadius: 999,
+            backgroundColor: EDITOR.raised,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: EDITOR.text, fontSize: 13, fontWeight: '600' }}>
+            {elsewhere ?? phoneLabel(chosen)}
+            {chosen.id !== 'plain' && chosen.id !== 'camera' && amount !== 100 ? ` · ${amount}` : ''}
+          </Text>
+          <Chevron size={14} color="#FFFFFF" />
+        </Pressable>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingVertical: 4 }}>
-        {ROW.map((look) => (
-          <ProfileTile key={look.id} look={look} on={!elsewhere && look.id === chosen.id} thumb={thumb} onPress={() => onChoose(look)} />
-        ))}
-      </ScrollView>
+      {open && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingVertical: 4 }}>
+          {ROW.map((look) => (
+            <ProfileTile key={look.id} look={look} on={!elsewhere && look.id === chosen.id} thumb={thumb} onPress={() => onChoose(look)} />
+          ))}
+        </ScrollView>
+      )}
       {elsewhere && (
         <Note icon={InfoIcon}>
           {chosen.id === 'camera'
@@ -62,7 +90,7 @@ export function ProfileRow({
             : `${elsewhere} is a profile on the desktop app. This phone draws Standard in its place.`}
         </Note>
       )}
-      {chosen.id !== 'plain' && chosen.id !== 'camera' && (
+      {open && chosen.id !== 'plain' && chosen.id !== 'camera' && (
         <EditSlider
           label="Amount"
           value={amount}

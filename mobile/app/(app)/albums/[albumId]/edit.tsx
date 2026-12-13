@@ -1,5 +1,8 @@
 /**
- * The photo editor on phones (Phase 6a, boards 185–192; masks, 6b, 193–194).
+ * The photo editor on phones (Phase 6a, boards 185–192; masks, 6b, 193–194;
+ * round 2, boards 210–217: the photo first, tools along the bottom, tips on
+ * every slider, ⋯ for compare, copy and paste, and presets as Lightroom has
+ * them: tap to try, ✓ to keep, groups, and presets brought in from Files).
  *
  * The same recipe as the computer's editor, drawn by the same develop
  * pipeline in a Skia shader (src/lib/photo-edit/skia-shader.ts): an edit
@@ -20,8 +23,23 @@ import { File } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library';
 import * as Haptics from 'expo-haptics';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Canvas, Picture, Skia, type SkImage } from '@shopify/react-native-skia';
-import { BlendIcon, CropIcon, DropletIcon, Redo2Icon, SparklesIcon, SunIcon, SwatchBookIcon, Undo2Icon, XIcon, type LucideIcon } from 'lucide-react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { Canvas, Group, Picture, Skia, type SkImage } from '@shopify/react-native-skia';
+import {
+  BlendIcon,
+  CheckIcon,
+  CropIcon,
+  DropletIcon,
+  EllipsisIcon,
+  Redo2Icon,
+  SparklesIcon,
+  SunIcon,
+  SwatchBookIcon,
+  Undo2Icon,
+  WandSparklesIcon,
+  XIcon,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { displaySourceAtLeast, type StoredFile } from '@/src/api';
 import { photoEditsApi, type PhotoEdit } from '@/src/api/endpoints/photoEdits';
 import { useUploadActions } from '@/src/providers/UploadProvider';
@@ -47,7 +65,12 @@ import {
   type PartMode,
 } from '@/src/lib/photo-edit/masks';
 import { useEditHistory, type HistoryStore } from '@/src/lib/photo-edit/use-edit-history';
-import { usePhotoPresets } from '@/src/lib/photo-edit/use-photo-presets';
+import { OWN_GROUP, usePhotoPresets } from '@/src/lib/photo-edit/use-photo-presets';
+import { ownGroupNames, presetGroups } from '@/src/lib/photo-edit/preset-groups';
+import { setEditorPrefs, useEditorPrefs } from '@/src/lib/photo-edit/editor-prefs';
+import { copyEdits, pasted, useEditClip } from '@/src/lib/photo-edit/edit-clipboard';
+import { readPresetFiles, type ImportFailure } from '@/src/lib/photo-edit/lightroom';
+import { ensureTextDecoder } from '@/src/lib/photo-edit/text-decoder';
 import { autoLight } from '@/src/lib/photo-edit/auto';
 import { cameraDetails, readCameraDetails, withCameraDetails } from '@/src/lib/photo-edit/exif';
 import { lensWarp, lookupLens, type CameraDetails, type LensLookup, type LensTable } from '@/src/lib/photo-edit/lens';
@@ -55,7 +78,7 @@ import { loadLensTable, originalHead } from '@/src/lib/photo-edit/lens-table';
 import { crsNumber, crsSpec, crsStart, type MixerColour } from '@/src/lib/photo-edit/crs';
 import { mixerBands, neutralBalance, whiteBalanceGains } from '@/src/lib/photo-edit/develop';
 import { cropForAspect, fitCrop, flipCrop, outputSize, turnCrop, turnedSize, type Geometry } from '@/src/lib/photo-edit/geometry';
-import { APPLY_DEFAULTS, applyPreset, settingsFrom, type Preset } from '@/src/lib/photo-edit/presets';
+import { APPLY_DEFAULTS, applyPreset, changedGroups, settingsFrom, type GroupKey, type Preset } from '@/src/lib/photo-edit/presets';
 import {
   FULL_CROP,
   MAX_RECIPE_BYTES,
@@ -74,10 +97,13 @@ import { EDITOR } from '@/components/photo-edit/theme';
 import type { CrsPatch, EditApi } from '@/components/photo-edit/edit-api';
 import { ColourPanel, EffectsPanel, LightPanel, type ColourMode } from '@/components/photo-edit/panels';
 import { CropOverlay, CropPanel } from '@/components/photo-edit/crop';
-import { PresetsPanel, type Thumb } from '@/components/photo-edit/presets-panel';
+import { PRESETS_PANEL_HEIGHT, PresetsPanel, type Thumb } from '@/components/photo-edit/presets-panel';
+import { GroupsSheet, MoveSheet, NewPresetSheet, PresetMenu, RenameSheet, type PresetAction } from '@/components/photo-edit/preset-sheets';
+import { IntroSheet, MoreSheet, type MoreAction } from '@/components/photo-edit/editor-sheets';
+import { TipsContext } from '@/components/photo-edit/tips-context';
 import { ProfileRow, phoneLabel } from '@/components/photo-edit/profile-row';
 import { withLook, type LookSpec } from '@/src/lib/photo-edit/looks';
-import { SavePhotoSheet, SavePresetSheet, type SaveProgress, type SaveWhere } from '@/components/photo-edit/sheets';
+import { SavePhotoSheet, type SaveProgress, type SaveWhere } from '@/components/photo-edit/sheets';
 import { MaskOverlay, type BrushSettings, type Creating } from '@/components/photo-edit/mask-overlay';
 import { AddMaskSheet, MAKING_HINTS, MasksPanel, partHint } from '@/components/photo-edit/masks-panel';
 
@@ -85,8 +111,11 @@ const AUTOSAVE_MS = 800;
 const PREVIEW_EDGE = 2048;
 /** The editor's surround, as the shader takes it (0–1). */
 const SURROUND: [number, number, number] = [0x0e / 255, 0x0d / 255, 0x0c / 255];
-const TAB_BAR = 56;
-const PANEL_HEIGHT = 320;
+const TOOL_BAR = 60;
+/** How tall each tool's panel is: Presets low, so the photo stays big while trying them. */
+const PANEL_HEIGHTS: Record<Tab, number> = { presets: PRESETS_PANEL_HEIGHT, light: 322, colour: 322, effects: 322, crop: 280, masks: 322 };
+/** The biggest preset file or pack read from Files. */
+const MAX_PICKED_BYTES = 64 * 1024 * 1024;
 
 /** Each photo's undo history while the app is open, so closing and reopening keeps it. */
 const HISTORIES: HistoryStore = new Map();
@@ -96,8 +125,10 @@ let holdHintShown = false;
 
 type Tab = 'presets' | 'light' | 'colour' | 'effects' | 'crop' | 'masks';
 
-const TABS: { key: Tab; label: string; icon: LucideIcon }[] = [
+/** The tools along the bottom (board 210). Auto is a tap, not a panel. */
+const TOOLS: { key: Tab | 'auto'; label: string; icon: LucideIcon }[] = [
   { key: 'presets', label: 'Presets', icon: SwatchBookIcon },
+  { key: 'auto', label: 'Auto', icon: WandSparklesIcon },
   { key: 'light', label: 'Light', icon: SunIcon },
   { key: 'colour', label: 'Colour', icon: DropletIcon },
   { key: 'effects', label: 'Effects', icon: SparklesIcon },
@@ -270,7 +301,15 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     draftRef.current = next;
     setDraftState(next);
   }, []);
-  const recipe = draft ?? history.recipe;
+  // A preset being tried (board 214): on the photo, not yet a step to undo,
+  // and not kept until ✓.
+  const [trial, setTrialState] = useState<{ preset: Preset; base: Recipe; amount: number; result: Recipe } | null>(null);
+  const trialRef = useRef(trial);
+  const setTrial = useCallback((next: typeof trial) => {
+    trialRef.current = next;
+    setTrialState(next);
+  }, []);
+  const recipe = draft ?? trial?.result ?? history.recipe;
   const current = () => draftRef.current ?? historyRef.current.recipe;
 
   const commit = useCallback(
@@ -351,7 +390,12 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   };
 
   // ---- what is on screen ----
-  const [tab, setTab] = useState<Tab>('presets');
+  // No tool open: the photo takes the screen (board 210).
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [allTips, setAllTips] = useState(false);
+  const tips = useMemo(() => ({ all: allTips, toggleAll: () => setAllTips((on) => !on) }), [allTips]);
+  /** Before and after side by side: where the line is, 0–1 across; null when off. */
+  const [compare, setCompare] = useState<number | null>(null);
 
   // ---- lens corrections (Phase 7, board 198) ----
   // The copy edited here has no camera details, so they come from the
@@ -465,6 +509,18 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     // display is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, recipe, geometry, display.width, display.height, before, density, ready, mattes, overlayIndex, lensProfile]);
+  // The original at the same size and crop, for Before and after (board 213).
+  const comparing = compare !== null;
+  const beforePicture = useMemo(() => {
+    if (!ready || !comparing) return null;
+    try {
+      return engine.picture(recipe, geometry, display, true, SURROUND, density);
+    } catch {
+      return null;
+    }
+    // display is derived from these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, comparing, recipe, geometry, display.width, display.height, density, ready]);
 
   useEffect(() => {
     if (tab === 'light' && !holdHintShown) {
@@ -475,6 +531,11 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
 
   // ---- undo, redo ----
   const undo = () => {
+    // Trying a preset isn't a step yet: undo puts the photo back as it was.
+    if (trialRef.current) {
+      setTrial(null);
+      return;
+    }
     commit();
     history.undo();
   };
@@ -506,35 +567,48 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     [original],
   );
 
-  // ---- presets ----
+  // ---- presets: try, then keep (boards 214–217) ----
   const presets = usePhotoPresets();
-  const [applied, setApplied] = useState<{ preset: Preset; base: Recipe; result: Recipe } | null>(null);
-  const [amount, setAmount] = useState(100);
-  const appliedNow = applied && sameRecipe(history.recipe, applied.result) ? applied : null;
-  const presetBase = appliedNow ? appliedNow.base : history.recipe;
-  const applyOne = (preset: Preset) => {
+  const prefs = useEditorPrefs();
+  const [recentIds, setRecentIds] = useState<string[]>(recentPresets);
+  const noteRecent = (id: string) => {
+    recentPresets = [id, ...recentPresets.filter((one) => one !== id)].slice(0, 9);
+    setRecentIds(recentPresets);
+  };
+  const presetBase = trial?.base ?? history.recipe;
+  const lookOf = useCallback(
+    (base: Recipe, preset: Preset, amount: number) => fitted(applyPreset(base, preset.settings, { ...APPLY_DEFAULTS, amount: amount / 100, size: original })),
+    [fitted, original],
+  );
+  const tryPreset = (preset: Preset) => {
     commit();
-    const result = fitted(applyPreset(presetBase, preset.settings, { ...APPLY_DEFAULTS, size: original }));
-    history.commit(result, `Preset ${preset.name}`);
-    setApplied({ preset, base: presetBase, result });
-    setAmount(100);
-    recentPresets = [preset.id, ...recentPresets.filter((id) => id !== preset.id)].slice(0, 9);
+    const base = trialRef.current?.base ?? historyRef.current.recipe;
+    setTrial({ preset, base, amount: 100, result: lookOf(base, preset, 100) });
+    void Haptics.selectionAsync();
   };
-  const onAmountDraft = (value: number) => {
-    setAmount(value);
-    if (appliedNow) setDraft(fitted(applyPreset(appliedNow.base, appliedNow.preset.settings, { ...APPLY_DEFAULTS, amount: value / 100, size: original })));
+  const onAmountDraft = (amount: number) => {
+    const now = trialRef.current;
+    if (now) setTrial({ ...now, amount, result: lookOf(now.base, now.preset, amount) });
   };
-  const onAmountCommit = () => {
-    const pending = draftRef.current;
-    if (!appliedNow || !pending) return;
-    history.commit(pending, `${appliedNow.preset.name} ${Math.round(amount)}%`);
-    setApplied({ ...appliedNow, result: pending });
-    setDraft(null);
+  /** ✓: the preset becomes one step to undo. */
+  const keepPreset = () => {
+    const now = trialRef.current;
+    if (now) {
+      history.commit(now.result, `Preset ${now.preset.name}${now.amount !== 100 ? ` ${Math.round(now.amount)}%` : ''}`);
+      noteRecent(now.preset.id);
+    }
+    setTrial(null);
+    setTab(null);
+  };
+  /** ✕: the photo as it was before the presets were opened. */
+  const closePresets = () => {
+    setTrial(null);
+    setTab(null);
   };
   const thumb = useCallback(
     (preset: Preset, width: number, height: number): Thumb | null => {
       try {
-        const look = fitted(applyPreset(presetBase, preset.settings, { ...APPLY_DEFAULTS, size: original }));
+        const look = lookOf(presetBase, preset, 100);
         const size = outputSize(look, original.width, original.height);
         const scale = Math.max(width / size.width, height / size.height);
         const view = { width: Math.ceil(size.width * scale), height: Math.ceil(size.height * scale) };
@@ -543,8 +617,92 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
         return null;
       }
     },
-    [engine, fitted, presetBase, original, density],
+    [engine, lookOf, presetBase, original, density],
   );
+
+  // Groups: one shown at a time; the list hides what this phone was told to.
+  const allGroups = useMemo(() => presetGroups(presets.presets, recentIds), [presets.presets, recentIds]);
+  const hiddenGroups = prefs.hiddenGroups;
+  const shownGroups = allGroups.filter((group) => !hiddenGroups.includes(group.name));
+  const [chosenGroup, setChosenGroup] = useState<string | null>(null);
+  const showable = (name: string | null) => (name && shownGroups.some((group) => group.name === name) ? name : null);
+  const groupName =
+    showable(chosenGroup) ??
+    showable(prefs.lastGroup) ??
+    shownGroups.find((group) => group.kind !== 'recent')?.name ??
+    shownGroups[0]?.name ??
+    null;
+  const groupPresets = allGroups.find((group) => group.name === groupName)?.presets ?? [];
+  const ownGroups = useMemo(() => ownGroupNames(presets.presets), [presets.presets]);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const chooseGroup = (name: string) => {
+    setChosenGroup(name);
+    setEditorPrefs({ lastGroup: name });
+  };
+  const toggleHidden = (name: string) => {
+    const now = prefs.hiddenGroups;
+    setEditorPrefs({ hiddenGroups: now.includes(name) ? now.filter((one) => one !== name) : [...now, name] });
+  };
+
+  // Holding a preset (board 216).
+  const [held, setHeld] = useState<Preset | null>(null);
+  const [renaming, setRenaming] = useState<Preset | null>(null);
+  const [moving, setMoving] = useState<Preset | null>(null);
+  const afterMenu = (open: () => void) => {
+    setHeld(null);
+    // iOS won't show a sheet while the menu is still fading out.
+    setTimeout(open, 320);
+  };
+  const failed = (what: string, err: unknown) =>
+    Alert.alert(`Couldn’t ${what}`, err instanceof Error && err.message ? err.message : 'Check your connection and try again.');
+  const onPresetAction = (action: PresetAction) => {
+    const preset = held;
+    if (!preset) return;
+    if (action === 'hide') {
+      setHeld(null);
+      if (!hiddenGroups.includes(preset.group)) toggleHidden(preset.group);
+      if (groupName === preset.group) setChosenGroup(null);
+      say(`Hid “${preset.group}”. Show it again from the group list.`, 4000);
+    } else if (action === 'rename') afterMenu(() => setRenaming(preset));
+    else if (action === 'move') afterMenu(() => setMoving(preset));
+    else if (action === 'update') {
+      afterMenu(() =>
+        Alert.alert(`Update “${preset.name}”?`, 'It takes this photo’s settings for what it carries. On the computer too.', [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Update',
+            onPress: () => {
+              const settings = settingsFrom(historyRef.current.recipe, preset.settings.groups);
+              const hadLens = Object.keys(preset.settings.crs).some((key) => key.startsWith('LensProfile'));
+              if (!hadLens) for (const key of Object.keys(settings.crs)) if (key.startsWith('LensProfile')) delete settings.crs[key];
+              presets.update(preset.id, { settings: settings as unknown as Record<string, unknown> }).then(
+                () => say(`Updated “${preset.name}”`),
+                (err: unknown) => failed('update the preset', err),
+              );
+            },
+          },
+        ]),
+      );
+    } else if (action === 'delete') {
+      afterMenu(() =>
+        Alert.alert(`Delete “${preset.name}”?`, 'It goes from the computer and the website too.', [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: () => {
+              if (trialRef.current?.preset.id === preset.id) setTrial(null);
+              presets.remove([preset.id]).then(
+                () => say(`Deleted “${preset.name}”`),
+                (err: unknown) => failed('delete the preset', err),
+              );
+            },
+          },
+        ]),
+      );
+    }
+  };
+
   // ---- profile ----
   const profileThumb = useCallback(
     (look: LookSpec, width: number, height: number): Thumb | null => {
@@ -566,14 +724,83 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     const next = { ...now, crs: withLook(now.crs, look, false) };
     if (JSON.stringify(next.crs) !== JSON.stringify(now.crs)) history.commit(next, `Profile ${phoneLabel(look)}`);
   };
+
+  // New preset, with what it carries (board 217).
   const [presetSheet, setPresetSheet] = useState(false);
-  const savePreset = async (name: string, parts: Parameters<typeof settingsFrom>[1]) => {
+  const savePreset = async (name: string, group: string, parts: GroupKey[], withLens: boolean) => {
     const settings = settingsFrom(history.recipe, parts);
-    // As on the computer, a preset carries lens corrections only when asked, and the phone doesn't ask.
-    for (const key of Object.keys(settings.crs)) if (key.startsWith('LensProfile')) delete settings.crs[key];
-    const made = await presets.create({ name, group: 'Yours', settings: settings as unknown as Record<string, unknown> });
-    recentPresets = [made.id, ...recentPresets].slice(0, 9);
-    say(`Saved “${made.name}” to your presets`);
+    // As on the computer: lens corrections go in only when asked.
+    if (!withLens) for (const key of Object.keys(settings.crs)) if (key.startsWith('LensProfile')) delete settings.crs[key];
+    const made = await presets.create({ name, group, settings: settings as unknown as Record<string, unknown> });
+    noteRecent(made.id);
+    chooseGroup(made.group);
+    say(`Saved “${made.name}” to ${made.group}`);
+  };
+
+  // Bringing presets in from Files (board 215): the computer's reader, here.
+  const [bringing, setBringing] = useState<string | null>(null);
+  const bringIn = async () => {
+    let picked: DocumentPicker.DocumentPickerResult;
+    try {
+      picked = await DocumentPicker.getDocumentAsync({ type: '*/*', multiple: true, copyToCacheDirectory: true });
+    } catch (err) {
+      failed('open Files', err);
+      return;
+    }
+    if (picked.canceled || !picked.assets.length) return;
+    setBringing('Reading…');
+    const tooBig: ImportFailure[] = [];
+    try {
+      const files: { name: string; bytes: Uint8Array }[] = [];
+      for (const asset of picked.assets) {
+        if ((asset.size ?? 0) > MAX_PICKED_BYTES) tooBig.push({ file: asset.name, message: 'Too large to be a preset or a pack of them.' });
+        else files.push({ name: asset.name, bytes: await new File(asset.uri).bytes() });
+      }
+      ensureTextDecoder();
+      const result = await readPresetFiles(files);
+      const failures = [...tooBig, ...result.failures];
+      const why = failures
+        .slice(0, 3)
+        .map((failure) => `${failure.file.split('/').pop()}: ${failure.message}`)
+        .join('\n');
+      const more = failures.length > 3 ? `\n…and ${failures.length - 3} more.` : '';
+      if (!result.presets.length) {
+        Alert.alert('No presets to bring in', `${why}${more}` || 'Choose .xmp, .lrtemplate or .zip files.');
+        return;
+      }
+      const count = result.presets.length;
+      const group = result.suggestedGroup;
+      const go = await new Promise<boolean>((resolve) =>
+        Alert.alert(
+          `Bring in ${count} preset${count === 1 ? '' : 's'}?`,
+          `Into “${group}”, in your account: on the computer too.${failures.length ? `\n\nLeft out:\n${why}${more}` : ''}`,
+          [
+            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Bring in', onPress: () => resolve(true) },
+          ],
+          { cancelable: true, onDismiss: () => resolve(false) },
+        ),
+      );
+      if (!go) return;
+      setBringing(`Bringing in ${count}…`);
+      const importedAt = new Date().toISOString();
+      const made = await presets.importMany(
+        result.presets.map((preset) => ({
+          name: preset.name,
+          group,
+          settings: preset.settings as unknown as Record<string, unknown>,
+          source: { file: preset.file, kind: preset.kind, notes: preset.notes, importedAt },
+        })),
+      );
+      chooseGroup(group);
+      setGroupsOpen(false);
+      say(`Brought in ${made} preset${made === 1 ? '' : 's'} to ${group}`, 4000);
+    } catch (err) {
+      failed('bring the presets in', err);
+    } finally {
+      setBringing(null);
+      for (const asset of picked.assets) void FileSystem.deleteAsync(asset.uri, { idempotent: true }).catch(() => {});
+    }
   };
 
   // ---- light ----
@@ -581,8 +808,77 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     const now = historyRef.current.recipe;
     const plain = { ...freshRecipe(), crop: now.crop, angle: now.angle, turns: now.turns, flipH: now.flipH, flipV: now.flipV };
     const counted = engine.histogram(plain);
-    if (!counted) return;
-    change({ ...now, ...autoLight(counted) }, 'Auto');
+    if (!counted) return false;
+    const next = { ...now, ...autoLight(counted) };
+    if (sameRecipe(next, now)) return false;
+    change(next, 'Auto');
+    return true;
+  };
+  /** Auto as its own tool (board 210): one tap sets the light, ↶ takes it back. */
+  const autoTool = () => {
+    commit();
+    if (auto()) {
+      void Haptics.selectionAsync();
+      say('Auto light set. ↶ undoes it.');
+    } else say('Auto has nothing to change on this photo.');
+  };
+
+  // ---- what changed, for the dots on the tools ----
+  const changedTools = useMemo(() => {
+    const groups = new Set(changedGroups(history.recipe));
+    const any = (...keys: GroupKey[]) => keys.some((key) => groups.has(key));
+    return new Set<Tab>([
+      ...(any('light', 'profile', 'curve') ? (['light'] as const) : []),
+      ...(any('whiteBalance', 'colour', 'mixer', 'grading', 'calibration') ? (['colour'] as const) : []),
+      ...(any('effects', 'detail', 'optics', 'geometry') ? (['effects'] as const) : []),
+      ...(any('crop') ? (['crop'] as const) : []),
+      ...(history.recipe.masks.length ? (['masks'] as const) : []),
+    ]);
+  }, [history.recipe]);
+
+  // ---- ⋯ (board 213) and the guide (board 211) ----
+  const clip = useEditClip();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreNext = useRef<MoreAction | null>(null);
+  const [introOpen, setIntroOpen] = useState(false);
+  useEffect(() => {
+    if (prefs.loaded && !prefs.introSeen) setIntroOpen(true);
+  }, [prefs.loaded, prefs.introSeen]);
+  const closeIntro = () => {
+    setIntroOpen(false);
+    if (!prefs.introSeen) setEditorPrefs({ introSeen: true });
+  };
+  const edited = !isDefaultRecipe(history.recipe);
+  const onMore = (action: MoreAction) => {
+    commit();
+    if (action === 'preset' || action === 'guide') {
+      // Another sheet follows once this one has gone.
+      moreNext.current = action;
+      setMoreOpen(false);
+      return;
+    }
+    setMoreOpen(false);
+    const now = historyRef.current.recipe;
+    if (action === 'compare') {
+      setTrial(null);
+      setTab(null);
+      setCompare(0.5);
+    } else if (action === 'copy') {
+      copyEdits(file.originalName, file.key, now);
+      say('Edits copied. Paste them on another photo from ⋯, or from the album.', 4000);
+    } else if (action === 'paste' && clip) {
+      change(pasted(now, clip), `Paste edits from ${clip.from}`);
+      say(`Pasted the edits from ${clip.from}`);
+    } else if (action === 'reset') {
+      change(freshRecipe(), 'Reset all edits');
+      say('Back to the original. ↶ brings your edits back.', 4000);
+    }
+  };
+  const afterMore = () => {
+    const next = moreNext.current;
+    moreNext.current = null;
+    if (next === 'preset') setPresetSheet(true);
+    else if (next === 'guide') setIntroOpen(true);
   };
 
   // ---- colour ----
@@ -856,9 +1152,18 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     if (drag) commit(drag.label);
   };
 
-  const touchRef = useRef({ pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag });
-  touchRef.current = { pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag };
+  /** Moves the Before and after line to where the finger is. */
+  const slideCompare = (x: number) => setCompare(Math.max(0, Math.min(1, x / Math.max(1, latest.current.display.width))));
+  const touchRef = useRef({ pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag, slideCompare });
+  touchRef.current = { pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag, slideCompare };
   const photoGesture = useMemo(() => {
+    if (comparing) {
+      return Gesture.Pan()
+        .runOnJS(true)
+        .minDistance(0)
+        .onBegin((event) => touchRef.current.slideCompare(event.x))
+        .onUpdate((event) => touchRef.current.slideCompare(event.x));
+    }
     const hold = Gesture.LongPress()
       .runOnJS(true)
       .minDuration(180)
@@ -883,7 +1188,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
       return Gesture.Race(drag, hold);
     }
     return hold;
-  }, [tab, colourMode, picking]);
+  }, [tab, colourMode, picking, comparing]);
 
   // ---- saving a copy ----
   const [saveSheet, setSaveSheet] = useState(false);
@@ -971,27 +1276,29 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
       case 'presets':
         return (
           <PresetsPanel
-            presets={presets.presets}
-            recent={recentPresets}
-            selectedId={appliedNow?.preset.id ?? null}
-            amount={amount}
-            onApply={applyOne}
-            onAmountDraft={onAmountDraft}
-            onAmountCommit={onAmountCommit}
-            onSaveAsPreset={() => {
+            group={groupName}
+            presets={groupPresets}
+            tryingId={trial?.preset.id ?? null}
+            amount={trial?.amount ?? 100}
+            loading={presets.loading}
+            failed={presets.failed}
+            onGroups={() => setGroupsOpen(true)}
+            onNew={() => {
               commit();
               setPresetSheet(true);
             }}
+            onTry={tryPreset}
+            onHold={setHeld}
+            onAmountDraft={onAmountDraft}
+            onAmountCommit={() => {}}
             thumb={thumb}
-            loading={presets.loading}
           />
         );
       case 'light':
         return (
-          <>
+          <LightPanel edit={edit} onAuto={auto}>
             <ProfileRow edit={edit} thumb={profileThumb} onChoose={chooseProfile} />
-            <LightPanel edit={edit} onAuto={auto} />
-          </>
+          </LightPanel>
         );
       case 'colour':
         return (
@@ -1064,7 +1371,12 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     }
   })();
 
+  const presetsOpen = tab === 'presets';
+  const trying = trial !== null;
+  const barHeight = TOOL_BAR + insets.bottom;
+
   return (
+    <TipsContext.Provider value={tips}>
     <View style={{ flex: 1, backgroundColor: EDITOR.background }}>
       <SafeAreaView edges={['top']}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 12, height: 52, gap: 2 }}>
@@ -1076,12 +1388,23 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
               </Pressable>
             )}
           </View>
-          <IconButton icon={Undo2Icon} label="Undo" onPress={undo} disabled={!history.canUndo && !draft} />
-          <IconButton icon={Redo2Icon} label="Redo" onPress={redo} disabled={!history.canRedo} />
+          <IconButton icon={Undo2Icon} label="Undo" onPress={undo} disabled={!history.canUndo && !draft && !trying} />
+          <IconButton icon={Redo2Icon} label="Redo" onPress={redo} disabled={!history.canRedo || trying} />
+          <IconButton
+            icon={EllipsisIcon}
+            label="More: compare, copy, paste, reset"
+            onPress={() => {
+              commit();
+              setMoreOpen(true);
+            }}
+            disabled={trying}
+          />
           <Pressable
             onPress={openSave}
+            disabled={trying}
             accessibilityRole="button"
             accessibilityLabel="Save the edited photo"
+            accessibilityState={{ disabled: trying }}
             style={({ pressed }) => ({
               marginLeft: 6,
               height: 34,
@@ -1089,7 +1412,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
               borderRadius: 999,
               backgroundColor: EDITOR.fill,
               justifyContent: 'center',
-              opacity: pressed ? 0.8 : 1,
+              opacity: trying ? 0.4 : pressed ? 0.8 : 1,
             })}
           >
             <Text style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>Save</Text>
@@ -1104,14 +1427,46 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
               <View
                 accessible
                 accessibilityRole="image"
-                accessibilityLabel={before ? 'The photo as it was' : `The photo being edited: ${file.originalName}`}
-                accessibilityHint="Hold to see the original"
+                accessibilityLabel={
+                  comparing ? 'Before and after: the original on the left of the line' : before ? 'The photo as it was' : `The photo being edited: ${file.originalName}`
+                }
+                accessibilityHint={comparing ? 'Drag across to move the line' : 'Hold to see the original'}
                 style={{ width: display.width, height: display.height }}
               >
                 {picture && (
                   <Canvas style={{ width: display.width, height: display.height }} pointerEvents="none">
                     <Picture picture={picture} />
+                    {comparing && beforePicture && (
+                      <Group clip={Skia.XYWHRect(0, 0, display.width * (compare ?? 0.5), display.height)}>
+                        <Picture picture={beforePicture} />
+                      </Group>
+                    )}
                   </Canvas>
+                )}
+                {comparing && (
+                  <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: display.width * (compare ?? 0.5) - 1, width: 2, backgroundColor: '#FFFFFF' }}>
+                    <View
+                      style={{
+                        position: 'absolute',
+                        top: display.height / 2 - 16,
+                        left: -15,
+                        width: 32,
+                        height: 32,
+                        borderRadius: 16,
+                        backgroundColor: '#FFFFFF',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ color: EDITOR.panel, fontSize: 14, fontWeight: '800' }}>‹ ›</Text>
+                    </View>
+                  </View>
+                )}
+                {comparing && (
+                  <>
+                    <Tag text="Before" style={{ left: 8 }} />
+                    <Tag text="After" style={{ right: 8 }} />
+                  </>
                 )}
                 {masksTab && !before && (
                   <MaskOverlay
@@ -1142,7 +1497,29 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
             </GestureDetector>
           </View>
         )}
-        {(hint || before || drawProblem || maskHint) && (
+        {trial && !before && (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 10, alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.6)', maxWidth: '90%' }}>
+              <SwatchBookIcon size={14} color={EDITOR.accent} />
+              <Text numberOfLines={1} style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '600', flexShrink: 1 }}>
+                Trying {trial.preset.name} · ✓ keeps it
+              </Text>
+            </View>
+          </View>
+        )}
+        {comparing && (
+          <View style={{ position: 'absolute', left: 0, right: 0, bottom: 12, alignItems: 'center' }}>
+            <Pressable
+              onPress={() => setCompare(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Done comparing"
+              style={({ pressed }) => ({ paddingHorizontal: 20, height: 36, borderRadius: 999, backgroundColor: '#FFFFFF', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}
+            >
+              <Text style={{ color: EDITOR.panel, fontSize: 14, fontWeight: '700' }}>Done</Text>
+            </Pressable>
+          </View>
+        )}
+        {!comparing && (hint || before || drawProblem || maskHint) && (
           <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 10, alignItems: 'center' }}>
             <View style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.6)', maxWidth: '90%' }}>
               <Text style={{ color: drawProblem ? EDITOR.danger : '#FFFFFF', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
@@ -1153,36 +1530,69 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
         )}
       </View>
 
-      <View style={{ height: PANEL_HEIGHT, backgroundColor: EDITOR.panel, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' }}>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
-          {panel}
-        </ScrollView>
-      </View>
+      {tab && (
+        <View style={{ height: PANEL_HEIGHTS[tab], backgroundColor: EDITOR.panel, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' }}>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
+            {panel}
+          </ScrollView>
+        </View>
+      )}
 
-      <View
-        accessibilityRole="tablist"
-        accessibilityLabel="Edit tools"
-        style={{ flexDirection: 'row', paddingHorizontal: 6, paddingBottom: insets.bottom, backgroundColor: EDITOR.panel, borderTopWidth: 1, borderTopColor: EDITOR.line }}
-      >
-        {TABS.map(({ key, label, icon: Icon }) => {
-          const on = key === tab;
-          return (
-            <Pressable
-              key={key}
-              onPress={() => {
-                commit();
-                setTab(key);
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              style={{ flex: 1, height: TAB_BAR, alignItems: 'center', justifyContent: 'center', gap: 4 }}
-            >
-              <Icon size={22} color={on ? EDITOR.accent : 'rgba(255,255,255,0.6)'} />
-              <Text style={{ fontSize: 11, fontWeight: on ? '700' : '500', color: on ? EDITOR.text : EDITOR.muted }}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {presetsOpen ? (
+        // Presets swap the tools for ✕ and ✓, as Lightroom does (board 214).
+        <View style={{ flexDirection: 'row', alignItems: 'center', height: barHeight, paddingBottom: insets.bottom, paddingHorizontal: 8, backgroundColor: EDITOR.background, borderTopWidth: 1, borderTopColor: EDITOR.line }}>
+          <IconButton icon={XIcon} label={trying ? 'Put the photo back as it was' : 'Close presets'} onPress={closePresets} size={24} />
+          <Text accessibilityRole="header" style={{ flex: 1, textAlign: 'center', color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>
+            Presets
+          </Text>
+          <Pressable
+            onPress={keepPreset}
+            accessibilityRole="button"
+            accessibilityLabel={trying ? `Keep ${trial?.preset.name}` : 'Done'}
+            style={({ pressed }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+          >
+            <CheckIcon size={26} color={EDITOR.accent} strokeWidth={2.6} />
+          </Pressable>
+        </View>
+      ) : (
+        <View
+          accessibilityRole="tablist"
+          accessibilityLabel="Edit tools"
+          style={{ flexDirection: 'row', height: barHeight, paddingHorizontal: 4, paddingBottom: insets.bottom, backgroundColor: EDITOR.background, borderTopWidth: 1, borderTopColor: EDITOR.line }}
+        >
+          {TOOLS.map(({ key, label, icon: Icon }) => {
+            const on = key === tab;
+            const dot = key !== 'auto' && changedTools.has(key);
+            return (
+              <Pressable
+                key={key}
+                onPress={() => {
+                  if (key === 'auto') {
+                    autoTool();
+                    return;
+                  }
+                  commit();
+                  setCompare(null);
+                  // The open tool's own button puts its panel away.
+                  setTab(on ? null : key);
+                }}
+                accessibilityRole={key === 'auto' ? 'button' : 'tab'}
+                accessibilityLabel={key === 'auto' ? 'Auto: set the light for this photo' : `${label}${dot ? ', changed' : ''}`}
+                accessibilityState={key === 'auto' ? undefined : { selected: on }}
+                style={({ pressed }) => ({ flex: 1, height: TOOL_BAR, alignItems: 'center', justifyContent: 'center', gap: 4, opacity: pressed ? 0.6 : 1 })}
+              >
+                <View>
+                  <Icon size={22} color={on ? EDITOR.accent : 'rgba(255,255,255,0.72)'} />
+                  {dot && <View style={{ position: 'absolute', top: -2, right: -5, width: 6, height: 6, borderRadius: 3, backgroundColor: EDITOR.accent }} />}
+                </View>
+                <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: on ? '700' : '500', color: on ? EDITOR.text : EDITOR.muted }}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
 
       <AddMaskSheet
         visible={addSheet !== null}
@@ -1196,7 +1606,48 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
           if (asked) startPart(kind, asked.mode, asked.target);
         }}
       />
-      <SavePresetSheet visible={presetSheet} recipe={history.recipe} onClose={() => setPresetSheet(false)} onSave={savePreset} />
+      <GroupsSheet
+        visible={groupsOpen}
+        groups={allGroups}
+        hidden={hiddenGroups}
+        current={groupName}
+        bringing={bringing}
+        onChoose={(name) => {
+          chooseGroup(name);
+          setGroupsOpen(false);
+        }}
+        onToggleHidden={toggleHidden}
+        onBringIn={() => void bringIn()}
+        onClose={() => setGroupsOpen(false)}
+      />
+      <PresetMenu preset={held} onPick={onPresetAction} onClose={() => setHeld(null)} />
+      <RenameSheet
+        preset={renaming}
+        onSave={async (preset, name) => {
+          await presets.update(preset.id, { name });
+          say(`Renamed to “${name}”`);
+        }}
+        onClose={() => setRenaming(null)}
+      />
+      <MoveSheet
+        preset={moving}
+        groups={ownGroups}
+        onMove={async (preset, group) => {
+          await presets.update(preset.id, { group });
+          say(`Moved “${preset.name}” to ${group}`);
+        }}
+        onClose={() => setMoving(null)}
+      />
+      <NewPresetSheet
+        visible={presetSheet}
+        recipe={history.recipe}
+        groups={ownGroups}
+        defaultGroup={groupName && ownGroups.includes(groupName) ? groupName : OWN_GROUP}
+        onSave={savePreset}
+        onClose={() => setPresetSheet(false)}
+      />
+      <MoreSheet visible={moreOpen} pasteFrom={clip ? clip.from : null} edited={edited} onPick={onMore} onClose={() => setMoreOpen(false)} onClosed={afterMore} />
+      <IntroSheet visible={introOpen} onClose={closeIntro} />
       <SavePhotoSheet
         visible={saveSheet}
         albumName={albumName}
@@ -1208,8 +1659,19 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
         onSave={(where) => void saveCopy(where)}
       />
     </View>
+    </TipsContext.Provider>
   );
 }
+
+/** "Before" and "After" over the photo while comparing. */
+function Tag({ text, style }: { text: string; style: { left?: number; right?: number } }) {
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.6)', ...style }}>
+      <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>{text}</Text>
+    </View>
+  );
+}
+
 
 function sameCrop(a: CropRect, b: CropRect): boolean {
   return Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.w - b.w) < 1e-6 && Math.abs(a.h - b.h) < 1e-6;

@@ -1,17 +1,16 @@
 /**
- * Presets, where Edit opens (board 186): the groups as chips, the looks as
- * tiles drawn from this photo, and Amount for the one picked.
+ * Presets as Lightroom has them on phones (board 214): one group at a time,
+ * its name opening the list of groups; a row of tiles drawn from this photo;
+ * a tap tries one on the photo, ✓ below keeps it and ✕ puts the photo back.
+ * Holding a tile offers Update, Rename, Move and Delete (board 216).
  */
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Canvas, Group, Picture, type SkPicture } from '@shopify/react-native-skia';
-import { PlusIcon } from 'lucide-react-native';
+import { ChevronDownIcon, PlusIcon } from 'lucide-react-native';
 import type { Preset } from '@/src/lib/photo-edit/presets';
 import { EditSlider } from './EditSlider';
-import { Chip, ChipRow, PanelHead, SmallButton } from './bits';
 import { EDITOR } from './theme';
-
-export const RECENT = 'Recent';
 
 /** A preset's look on this photo, sized to cover a tile. */
 export interface Thumb {
@@ -20,82 +19,91 @@ export interface Thumb {
   height: number;
 }
 
-const GAP_X = 10;
-const TILE_HEIGHT = 70;
+export const PRESETS_PANEL_HEIGHT = 232;
+const TILE = 76;
 
 export function PresetsPanel({
+  group,
   presets,
-  recent,
-  selectedId,
+  tryingId,
   amount,
-  onApply,
+  loading,
+  failed,
+  onGroups,
+  onNew,
+  onTry,
+  onHold,
   onAmountDraft,
   onAmountCommit,
-  onSaveAsPreset,
   thumb,
-  loading,
 }: {
+  /** The group shown, or null while there is none. */
+  group: string | null;
+  /** That group's presets. */
   presets: readonly Preset[];
-  recent: readonly string[];
-  selectedId: string | null;
+  tryingId: string | null;
   amount: number;
-  onApply: (preset: Preset) => void;
+  loading: boolean;
+  failed: boolean;
+  onGroups: () => void;
+  onNew: () => void;
+  onTry: (preset: Preset) => void;
+  onHold: (preset: Preset) => void;
   onAmountDraft: (amount: number) => void;
   onAmountCommit: () => void;
-  onSaveAsPreset: () => void;
   thumb: (preset: Preset, width: number, height: number) => Thumb | null;
-  loading: boolean;
 }) {
-  const groups = useMemo(() => {
-    const seen: string[] = [];
-    // The person's own first, then Virgo's.
-    for (const preset of [...presets].sort((a, b) => Number(a.builtIn) - Number(b.builtIn))) {
-      if (!seen.includes(preset.group)) seen.push(preset.group);
-    }
-    if (recent.length) seen.push(RECENT);
-    return seen;
-  }, [presets, recent.length]);
-
-  const [group, setGroup] = useState<string | null>(null);
-  const selected = presets.find((preset) => preset.id === selectedId) ?? null;
-  // Opens on the group of the preset already picked, else the first.
-  useEffect(() => {
-    if (group && groups.includes(group)) return;
-    setGroup(selected && groups.includes(selected.group) ? selected.group : (groups[0] ?? null));
-  }, [group, groups, selected]);
-
-  const shown = useMemo(() => {
-    if (group === RECENT) return recent.map((id) => presets.find((preset) => preset.id === id)).filter((preset): preset is Preset => !!preset);
-    return presets.filter((preset) => preset.group === group);
-  }, [group, presets, recent]);
-
-  const [gridWidth, setGridWidth] = useState(0);
-  const tileWidth = gridWidth > 0 ? Math.floor((gridWidth - GAP_X * 2) / 3) : 0;
-
+  const trying = presets.find((preset) => preset.id === tryingId) ?? null;
   return (
     <View>
-      <PanelHead title="Presets">
-        <SmallButton label="Save as preset" icon={PlusIcon} onPress={onSaveAsPreset} accessibilityLabel="Save these edits as a preset" />
-      </PanelHead>
-      <ChipRow>
-        {groups.map((name) => {
-          const count = name === RECENT ? 0 : presets.filter((preset) => preset.group === name).length;
-          return <Chip key={name} label={count ? `${name} · ${count}` : name} on={name === group} onPress={() => setGroup(name)} />;
-        })}
-      </ChipRow>
-      <View onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP_X, rowGap: 12 }}>
-        {tileWidth > 0 &&
-          shown.map((preset) => (
-            <PresetTile key={preset.id} preset={preset} on={preset.id === selectedId} width={tileWidth} thumb={thumb} onPress={() => onApply(preset)} />
-          ))}
-        {!loading && shown.length === 0 && (
-          <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18, paddingVertical: 12 }}>No presets here yet.</Text>
-        )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
+        <Pressable
+          onPress={onGroups}
+          accessibilityRole="button"
+          accessibilityLabel={`Preset group: ${group ?? 'none'}. Choose another`}
+          style={({ pressed }) => ({
+            height: 34,
+            maxWidth: '80%',
+            paddingLeft: 12,
+            paddingRight: 10,
+            borderRadius: 999,
+            backgroundColor: EDITOR.raised,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>
+            {group ?? 'Presets'}
+          </Text>
+          <ChevronDownIcon size={16} color="#FFFFFF" />
+        </Pressable>
+        <View style={{ flex: 1 }} />
+        <Pressable
+          onPress={onNew}
+          accessibilityRole="button"
+          accessibilityLabel="Save these edits as a new preset"
+          hitSlop={6}
+          style={({ pressed }) => ({
+            width: 34,
+            height: 34,
+            borderRadius: 999,
+            backgroundColor: EDITOR.raised,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <PlusIcon size={18} color="#FFFFFF" />
+        </Pressable>
       </View>
-      {selected && (
-        <View style={{ paddingTop: 8 }}>
+      <View style={{ minHeight: 58, paddingBottom: 6, justifyContent: 'center' }}>
+        {trying ? (
           <EditSlider
-            label={`Amount · ${selected.name}`}
+            label="Amount"
+            // No tip: the panel has a fixed height, and a tip would push the tiles under the bar.
+            tip={null}
             value={amount}
             min={0}
             max={200}
@@ -105,8 +113,25 @@ export function PresetsPanel({
             onDraft={onAmountDraft}
             onCommit={onAmountCommit}
           />
-        </View>
-      )}
+        ) : (
+          <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>
+            {failed ? 'Your presets didn’t load. Virgo’s own are here; check the connection for yours.' : 'Tap one to try it on the photo. Hold one for more.'}
+          </Text>
+        )}
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ marginHorizontal: -20, flexGrow: 0 }}
+        contentContainerStyle={{ gap: 10, paddingHorizontal: 20 }}
+      >
+        {presets.map((preset) => (
+          <PresetTile key={preset.id} preset={preset} on={preset.id === tryingId} thumb={thumb} onPress={() => onTry(preset)} onLongPress={() => onHold(preset)} />
+        ))}
+        {!loading && presets.length === 0 && (
+          <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18, paddingVertical: 24 }}>No presets in this group.</Text>
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -114,30 +139,33 @@ export function PresetsPanel({
 function PresetTile({
   preset,
   on,
-  width,
   thumb,
   onPress,
+  onLongPress,
 }: {
   preset: Preset;
   on: boolean;
-  width: number;
   thumb: (preset: Preset, width: number, height: number) => Thumb | null;
   onPress: () => void;
+  onLongPress: () => void;
 }) {
-  const drawn = useMemo(() => thumb(preset, width, TILE_HEIGHT), [preset, thumb, width]);
+  const drawn = useMemo(() => thumb(preset, TILE, TILE), [preset, thumb]);
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={350}
       accessibilityRole="button"
       accessibilityLabel={preset.name}
+      accessibilityHint="Tries it on the photo. Hold for more."
       accessibilityState={{ selected: on }}
-      style={({ pressed }) => ({ width, gap: 5, opacity: pressed ? 0.75 : 1 })}
+      style={({ pressed }) => ({ width: TILE, gap: 5, opacity: pressed ? 0.75 : 1 })}
     >
       <View
         style={{
-          width,
-          height: TILE_HEIGHT,
-          borderRadius: 10,
+          width: TILE,
+          height: TILE,
+          borderRadius: 12,
           overflow: 'hidden',
           backgroundColor: EDITOR.raised,
           borderWidth: on ? 2 : 0,
@@ -145,8 +173,8 @@ function PresetTile({
         }}
       >
         {drawn && (
-          <Canvas style={{ width, height: TILE_HEIGHT }} pointerEvents="none">
-            <Group transform={[{ translateX: (width - drawn.width) / 2 }, { translateY: (TILE_HEIGHT - drawn.height) / 2 }]}>
+          <Canvas style={{ width: TILE, height: TILE }} pointerEvents="none">
+            <Group transform={[{ translateX: (TILE - drawn.width) / 2 }, { translateY: (TILE - drawn.height) / 2 }]}>
               <Picture picture={drawn.picture} />
             </Group>
           </Canvas>

@@ -5,13 +5,19 @@
  * starts. A drag reports drafts as it goes and one commit at the end, so it
  * is one step to undo.
  *
+ * Tapping its name shows one plain line on what it does (board 212); the ?
+ * in the panel's head shows every slider's line at once.
+ *
  * It sits in a scrolling panel: it only takes a sideways drag, and a drag
  * that starts up or down is left to the scroll.
  */
 import { useMemo, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { LinearGradient } from 'expo-linear-gradient';
+import { ChevronDownIcon } from 'lucide-react-native';
+import { tipFor } from '@/src/lib/photo-edit/tips';
+import { useTips } from './tips-context';
 import { EDITOR } from './theme';
 
 export interface EditSliderProps {
@@ -25,14 +31,20 @@ export interface EditSliderProps {
   format?: (value: number) => string;
   /** Colours along the track, left to right. */
   track?: readonly string[];
+  /** What it does, in a line; looked up by its label when left out, none when null. */
+  tip?: string | null;
   onDraft: (value: number) => void;
   onCommit: () => void;
 }
 
 const THUMB = 22;
 
-export function EditSlider({ label, value, min, max, step, start = 0, format, track, onDraft, onCommit }: EditSliderProps) {
+export function EditSlider({ label, value, min, max, step, start = 0, format, track, tip, onDraft, onCommit }: EditSliderProps) {
   const [width, setWidth] = useState(1);
+  const line = tip === undefined ? tipFor(label) : tip;
+  const tips = useTips();
+  const [tipOpen, setTipOpen] = useState(false);
+  const showTip = !!line && (tipOpen || tips.all);
   const from = useRef(value);
   const moved = useRef(false);
   const latest = useRef({ value, min, max, step, start, width, onDraft, onCommit });
@@ -91,12 +103,34 @@ export function EditSlider({ label, value, min, max, step, start = 0, format, tr
 
   return (
     <View style={{ paddingTop: 6 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={{ color: EDITOR.soft, fontSize: 14, lineHeight: 18 }}>{label}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        {line ? (
+          <Pressable
+            onPress={() => setTipOpen((open) => !open)}
+            accessibilityRole="button"
+            accessibilityLabel={`${label}: what it does`}
+            accessibilityState={{ expanded: showTip }}
+            hitSlop={{ top: 8, bottom: 8, left: 4, right: 12 }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
+          >
+            <Text style={{ color: showTip ? EDITOR.text : EDITOR.soft, fontSize: 14, lineHeight: 18, fontWeight: showTip ? '600' : '400' }}>{label}</Text>
+            {showTip && <ChevronDownIcon size={14} color={EDITOR.accent} />}
+          </Pressable>
+        ) : (
+          <Text style={{ color: EDITOR.soft, fontSize: 14, lineHeight: 18 }}>{label}</Text>
+        )}
         <Text style={{ color: resting ? EDITOR.muted : EDITOR.text, fontSize: 14, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
           {shown}
         </Text>
       </View>
+      {showTip && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ marginTop: 4, marginBottom: 2, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: EDITOR.raised, color: EDITOR.soft, fontSize: 13, lineHeight: 18, overflow: 'hidden' }}
+        >
+          {line}
+        </Text>
+      )}
       <GestureDetector gesture={gesture}>
         <View
           accessible
