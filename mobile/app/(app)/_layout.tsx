@@ -21,6 +21,9 @@ import { useOutboxSender } from '@/src/hooks/useChat';
 import { useChatUploadSender } from '@/src/lib/chat-uploads';
 import { useMessageNotificationActions } from '@/src/lib/message-actions';
 import { useMoneyOutboxSender } from '@/src/lib/money-outbox';
+import { useEditsOutboxSender } from '@/src/lib/photo-edit/offline/edits-outbox';
+import { usePendingSavesSender } from '@/src/lib/photo-edit/offline/pending-saves';
+import { useKeptAlbumsSync } from '@/src/lib/photo-edit/offline/kept-albums';
 import { useApplePurchaseSync } from '@/src/lib/apple-purchases';
 import { CrashScreen } from '@/components/CrashScreen';
 import { AlbumAudioProvider } from '@/src/providers/AlbumAudioProvider';
@@ -271,6 +274,11 @@ function NotificationServices() {
   useOutboxSender(user?.id);
   // Money entries logged with no signal, the same way.
   useMoneyOutboxSender(user?.id);
+  // Photo edits made with no signal, saves that wait for the original, and
+  // albums kept for offline editing (phone editor round 2, boards 218–220).
+  useEditsOutboxSender(user?.id);
+  usePendingSavesSender(user?.id);
+  useKeptAlbumsSync(user?.id);
   // Photos and files sent in chats, whose bytes are still on this phone: they
   // carry on when the connection is back, and after the app was closed.
   useChatUploadSender(user?.id);

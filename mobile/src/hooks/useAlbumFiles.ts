@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { storageApi, type FileOrder, type StoredFile, type StoredMediaKind } from '@/src/api';
+import { useKeptAlbum } from '@/src/lib/photo-edit/offline/kept-albums';
 
 /**
  * What a gallery can ask the server to narrow to.
@@ -113,23 +114,32 @@ export function useAlbumFiles(
   // render, so everything a screen derived from them (the grid's sections, the
   // pager's pages) was new every render as well, and an album of hundreds of
   // files redrew every row for a menu opening or one tile being ticked.
+  // An album kept for offline editing still lists its photos with no
+  // connection, from what the phone kept (phone editor round 2, board 220).
+  const kept = useKeptAlbum(albumId);
+  const offlineFiles = useMemo(() => {
+    if (query.data || !(query.isError || query.isPaused) || !kept || filter.section || filter.picked) return null;
+    if (filter.kind && filter.kind !== 'image') return [];
+    return filter.order === 'oldest' ? [...kept.album.files].reverse() : kept.album.files;
+  }, [query.data, query.isError, query.isPaused, kept, filter.section, filter.picked, filter.kind, filter.order]);
+
   const lists = useMemo(() => {
-    const files: StoredFile[] = query.data?.pages.flatMap((page) => page.data) ?? [];
+    const files: StoredFile[] = offlineFiles ?? query.data?.pages.flatMap((page) => page.data) ?? [];
     return {
       files,
       images: files.filter((f) => kindOf(f.contentType) === 'image'),
       videos: files.filter((f) => kindOf(f.contentType) === 'video'),
       audio: files.filter((f) => kindOf(f.contentType) === 'audio'),
     };
-  }, [query.data]);
+  }, [query.data, offlineFiles]);
   const first = query.data?.pages[0];
 
   return {
     ...query,
     /** Failed *or* paused — an offline device never reaches `isError`. */
-    loadFailed: query.isError || query.isPaused,
+    loadFailed: (query.isError || query.isPaused) && !offlineFiles,
     ...lists,
-    total: first?.total ?? 0,
-    counts: first?.counts ?? { image: 0, video: 0, audio: 0, other: 0 },
+    total: first?.total ?? offlineFiles?.length ?? 0,
+    counts: first?.counts ?? { image: offlineFiles?.length ?? 0, video: 0, audio: 0, other: 0 },
   };
 }

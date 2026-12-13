@@ -51,6 +51,7 @@ import { photoEditsApi, type PhotoEdit } from '@/src/api/endpoints/photoEdits';
 import { editedLookupKey, handToEditor, phoneCanEdit, photoEditKey } from '@/src/lib/photo-edit/editor-handoff';
 import { copyEdits, pasted, useEditClip } from '@/src/lib/photo-edit/edit-clipboard';
 import { isDefaultRecipe, normaliseRecipe } from '@/src/lib/photo-edit/recipe';
+import { keptCopy } from '@/src/lib/photo-edit/offline/kept-albums';
 import { useAlbum, useAlbumFiles, useAuth, useUpdateAlbum, usageQueryKey } from '@/src/hooks';
 import { ActionSheet } from '@/components/WorkspaceBits';
 import {
@@ -155,8 +156,9 @@ function ZoomablePhoto({
   // all: see canDrawOriginal. The pager keeps three pages, and three camera
   // originals decoded at once is what ends the app on an older phone. The
   // full file still arrives through the pinch, one photograph at a time.
+  // An album kept for offline editing has a 2048 copy on the phone: it shows with no signal.
   const base =
-    copy ?? (canDrawOriginal(photo) ? photo.url : null) ?? photo.thumbnailUrl ?? photo.url ?? undefined;
+    keptCopy(photo.key) ?? copy ?? (canDrawOriginal(photo) ? photo.url : null) ?? photo.thumbnailUrl ?? photo.url ?? undefined;
   const original =
     (photo.width ?? 0) * (photo.height ?? 0) <= MAX_DETAIL_PIXELS
       ? originalForDetail(photo, { alsoDraws: Platform.OS === 'ios' ? IOS_ALSO_DRAWS : [] })

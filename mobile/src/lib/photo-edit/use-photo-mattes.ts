@@ -51,6 +51,11 @@ function ask(photoKey: string, model: Model): Promise<MatteImage | null> {
   }
 }
 
+/** One matte, asked once and kept a while: for a save drawn away from the editor (offline/pending-saves). */
+export function matteFor(photoKey: string, model: Model): Promise<MatteImage | null> {
+  return ask(photoKey, model);
+}
+
 export interface PhotoMattes {
   mattes: MatteSet;
   /** Asked and answered: none yet for these, so the computer hasn't found them. */

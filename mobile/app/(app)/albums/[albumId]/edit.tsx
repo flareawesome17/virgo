@@ -12,6 +12,11 @@
  * Edits are kept as they are made (a moment after each change), so X closes
  * without asking. Save makes a JPEG: a new photo in the album, or one in the
  * phone's Photos.
+ *
+ * Offline (round 2, boards 218–220): the editor opens on any photo the phone
+ * has kept or shown (offline/editor-source), edits are kept on the phone and
+ * sent when there is a connection (offline/edits-outbox), and a save waits for
+ * one (offline/pending-saves).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, PixelRatio, Pressable, Text, View } from 'react-native';
@@ -28,6 +33,7 @@ import { Canvas, Group, Picture, Skia, type SkImage } from '@shopify/react-nativ
 import {
   BlendIcon,
   CheckIcon,
+  CloudOffIcon,
   CropIcon,
   DropletIcon,
   EllipsisIcon,
@@ -40,14 +46,16 @@ import {
   XIcon,
   type LucideIcon,
 } from 'lucide-react-native';
-import { displaySourceAtLeast, type StoredFile } from '@/src/api';
-import { photoEditsApi, type PhotoEdit } from '@/src/api/endpoints/photoEdits';
+import { photoEditsApi } from '@/src/api/endpoints/photoEdits';
 import { useUploadActions } from '@/src/providers/UploadProvider';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
-import { downloadOriginal } from '@/src/lib/download-original';
-import { photoEditKey, photoForEditor, type EditorPhoto } from '@/src/lib/photo-edit/editor-handoff';
+import { useOffline } from '@/src/hooks/useOffline';
+import { photoForEditor, type EditorPhoto } from '@/src/lib/photo-edit/editor-handoff';
+import { flushEditsOutbox, keepEdit, useEditsOutbox, waitingEdit } from '@/src/lib/photo-edit/offline/edits-outbox';
+import { loadEditorCopy, loadEditorEdit, type OpenedEdit } from '@/src/lib/photo-edit/offline/editor-source';
+import { decodePhoto, drawSavedJpeg, uprightSize } from '@/src/lib/photo-edit/offline/draw-save';
+import { queueSave } from '@/src/lib/photo-edit/offline/pending-saves';
 import { PhotoEngine, MAX_SAVE_EDGE, type Size } from '@/src/lib/photo-edit/skia-engine';
-import { uprightOriginal } from '@/src/lib/photo-edit/orientation';
 import { mattesFor, missingMattes } from '@/src/lib/photo-edit/skia-masks';
 import { usePhotoMattes } from '@/src/lib/photo-edit/use-photo-mattes';
 import {
@@ -72,7 +80,7 @@ import { copyEdits, pasted, useEditClip } from '@/src/lib/photo-edit/edit-clipbo
 import { readPresetFiles, type ImportFailure } from '@/src/lib/photo-edit/lightroom';
 import { ensureTextDecoder } from '@/src/lib/photo-edit/text-decoder';
 import { autoLight } from '@/src/lib/photo-edit/auto';
-import { cameraDetails, readCameraDetails, withCameraDetails } from '@/src/lib/photo-edit/exif';
+import { readCameraDetails } from '@/src/lib/photo-edit/exif';
 import { lensWarp, lookupLens, type CameraDetails, type LensLookup, type LensTable } from '@/src/lib/photo-edit/lens';
 import { loadLensTable, originalHead } from '@/src/lib/photo-edit/lens-table';
 import { crsNumber, crsSpec, crsStart, type MixerColour } from '@/src/lib/photo-edit/crs';
@@ -108,7 +116,6 @@ import { MaskOverlay, type BrushSettings, type Creating } from '@/components/pho
 import { AddMaskSheet, MAKING_HINTS, MasksPanel, partHint } from '@/components/photo-edit/masks-panel';
 
 const AUTOSAVE_MS = 800;
-const PREVIEW_EDGE = 2048;
 /** The editor's surround, as the shader takes it (0–1). */
 const SURROUND: [number, number, number] = [0x0e / 255, 0x0d / 255, 0x0c / 255];
 const TOOL_BAR = 60;
@@ -136,55 +143,27 @@ const TOOLS: { key: Tab | 'auto'; label: string; icon: LucideIcon }[] = [
   { key: 'masks', label: 'Masks', icon: BlendIcon },
 ];
 
-async function bytesOf(url: string): Promise<Uint8Array> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`The photo could not be fetched (${response.status}).`);
-  return new Uint8Array(await response.arrayBuffer());
-}
-
-function decode(bytes: Uint8Array): SkImage | null {
-  return Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(bytes));
-}
-
-/** The original's size, upright: the file's own, turned to match the display copy. */
-function uprightSize(file: StoredFile, preview: SkImage): Size {
-  const width = file.width ?? preview.width();
-  const height = file.height ?? preview.height();
-  const previewTall = preview.height() > preview.width();
-  return previewTall !== height > width && width !== height ? { width: height, height: width } : { width, height };
-}
-
 // ---------------------------------------------------------------- loading
 
 export default function EditPhotoScreen() {
   const { key } = useLocalSearchParams<{ albumId: string; key: string }>();
   const [photo] = useState<EditorPhoto | null>(() => (key ? photoForEditor(key) : null));
-  const [preview, setPreview] = useState<SkImage | null>(null);
+  const queryClient = useQueryClient();
+  const [opened, setOpened] = useState<{ preview: SkImage; edit: OpenedEdit } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  const edit = useQuery({
-    queryKey: photoEditKey(key ?? ''),
-    queryFn: () => photoEditsApi.get(key!),
-    enabled: !!key && !!photo,
-    staleTime: 0,
-  });
-
+  // The copy and the edit: from Virgo, or from what the phone kept (board 218).
   useEffect(() => {
     if (!photo) return;
     let gone = false;
     setProblem(null);
-    const url = displaySourceAtLeast(photo.file, PREVIEW_EDGE) ?? photo.file.url;
-    if (!url) {
-      setProblem('This photo has no copy to edit yet.');
-      return;
-    }
-    bytesOf(url)
-      .then((bytes) => {
+    Promise.all([loadEditorCopy(photo.file), loadEditorEdit(queryClient, photo.file.key)])
+      .then(([copy, edit]) => {
         if (gone) return;
-        const image = decode(bytes);
+        const image = decodePhoto(copy.bytes);
         if (!image) throw new Error('This phone could not read the photo.');
-        setPreview(image);
+        setOpened({ preview: image, edit });
       })
       .catch((err: unknown) => {
         if (!gone) setProblem(err instanceof Error ? err.message : 'Check your connection and try again.');
@@ -192,7 +171,7 @@ export default function EditPhotoScreen() {
     return () => {
       gone = true;
     };
-  }, [photo, attempt]);
+  }, [photo, attempt, queryClient]);
 
   if (!photo) {
     return (
@@ -201,31 +180,25 @@ export default function EditPhotoScreen() {
       </Shell>
     );
   }
-  if (problem || edit.isError) {
+  if (problem) {
     return (
       <Shell>
         <Message
           title="Couldn’t open the editor"
-          detail={problem ?? 'Check your connection and try again.'}
-          action={{
-            label: 'Try again',
-            onPress: () => {
-              setAttempt((n) => n + 1);
-              void edit.refetch();
-            },
-          }}
+          detail={problem}
+          action={{ label: 'Try again', onPress: () => setAttempt((n) => n + 1) }}
         />
       </Shell>
     );
   }
-  if (!preview || !edit.data) {
+  if (!opened) {
     return (
       <Shell>
         <ActivityIndicator color="#FFFFFF" />
       </Shell>
     );
   }
-  return <Editor photo={photo} preview={preview} opened={normaliseRecipe(edit.data.recipe)} />;
+  return <Editor photo={photo} preview={opened.preview} opened={normaliseRecipe(opened.edit.recipe)} openedFrom={opened.edit.from} />;
 }
 
 function Shell({ children }: { children: ReactNode }) {
@@ -276,9 +249,14 @@ function IconButton({ icon: Icon, label, onPress, disabled = false, size = 22 }:
 
 // ---------------------------------------------------------------- the editor
 
-function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkImage; opened: Recipe }) {
+function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; preview: SkImage; opened: Recipe; openedFrom: OpenedEdit['from'] }) {
   const { file, albumId, albumName } = photo;
   const queryClient = useQueryClient();
+  const { isOffline } = useOffline();
+  const outbox = useEditsOutbox();
+  const waitingEdits = outbox.length;
+  // This photo's edit is still on the phone only (sent later by the outbox's own sender).
+  const waitingHere = outbox.some((item) => item.key === photo.file.key);
   const insets = useSafeAreaInsets();
   const { enqueue } = useUploadActions();
   const density = PixelRatio.get();
@@ -356,22 +334,10 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = null;
     if (!toSend || !keepsEdits) return;
-    const previous = savedRef.current;
     savedRef.current = toSend;
-    const request: Promise<PhotoEdit | void> = isDefaultRecipe(toSend)
-      ? photoEditsApi.reset(file.key)
-      : photoEditsApi.save(file.key, toSend as unknown as Record<string, unknown>);
-    request.then(
-      (result) => {
-        queryClient.setQueryData<PhotoEdit>(photoEditKey(file.key), (result as PhotoEdit | undefined) ?? { key: file.key, recipe: null, updatedAt: null });
-        void queryClient.invalidateQueries({ queryKey: ['photo-edits-lookup'] });
-        setKeepFailed(false);
-      },
-      () => {
-        savedRef.current = previous;
-        setKeepFailed(true);
-      },
-    );
+    // Kept on the phone first, so no signal loses nothing; sent from there.
+    keepEdit(file.key, isDefaultRecipe(toSend) ? null : (toSend as unknown as Record<string, unknown>));
+    void flushEditsOutbox(queryClient).then(() => setKeepFailed(!!waitingEdit(file.key)));
   };
   useLayoutEffect(() => {
     sendRef.current = sendNow;
@@ -384,10 +350,7 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   }, [history.recipe, keepsEdits]);
   // Closing sends what is waiting rather than dropping it.
   useEffect(() => () => sendRef.current(), []);
-  const retryKeep = () => {
-    pendingRef.current = historyRef.current.recipe;
-    sendRef.current();
-  };
+  const retryKeep = () => void flushEditsOutbox(queryClient).then(() => setKeepFailed(!!waitingEdit(file.key)));
 
   // ---- what is on screen ----
   // No tool open: the photo takes the screen (board 210).
@@ -484,6 +447,10 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   useEffect(() => () => {
     if (hintTimer.current) clearTimeout(hintTimer.current);
   }, []);
+  // Offline on a photo whose edit the phone never saw: say it starts as the photo is.
+  useEffect(() => {
+    if (openedFrom === 'unknown') say('Offline: an edit made on another device isn’t on this phone yet. This starts from the photo as it is.', 6000);
+  }, [openedFrom, say]);
 
   const cropping = tab === 'crop';
   const geometry: Geometry = useMemo(
@@ -1201,7 +1168,8 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
   }, [history.recipe, original]);
   const openSave = () => {
     commit();
-    if (missing.length) {
+    // Offline, the masks are looked for when the save is made.
+    if (missing.length && !(isOffline && photoMattes.failed)) {
       Alert.alert(
         photoMattes.loading ? 'One moment' : 'Open it on the computer first',
         photoMattes.loading
@@ -1214,6 +1182,14 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     setSaveSheet(true);
   };
   const saveCopy = async (where: SaveWhere) => {
+    if (isOffline) {
+      if (where === 'phone' && !(await canSaveToPhotos('the edited photo'))) return;
+      // The edit is kept already; the JPEG waits for the original (board 219).
+      queueSave({ where, file, albumId, albumName, recipe: historyRef.current.recipe as unknown as Record<string, unknown> });
+      say(where === 'album' ? `Adds to ${albumName ?? 'the album'} when you’re back online` : 'Saves to Photos when you’re back online');
+      setSaveSheet(false);
+      return;
+    }
     const source = file.downloadUrl ?? file.url;
     if (!source) {
       setSaveProblem('This photo’s original isn’t available.');
@@ -1229,26 +1205,9 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
     setSaveProblem(null);
     try {
       await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
-      setProgress({ label: 'Getting the original', share: 0 });
-      const originalPath = `${folder}original`;
-      await downloadOriginal(source, originalPath, {
-        sizeBytes: file.sizeBytes,
-        split: true,
-        onProgress: (share) => setProgress({ label: 'Getting the original', share }),
-      });
-      const bytes = await new File(originalPath).bytes();
-      setProgress({ label: 'Drawing', share: 0 });
-      // Let the label paint before the drawing takes the thread.
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      const decoded = decode(bytes);
-      if (!decoded) throw new Error('This phone could not read the original file.');
-      const full = uprightOriginal(decoded, bytes, preview);
       engine.setMattes(mattes);
       engine.setLensProfile(lensProfile);
-      const made = await engine.saveJpeg(full, toSave, 95, (share) => setProgress({ label: 'Drawing', share }));
-      const details = cameraDetails(bytes, made.width, made.height);
-      const jpeg = details ? withCameraDetails(made.bytes, details) : made.bytes;
-      await FileSystem.deleteAsync(originalPath, { idempotent: true }).catch(() => {});
+      const jpeg = await drawSavedJpeg({ engine, source, file, recipe: toSave, preview, folder, onProgress: setProgress });
       const out = new File(target);
       out.write(jpeg);
       if (where === 'album') {
@@ -1382,9 +1341,9 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 12, height: 52, gap: 2 }}>
           <IconButton icon={XIcon} label="Close the editor (your edits are kept)" onPress={() => router.back()} size={24} />
           <View style={{ flex: 1, alignItems: 'center' }}>
-            {keepFailed && (
-              <Pressable onPress={retryKeep} accessibilityRole="button" accessibilityLabel="The edit wasn’t kept. Try again">
-                <Text style={{ color: EDITOR.danger, fontSize: 13, fontWeight: '600' }}>Not kept · Try again</Text>
+            {keepFailed && waitingHere && !isOffline && (
+              <Pressable onPress={retryKeep} accessibilityRole="button" accessibilityLabel="The edit is kept on this phone but not sent yet. Try again">
+                <Text style={{ color: EDITOR.danger, fontSize: 13, fontWeight: '600' }}>Not sent · Try again</Text>
               </Pressable>
             )}
           </View>
@@ -1421,6 +1380,32 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
       </SafeAreaView>
 
       <View style={{ flex: 1 }} onLayout={(event) => setStage({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
+        {isOffline && keepsEdits && (
+          <View
+            accessibilityRole="alert"
+            style={{
+              position: 'absolute',
+              left: 12,
+              right: 12,
+              top: 6,
+              zIndex: 4,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 12,
+              backgroundColor: 'rgba(28,25,23,0.92)',
+              borderWidth: 1,
+              borderColor: EDITOR.line,
+            }}
+          >
+            <CloudOffIcon size={16} color={EDITOR.accent} />
+            <Text style={{ flex: 1, color: EDITOR.soft, fontSize: 13, lineHeight: 17 }}>
+              <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Offline.</Text> Your edits are kept on this phone and go to Virgo when you’re back.
+            </Text>
+          </View>
+        )}
         {ready && (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <GestureDetector gesture={photoGesture}>
@@ -1655,6 +1640,9 @@ function Editor({ photo, preview, opened }: { photo: EditorPhoto; preview: SkIma
         size={savedSize}
         progress={progress}
         problem={saveProblem}
+        offline={isOffline}
+        waitingEdits={waitingEdits}
+        originalBytes={file.sizeBytes ?? null}
         onClose={() => setSaveSheet(false)}
         onSave={(where) => void saveCopy(where)}
       />
