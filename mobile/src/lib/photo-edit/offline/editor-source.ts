@@ -9,6 +9,8 @@ import { photoEditKey } from '../editor-handoff';
 import { waitingEdit } from './edits-outbox';
 import { keptCopy, keptEdit } from './kept-albums';
 import { fileUri, nameFor } from './names';
+import { assetIdOf, isPhoneKey, phoneCopy } from '../phone/phone-photos';
+import { phoneMark } from '../phone/phone-marks';
 
 /**
  * Where the editor gets its photo and its edit, with a connection or without
@@ -26,7 +28,7 @@ const FETCH_MS = 15_000;
 /** Editing copies the cache keeps (about a megabyte each); the oldest go first. */
 const CACHE_KEEPS = 40;
 
-export type CopyFrom = 'virgo' | 'kept' | 'cache' | 'seen';
+export type CopyFrom = 'virgo' | 'kept' | 'cache' | 'seen' | 'phone';
 
 export async function isOnline(): Promise<boolean> {
   const state = await NetInfo.fetch();
@@ -98,6 +100,8 @@ async function fromPhone(file: StoredFile, url: string | null): Promise<{ bytes:
 
 /** The photo to edit: its 2048 display copy, from Virgo or from the phone. */
 export async function loadEditorCopy(file: StoredFile): Promise<{ bytes: Uint8Array; from: CopyFrom }> {
+  // A photo from the phone's own library (the Photo editor tab): no Virgo involved.
+  if (isPhoneKey(file.key)) return { bytes: await phoneCopy(assetIdOf(file.key)), from: 'phone' };
   const url = displaySourceAtLeast(file, EDIT_EDGE) ?? file.url;
   if (url && (await isOnline())) {
     try {
@@ -120,7 +124,7 @@ export async function loadEditorCopy(file: StoredFile): Promise<{ bytes: Uint8Ar
 export interface OpenedEdit {
   recipe: Record<string, unknown> | null;
   /** Where it came from: an edit still waiting on this phone, Virgo, the phone's memory of it, or nothing known. */
-  from: 'waiting' | 'virgo' | 'phone' | 'unknown';
+  from: 'waiting' | 'virgo' | 'phone' | 'unknown' | 'library';
 }
 
 const time = (at: string | null | undefined) => (at ? Date.parse(at) || 0 : 0);
@@ -131,6 +135,7 @@ const time = (at: string | null | undefined) => (at ? Date.parse(at) || 0 : 0);
  * knows: the editor's last answer, an album's lookup, a kept album.
  */
 export async function loadEditorEdit(queryClient: QueryClient, key: string): Promise<OpenedEdit> {
+  if (isPhoneKey(key)) return { recipe: phoneMark(assetIdOf(key))?.recipe ?? null, from: 'library' };
   const waiting = waitingEdit(key);
   if (waiting) return { recipe: waiting.recipe, from: 'waiting' };
   if (await isOnline()) {
