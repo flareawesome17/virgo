@@ -9,6 +9,7 @@ import {
   HomeIcon,
   GalleryVerticalEndIcon,
   BriefcaseIcon,
+  SlidersHorizontalIcon,
 } from 'lucide-react-native';
 import { cssInterop, useColorScheme } from 'nativewind';
 import {
@@ -20,7 +21,7 @@ import { AppTabBar } from '@/components/AppTabBar';
 import { ChromeProvider, useChrome } from '@/src/providers/ChromeProvider';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [FolderIcon, CalendarIcon, HomeIcon, GalleryVerticalEndIcon, BriefcaseIcon]) {
+for (const Icon of [FolderIcon, CalendarIcon, HomeIcon, GalleryVerticalEndIcon, BriefcaseIcon, SlidersHorizontalIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -204,6 +205,24 @@ function TabsLayoutInner() {
           tabBarBadgeStyle,
           tabBarIcon: ({ focused, color }) => (
             <CalendarIcon
+              color={color}
+              size={23}
+              strokeWidth={focused ? 2.5 : 2}
+            />
+          ),
+        }}
+      />
+      {/* The phone's own photos, edited on the phone (boards 221–226). iPhone
+          only for now: the Android app blocks READ_MEDIA_IMAGES (app.json), so
+          reading the library there needs a new build and Play's photo
+          permission declaration. */}
+      <Tabs.Screen
+        name="photo-editor"
+        options={{
+          ...(Platform.OS === 'android' ? { href: null } : {}),
+          title: 'Photo editor',
+          tabBarIcon: ({ focused, color }) => (
+            <SlidersHorizontalIcon
               color={color}
               size={23}
               strokeWidth={focused ? 2.5 : 2}

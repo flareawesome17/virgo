@@ -55,6 +55,10 @@ import { flushEditsOutbox, keepEdit, useEditsOutbox, waitingEdit } from '@/src/l
 import { loadEditorCopy, loadEditorEdit, type OpenedEdit } from '@/src/lib/photo-edit/offline/editor-source';
 import { decodePhoto, drawSavedJpeg, uprightSize } from '@/src/lib/photo-edit/offline/draw-save';
 import { queueSave } from '@/src/lib/photo-edit/offline/pending-saves';
+import { assetIdOf, isPhoneKey, phoneOriginalBytes } from '@/src/lib/photo-edit/phone/phone-photos';
+import { keepPhoneEdit } from '@/src/lib/photo-edit/phone/phone-marks';
+import { drawPhonePhoto } from '@/src/lib/photo-edit/phone/phone-export';
+import { ExportSheet } from '@/components/photo-edit/export-sheet';
 import { PhotoEngine, MAX_SAVE_EDGE, type Size } from '@/src/lib/photo-edit/skia-engine';
 import { mattesFor, missingMattes } from '@/src/lib/photo-edit/skia-masks';
 import { usePhotoMattes } from '@/src/lib/photo-edit/use-photo-mattes';
@@ -251,6 +255,9 @@ function IconButton({ icon: Icon, label, onPress, disabled = false, size = 22 }:
 
 function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; preview: SkImage; opened: Recipe; openedFrom: OpenedEdit['from'] }) {
   const { file, albumId, albumName } = photo;
+  // A photo from the phone's own library (the Photo editor tab, boards 221–225):
+  // its edit is kept on the phone and Save exports it into Photos.
+  const phone = isPhoneKey(file.key);
   const queryClient = useQueryClient();
   const { isOffline } = useOffline();
   const outbox = useEditsOutbox();
@@ -335,6 +342,10 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     timerRef.current = null;
     if (!toSend || !keepsEdits) return;
     savedRef.current = toSend;
+    if (phone) {
+      keepPhoneEdit(assetIdOf(file.key), isDefaultRecipe(toSend) ? null : (toSend as unknown as Record<string, unknown>));
+      return;
+    }
     // Kept on the phone first, so no signal loses nothing; sent from there.
     keepEdit(file.key, isDefaultRecipe(toSend) ? null : (toSend as unknown as Record<string, unknown>));
     void flushEditsOutbox(queryClient).then(() => setKeepFailed(!!waitingEdit(file.key)));
@@ -371,13 +382,14 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     if (!lensWanted || camera !== undefined) return;
     let live = true;
     const source = file.downloadUrl ?? file.url;
-    void (source ? originalHead(source) : Promise.resolve(null)).then((head) => {
+    const head = phone ? phoneOriginalBytes(assetIdOf(file.key)).catch(() => null) : source ? originalHead(source) : Promise.resolve(null);
+    void head.then((head) => {
       if (live) setCamera(head ? readCameraDetails(head) : null);
     });
     return () => {
       live = false;
     };
-  }, [lensWanted, camera, file.downloadUrl, file.url]);
+  }, [lensWanted, camera, file.downloadUrl, file.url, phone, file.key]);
   useEffect(() => {
     if (!lensWanted || lensTable) return;
     let live = true;
@@ -1166,8 +1178,13 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     const factor = Math.min(1, MAX_SAVE_EDGE / Math.max(size.width, size.height));
     return { width: Math.round(size.width * factor), height: Math.round(size.height * factor) };
   }, [history.recipe, original]);
+  const [exportOpen, setExportOpen] = useState(false);
   const openSave = () => {
     commit();
+    if (phone) {
+      setExportOpen(true);
+      return;
+    }
     // Offline, the masks are looked for when the save is made.
     if (missing.length && !(isOffline && photoMattes.failed)) {
       Alert.alert(
@@ -1380,7 +1397,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       </SafeAreaView>
 
       <View style={{ flex: 1 }} onLayout={(event) => setStage({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
-        {isOffline && keepsEdits && (
+        {isOffline && keepsEdits && !phone && (
           <View
             accessibilityRole="alert"
             style={{
@@ -1633,6 +1650,29 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       />
       <MoreSheet visible={moreOpen} pasteFrom={clip ? clip.from : null} edited={edited} onPick={onMore} onClose={() => setMoreOpen(false)} onClosed={afterMore} />
       <IntroSheet visible={introOpen} onClose={closeIntro} />
+      {phone && (
+        <ExportSheet
+          visible={exportOpen}
+          count={1}
+          onClose={() => setExportOpen(false)}
+          run={async (options, onProgress) => {
+            const stem = file.originalName.replace(/.[^.]+$/, '') || 'photo';
+            const folder = `${FileSystem.cacheDirectory}photo-edit-${Date.now()}/`;
+            try {
+              const jpeg = await drawPhonePhoto(assetIdOf(file.key), options, historyRef.current.recipe, (share) => onProgress(0, share));
+              await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+              const target = `${folder}${stem}-edit.jpg`;
+              new File(target).write(jpeg);
+              await MediaLibrary.saveToLibraryAsync(target);
+              say('Exported to Photos');
+              void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              return { saved: 1, problems: [] };
+            } finally {
+              await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
+            }
+          }}
+        />
+      )}
       <SavePhotoSheet
         visible={saveSheet}
         albumName={albumName}

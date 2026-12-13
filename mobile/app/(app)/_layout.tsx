@@ -23,6 +23,7 @@ import { useMessageNotificationActions } from '@/src/lib/message-actions';
 import { useMoneyOutboxSender } from '@/src/lib/money-outbox';
 import { useEditsOutboxSender } from '@/src/lib/photo-edit/offline/edits-outbox';
 import { usePendingSavesSender } from '@/src/lib/photo-edit/offline/pending-saves';
+import { usePhoneMarksLoader } from '@/src/lib/photo-edit/phone/phone-marks';
 import { useKeptAlbumsSync } from '@/src/lib/photo-edit/offline/kept-albums';
 import { useApplePurchaseSync } from '@/src/lib/apple-purchases';
 import { CrashScreen } from '@/components/CrashScreen';
@@ -278,6 +279,7 @@ function NotificationServices() {
   // albums kept for offline editing (phone editor round 2, boards 218–220).
   useEditsOutboxSender(user?.id);
   usePendingSavesSender(user?.id);
+  usePhoneMarksLoader(user?.id);
   useKeptAlbumsSync(user?.id);
   // Photos and files sent in chats, whose bytes are still on this phone: they
   // carry on when the connection is back, and after the app was closed.

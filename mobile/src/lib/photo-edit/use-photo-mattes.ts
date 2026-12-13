@@ -27,6 +27,8 @@ interface Known {
 const known = new Map<string, Known>();
 
 function ask(photoKey: string, model: Model): Promise<MatteImage | null> {
+  // The phone's own photos have no computer to find them.
+  if (photoKey.startsWith('phone:')) return Promise.resolve(null);
   const id = `${photoKey}|${model}`;
   const now = Date.now();
   const kept = known.get(id);
