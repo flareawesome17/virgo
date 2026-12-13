@@ -113,6 +113,8 @@ import { useAlbumAudioControls } from '@/src/providers/AlbumAudioProvider';
 import { PendingUploads, UploadBar } from '@/components/upload/UploadBar';
 import { UploadSourceSheet } from '@/components/upload/UploadSourceSheet';
 import { useUploadPicker } from '@/components/upload/useUploadPicker';
+import { KeepOfflineSheet } from '@/components/photo-edit/offline-sheet';
+import { keepAlbum, keptCopy, keptThumb, releaseAlbum, setKeptWifiOnly, useKeptAlbum } from '@/src/lib/photo-edit/offline/kept-albums';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
 cssInterop(ArrowLeftIcon, interop);
@@ -308,6 +310,9 @@ export default function AlbumScreen() {
   const [deletingAlbum, setDeletingAlbum] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
+  // Album ⋯ → Edit offline (phone editor round 2, board 220).
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const kept = useKeptAlbum(albumId);
   const [sectionMenuFor, setSectionMenuFor] = useState<string | null>(null);
 
   const isOwner = !!album && !!user && album.user_id === user.id;
@@ -896,6 +901,7 @@ export default function AlbumScreen() {
     { label: 'Set status', onPress: () => setStatusOpen(true) },
     // It could only be chosen once, when the album was made.
     { label: 'Keep the files…', onPress: () => router.push(`/albums/${albumId}/retention`) },
+    { label: kept ? 'Offline editing…' : 'Edit offline…', onPress: () => setOfflineOpen(true) },
     { label: 'Delete album', destructive: true, onPress: confirmDeleteAlbum },
   ];
 
@@ -1638,6 +1644,28 @@ export default function AlbumScreen() {
         actions={albumActions}
         onClose={() => setMenuOpen(false)}
       />
+      <KeepOfflineSheet
+        visible={offlineOpen}
+        albumName={album?.name ?? 'This album'}
+        photoCount={filesQuery.counts.image}
+        status={kept}
+        onKeep={(wifiOnly) => keepAlbum(albumId, album?.name ?? 'Album', wifiOnly)}
+        onWifiOnly={(wifiOnly) => setKeptWifiOnly(albumId, wifiOnly)}
+        onRelease={() =>
+          Alert.alert('Stop keeping it offline?', 'The editing copies leave this phone. The photos and their edits stay in Virgo.', [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Stop keeping',
+              style: 'destructive',
+              onPress: () => {
+                releaseAlbum(albumId);
+                setOfflineOpen(false);
+              },
+            },
+          ])
+        }
+        onClose={() => setOfflineOpen(false)}
+      />
       <ConfirmSheet
         visible={deletingAlbum}
         title={`Delete “${album?.name ?? 'this album'}”?`}
@@ -1865,9 +1893,13 @@ function MediaTileBase({
   const pixels = size * PixelRatio.get();
   const need = kind === 'image' ? longEdgeToCover(file, pixels, pixels) : 0;
   const copy = need > THUMBNAIL_EDGE ? displaySourceAtLeast(file, need) : null;
+  // An album kept for offline editing draws from the phone: no signal needed.
+  const kept = kind === 'image' ? ((need > THUMBNAIL_EDGE ? keptCopy(file.key) : null) ?? keptThumb(file.key)) : null;
   const still =
     kind === 'video'
       ? file.posterUrl
+      : kept
+        ? kept
       : kind === 'image'
         ? // Never the camera original in a tile: see canDrawOriginal. A file
           // still waiting on its thumbnail shows its inline preview, or the
