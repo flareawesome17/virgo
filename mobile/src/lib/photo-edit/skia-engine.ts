@@ -47,7 +47,7 @@ import { MASK_TABLE_HEIGHT, MASK_TABLE_WIDTH, MAX_MASKS, maskTable, maskUniforms
 import { FULL_CROP, freshRecipe, type Recipe } from './recipe';
 import { drawLayer, maskSize, shapeKey, type MatteSet } from './skia-masks';
 import { LOG_FLOOR, LOG_SPAN, SOURCE_LEVELS, developSource } from './skia-shader';
-import { spotsKey, type Spot } from './spots';
+import { spotsKey, type Pixels, type Spot } from './spots';
 
 /** Long edge of the brightness base. */
 const BASE_EDGE = 160;
@@ -63,8 +63,23 @@ const EXPORT_TILE = 2048;
  * 48-megapixel phone photograph (8064 wide) still fits.
  */
 export const MAX_SAVE_EDGE = 8192;
-/** The mask overlay's colour, a warm red: the computer's. */
-const OVERLAY_COLOUR: [number, number, number] = [0.92, 0.22, 0.2];
+/** The mask overlay's colours: a warm red (the computer's), green, blue, or the mask itself in black and white. */
+export type OverlayColour = 'red' | 'green' | 'blue' | 'bw';
+const OVERLAY_COLOURS: Record<OverlayColour, [number, number, number, number]> = {
+  red: [0.92, 0.22, 0.2, 0],
+  green: [0.18, 0.7, 0.42, 0],
+  blue: [0.23, 0.48, 0.94, 0],
+  bw: [0, 0, 0, 1],
+};
+
+/** Extra ways to draw the picture on screen. */
+export interface DrawExtras {
+  /** Only this part of the finished picture (0–1: left, top, width, height), drawn at the detail it needs: zoomed in. */
+  tile?: [number, number, number, number];
+  overlayColour?: OverlayColour;
+  /** Clipped highlights in red, clipped shadows in blue. */
+  clip?: { highlights: boolean; shadows: boolean };
+}
 
 export interface Size {
   width: number;
@@ -444,6 +459,8 @@ export class PhotoEngine {
       render: Size;
       /** Which of recipe.masks to tint red, as the Masks tab shows the one being made; -1 for none. */
       overlay?: number;
+      overlayColour?: OverlayColour;
+      clip?: { highlights: boolean; shadows: boolean };
     },
   ): SkShader {
     const gains = whiteBalanceGains(recipe.temp, recipe.tint);
@@ -528,7 +545,8 @@ export class PhotoEngine {
       uRenderScale: options.render.width / size.width,
       uMaskCount: masks.count,
       uOverlay: options.overlay !== undefined && options.overlay >= 0 ? masks.slots.indexOf(options.overlay) : -1,
-      uOverlayColour: OVERLAY_COLOUR,
+      uOverlayColour: OVERLAY_COLOURS[options.overlayColour ?? 'red'],
+      uClip: [options.clip?.highlights ? 1 : 0, options.clip?.shadows ? 1 : 0],
       uMaskPx: [maskSize(this.original.width, this.original.height).width, maskSize(this.original.width, this.original.height).height],
       uMaskInfo: Array.from(masks.info),
       uMaskLight: Array.from(masks.light),
@@ -552,20 +570,22 @@ export class PhotoEngine {
    * `density` is the screen's pixels per unit, so a phone's canvas (in
    * points) reads the photograph at the detail its pixels show.
    */
-  draw(canvas: SkCanvas, recipe: Recipe, geometry: Geometry, view: Size, before = false, background: [number, number, number] = [0, 0, 0], density = 1, overlay = -1): void {
+  draw(canvas: SkCanvas, recipe: Recipe, geometry: Geometry, view: Size, before = false, background: [number, number, number] = [0, 0, 0], density = 1, overlay = -1, extras: DrawExtras = {}): void {
     if (!this.preview) return;
     const sources = this.previewSources(recipe.spots);
     const paint = Skia.Paint();
-    const render = { width: view.width * density, height: view.height * density };
-    paint.setShader(this.shader(recipe, geometry, sources, { before, background, view, render, overlay }));
+    const { tile } = extras;
+    // Zoomed in, the whole picture is drawn as big as the part on screen needs, so it is sharp.
+    const render = tile ? { width: (view.width * density) / tile[2], height: (view.height * density) / tile[3] } : { width: view.width * density, height: view.height * density };
+    paint.setShader(this.shader(recipe, geometry, sources, { before, background, view, render, overlay, tile, overlayColour: extras.overlayColour, clip: extras.clip }));
     canvas.drawRect(Skia.XYWHRect(0, 0, view.width, view.height), paint);
   }
 
   /** The finished picture as a Skia picture, for the editor's canvas. */
-  picture(recipe: Recipe, geometry: Geometry, view: Size, before = false, background: [number, number, number] = [0, 0, 0], density = 1, overlay = -1): SkPicture {
+  picture(recipe: Recipe, geometry: Geometry, view: Size, before = false, background: [number, number, number] = [0, 0, 0], density = 1, overlay = -1, extras: DrawExtras = {}): SkPicture {
     const recorder = Skia.PictureRecorder();
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, view.width, view.height));
-    this.draw(canvas, recipe, geometry, view, before, background, density, overlay);
+    this.draw(canvas, recipe, geometry, view, before, background, density, overlay, extras);
     return recorder.finishRecordingAsPicture();
   }
 
@@ -590,13 +610,25 @@ export class PhotoEngine {
    * flipped in `recipe`; null when it has no lines to level by.
    */
   straightenAngle(recipe: Recipe): number | null {
+    const plain = this.plainGrey(recipe, 0);
+    return plain ? levelAngle(plain.grey, plain.width, plain.height) : null;
+  }
+
+  /**
+   * The photograph's brightness (0–1, top row first) in a small copy, turned
+   * and flipped as in `recipe`, levelled by `angle`, uncropped and unwarped:
+   * what Auto straighten and Upright look for lines in. `edge` is its longer
+   * side: up to 256 on the histogram's surface, larger on the export's.
+   */
+  plainGrey(recipe: Recipe, angle: number, edge = HISTOGRAM_EDGE): { grey: Float32Array; width: number; height: number } | null {
     if (!this.preview) return null;
-    const plain: Recipe = { ...freshRecipe(), crop: { ...FULL_CROP }, aspect: 'original', angle: 0, turns: recipe.turns, flipH: recipe.flipH, flipV: recipe.flipV };
+    const plain: Recipe = { ...freshRecipe(), crop: { ...FULL_CROP }, aspect: 'original', angle, turns: recipe.turns, flipH: recipe.flipH, flipV: recipe.flipV };
     const size = outputSize(plain, this.original.width, this.original.height);
-    const factor = HISTOGRAM_EDGE / Math.max(size.width, size.height);
+    const side = Math.min(edge, EXPORT_TILE);
+    const factor = side / Math.max(size.width, size.height);
     const width = Math.max(8, Math.round(size.width * factor));
     const height = Math.max(8, Math.round(size.height * factor));
-    const surface = offscreen('histogram');
+    const surface = offscreen(side > HISTOGRAM_EDGE ? 'tile' : 'histogram');
     const canvas = surface.getCanvas();
     canvas.clear(Skia.Color('black'));
     this.draw(canvas, plain, plain, { width, height }, true);
@@ -605,7 +637,32 @@ export class PhotoEngine {
     if (!(pixels instanceof Uint8Array)) return null;
     const grey = new Float32Array(width * height);
     for (let i = 0; i < grey.length; i++) grey[i] = (0.2126 * pixels[i * 4] + 0.7152 * pixels[i * 4 + 1] + 0.0722 * pixels[i * 4 + 2]) / 255;
-    return levelAngle(grey, width, height);
+    return { grey, width, height };
+  }
+
+  /**
+   * Part of the preview (`box`, 0–1 of the photograph: x0, y0, x1, y1) with
+   * `spots` healed in, as 8-bit pixels: where Remove looks for a new spot's
+   * source. `width` and `height` are the whole preview's.
+   */
+  retouchedPixels(spots: readonly Spot[], box: readonly [number, number, number, number]): { pixels: Pixels; left: number; top: number; width: number; height: number } | null {
+    if (!this.preview) return null;
+    const { width, height } = this.previewSize;
+    this.previewPixels ??= readRgba(this.preview);
+    let whole = this.previewPixels;
+    if (spots.length) {
+      whole = whole.slice();
+      applySpots(whole, width, height, spots);
+    }
+    const left = Math.max(0, Math.min(width - 1, Math.floor(box[0] * width)));
+    const top = Math.max(0, Math.min(height - 1, Math.floor(box[1] * height)));
+    const right = Math.max(left + 1, Math.min(width, Math.ceil(box[2] * width)));
+    const bottom = Math.max(top + 1, Math.min(height, Math.ceil(box[3] * height)));
+    const w = right - left;
+    const h = bottom - top;
+    const data = new Uint8Array(w * h * 4);
+    for (let row = 0; row < h; row++) data.set(whole.subarray(((top + row) * width + left) * 4, ((top + row) * width + right) * 4), row * w * 4);
+    return { pixels: { data, width: w, height: h }, left, top, width, height };
   }
 
   /**

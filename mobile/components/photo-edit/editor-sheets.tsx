@@ -8,6 +8,8 @@ import {
   Columns2Icon,
   CopyIcon,
   HandIcon,
+  HistoryIcon,
+  ChartColumnIcon,
   CircleHelpIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -17,16 +19,19 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 
-export type MoreAction = 'compare' | 'copy' | 'paste' | 'preset' | 'guide' | 'reset';
+export type MoreAction = 'compare' | 'histogram' | 'history' | 'copy' | 'paste' | 'preset' | 'guide' | 'reset';
 
 export function MoreSheet({
   visible,
   pasteFrom,
   edited,
+  histogram = false,
   onPick,
   onClose,
   onClosed,
 }: {
+  /** Whether the histogram is over the photo now. */
+  histogram?: boolean;
   visible: boolean;
   /** The photo whose edits Paste would bring, or null with nothing copied. */
   pasteFrom: string | null;
@@ -40,7 +45,9 @@ export function MoreSheet({
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const rows: { action: MoreAction; label: string; detail: string; icon: LucideIcon; tag?: string; danger?: boolean; off?: boolean }[] = [
     { action: 'compare', label: 'Before and after', detail: 'Side by side with a line you drag', icon: Columns2Icon, tag: 'New' },
-    { action: 'copy', label: 'Copy edits', detail: edited ? 'Then paste on other photos, from the album too' : 'Nothing to copy yet', icon: CopyIcon, off: !edited },
+    { action: 'histogram', label: histogram ? 'Hide the histogram' : 'Histogram', detail: 'Over the photo, with clipping shown', icon: ChartColumnIcon },
+    { action: 'history', label: 'History and versions', detail: 'Go back to any step, or keep a look under a name', icon: HistoryIcon },
+    { action: 'copy', label: 'Copy edits', detail: edited ? 'Choose what to copy, then paste on other photos' : 'Nothing to copy yet', icon: CopyIcon, off: !edited },
     { action: 'paste', label: 'Paste edits', detail: pasteFrom ? `From ${pasteFrom}` : 'Copy edits on another photo first', icon: ClipboardPasteIcon, off: !pasteFrom },
     { action: 'preset', label: 'Save as preset', detail: edited ? 'Pick which settings it carries' : 'Make an edit first', icon: PlusIcon, off: !edited },
     { action: 'guide', label: 'How editing works', detail: 'The four steps, again', icon: CircleHelpIcon },

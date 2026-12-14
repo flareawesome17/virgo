@@ -128,7 +128,9 @@ uniform float uRenderScale;
 uniform float uMaskCount;
 // The mask being made, tinted red over the picture: its slot, or -1.
 uniform float uOverlay;
-uniform vec3 uOverlayColour;
+uniform vec4 uOverlayColour;
+// Clipping shown on the picture: pure white highlights red (x), pure black shadows blue (y).
+uniform vec2 uClip;
 uniform vec2 uMaskPx;
 uniform vec4 uMaskInfo[${MAX_MASKS}];
 uniform vec4 uMaskLight[${MAX_MASKS}];
@@ -724,7 +726,10 @@ ${maskPick || '        shp = vec4(0.0);'}
   }
 
   vec3 shown = toSrgb(softClip(c));
-  if (uOverlay >= 0.0) shown = mix(shown, uOverlayColour, overlay * 0.55);
+  if (uClip.x > 0.5 && max(shown.r, max(shown.g, shown.b)) >= 0.998) shown = vec3(1.0, 0.23, 0.19);
+  else if (uClip.y > 0.5 && max(shown.r, max(shown.g, shown.b)) <= 0.002) shown = vec3(0.18, 0.42, 1.0);
+  // The mask overlay: a colour over where it changes the picture, or (w = 1) the mask itself, white where it changes it.
+  if (uOverlay >= 0.0) shown = uOverlayColour.w > 0.5 ? vec3(overlay) : mix(shown, uOverlayColour.rgb, overlay * 0.55);
   return half4(shown, 1.0);
 }
 `;

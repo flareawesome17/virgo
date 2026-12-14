@@ -11,8 +11,10 @@
  */
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { Canvas, Picture } from '@shopify/react-native-skia';
 import { Pressable } from '@/components/pressable';
 import {
+  BlendIcon,
   BoxIcon,
   BrushIcon,
   CheckIcon,
@@ -21,6 +23,7 @@ import {
   EraserIcon,
   EyeIcon,
   EyeOffIcon,
+  EllipsisIcon,
   LassoIcon,
   MinusIcon,
   MonitorIcon,
@@ -67,6 +70,7 @@ import { Chip, ChipRow, Note, PanelHead, SmallButton } from './bits';
 import { MaskGrading, MaskMixer, MaskSwatch } from './mask-colour';
 import type { BrushSettings, Creating } from './mask-overlay';
 import { EDITOR, TRACKS } from './theme';
+import type { Thumb } from './presets-panel';
 
 export const PART_ICONS: Record<PartKind, LucideIcon> = {
   brush: BrushIcon,
@@ -116,29 +120,96 @@ export function partHint(part: MaskPart | null): string | null {
 /** Brush size on its slider: 2–100, a quarter of the photograph's long side at most. */
 const SIZE_SCALE = 400;
 
-function MaskChip({ mask, on, onPress }: { mask: Mask; on: boolean; onPress: () => void }) {
+/** What a mask is made of, under its name in the list. */
+function maskLine(mask: Mask): string {
+  const kinds = [...new Set(mask.parts.map((part) => PART_NAMES[part.kind]))];
+  const made = kinds.length ? kinds.join(' + ') : 'Empty';
+  const parts = mask.parts.length > 1 ? ` · ${mask.parts.length} parts` : '';
+  return `${made}${mask.invert ? ', outside' : ''}${parts}${mask.off ? ' · hidden' : ''}`;
+}
+
+/** A mask in the list (board 246): its outline, its name, the eye, and ⋯. */
+function MaskRow({ mask, on, thumb, onPress, onEye, onMenu }: { mask: Mask; on: boolean; thumb?: Thumb | null; onPress: () => void; onEye?: () => void; onMenu?: () => void }) {
   const Icon = PART_ICONS[mask.parts[0]?.kind ?? 'brush'];
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${mask.name}${mask.off ? ', hidden' : ''}`}
-      accessibilityState={{ selected: on }}
-      style={({ pressed }) => ({
-        height: 36,
-        paddingLeft: 8,
-        paddingRight: 12,
-        borderRadius: 12,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        backgroundColor: on ? '#FFFFFF' : EDITOR.raised,
-        opacity: pressed ? 0.75 : mask.off ? 0.55 : 1,
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 8, paddingRight: 2, marginHorizontal: -8, minHeight: 48, borderRadius: 12, backgroundColor: on ? EDITOR.raised : 'transparent' }}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`${mask.name}. ${maskLine(mask)}`}
+        accessibilityState={{ selected: on }}
+        style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, opacity: pressed ? 0.7 : mask.off ? 0.55 : 1 })}
+      >
+        <View style={{ width: 40, height: 30, borderRadius: 6, overflow: 'hidden', backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
+          {thumb ? (
+            <Canvas style={{ width: thumb.width, height: thumb.height }} pointerEvents="none">
+              <Picture picture={thumb.picture} />
+            </Canvas>
+          ) : (
+            <Icon size={15} color={EDITOR.soft} />
+          )}
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>
+            {mask.name}
+          </Text>
+          <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 12 }}>
+            {maskLine(mask)}
+          </Text>
+        </View>
+      </Pressable>
+      {onEye && (
+        <Pressable
+          onPress={onEye}
+          accessibilityRole="switch"
+          accessibilityLabel={`Show ${mask.name}'s change on the photo`}
+          accessibilityState={{ checked: !mask.off }}
+          hitSlop={4}
+          style={({ pressed }) => ({ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+        >
+          {mask.off ? <EyeOffIcon size={18} color={EDITOR.muted} /> : <EyeIcon size={18} color={EDITOR.soft} />}
+        </Pressable>
+      )}
+      {onMenu && (
+        <Pressable
+          onPress={onMenu}
+          accessibilityRole="button"
+          accessibilityLabel={`More for ${mask.name}: edit the rest, duplicate, rename, overlay, delete`}
+          hitSlop={4}
+          style={({ pressed }) => ({ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+        >
+          <EllipsisIcon size={18} color={EDITOR.soft} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** Inside or Outside (board 246): which side of the mask its sliders change. */
+function SideSwitch({ mask, onChange }: { mask: Mask; onChange: (mask: Mask, label: string) => void }) {
+  const options: [boolean, string][] = [
+    [false, 'Inside'],
+    [true, 'Outside'],
+  ];
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={`Which side of ${mask.name} the sliders change`} style={{ flexDirection: 'row', padding: 3, borderRadius: 12, backgroundColor: EDITOR.raised, marginTop: 10 }}>
+      {options.map(([invert, label]) => {
+        const on = mask.invert === invert;
+        return (
+          <Pressable
+            key={label}
+            onPress={() => !on && onChange({ ...mask, invert }, invert ? `${mask.name}: outside` : `${mask.name}: inside`)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={invert ? `Outside: everything except ${mask.name}` : `Inside: ${mask.name} itself`}
+            style={{ flex: 1, height: 32, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: on ? '#FFFFFF' : 'transparent' }}
+          >
+            {invert && <ContrastIcon size={15} color={on ? EDITOR.panel : EDITOR.soft} />}
+            <Text style={{ color: on ? EDITOR.panel : EDITOR.soft, fontSize: 13, fontWeight: '700' }}>{label}</Text>
+          </Pressable>
+        );
       })}
-    >
-      <Icon size={16} color={on ? EDITOR.panel : EDITOR.soft} />
-      <Text style={{ color: on ? EDITOR.panel : EDITOR.soft, fontSize: 13, fontWeight: '600' }}>{mask.name}</Text>
-    </Pressable>
+    </View>
   );
 }
 
@@ -230,7 +301,10 @@ export interface MasksPanelProps {
   onCommit: (label?: string) => void;
   onChange: (mask: Mask, label: string) => void;
   onDeletePart: () => void;
-  onDeleteMask: () => void;
+  /** Each mask's outline, white where it changes the photo, for its row. */
+  thumbs?: Record<string, Thumb | null>;
+  /** ⋯ on a mask's row (board 247). */
+  onMenu?: (maskId: string) => void;
 }
 
 /** The mask's sliders a section at a time, as the computer's panel groups them. */
@@ -248,41 +322,52 @@ export function MasksPanel(props: MasksPanelProps) {
   const { masks, mask, part, creating, overlay, brush, missing } = props;
   const [section, setSection] = useState<SliderSection>('light');
   const chooser = (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ marginRight: -20, flexGrow: 0 }}
-      contentContainerStyle={{ gap: 6, paddingTop: 8, paddingBottom: 10, paddingRight: 20 }}
-    >
+    <View style={{ paddingBottom: 2 }}>
+      <PanelHead title="Masks">
+        <Pressable
+          onPress={() => props.onAdd('add', null)}
+          accessibilityRole="button"
+          accessibilityLabel="Add a mask"
+          style={({ pressed }) => ({
+            height: 32,
+            paddingLeft: 8,
+            paddingRight: 12,
+            borderRadius: 999,
+            borderWidth: 1,
+            borderColor: 'rgba(255,255,255,0.25)',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <PlusIcon size={15} color="#FFFFFF" />
+          <Text style={{ color: EDITOR.text, fontSize: 13, fontWeight: '600' }}>Add</Text>
+        </Pressable>
+      </PanelHead>
       {masks.map((m) => (
-        <MaskChip key={m.id} mask={m} on={creating ? creating.mask === m.id : m.id === mask?.id} onPress={() => props.onChoose(m.id)} />
+        <MaskRow
+          key={m.id}
+          mask={m}
+          on={creating ? creating.mask === m.id : m.id === mask?.id}
+          thumb={props.thumbs?.[m.id]}
+          onPress={() => props.onChoose(m.id)}
+          onEye={creating ? undefined : () => props.onChange({ ...m, off: !m.off }, m.off ? `Show ${m.name}` : `Hide ${m.name}`)}
+          onMenu={creating || !props.onMenu ? undefined : () => props.onMenu?.(m.id)}
+        />
       ))}
       {creating && !creating.mask && (
-        <View style={{ height: 36, paddingHorizontal: 12, borderRadius: 12, justifyContent: 'center', backgroundColor: '#FFFFFF' }}>
-          <Text style={{ color: EDITOR.panel, fontSize: 13, fontWeight: '600' }}>{creating.name}</Text>
+        <View style={{ minHeight: 48, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: EDITOR.raised }}>
+          <View style={{ width: 40, height: 30, borderRadius: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
+            {(() => {
+              const Icon = PART_ICONS[creating.kind];
+              return <Icon size={15} color={EDITOR.soft} />;
+            })()}
+          </View>
+          <Text style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>{creating.name}</Text>
         </View>
       )}
-      <Pressable
-        onPress={() => props.onAdd('add', null)}
-        accessibilityRole="button"
-        accessibilityLabel="Add a mask"
-        style={({ pressed }) => ({
-          height: 36,
-          paddingLeft: 8,
-          paddingRight: 12,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: 'rgba(255,255,255,0.25)',
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-          opacity: pressed ? 0.7 : 1,
-        })}
-      >
-        <PlusIcon size={16} color="#FFFFFF" />
-        <Text style={{ color: EDITOR.text, fontSize: 13, fontWeight: '600' }}>Add</Text>
-      </Pressable>
-    </ScrollView>
+    </View>
   );
 
   const seekingCard = props.seeking ? <SeekingCard what={props.seeking} onCancel={props.onStopSeeking} /> : null;
@@ -372,8 +457,10 @@ export function MasksPanel(props: MasksPanelProps) {
         <SmallButton label="Add to it" icon={PlusIcon} onPress={() => props.onAdd('add', mask.id)} accessibilityLabel={`Add to ${mask.name}`} />
         <SmallButton label="Take away" icon={MinusIcon} onPress={() => props.onAdd('subtract', mask.id)} accessibilityLabel={`Take away from ${mask.name}`} />
         <View style={{ flex: 1 }} />
-        <RoundToggle on={overlay} icon={EyeIcon} offIcon={EyeOffIcon} label="Show the red overlay" onPress={() => props.onOverlay(!overlay)} />
+        <RoundToggle on={overlay} icon={BlendIcon} label="Show the overlay on the photo" onPress={() => props.onOverlay(!overlay)} />
       </View>
+
+      <SideSwitch mask={mask} onChange={props.onChange} />
 
       {mask.parts.length > 1 && (
         <ScrollView
@@ -459,25 +546,11 @@ export function MasksPanel(props: MasksPanelProps) {
         onDraft={(v) => props.onMaskDraft({ ...mask, amount: Math.round(v) })}
         onCommit={() => props.onCommit(`${mask.name} amount`)}
       />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
-        <SmallButton
-          label={mask.invert ? 'Inverted' : 'Invert'}
-          icon={ContrastIcon}
-          fill={mask.invert}
-          onPress={() => props.onChange({ ...mask, invert: !mask.invert }, mask.invert ? `${mask.name} not inverted` : `Invert ${mask.name}`)}
-          accessibilityLabel={mask.invert ? `${mask.name} is inverted. Turn it back` : `Invert ${mask.name}`}
-        />
-        <SmallButton
-          label={mask.off ? 'Show' : 'Hide'}
-          icon={mask.off ? EyeIcon : EyeOffIcon}
-          onPress={() => props.onChange({ ...mask, off: !mask.off }, mask.off ? `Show ${mask.name}` : `Hide ${mask.name}`)}
-          accessibilityLabel={mask.off ? `Show ${mask.name}` : `Hide ${mask.name}`}
-        />
-        {part && mask.parts.length > 1 && (
+      {part && mask.parts.length > 1 && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
           <SmallButton label="Remove part" icon={Trash2Icon} onPress={props.onDeletePart} accessibilityLabel={`Remove ${PART_NAMES[part.kind]} from ${mask.name}`} />
-        )}
-        <SmallButton label="Delete mask" icon={Trash2Icon} onPress={props.onDeleteMask} accessibilityLabel={`Delete ${mask.name}`} />
-      </View>
+        </View>
+      )}
       </View>
     </View>
   );

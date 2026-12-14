@@ -26,8 +26,9 @@ export function copiedGroups(recipe: Recipe): GroupKey[] {
   return changedGroups(recipe).filter((key) => key !== 'crop' && key !== 'spots');
 }
 
-export function copyEdits(from: string, key: string, recipe: Recipe): void {
-  clip = { from, key, recipe, groups: copiedGroups(recipe) };
+/** Copies `recipe`: the parts Copy takes, or only `groups` when chosen (board 257). */
+export function copyEdits(from: string, key: string, recipe: Recipe, groups?: GroupKey[]): void {
+  clip = { from, key, recipe, groups: groups ?? copiedGroups(recipe) };
   for (const listener of listeners) listener();
 }
 
