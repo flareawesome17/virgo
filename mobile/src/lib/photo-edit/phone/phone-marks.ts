@@ -22,6 +22,8 @@ export interface PhoneMark {
   /** The album it was last sent to, and when. */
   sentTo?: string;
   sentAt?: string;
+  /** Masks Virgo found on it (phone-mattes.ts): each matte's name, and when. */
+  mattes?: Record<string, string>;
 }
 
 type Marks = Readonly<Record<string, PhoneMark>>;
@@ -78,6 +80,11 @@ export function resetPhoneMarks(): void {
   owner = null;
   marks = EMPTY;
   for (const listener of listeners) listener();
+}
+
+/** Whose marks are loaded: the account signed in, or null. */
+export function phoneMarksOwner(): string | null {
+  return owner;
 }
 
 export function phoneMark(id: string): PhoneMark | undefined {

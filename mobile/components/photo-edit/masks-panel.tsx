@@ -4,16 +4,19 @@
  *
  * The same masks as the computer's (src/lib/photo-edit/masks.ts): a mask
  * made here opens there, and one made there opens and changes here. Subject,
- * Sky, Background, People and Object are found by the computer's models; the
- * phone draws them from what it found (use-photo-mattes.ts) and can add all
- * but Object once it has. An object is boxed on the computer.
+ * Sky, Background, People and Object are found by models too big for a
+ * phone: Virgo's server runs them when the phone asks (boards 238–243), and a
+ * computer that opened the photo has found them already. The phone draws them
+ * from what was found (use-photo-mattes.ts).
  */
-import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import {
   BoxIcon,
   BrushIcon,
+  CheckIcon,
+  CloudOffIcon,
   ContrastIcon,
   EraserIcon,
   EyeIcon,
@@ -26,6 +29,7 @@ import {
   PlusIcon,
   RectangleHorizontalIcon,
   ScanFaceIcon,
+  SparklesIcon,
   SunMediumIcon,
   Trash2Icon,
   CircleDashedIcon,
@@ -86,6 +90,7 @@ export const MAKING_HINTS: Record<Creating['kind'], string> = {
   radial: 'Drag out from the middle of the oval',
   colour: 'Tap a colour in the photo',
   brightness: 'Tap a light or a dark in the photo',
+  object: 'Drag a box round it',
 };
 
 /** The hint for a chosen part, on the photo. */
@@ -203,6 +208,15 @@ export interface MasksPanelProps {
   mattesFailed: boolean;
   /** For a copy from the computer's Library: how its finding stands there. */
   finding?: ShootFinding | null;
+  /** What Virgo is finding now (board 239), as words: "the subject". */
+  seeking?: string | null;
+  /** Whether Virgo can find what's missing now: online, and the server finds masks. */
+  canFind?: boolean;
+  /** The box drawn round an object, before it is found (board 241). */
+  objectBox?: readonly number[] | null;
+  onFindObject?: () => void;
+  onFindMissing?: () => void;
+  onStopSeeking?: () => void;
   onRetryMattes: () => void;
   onOverlay: (on: boolean) => void;
   onChoose: (maskId: string) => void;
@@ -271,6 +285,48 @@ export function MasksPanel(props: MasksPanelProps) {
     </ScrollView>
   );
 
+  const seekingCard = props.seeking ? <SeekingCard what={props.seeking} onCancel={props.onStopSeeking} /> : null;
+
+  if (creating?.kind === 'object') {
+    const ready = !!props.objectBox && !props.seeking && props.canFind !== false;
+    return (
+      <View>
+        {chooser}
+        <PanelHead title={`${creating.mode === 'subtract' ? 'Taking away' : 'Adding'}: ${PART_NAMES.object}`}>
+          <SmallButton label="Cancel" onPress={() => (props.seeking ? props.onStopSeeking?.() : props.onCancel())} />
+        </PanelHead>
+        {seekingCard ?? (
+          <>
+            <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, paddingBottom: 10 }}>
+              {props.canFind === false
+                ? 'Finding an object needs internet. Brush, Lasso, Linear, Radial and the ranges work now.'
+                : 'Draw a box round the thing you want, a bit bigger than it. Drag the corners to fix it.'}
+            </Text>
+            <Pressable
+              onPress={props.onFindObject}
+              disabled={!ready}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !ready }}
+              style={({ pressed }) => ({
+                height: 46,
+                borderRadius: 14,
+                backgroundColor: EDITOR.fill,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                opacity: !ready ? 0.45 : pressed ? 0.8 : 1,
+              })}
+            >
+              <SparklesIcon size={18} color="#FFFFFF" />
+              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700' }}>Find it</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+    );
+  }
+
   if (creating) {
     return (
       <View>
@@ -280,6 +336,15 @@ export function MasksPanel(props: MasksPanelProps) {
         </PanelHead>
         <Text style={{ color: EDITOR.soft, fontSize: 14, lineHeight: 20 }}>{MAKING_HINTS[creating.kind]}.</Text>
         {creating.kind === 'brush' && <BrushControls brush={brush} onBrush={props.onBrush} />}
+      </View>
+    );
+  }
+
+  if (seekingCard && !mask) {
+    return (
+      <View>
+        {chooser}
+        {seekingCard}
       </View>
     );
   }
@@ -323,8 +388,10 @@ export function MasksPanel(props: MasksPanelProps) {
         </ScrollView>
       )}
 
-      {lacking.length > 0 && (
-        <Note icon={MonitorIcon} tone={props.mattesFailed && !props.finding ? 'warning' : 'plain'}>
+      {seekingCard}
+
+      {lacking.length > 0 && !props.seeking && (
+        <Note icon={props.canFind ? SparklesIcon : MonitorIcon} tone={props.mattesFailed && !props.finding ? 'warning' : 'plain'}>
           {props.finding ? (
             <Text>{findingWords(props.finding, lacking)} It’s kept.</Text>
           ) : props.mattesFailed ? (
@@ -333,6 +400,10 @@ export function MasksPanel(props: MasksPanelProps) {
             </Text>
           ) : props.mattesLoading ? (
             `Getting ${lacking} the computer found…`
+          ) : props.canFind ? (
+            <Text onPress={props.onFindMissing} accessibilityRole="button">
+              {lacking.charAt(0).toUpperCase() + lacking.slice(1)} hasn’t been found on this photo yet. <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Find it on Virgo</Text>
+            </Text>
           ) : (
             <>
               <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Open this photo on the computer once. </Text>
@@ -342,6 +413,7 @@ export function MasksPanel(props: MasksPanelProps) {
         </Note>
       )}
 
+      <View pointerEvents={props.seeking ? 'none' : 'auto'} style={{ opacity: props.seeking ? 0.4 : 1 }}>
       <ChipRow>
         {SECTIONS.map(([key, label]) => (
           <Chip key={key} label={label} on={key === section} onPress={() => setSection(key)} />
@@ -406,6 +478,24 @@ export function MasksPanel(props: MasksPanelProps) {
         )}
         <SmallButton label="Delete mask" icon={Trash2Icon} onPress={props.onDeleteMask} accessibilityLabel={`Delete ${mask.name}`} />
       </View>
+      </View>
+    </View>
+  );
+}
+
+/** Virgo finding a part (board 239): a few seconds, and the rest of the editor keeps working. */
+function SeekingCard({ what, onCancel }: { what: string; onCancel?: () => void }) {
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: EDITOR.raised, marginTop: 10, marginBottom: 4 }}
+    >
+      <ActivityIndicator color={EDITOR.accent} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>Finding {what}</Text>
+        <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>On Virgo, a few seconds. Other tools keep working.</Text>
+      </View>
+      {onCancel && <SmallButton label="Cancel" onPress={onCancel} accessibilityLabel={`Stop finding ${what}`} />}
     </View>
   );
 }
@@ -501,7 +591,7 @@ function PartControls({
               <Chip key={area} label={PERSON_AREA_NAMES[area]} on={!part.areas?.length || part.areas.includes(area)} onPress={() => choose(area)} />
             ))}
           </ChipRow>
-          <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 6 }}>Everyone in the photo, as the computer found them.</Text>
+          <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 6 }}>Everyone in the photo, as found by Virgo or the computer.</Text>
         </View>
       );
     }
@@ -509,7 +599,7 @@ function PartControls({
       return (
         <View>
           {title}
-          <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 6 }}>Boxed and found on the computer. The phone draws it and keeps it.</Text>
+          <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 6 }}>Found inside the box drawn round it. Kept with the photo.</Text>
         </View>
       );
     case 'radial':
@@ -573,7 +663,8 @@ const FOUND: { kind: DetectedKind; label: string; detail: string }[] = [
   { kind: 'subject', label: 'Subject', detail: 'The people or the thing the photo is of' },
   { kind: 'sky', label: 'Sky', detail: 'Everything that’s sky' },
   { kind: 'background', label: 'Background', detail: 'All but the subject' },
-  { kind: 'people', label: 'People', detail: 'Everyone, or only their hair, skin or clothes' },
+  { kind: 'people', label: 'People', detail: 'Everyone, or one person’s face, hair or clothes' },
+  { kind: 'object', label: 'Object', detail: 'Draw a box round something; Virgo finds its shape' },
 ];
 
 /** Where a copy from the computer's Library stands, for the masks it can't draw yet. */
@@ -584,8 +675,11 @@ function findingWords(finding: ShootFinding, what: string): string {
   return `${computer} is still finding ${what}: ${finding.found.toLocaleString('en-US')} of ${finding.total.toLocaleString('en-US')} photos. This one comes when it’s done and this phone is online.`;
 }
 
-/** The matte a found part on the add sheet needs to be there first. */
-const FOUND_NEEDS: Record<string, 'subject' | 'sky' | 'people'> = { subject: 'subject', sky: 'sky', background: 'subject', people: 'people' };
+/** The matte a found part on the add sheet needs to be there first; an object is found from its box. */
+const FOUND_NEEDS: Record<string, 'subject' | 'sky' | 'people' | null> = { subject: 'subject', sky: 'sky', background: 'subject', people: 'people', object: null };
+
+/** Whether Virgo's server can find parts for this photo now (boards 238, 243). */
+export type FinderState = 'ready' | 'offline' | 'off';
 
 function KindRow({ icon: Icon, label, detail, disabled = false, onPress }: { icon: LucideIcon; label: string; detail: string; disabled?: boolean; onPress: () => void }) {
   const { isDark } = useTheme();
@@ -617,6 +711,7 @@ export function AddMaskSheet({
   target,
   found,
   finding = null,
+  finder = 'off',
   onClose,
   onPick,
 }: {
@@ -624,17 +719,35 @@ export function AddMaskSheet({
   mode: PartMode;
   /** The mask being added to or taken from; null for a new mask. */
   target: Mask | null;
-  /** Which of the computer's finds this photo has. */
+  /** Which of the finds this photo has already. */
   found: { subject: boolean; sky: boolean; people: boolean };
   /** For a copy from the computer's Library (boards 232–233): how its finding stands there. */
   finding?: ShootFinding | null;
+  /** Whether Virgo can find the rest now. */
+  finder?: FinderState;
   onClose: () => void;
   onPick: (kind: PartKind) => void;
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const title = target ? (mode === 'subtract' ? `Take away from ${target.name}` : `Add to ${target.name}`) : 'Add a mask';
-  const usable = FOUND.filter((f) => found[FOUND_NEEDS[f.kind]]);
+  const has = (f: (typeof FOUND)[number]) => {
+    const need = FOUND_NEEDS[f.kind];
+    return need !== null && found[need];
+  };
+  const computerFound = FOUND.filter((f) => f.kind !== 'object');
+  const usable = computerFound.filter(has);
+  const sectionLabel = (text: string) => (
+    <Text className="text-muted-foreground text-[12px] font-bold px-1 pt-3 pb-1" style={{ letterSpacing: 0.5 }}>
+      {text}
+    </Text>
+  );
+  const note = (Icon: LucideIcon, children: ReactNode) => (
+    <View className="flex-row gap-2.5 p-3 rounded-[14px] bg-muted mt-1.5">
+      <Icon size={18} color={palette.mutedForeground} />
+      <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">{children}</Text>
+    </View>
+  );
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}>
@@ -646,44 +759,121 @@ export function AddMaskSheet({
         ))}
         {finding ? (
           <>
-            <Text className="text-muted-foreground text-[12px] font-bold px-1 pt-3 pb-1" style={{ letterSpacing: 0.5 }}>
-              {`FOUND ON ${(finding.computer ?? 'the computer').toUpperCase()}`}
-            </Text>
-            {FOUND.map((f) => {
+            {sectionLabel(`FOUND ON ${(finding.computer ?? 'the computer').toUpperCase()}`)}
+            {computerFound.map((f) => {
               const ready = usable.includes(f);
               return <KindRow key={f.kind} icon={PART_ICONS[f.kind]} label={f.label} detail={f.detail} disabled={!ready} onPress={() => onPick(f.kind)} />;
             })}
-            {usable.length < FOUND.length && (
-              <View className="flex-row gap-2.5 p-3 rounded-[14px] bg-muted mt-1.5">
-                <MonitorIcon size={18} color={palette.mutedForeground} />
-                <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
-                  {findingWords(finding, 'these')} Brush, Linear, Radial and the ranges work now.
-                </Text>
-              </View>
-            )}
+            {usable.length < computerFound.length && note(MonitorIcon, `${findingWords(finding, 'these')} Brush, Linear, Radial and the ranges work now.`)}
           </>
-        ) : usable.map((f) => (
-          <KindRow key={f.kind} icon={PART_ICONS[f.kind]} label={f.label} detail={`${f.detail}, as the computer found it`} onPress={() => onPick(f.kind)} />
-        ))}
-        {!finding && usable.length < FOUND.length && (
+        ) : finder !== 'off' ? (
           <>
-            <KindRow
-              icon={UserIcon}
-              label={usable.length ? 'More found parts' : 'Subject, Sky, Background, People'}
-              detail="Found on the computer for now"
-              disabled
-              onPress={() => {}}
-            />
-            <View className="flex-row gap-2.5 p-3 rounded-[14px] bg-muted mt-1.5">
-              <MonitorIcon size={18} color={palette.mutedForeground} />
-              <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
-                A Subject, Sky, People or Object mask made on the computer opens here and its sliders work. Finding them on the phone needs models too
-                big to download for now.
-              </Text>
-            </View>
+            {sectionLabel('FOUND BY VIRGO')}
+            {FOUND.map((f) => {
+              const ready = finder === 'ready' || has(f);
+              return <KindRow key={f.kind} icon={PART_ICONS[f.kind]} label={f.label} detail={f.detail} disabled={!ready} onPress={() => onPick(f.kind)} />;
+            })}
+            {finder === 'offline' &&
+              note(
+                CloudOffIcon,
+                <>
+                  <Text className="text-foreground font-bold">These need internet to be found.</Text> Ones found before keep working offline, and so do Brush,
+                  Linear, Radial and the ranges.
+                </>,
+              )}
+          </>
+        ) : (
+          <>
+            {usable.map((f) => (
+              <KindRow key={f.kind} icon={PART_ICONS[f.kind]} label={f.label} detail={`${f.detail}, as the computer found it`} onPress={() => onPick(f.kind)} />
+            ))}
+            {usable.length < computerFound.length && (
+              <>
+                <KindRow
+                  icon={UserIcon}
+                  label={usable.length ? 'More found parts' : 'Subject, Sky, Background, People'}
+                  detail="Found on the computer for now"
+                  disabled
+                  onPress={() => {}}
+                />
+                {note(
+                  MonitorIcon,
+                  'A Subject, Sky, People or Object mask made on the computer opens here and its sliders work. Finding them on the phone needs Virgo’s mask finder, which isn’t on for now.',
+                )}
+              </>
+            )}
           </>
         )}
       </ScrollView>
+    </BottomSheet>
+  );
+}
+
+/**
+ * Before finding a part of a photo that is only on the phone (board 242):
+ * a small copy goes to Virgo, so ask first.
+ */
+export function FindAskSheet({
+  what,
+  onClose,
+  onFind,
+}: {
+  /** What would be found, as words: "the subject"; null hides the sheet. */
+  what: string | null;
+  onClose: () => void;
+  onFind: (dontAskAgain: boolean) => void;
+}) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const [dontAsk, setDontAsk] = useState(false);
+  const shown = what ?? 'it';
+  const point = (title: string, detail: string) => (
+    <View key={title} className="flex-row gap-2.5">
+      <CheckIcon size={18} color={palette.primary} strokeWidth={2.6} />
+      <View className="flex-1">
+        <Text className="text-foreground text-[14px] font-bold">{title}</Text>
+        <Text className="text-muted-foreground text-[13px] leading-[18px]">{detail}</Text>
+      </View>
+    </View>
+  );
+  return (
+    <BottomSheet visible={what !== null} onClose={onClose}>
+      <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+        <Text accessibilityRole="header" className="text-foreground text-[19px] font-bold px-1 pt-1 pb-1.5">
+          {`Find ${shown} on Virgo?`}
+        </Text>
+        <Text className="text-muted-foreground text-[14px] leading-5 px-1 pb-3">
+          {`This photo is only on your phone. To find ${shown}, Virgo looks at a small copy of it, 1024 pixels across.`}
+        </Text>
+        <View className="gap-2.5 px-1 pb-3.5">
+          {point('Used only to find the mask', 'The copy is deleted when it’s done. Only the outline is kept, with your edit.')}
+          {point('Not added to an album', 'Nobody sees it, and it doesn’t count toward your storage.')}
+          {point('About 300 KB of data', 'Then the mask works with no signal.')}
+        </View>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: dontAsk }}
+          onPress={() => setDontAsk((on) => !on)}
+          className="flex-row items-center gap-3 py-2 px-1"
+        >
+          <View className={`w-5 h-5 rounded-md items-center justify-center ${dontAsk ? 'bg-primary' : 'border-2 border-input'}`}>
+            {dontAsk && <CheckIcon size={14} color={palette.primaryForeground} strokeWidth={3} />}
+          </View>
+          <Text className="flex-1 text-foreground text-[15px] leading-5">Don’t ask again for this phone’s photos</Text>
+        </Pressable>
+        <View className="gap-1.5 mt-2">
+          <Pressable
+            onPress={() => onFind(dontAsk)}
+            accessibilityRole="button"
+            className="h-[50px] rounded-[14px] bg-action items-center justify-center active:opacity-85"
+          >
+            <Text className="text-action-foreground text-[15px] font-bold">Find it</Text>
+          </Pressable>
+          <Pressable onPress={onClose} accessibilityRole="button" className="h-[44px] rounded-[14px] items-center justify-center active:opacity-70">
+            <Text className="text-muted-foreground text-[15px] font-semibold">Not now</Text>
+          </Pressable>
+        </View>
+      </View>
     </BottomSheet>
   );
 }

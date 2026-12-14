@@ -10,10 +10,11 @@
 import { Fragment, useMemo, useRef, useState, type ReactElement } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Svg, { Circle, Line, Polygon, Polyline } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Polygon, Polyline } from 'react-native-svg';
 import { outputPoint, outputSize, sourceMapping, sourcePoint, warpFrom, type Geometry } from '@/src/lib/photo-edit/geometry';
 import {
   LASSO_DEFAULTS,
+  MIN_OBJECT_BOX,
   movedLasso,
   newId,
   packPoints,
@@ -31,11 +32,14 @@ import type { LensWarp } from '@/src/lib/photo-edit/lens';
 import type { CrsSettings } from '@/src/lib/photo-edit/recipe';
 import { EDITOR } from './theme';
 
-/** A part being made: what it is, and whether it adds or takes away. Objects are boxed on the computer. */
+/** A part being made: what it is, and whether it adds or takes away. An object is boxed first, then found (board 241). */
 export interface Creating {
-  kind: Exclude<MadeKind, 'object'>;
+  kind: MadeKind;
   mode: PartMode;
 }
+
+/** An object's box: left, top, right, bottom, fractions of the photograph. */
+export type ObjectBox = [number, number, number, number];
 
 export interface BrushSettings {
   /** Radius, a fraction of the photograph's longer side. */
@@ -62,7 +66,10 @@ type Drag =
   | { what: 'lasso'; mode: PartMode; points: number[]; last: [number, number] }
   | { what: 'shift'; part: LassoPart; from: [number, number] }
   | { what: 'start' | 'end' | 'line'; part: LinearPart; from: [number, number] }
-  | { what: 'centre' | 'rx' | 'ry'; part: RadialPart; from: [number, number] };
+  | { what: 'centre' | 'rx' | 'ry'; part: RadialPart; from: [number, number] }
+  | { what: 'box'; from: [number, number]; box: ObjectBox }
+  | { what: 'corner'; corner: 0 | 1 | 2 | 3; box: ObjectBox }
+  | { what: 'move'; from: [number, number]; box: ObjectBox };
 
 export function MaskOverlay({
   geometry,
@@ -73,8 +80,10 @@ export function MaskOverlay({
   part,
   creating,
   brush,
+  box = null,
   onShape,
   onPick,
+  onBox,
 }: {
   geometry: Geometry;
   crs: CrsSettings;
@@ -86,6 +95,10 @@ export function MaskOverlay({
   part: MaskPart | null;
   creating: Creating | null;
   brush: BrushSettings;
+  /** The box being drawn round an object, before it is found. */
+  box?: ObjectBox | null;
+  /** The object's box drawn or moved. */
+  onBox?: (box: ObjectBox) => void;
   /** A part made or moved: drafts while the finger is down, a commit when it lifts. */
   onShape: (part: MaskPart, phase: 'draft' | 'commit') => void;
   /** A tap on the photo for a colour or brightness range, at 0–1 of the picture. */
@@ -109,7 +122,8 @@ export function MaskOverlay({
 
   const painting = creating?.kind === 'brush' || (!creating && part?.kind === 'brush');
   const picking = creating ? creating.kind === 'colour' || creating.kind === 'brightness' : part?.kind === 'colour' || part?.kind === 'brightness';
-  const making = creating?.kind === 'linear' || creating?.kind === 'radial' || creating?.kind === 'lasso';
+  const making = creating?.kind === 'linear' || creating?.kind === 'radial' || creating?.kind === 'lasso' || creating?.kind === 'object';
+  const boxCorners = creating?.kind === 'object' && box ? ([[box[0], box[1]], [box[2], box[1]], [box[0], box[3]], [box[2], box[3]]] as const).map(([x, y]) => toScreen(x, y)) : null;
 
   // ---------------------------------------------------------------- handles
 
@@ -123,8 +137,8 @@ export function MaskOverlay({
 
   // ---------------------------------------------------------------- touch
 
-  const latest = useRef({ mapping, W, H, long, scale, display, part, creating, brush, painting, picking, linearAt, radialAt, onShape, onPick, toScreen });
-  latest.current = { mapping, W, H, long, scale, display, part, creating, brush, painting, picking, linearAt, radialAt, onShape, onPick, toScreen };
+  const latest = useRef({ mapping, W, H, long, scale, display, part, creating, brush, painting, picking, linearAt, radialAt, onShape, onPick, toScreen, box, boxCorners, onBox });
+  latest.current = { mapping, W, H, long, scale, display, part, creating, brush, painting, picking, linearAt, radialAt, onShape, onPick, toScreen, box, boxCorners, onBox };
   const drag = useRef<Drag | null>(null);
   // The part as last drafted, for a handle drag's commit.
   const drafted = useRef<MaskPart | null>(null);
@@ -174,7 +188,13 @@ export function MaskOverlay({
           }
           return best;
         };
-        if (made?.kind === 'linear') {
+        if (made?.kind === 'object') {
+          const { box: now, boxCorners: corners } = latest.current;
+          const corner = corners ? nearest({ 0: corners[0], 1: corners[1], 2: corners[2], 3: corners[3] }) : null;
+          if (now && corner !== null) drag.current = { what: 'corner', corner: Number(corner) as 0 | 1 | 2 | 3, box: now };
+          else if (now && point[0] >= now[0] && point[0] <= now[2] && point[1] >= now[1] && point[1] <= now[3]) drag.current = { what: 'move', from: point, box: now };
+          else drag.current = { what: 'box', from: point, box: [point[0], point[1], point[0], point[1]] };
+        } else if (made?.kind === 'linear') {
           const p: LinearPart = { id: newId(), kind: 'linear', mode: made.mode, x0: round(point[0]), y0: round(point[1]), x1: round(point[0]), y1: round(point[1] + 0.2) };
           drag.current = { what: 'linear', from: [px, py], part: p };
         } else if (made?.kind === 'radial') {
@@ -223,7 +243,32 @@ export function MaskOverlay({
         const [px, py] = sourcePx(event.x, event.y);
         const x = round(px / w);
         const y = round(py / h);
+        const clamp = (v: number) => Math.min(1, Math.max(0, v));
         switch (d.what) {
+          case 'box': {
+            const [fx, fy] = d.from;
+            d.box = [round(clamp(Math.min(fx, px / w))), round(clamp(Math.min(fy, py / h))), round(clamp(Math.max(fx, px / w))), round(clamp(Math.max(fy, py / h)))];
+            latest.current.onBox?.(d.box);
+            return;
+          }
+          case 'corner': {
+            const [l, t, r, b] = d.box;
+            const nx = clamp(px / w);
+            const ny = clamp(py / h);
+            const left = d.corner % 2 === 0 ? nx : l;
+            const right = d.corner % 2 === 0 ? r : nx;
+            const top = d.corner < 2 ? ny : t;
+            const bottom = d.corner < 2 ? b : ny;
+            latest.current.onBox?.([round(Math.min(left, right)), round(Math.min(top, bottom)), round(Math.max(left, right)), round(Math.max(top, bottom))]);
+            return;
+          }
+          case 'move': {
+            const [l, t, r, b] = d.box;
+            const dx = Math.min(1 - r, Math.max(-l, px / w - d.from[0]));
+            const dy = Math.min(1 - b, Math.max(-t, py / h - d.from[1]));
+            latest.current.onBox?.([round(l + dx), round(t + dy), round(r + dx), round(b + dy)]);
+            return;
+          }
           case 'linear':
             d.part = { ...d.part, x1: x, y1: y };
             shape(d.part);
@@ -296,6 +341,18 @@ export function MaskOverlay({
         setFinger(null);
         if (!d) return;
         const { W: w, H: h, long: l, scale: s, onShape: commit } = latest.current;
+        if (d.what === 'box' || d.what === 'corner' || d.what === 'move') {
+          // A tap, or a box too thin to hold anything: a box a third of the photo round where it landed.
+          const now = latest.current.box;
+          if (d.what === 'box' && (!now || now[2] - now[0] < MIN_OBJECT_BOX * 3 || now[3] - now[1] < MIN_OBJECT_BOX * 3)) {
+            const [cx, cy] = d.from;
+            const half = (side: number) => Math.min(0.5, (l / side) * 0.17);
+            const hx = half(w);
+            const hy = half(h);
+            latest.current.onBox?.([round(Math.max(0, cx - hx)), round(Math.max(0, cy - hy)), round(Math.min(1, cx + hx)), round(Math.min(1, cy + hy))]);
+          }
+          return;
+        }
         if (d.what === 'linear') {
           const p = d.part;
           // A tap rather than a drag: a fade down a fifth of the photo from there.
@@ -376,6 +433,17 @@ export function MaskOverlay({
     lines.push(
       <Polyline key="trail-shadow" points={shape} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />,
       <Polyline key="trail" points={shape} fill="white" fillOpacity={0.12} stroke="white" strokeWidth={1.5} strokeDasharray="5 4" />,
+    );
+  }
+  if (boxCorners && boxCorners.every(Boolean)) {
+    const [lt, rt, lb, rb] = boxCorners as [number, number][];
+    const outline = `M${lt[0]},${lt[1]} L${rt[0]},${rt[1]} L${rb[0]},${rb[1]} L${lb[0]},${lb[1]} Z`;
+    const all = `M0,0 H${display.width} V${display.height} H0 Z`;
+    lines.push(
+      <Path key="box-dim" d={`${all} ${outline}`} fill="black" fillOpacity={0.35} fillRule="evenodd" />,
+      <Path key="box-shadow" d={outline} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />,
+      <Path key="box" d={outline} fill="none" stroke="white" strokeWidth={2} strokeDasharray="6 4" />,
+      ...[lt, rt, lb, rb].map((at, i) => <Knob key={`corner-${i}`} at={at} />),
     );
   }
   const brushRadius = Math.max(4, brush.size * long * scale);

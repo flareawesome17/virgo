@@ -63,15 +63,19 @@ import { drawPhonePhoto } from '@/src/lib/photo-edit/phone/phone-export';
 import { ExportSheet } from '@/components/photo-edit/export-sheet';
 import { PhotoEngine, MAX_SAVE_EDGE, type Size } from '@/src/lib/photo-edit/skia-engine';
 import { mattesFor, missingMattes } from '@/src/lib/photo-edit/skia-masks';
-import { usePhotoMattes } from '@/src/lib/photo-edit/use-photo-mattes';
+import { rememberFound, usePhotoMattes } from '@/src/lib/photo-edit/use-photo-mattes';
+import { findOnPhonePhoto } from '@/src/lib/photo-edit/phone/phone-mattes';
 import {
   BRUSH_DEFAULTS,
   MAX_MASKS,
   MAX_PARTS,
   MAX_SAMPLES,
+  isDetected,
   isDetectedKind,
   maskName,
+  matteKeys,
   newId,
+  type DetectedKind,
   type LocalKey,
   type Mask,
   type MaskPart,
@@ -118,8 +122,8 @@ import { TipsContext } from '@/components/photo-edit/tips-context';
 import { ProfileRow, phoneLabel } from '@/components/photo-edit/profile-row';
 import { withLook, type LookSpec } from '@/src/lib/photo-edit/looks';
 import { SavePhotoSheet, type SaveProgress, type SaveWhere } from '@/components/photo-edit/sheets';
-import { MaskOverlay, type BrushSettings, type Creating } from '@/components/photo-edit/mask-overlay';
-import { AddMaskSheet, MAKING_HINTS, MasksPanel, partHint } from '@/components/photo-edit/masks-panel';
+import { MaskOverlay, type BrushSettings, type Creating, type ObjectBox } from '@/components/photo-edit/mask-overlay';
+import { AddMaskSheet, FindAskSheet, MAKING_HINTS, MasksPanel, partHint, type FinderState } from '@/components/photo-edit/masks-panel';
 
 const AUTOSAVE_MS = 800;
 /** The editor's surround, as the shader takes it (0–1). */
@@ -447,6 +451,21 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   // A copy from the computer's Library: how finding its subject, sky and people stands there.
   const shootsNow = useComputerShoots();
   const finding = useMemo(() => (isShootKey(file.key) ? shootFinding(file.key) : null), [file.key, shootsNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Virgo's server finds the rest (boards 238–243): an album photo's, or a phone photo's from a small copy.
+  const finderStatus = useQuery({
+    queryKey: ['photo-edits', 'finder'],
+    queryFn: () => photoEditsApi.finder(),
+    enabled: masksTab && !isShootKey(file.key),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+  // Until the server answers, it is taken to find them; one that can't (or an older one) says so.
+  const finderOff = isShootKey(file.key) || finderStatus.data?.available === false || (!isOffline && finderStatus.isError);
+  const finderState: FinderState = finderOff ? 'off' : isOffline ? 'offline' : 'ready';
+  const [seeking, setSeeking] = useState<{ what: string; stop: AbortController } | null>(null);
+  const [objectBox, setObjectBox] = useState<ObjectBox | null>(null);
+  // A phone photo's find waits for a yes first (board 242); `only` finds a matte a shown mask lacks.
+  const [askFind, setAskFind] = useState<{ kind: DetectedKind; mode: PartMode; target: string | null; box?: ObjectBox; only?: boolean } | null>(null);
   const [before, setBefore] = useState(false);
   // What the lens profile does to the picture, for the mask overlay to find points as drawn.
   const drawnLens = useMemo(
@@ -1024,20 +1043,113 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       return;
     }
     if (isDetectedKind(kind)) {
-      // An object is boxed on the computer, which finds it; the phone can't.
-      if (kind === 'object') return;
-      const part = { id: newId(), kind, mode } as MaskPart;
-      const id = target ?? newId();
-      const masks: Mask[] = target
-        ? now.masks.map((mask) => (mask.id === target ? { ...mask, parts: [...mask.parts, part].slice(0, MAX_PARTS) } : mask))
-        : [...now.masks, { id, name: maskName(now.masks, kind), parts: [part], invert: false, amount: 100, off: false, adjust: {} }];
-      change({ ...now, masks }, target ? undefined : `Add ${maskName(now.masks, kind)}`);
-      setCreating(null);
-      setMaskSel({ mask: id, part: part.id });
+      if (kind === 'object') {
+        // Boxed on the photo first, then found (board 241).
+        if (finderState === 'off') return;
+        setObjectBox(null);
+        setCreating({ kind, mode, mask: target, newId: newId(), name: maskName(now.masks, kind) });
+        if (!target) setMaskSel({ mask: null, part: null });
+        return;
+      }
+      const need = kind === 'people' ? 'person' : kind === 'sky' ? 'sky' : 'subject';
+      if (!mattes[need]) {
+        void findPart(kind, mode, target);
+        return;
+      }
+      addDetected({ id: newId(), kind, mode } as MaskPart, target);
       return;
     }
     setCreating({ kind, mode, mask: target, newId: newId(), name: maskName(now.masks, kind) });
     if (!target) setMaskSel({ mask: null, part: null });
+  };
+
+  /** A found part into `target`, or a new mask of its own; `name` and `id` for a mask that was being made. */
+  const addDetected = (part: MaskPart, target: string | null, made?: { id: string; name: string }) => {
+    const now = historyRef.current.recipe;
+    const exists = !!target && now.masks.some((mask) => mask.id === target);
+    if (!exists && now.masks.length >= MAX_MASKS) {
+      say('A photo can have 8 masks. Delete one to add another.');
+      return;
+    }
+    const id = exists ? target! : (made?.id ?? newId());
+    const name = made?.name ?? maskName(now.masks, part.kind);
+    const masks: Mask[] = exists
+      ? now.masks.map((mask) => (mask.id === id ? { ...mask, parts: [...mask.parts, part].slice(0, MAX_PARTS) } : mask))
+      : [...now.masks, { id, name, parts: [part], invert: false, amount: 100, off: false, adjust: {} }];
+    change({ ...now, masks }, exists ? undefined : `Add ${name}`);
+    setCreating(null);
+    setObjectBox(null);
+    setMaskSel({ mask: id, part: part.id });
+  };
+
+  /**
+   * Finds a part on Virgo's server (boards 239–242), then adds it: a phone
+   * photo's from a small copy, after asking once.
+   */
+  const findPart = async (kind: DetectedKind, mode: PartMode, target: string | null, box?: ObjectBox, asked = false) => {
+    const model = kind === 'background' ? 'subject' : kind;
+    const what = kind === 'object' ? 'the object' : kind === 'people' ? 'people' : `the ${model}`;
+    if (finderState !== 'ready') {
+      say(finderState === 'offline' ? `Finding ${what} needs internet.` : 'Virgo’s mask finder isn’t on for now.', 4000);
+      return;
+    }
+    if (phone && !asked && !prefs.findWithoutAsking) {
+      setAskFind({ kind, mode, target, box });
+      return;
+    }
+    seeking?.stop.abort();
+    const stop = new AbortController();
+    setSeeking({ what, stop });
+    const making = creating;
+    try {
+      const found = phone ? await findOnPhonePhoto(file.key, model, box, stop.signal) : await photoEditsApi.find(file.key, model, box, stop.signal);
+      if (stop.signal.aborted) return;
+      rememberFound(file.key, found);
+      if (kind === 'object' && box) {
+        addDetected({ id: newId(), kind: 'object', mode, box: [...box] } as MaskPart, target, making ? { id: making.mask ?? making.newId, name: making.name } : undefined);
+      } else if (target === null || historyRef.current.recipe.masks.some((mask) => mask.id === target)) {
+        addDetected({ id: newId(), kind, mode } as MaskPart, target);
+      }
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      say(`Found ${what}. It’s kept with the photo.`, 2400);
+    } catch (err) {
+      if (!stop.signal.aborted) say(err instanceof Error && err.message ? err.message : `Virgo couldn’t find ${what}. Try again.`, 5000);
+    } finally {
+      setSeeking((now) => (now?.stop === stop ? null : now));
+    }
+  };
+
+  /** Finds what a shown mask needs and nobody has found yet (the note under its chips). */
+  const findMissing = () => {
+    const mask = selectedMask;
+    if (!mask) return;
+    const part = mask.parts.filter(isDetected).find((p) => matteKeys(p).some((key) => missing.includes(key)));
+    if (!part) return;
+    const model: DetectedKind = part.kind === 'people' ? 'people' : part.kind;
+    // The part is there already: only its matte is wanted, so nothing is added.
+    void findPartOnly(model, part.kind === 'object' ? (part.box as ObjectBox) : undefined);
+  };
+  const findPartOnly = async (kind: DetectedKind, box?: ObjectBox, asked = false) => {
+    const model = kind === 'background' ? 'subject' : kind;
+    const what = kind === 'object' ? 'the object' : kind === 'people' ? 'people' : `the ${model}`;
+    if (finderState !== 'ready') {
+      say(finderState === 'offline' ? `Finding ${what} needs internet.` : 'Virgo’s mask finder isn’t on for now.', 4000);
+      return;
+    }
+    if (phone && !asked && !prefs.findWithoutAsking) {
+      setAskFind({ kind, mode: 'add', target: null, box, only: true });
+      return;
+    }
+    const stop = new AbortController();
+    setSeeking({ what, stop });
+    try {
+      const found = phone ? await findOnPhonePhoto(file.key, model, box, stop.signal) : await photoEditsApi.find(file.key, model, box, stop.signal);
+      if (!stop.signal.aborted) rememberFound(file.key, found);
+    } catch (err) {
+      if (!stop.signal.aborted) say(err instanceof Error && err.message ? err.message : `Virgo couldn’t find ${what}. Try again.`, 5000);
+    } finally {
+      setSeeking((now) => (now?.stop === stop ? null : now));
+    }
   };
 
   const draftMask = (mask: Mask) => {
@@ -1193,12 +1305,14 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     // Offline, the masks are looked for when the save is made.
     if (missing.length && !(isOffline && photoMattes.failed)) {
       Alert.alert(
-        photoMattes.loading ? 'One moment' : finding ? 'Not found yet' : 'Open it on the computer first',
+        photoMattes.loading ? 'One moment' : finding || finderState === 'ready' ? 'Not found yet' : 'Open it on the computer first',
         photoMattes.loading
           ? `Still getting the ${missing.join(' and ')} the computer found for this photo. Try again in a moment.`
           : finding
             ? `This edit has a ${missing.join(' and ')} mask ${finding.computer ?? 'the computer'} hasn’t sent for this photo yet. ${finding.on ? 'Save again once it has.' : 'Turn on “Find subjects, skies and people for the phone” there, then save again.'}`
-            : `This edit has a ${missing.join(' and ')} mask the computer hasn’t found for this photo yet. Open the photo in the editor on the computer once, then save here.`,
+            : finderState === 'ready'
+              ? `This edit has a ${missing.join(' and ')} mask that hasn’t been found on this photo yet. Choose the mask and tap Find it on Virgo, then save.`
+              : `This edit has a ${missing.join(' and ')} mask the computer hasn’t found for this photo yet. Open the photo in the editor on the computer once, then save here.`,
       );
       return;
     }
@@ -1329,6 +1443,17 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             mattesLoading={photoMattes.loading}
             mattesFailed={photoMattes.failed}
             finding={finding}
+            seeking={seeking?.what ?? null}
+            canFind={finderState === 'ready'}
+            objectBox={objectBox}
+            onFindObject={() => {
+              if (creating?.kind === 'object' && objectBox) void findPart('object', creating.mode, creating.mask, objectBox);
+            }}
+            onFindMissing={findMissing}
+            onStopSeeking={() => {
+              seeking?.stop.abort();
+              setSeeking(null);
+            }}
             onRetryMattes={photoMattes.retry}
             onOverlay={setOverlayOn}
             onChoose={(id) => {
@@ -1341,7 +1466,10 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
               commit();
               setAddSheet({ mode, target });
             }}
-            onCancel={() => setCreating(null)}
+            onCancel={() => {
+              setCreating(null);
+              setObjectBox(null);
+            }}
             onBrush={setBrush}
             onAdjustDraft={onMaskAdjust}
             onPartDraft={onPartDraft}
@@ -1488,8 +1616,10 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
                     part={creating ? null : selectedPart}
                     creating={creating}
                     brush={brush}
+                    box={objectBox}
                     onShape={placePart}
                     onPick={pickRange}
+                    onBox={seeking ? undefined : setObjectBox}
                   />
                 )}
                 {cropping && !before && (
@@ -1610,11 +1740,24 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         target={addTarget}
         found={{ subject: !!mattes.subject, sky: !!mattes.sky, people: !!mattes.person }}
         finding={finding}
+        finder={finderState}
         onClose={() => setAddSheet(null)}
         onPick={(kind) => {
           const asked = addSheet;
           setAddSheet(null);
           if (asked) startPart(kind, asked.mode, asked.target);
+        }}
+      />
+      <FindAskSheet
+        what={askFind ? (askFind.kind === 'object' ? 'the object' : askFind.kind === 'people' ? 'people' : `the ${askFind.kind === 'background' ? 'subject' : askFind.kind}`) : null}
+        onClose={() => setAskFind(null)}
+        onFind={(dontAskAgain) => {
+          const asked = askFind;
+          setAskFind(null);
+          if (dontAskAgain) setEditorPrefs({ findWithoutAsking: true });
+          if (!asked) return;
+          if (asked.only) void findPartOnly(asked.kind, asked.box, true);
+          else void findPart(asked.kind, asked.mode, asked.target, asked.box, true);
         }}
       />
       <GroupsSheet

@@ -9,9 +9,11 @@ import { lookupLens } from '../lens';
 import { loadLensTable } from '../lens-table';
 import { isDefaultRecipe, normaliseRecipe, type CrsSettings, type Recipe } from '../recipe';
 import { PhotoEngine } from '../skia-engine';
+import { mattesFor, type MatteSet } from '../skia-masks';
+import { matteFor } from '../use-photo-mattes';
 import { decodePhoto } from '../offline/draw-save';
 import { photoEditsApi } from '@/src/api/endpoints/photoEdits';
-import { localUriOf, phoneCopy, phoneFileSize, phoneJpeg, phoneOriginalBytes, contentTypeOf } from './phone-photos';
+import { localUriOf, phoneCopy, phoneFileSize, phoneJpeg, phoneKey, phoneOriginalBytes, contentTypeOf } from './phone-photos';
 import { phoneMark, setPhoneMark } from './phone-marks';
 
 /**
@@ -104,6 +106,13 @@ export async function drawPhonePhoto(
       full = { width: jpeg.width, height: jpeg.height };
     }
     engine.setSource(preview, full);
+    // Subject, Sky, People and Object masks: what Virgo found, kept on this phone (phone-mattes.ts).
+    const mattes: MatteSet = {};
+    for (const model of mattesFor(recipe.masks.filter((mask) => !mask.off))) {
+      const matte = await matteFor(phoneKey(assetId), model);
+      if (matte) mattes[model] = matte;
+    }
+    engine.setMattes(mattes);
     engine.setLensProfile(await lensFor(recipe, original ?? (await phoneOriginalBytes(assetId))));
     const made = await engine.saveJpeg(source, recipe, 95, onProgress);
     let camera = original ? cameraDetails(original, made.width, made.height) : null;
