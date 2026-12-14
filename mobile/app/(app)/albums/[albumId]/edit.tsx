@@ -56,7 +56,7 @@ import { loadEditorCopy, loadEditorEdit, type OpenedEdit } from '@/src/lib/photo
 import { decodePhoto, drawSavedJpeg, uprightSize } from '@/src/lib/photo-edit/offline/draw-save';
 import { queueSave } from '@/src/lib/photo-edit/offline/pending-saves';
 import { assetIdOf, isPhoneKey, phoneOriginalBytes } from '@/src/lib/photo-edit/phone/phone-photos';
-import { isShootKey } from '@/src/lib/photo-edit/offline/computer-shoots';
+import { isShootKey, shootFinding, useComputerShoots } from '@/src/lib/photo-edit/offline/computer-shoots';
 import { keepPhoneEdit } from '@/src/lib/photo-edit/phone/phone-marks';
 import { drawPhonePhoto } from '@/src/lib/photo-edit/phone/phone-export';
 import { ExportSheet } from '@/components/photo-edit/export-sheet';
@@ -443,6 +443,9 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   const photoMattes = usePhotoMattes(file.key, wantedModels);
   const mattes = photoMattes.mattes;
   const missing = missingMattes(recipe.masks, mattes);
+  // A copy from the computer's Library: how finding its subject, sky and people stands there.
+  const shootsNow = useComputerShoots();
+  const finding = useMemo(() => (isShootKey(file.key) ? shootFinding(file.key) : null), [file.key, shootsNow]); // eslint-disable-line react-hooks/exhaustive-deps
   const [before, setBefore] = useState(false);
   // What the lens profile does to the picture, for the mask overlay to find points as drawn.
   const drawnLens = useMemo(
@@ -1189,10 +1192,12 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     // Offline, the masks are looked for when the save is made.
     if (missing.length && !(isOffline && photoMattes.failed)) {
       Alert.alert(
-        photoMattes.loading ? 'One moment' : 'Open it on the computer first',
+        photoMattes.loading ? 'One moment' : finding ? 'Not found yet' : 'Open it on the computer first',
         photoMattes.loading
           ? `Still getting the ${missing.join(' and ')} the computer found for this photo. Try again in a moment.`
-          : `This edit has a ${missing.join(' and ')} mask the computer hasn’t found for this photo yet. Open the photo in the editor on the computer once, then save here.`,
+          : finding
+            ? `This edit has a ${missing.join(' and ')} mask ${finding.computer ?? 'the computer'} hasn’t sent for this photo yet. ${finding.on ? 'Save again once it has.' : 'Turn on “Find subjects, skies and people for the phone” there, then save again.'}`
+            : `This edit has a ${missing.join(' and ')} mask the computer hasn’t found for this photo yet. Open the photo in the editor on the computer once, then save here.`,
       );
       return;
     }
@@ -1322,6 +1327,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             missing={missing}
             mattesLoading={photoMattes.loading}
             mattesFailed={photoMattes.failed}
+            finding={finding}
             onRetryMattes={photoMattes.retry}
             onOverlay={setOverlayOn}
             onChoose={(id) => {
@@ -1602,6 +1608,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         mode={addSheet?.mode ?? 'add'}
         target={addTarget}
         found={{ subject: !!mattes.subject, sky: !!mattes.sky, people: !!mattes.person }}
+        finding={finding}
         onClose={() => setAddSheet(null)}
         onPick={(kind) => {
           const asked = addSheet;

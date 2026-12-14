@@ -14,12 +14,16 @@ import { StorageService } from '../storage/storage.service';
 export const MAX_ITEMS_PER_CALL = 500;
 /** Shoots one person may share with the phone at once. */
 export const MAX_SHARES = 50;
+/** Copies whose found mattes one request may fetch: up to eight each, at most 72 KB a matte. */
+export const MAX_MATTE_KEYS = 20;
 
 export interface ShootShare {
   id: string;
   name: string;
   computer: string | null;
   photoCount: number;
+  /** The computer finds subjects, skies and people for its copies (migration 137). */
+  findMattes: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -38,6 +42,20 @@ export interface ShootItem {
   editedAt: string | null;
   url: string | null;
   thumbnailUrl: string | null;
+  /** Mattes the computer found for this copy (subject, sky, person, areas of people). */
+  mattes: string[];
+  /** When the newest of them was made; null for none. */
+  mattesAt: string | null;
+}
+
+/** A matte the computer found for a copy, for the phone to keep. */
+export interface ShootMatte {
+  key: string;
+  model: string;
+  width: number;
+  height: number;
+  png: string;
+  madeAt: string;
 }
 
 export interface ShootItemInput {
@@ -65,6 +83,7 @@ interface ShareRow {
   name: string;
   computer: string | null;
   photo_count: string;
+  find_mattes: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -74,6 +93,7 @@ const share = (row: ShareRow): ShootShare => ({
   name: row.name,
   computer: row.computer,
   photoCount: Number(row.photo_count),
+  findMattes: row.find_mattes === true,
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString(),
 });
@@ -90,7 +110,7 @@ export class ShootsService {
 
   async list(userId: string): Promise<ShootShare[]> {
     const rows = await this.db.query<ShareRow>(
-      `select s.id, s.name, s.computer, s.created_at, s.updated_at,
+      `select s.id, s.name, s.computer, s.find_mattes, s.created_at, s.updated_at,
               (select count(*) from shoot_share_items i where i.share_id = s.id)::text as photo_count
          from shoot_shares s
         where s.user_id = $1
@@ -100,25 +120,26 @@ export class ShootsService {
     return rows.map(share);
   }
 
-  async create(userId: string, input: { name: string; computer?: string | null }): Promise<ShootShare> {
+  async create(userId: string, input: { name: string; computer?: string | null; findMattes?: boolean }): Promise<ShootShare> {
     const count = await this.db.queryOne<{ n: string }>('select count(*)::text as n from shoot_shares where user_id = $1', [userId]);
     if (Number(count?.n ?? 0) >= MAX_SHARES) {
       throw new BadRequestException(`You can edit up to ${MAX_SHARES} shoots on your phone at once. Stop one first.`);
     }
     const row = await this.db.queryOne<ShareRow>(
-      `insert into shoot_shares (user_id, name, computer) values ($1, $2, $3)
-       returning id, name, computer, created_at, updated_at, '0' as photo_count`,
-      [userId, clean(input.name, 200, 'name'), input.computer ? clean(input.computer, 100, 'computer') : null],
+      `insert into shoot_shares (user_id, name, computer, find_mattes) values ($1, $2, $3, $4)
+       returning id, name, computer, find_mattes, created_at, updated_at, '0' as photo_count`,
+      [userId, clean(input.name, 200, 'name'), input.computer ? clean(input.computer, 100, 'computer') : null, input.findMattes === true],
     );
     return share(row!);
   }
 
-  async update(userId: string, id: string, input: { name?: string; computer?: string | null }): Promise<ShootShare> {
+  async update(userId: string, id: string, input: { name?: string; computer?: string | null; findMattes?: boolean }): Promise<ShootShare> {
     await this.own(userId, id);
     await this.db.query(
       `update shoot_shares
           set name = coalesce($3, name),
               computer = case when $4::boolean then $5 else computer end,
+              find_mattes = coalesce($6, find_mattes),
               updated_at = now()
         where id = $1 and user_id = $2`,
       [
@@ -127,6 +148,7 @@ export class ShootsService {
         input.name === undefined ? null : clean(input.name, 200, 'name'),
         input.computer !== undefined,
         input.computer ? clean(input.computer, 100, 'computer') : null,
+        typeof input.findMattes === 'boolean' ? input.findMattes : null,
       ],
     );
     return (await this.list(userId)).find((item) => item.id === id)!;
@@ -158,12 +180,19 @@ export class ShootsService {
       marks_at: Date | null;
       edited_at: Date | null;
       thumb_key: string | null;
+      mattes: string[] | null;
+      mattes_at: Date | null;
     }>(
       `select i.local_id::text, i.key, i.name, i.taken, i.width, i.height, i.flag, i.rating, i.marks_at,
-              e.updated_at as edited_at, f.thumb_key
+              e.updated_at as edited_at, f.thumb_key, m.mattes, m.mattes_at
          from shoot_share_items i
          join user_files f on f.key = i.key
          left join photo_edits e on e.key = i.key
+         left join lateral (
+           select array_agg(pm.model order by pm.model) as mattes, max(pm.made_at) as mattes_at
+             from photo_edit_mattes pm
+            where pm.key = i.key and pm.model not like 'object-%'
+         ) m on true
         where i.share_id = $1
         order by i.taken nulls last, i.name`,
       [id],
@@ -185,6 +214,35 @@ export class ShootsService {
       editedAt: row.edited_at?.toISOString() ?? null,
       url: urls[i],
       thumbnailUrl: thumbs[i] ?? urls[i],
+      mattes: row.mattes ?? [],
+      mattesAt: row.mattes_at?.toISOString() ?? null,
+    }));
+  }
+
+  /**
+   * The mattes the computer found for some of the shoot's copies, whole, for
+   * the phone to keep beside them so Subject, Sky and People work offline.
+   * Objects stay with the photo they were boxed on: the phone never boxes.
+   */
+  async mattes(userId: string, id: string, keys: readonly string[]): Promise<ShootMatte[]> {
+    await this.own(userId, id);
+    if (keys.length > MAX_MATTE_KEYS) throw new BadRequestException(`At most ${MAX_MATTE_KEYS} photos at a time.`);
+    if (keys.length === 0) return [];
+    const rows = await this.db.query<{ key: string; model: string; width: number; height: number; png: Buffer; made_at: Date }>(
+      `select pm.key, pm.model, pm.width, pm.height, pm.png, pm.made_at
+         from photo_edit_mattes pm
+         join shoot_share_items i on i.key = pm.key and i.share_id = $1
+        where pm.key = any($2::text[]) and pm.model not like 'object-%'
+        order by pm.key, pm.model`,
+      [id, [...new Set(keys)]],
+    );
+    return rows.map((row) => ({
+      key: row.key,
+      model: row.model,
+      width: row.width,
+      height: row.height,
+      png: row.png.toString('base64'),
+      madeAt: row.made_at.toISOString(),
     }));
   }
 

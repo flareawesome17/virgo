@@ -14,6 +14,8 @@ export interface ShootShare {
   /** The computer it lives on, as that computer names itself. */
   computer: string | null;
   photoCount: number;
+  /** The computer finds subjects, skies and people for its copies, for masks on the phone. */
+  findMattes: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -40,7 +42,24 @@ export interface ShootItem {
   editedAt: string | null;
   url: string | null;
   thumbnailUrl: string | null;
+  /** Mattes the computer found for this copy: subject, sky, person and areas of people. */
+  mattes: string[];
+  /** When the newest of them was made; null for none. */
+  mattesAt: string | null;
 }
+
+/** A matte the computer found for a copy: an 8-bit greyscale PNG, in base64. */
+export interface ShootMatte {
+  key: string;
+  model: string;
+  width: number;
+  height: number;
+  png: string;
+  madeAt: string;
+}
+
+/** The mattes a copy has once the computer has found it: the rest are areas of people, found with `person`. */
+export const FOUND_MATTES = ['subject', 'sky', 'person'] as const;
 
 export interface ShootItemInput {
   localId: number;
@@ -64,17 +83,19 @@ export interface ShootChanges {
 
 /** Photos one call may add or take away. */
 export const SHOOT_ITEMS_PER_CALL = 500;
+/** Copies whose mattes one call may fetch. */
+export const SHOOT_MATTE_KEYS = 20;
 
 export const shootsApi = {
   list(): Promise<ShootShare[]> {
     return api.get<ShootShare[]>('/shoots');
   },
 
-  create(name: string, computer?: string | null): Promise<ShootShare> {
-    return api.post<ShootShare>('/shoots', { body: { name, ...(computer ? { computer } : {}) } });
+  create(name: string, computer?: string | null, findMattes = false): Promise<ShootShare> {
+    return api.post<ShootShare>('/shoots', { body: { name, ...(computer ? { computer } : {}), findMattes } });
   },
 
-  update(id: string, changes: { name?: string; computer?: string }): Promise<ShootShare> {
+  update(id: string, changes: { name?: string; computer?: string; findMattes?: boolean }): Promise<ShootShare> {
     return api.patch<ShootShare>(`/shoots/${encodeURIComponent(id)}`, { body: changes });
   },
 
@@ -95,6 +116,11 @@ export const shootsApi = {
   /** Takes photos off the phone. At most SHOOT_ITEMS_PER_CALL. */
   removeItems(id: string, localIds: number[]): Promise<{ removed: number }> {
     return api.post<{ removed: number }>(`/shoots/${encodeURIComponent(id)}/items/remove`, { body: { localIds } });
+  },
+
+  /** What the computer found for some copies, whole. At most SHOOT_MATTE_KEYS. */
+  mattes(id: string, keys: string[]): Promise<ShootMatte[]> {
+    return api.post<ShootMatte[]>(`/shoots/${encodeURIComponent(id)}/mattes`, { body: { keys } });
   },
 
   /** The phone picks, rejects or stars a photo. */

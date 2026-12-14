@@ -1,7 +1,9 @@
 /**
  * What a computer found on this photo, for Subject, Sky, Background, People
  * and Object masks on the phone (Phase 6b, masking Phase 4), by matte name. The phone has no model to find
- * them; the computer saves what it finds (photoEditsApi.saveMatte).
+ * them; the computer saves what it finds (photoEditsApi.saveMatte). A copy
+ * from the computer's Library has them on the phone already, kept with it
+ * (offline/computer-shoots.ts), so they work there with no signal.
  *
  * Kept here, not in the query cache: that cache is written to disk, and a
  * decoded picture can't be.
@@ -9,6 +11,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Skia } from '@shopify/react-native-skia';
 import { photoEditsApi } from '@/src/api/endpoints/photoEdits';
+import { isShootKey, shootMatte } from './offline/computer-shoots';
 import type { MatteImage, MatteSet } from './skia-masks';
 
 /** A matte's name: subject, sky, person, an area of people, or object-<8 hex>. */
@@ -29,6 +32,9 @@ const known = new Map<string, Known>();
 function ask(photoKey: string, model: Model): Promise<MatteImage | null> {
   // The phone's own photos have no computer to find them.
   if (photoKey.startsWith('phone:')) return Promise.resolve(null);
+  // A copy from the computer: what it found came down with the copy.
+  const local = isShootKey(photoKey) ? shootMatte(photoKey, model) : null;
+  if (local) return fromPhone(photoKey, model, local);
   const id = `${photoKey}|${model}`;
   const now = Date.now();
   const kept = known.get(id);
@@ -51,6 +57,22 @@ function ask(photoKey: string, model: Model): Promise<MatteImage | null> {
     while (known.size > KEPT * 2) known.delete(known.keys().next().value!);
     return answer;
   }
+}
+
+/** A matte kept on this phone with a copy from the computer, read once and kept while the app is open. */
+function fromPhone(photoKey: string, model: Model, local: { file: { bytes(): Promise<Uint8Array> }; madeAt: string }): Promise<MatteImage | null> {
+  const id = `here|${photoKey}|${model}|${local.madeAt}`;
+  const kept = known.get(id);
+  if (kept) return kept.answer;
+  const answer = local.file.bytes().then((bytes) => {
+    const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(bytes));
+    if (!image) throw new Error('This phone could not read what the computer found.');
+    return { id: `${model}:${local.madeAt}`, image };
+  });
+  answer.catch(() => known.delete(id));
+  known.set(id, { at: Date.now(), answer });
+  while (known.size > KEPT * 2) known.delete(known.keys().next().value!);
+  return answer;
 }
 
 /** One matte, asked once and kept a while: for a save drawn away from the editor (offline/pending-saves). */

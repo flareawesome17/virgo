@@ -1068,8 +1068,8 @@ function Workbench({
   const photoMattes = useMemo(() => (mattes.key === file.key ? mattes.set : NO_MATTES), [mattes, file.key]);
   const neededMattes = useMemo(() => mattesFor(view.masks), [view.masks]);
   useEffect(() => maskFinder().subscribe((model, status) => setFinding((now) => ({ ...now, [model]: status }))), []);
-  // Closing the editor lets the models' memory go; what they found is kept.
-  useEffect(() => () => maskFinder().release(), []);
+  // Closing the editor lets the models' memory go (unless the Library is finding for the phone); what they found is kept.
+  useEffect(() => maskFinder().retain(), []);
   useEffect(() => {
     if (!loaded) return;
     const finder = maskFinder();

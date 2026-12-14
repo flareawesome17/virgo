@@ -1,7 +1,8 @@
 // From the computer (phone editor part 4): a catalog from L4 opening with the
 // phone's tables, a shoot's rule kept as the cull changes, marks and edits
 // from the phone, putting the computer's edit back, which side wins an edit,
-// and a folder removed while its shoot is on Virgo.
+// a folder removed while its shoot is on Virgo, and finding subjects, skies
+// and people for the copies.
 // Run: node --experimental-strip-types --import ./src/lib/photo-edit/test-hooks.mjs --test src/lib/library/*.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,14 +47,16 @@ const photo = (id) => catalog.photos(root).find((p) => p.id === id);
 const items = (state) => phone.phoneItems(ME, root, state, 500).map((i) => i.photoId);
 const shoot = () => phone.phoneShoot(ME, root);
 
-test('the catalog opens at version 6 with the phone’s tables', () => {
+test('the catalog opens at version 7 with the phone’s tables', () => {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   const db = new DatabaseSync(join(catalogDir, 'catalog.db'));
   try {
-    assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 6);
+    assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 7);
     const columns = (table) => db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map((r) => r.name);
     assert.ok(columns('phone_shoots').includes('share_id'));
     assert.ok(columns('phone_items').includes('synced_edit'));
+    assert.ok(columns('phone_shoots').includes('find_mattes'));
+    assert.ok(columns('phone_items').includes('mattes'));
   } finally {
     db.close();
   }
@@ -138,6 +141,29 @@ test('a phone reset with no computer edit before shows as the phone’s', () => 
   assert.equal(catalog.edit(c).recipe, null);
   assert.equal(photo(c).phone, 2);
   assert.equal(catalog.versions(c).length, 0);
+});
+
+test('each copy on the phone is found once, a failure waits for Try again, and a new copy is found again', () => {
+  const toFind = () => phone.phoneItemsToFind(ME, root, 500).map((i) => i.photoId);
+  assert.equal(shoot().findMattes, true, 'on unless turned off');
+  assert.deepEqual(toFind(), [a, c]);
+  phone.phoneMattesDone(ME, root, a, 'key-a', true);
+  assert.equal(shoot().mattesDone, 1);
+  assert.deepEqual(toFind(), [c]);
+  // Found on a copy that has since been replaced: not this copy's.
+  phone.phoneMattesDone(ME, root, c, 'an-older-copy', true);
+  assert.deepEqual(toFind(), [c]);
+  phone.phoneMattesDone(ME, root, c, 'key-c', false);
+  assert.equal(shoot().mattesFailed, 1);
+  assert.deepEqual(toFind(), []);
+  phone.retryPhoneFailures(ME, root);
+  assert.equal(shoot().mattesFailed, 0);
+  assert.deepEqual(toFind(), [c]);
+  phone.phoneItemSent(ME, root, a, 'key-a2', 1_200_000, '1,0');
+  assert.equal(shoot().mattesDone, 0, 'the new copy is found again');
+  assert.deepEqual(toFind(), [a, c]);
+  assert.equal(phone.changePhoneShoot(ME, root, { findMattes: false }).findMattes, false);
+  phone.changePhoneShoot(ME, root, { findMattes: true });
 });
 
 test('stopping and ending forgets the shoot and its photos', () => {

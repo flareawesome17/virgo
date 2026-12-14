@@ -14,6 +14,10 @@
  *   the other in History.
  * - Photos waiting go up, one drawn at a time as shot, at 2048 px, while no
  *   send is using the graphics card.
+ * - Then, with "Find subjects, skies and people for the phone" on, each copy
+ *   on the phone is found as the editor finds a photo, and what is found goes
+ *   to Virgo under the copy's key, so the phone's Subject, Sky, Background
+ *   and People masks work there with no signal (boards 232–235).
  *
  * Offline it all waits; the catalog keeps where each photo stands.
  */
@@ -23,6 +27,9 @@ import { photoEditsApi } from '@/api/endpoints/photoEdits';
 import { SHOOT_ITEMS_PER_CALL, shootsApi, type ShootItemInput } from '@/api/endpoints/shoots';
 import { phoneEditStep } from '@/lib/library/phone-rules';
 import type { PhoneItem, PhoneShoot } from '@/lib/library/types';
+import { maskFinder } from '@/lib/photo-edit/detect';
+import { PERSON_AREAS } from '@/lib/photo-edit/masks';
+import { sendMatte } from '@/lib/photo-edit/matte-share';
 import { libraryApi } from './library-api';
 import { draw, lensContext, prepare, type LensContext } from './send-render';
 import { libraryEngine, libraryEngineDone, senderBusy } from './sender';
@@ -38,6 +45,10 @@ const OFFLINE_MS = 20_000;
 const SAVE_BATCH = 200;
 /** How far back each round asks again, for an edit saved as the last one was asked. */
 const OVERLAP_MS = 60_000;
+/** What is found for each copy: the phone's Subject, Sky, Background and People (and its areas). */
+const FIND = ['subject', 'sky', 'person', ...PERSON_AREAS] as const;
+/** Photos in a row that couldn't be found before a round gives up: the finder itself is failing. */
+const FIND_FAILS = 3;
 
 export const PHONE_STORAGE_FULL = 'Your Virgo storage is full, so no more copies can go to the phone. Free some space, then press Try again.';
 const SIGN_IN_TEXT = 'Sign in to Virgo again, then press Try again.';
@@ -48,7 +59,7 @@ export interface PhoneSyncState {
   computer: string | null;
   shoots: PhoneShoot[];
   /** The photo being drawn or sent now. */
-  working: { root: number; name: string; stage: 'drawing' | 'uploading' } | null;
+  working: { root: number; name: string; stage: 'drawing' | 'uploading' | 'finding' } | null;
   offline: boolean;
   /** Bumped when phone edits or marks changed photos here: the Library reloads them. */
   photosChangedAt: number;
@@ -222,7 +233,8 @@ async function round(account: string, shoot: PhoneShoot, signal: AbortSignal): P
 
   let shareId = shoot.shareId;
   if (!shareId) {
-    shareId = (await shootsApi.create(shoot.name, state.computer)).id;
+    shareId = (await shootsApi.create(shoot.name, state.computer, shoot.findMattes)).id;
+    told.set(shareId, shoot.findMattes);
     await libraryApi.changePhone(account, root, { shareId });
   }
   const share = shareId;
@@ -230,6 +242,12 @@ async function round(account: string, shoot: PhoneShoot, signal: AbortSignal): P
     if (err instanceof ApiError && err.status === 404) throw new ShootStop(GONE_TEXT);
     throw err;
   };
+
+  // Whether this computer finds for the phone, so it can say "still finding" or "off".
+  if (told.get(share) !== shoot.findMattes) {
+    await shootsApi.update(share, { findMattes: shoot.findMattes }).catch(gone);
+    told.set(share, shoot.findMattes);
+  }
 
   await libraryApi.phoneDo(account, root, 'step');
 
@@ -244,7 +262,73 @@ async function round(account: string, shoot: PhoneShoot, signal: AbortSignal): P
   }
 
   await syncEdits(account, shoot, share, signal).catch(gone);
-  await sendWaiting(account, root, share, signal).catch(gone);
+  const sentAll = await sendWaiting(account, root, share, signal).catch(gone);
+  if (sentAll && shoot.findMattes) await findMattes(account, root, share, signal).catch(gone);
+}
+
+/** What Virgo was last told of each shoot's finding, this run. */
+const told = new Map<string, boolean>();
+
+/**
+ * Finds the subject, sky and people of the copies on the phone, one photo at
+ * a time and only while no send needs the graphics card, and puts them on
+ * Virgo under each copy's key. Finding is the editor's own (detect.ts): the
+ * copy, as Virgo has it, is what is found, so the phone's masks line up.
+ */
+async function findMattes(account: string, root: number, share: string, signal: AbortSignal): Promise<void> {
+  let urls: Map<string, string> | null = null;
+  const urlOf = async (key: string, fresh = false): Promise<string | null> => {
+    if (!urls || fresh) urls = new Map((await shootsApi.items(share)).map((item) => [item.key, item.url ?? '']));
+    return urls.get(key) || null;
+  };
+  let after = 0;
+  let fails = 0;
+  const letGo = maskFinder().retain();
+  try {
+    while (!signal.aborted) {
+      if (senderBusy()) return;
+      const [item] = await libraryApi.phoneToFind(account, root, 1, after);
+      if (!item?.key) return;
+      after = item.photoId;
+      const key = item.key;
+      publish({ working: { root, name: item.name, stage: 'finding' } });
+      let photo: ImageBitmap | null = null;
+      try {
+        let url = await urlOf(key);
+        let response = url ? await fetch(url, { signal }) : null;
+        // A link that ran out, or a copy that went up after the list: ask again once.
+        if (!response?.ok) {
+          url = await urlOf(key, true);
+          response = url ? await fetch(url, { signal }) : null;
+        }
+        if (!response) continue;
+        if (!response.ok) throw new Error(`The copy couldn’t be fetched from Virgo (${response.status}).`);
+        photo = await createImageBitmap(await response.blob());
+        const finder = maskFinder();
+        for (const model of FIND) {
+          const matte = await finder.find(key, model, photo);
+          if (!matte.grey) throw new Error('The finder gave nothing back.');
+          await sendMatte(key, model, matte.grey);
+        }
+        await libraryApi.phoneDo(account, root, 'mattes', { photoId: item.photoId, key, found: true });
+        fails = 0;
+      } catch (err) {
+        if (signal.aborted || offline(err) || stopFor(err)) throw err;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) throw new ApiError(0, 'No connection.');
+        // Taken off the phone while it was found: nothing to keep it for.
+        if (err instanceof ApiError && err.status === 404) continue;
+        // The finder was stopped under it: found next round.
+        if (err instanceof Error && err.message === 'The editor was closed.') return;
+        await libraryApi.phoneDo(account, root, 'mattes', { photoId: item.photoId, key, found: false });
+        fails += 1;
+        if (fails >= FIND_FAILS) return;
+      } finally {
+        photo?.close();
+      }
+    }
+  } finally {
+    letGo();
+  }
 }
 
 /** Every photo of the shoot on Virgo, in pages. */
@@ -367,17 +451,24 @@ function itemInput(item: PhoneItem, key: string, size?: { width: number; height:
   };
 }
 
-/** The photos waiting, drawn as shot and sent up, while no send needs the graphics card. */
-async function sendWaiting(account: string, root: number, share: string, signal: AbortSignal): Promise<void> {
+/**
+ * The photos waiting, drawn as shot and sent up, while no send needs the
+ * graphics card. True when none is left waiting.
+ */
+async function sendWaiting(account: string, root: number, share: string, signal: AbortSignal): Promise<boolean> {
   let lens: LensContext | null = null;
   const uploads = new Set<Promise<void>>();
   let fatal: unknown = null;
   let after = 0;
+  let drained = false;
   try {
     while (!signal.aborted && !fatal) {
-      if (senderBusy()) return;
+      if (senderBusy()) return false;
       const [item] = await libraryApi.phoneItems(account, root, 'waiting', 1, after);
-      if (!item) break;
+      if (!item) {
+        drained = true;
+        break;
+      }
       after = item.photoId;
       if (item.missing) {
         await libraryApi.phoneDo(account, root, 'failed', { photoId: item.photoId, error: 'The file isn’t on its drive any more. Plug the drive in, then press Try again.' });
@@ -426,6 +517,7 @@ async function sendWaiting(account: string, root: number, share: string, signal:
     }
     await Promise.allSettled([...uploads]);
     if (fatal) throw fatal;
+    return drained && !signal.aborted;
   } finally {
     await Promise.allSettled([...uploads]);
     libraryEngineDone();

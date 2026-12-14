@@ -493,6 +493,7 @@ export function LibraryScreen() {
   const phoneShoot = phone.shoots.find((s) => s.root === phoneRoot) ?? null;
   const phoneRoots = useMemo(() => new Set(phone.shoots.map((s) => s.root)), [phone.shoots]);
   const phoneUploading = phone.shoots.find((s) => s.waiting > 0 && !s.problem && !s.stopping) ?? null;
+  const phoneFinding = phone.shoots.find((s) => s.findMattes && s.waiting === 0 && !s.problem && !s.stopping && s.mattesDone + s.mattesFailed < s.sent) ?? null;
   const phoneAccount = phone.account;
   const phoneEdited = phoneShoot?.phoneEdited ?? 0;
   const notesKey = phoneAccount && phoneRoot != null && phoneEdited ? `${phoneAccount}:${phoneRoot}` : null;
@@ -816,7 +817,7 @@ export function LibraryScreen() {
         {phoneOpen === 'panel' && phoneShoot && (
           <PhonePanel
             shoot={phoneShoot}
-            working={phone.working?.root === phoneShoot.root ? phone.working.name : null}
+            working={phone.working?.root === phoneShoot.root ? phone.working : null}
             offline={phone.offline}
             onClose={() => setPhoneOpen(null)}
           />
@@ -849,7 +850,9 @@ export function LibraryScreen() {
             ? `${sendState.text} · culling and editing work as usual`
             : phoneUploading
               ? `Copies to your phone: ${countText(phoneUploading.sent)} of ${countText(phoneUploading.sent + phoneUploading.waiting)} · culling and editing work as usual`
-              : 'Culling and editing work offline'}
+              : phoneFinding
+                ? `Finding subjects, skies and people for your phone: ${countText(phoneFinding.mattesDone)} of ${countText(phoneFinding.sent)} · culling and editing work as usual`
+                : 'Culling and editing work offline'}
           {picks ? ` · ${countText(picks)} pick${picks === 1 ? '' : 's'} here` : ''}
         </span>
       </footer>

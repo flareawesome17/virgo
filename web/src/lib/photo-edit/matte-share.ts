@@ -11,6 +11,17 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/**
+ * Sends one matte now, and says why if it couldn't: for the Library's runner,
+ * which finds them for the copies on the phone and keeps count.
+ */
+export async function sendMatte(photoKey: string, model: string, image: GreyImage): Promise<void> {
+  if (typeof CompressionStream === 'undefined') throw new Error('This computer can’t pack what it found.');
+  const png = await mattePng(image);
+  if (!png) throw new Error('What was found is too detailed to send.');
+  await photoEditsApi.saveMatte(photoKey, model, base64(png));
+}
+
 /** Sent in this window already, so stepping back to a photo doesn't send it again. */
 const shared = new Set<string>();
 

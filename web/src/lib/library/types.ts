@@ -323,6 +323,12 @@ export interface PhoneShoot {
   phoneEdited: number;
   /** Of those, not yet seen here (the banner). */
   unseen: number;
+  /** This computer finds subjects, skies and people for the copies, so those masks work on the phone offline. */
+  findMattes: boolean;
+  /** Copies on the phone whose subject, sky and people are found and on Virgo. */
+  mattesDone: number;
+  /** Copies whose finding failed, until Try again. */
+  mattesFailed: number;
 }
 
 export interface PhoneShootChange {
@@ -333,6 +339,7 @@ export interface PhoneShootChange {
   since?: string;
   problem?: string | null;
   stopping?: boolean;
+  findMattes?: boolean;
 }
 
 export type PhoneItemState = 'waiting' | 'sent' | 'failed' | 'leaving';

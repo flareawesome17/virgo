@@ -3,12 +3,13 @@
 /**
  * From the computer, the Library's side (phone editor part 4): starting a
  * shoot on the phone (board 227), the edits that came back from it (228), and
- * the shoot on the phone, going up and stopping (229).
+ * the shoot on the phone, going up and stopping (229); finding subjects, skies
+ * and people for the phone (234–235).
  */
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, History, Loader2, RotateCcw, SlidersHorizontal, Smartphone, X } from 'lucide-react';
+import { AlertTriangle, Check, History, Loader2, RotateCcw, SlidersHorizontal, Smartphone, X } from 'lucide-react';
 import { formatBytes } from '@/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useUsage } from '@/hooks/useUsage';
@@ -137,6 +138,7 @@ export function PhoneStartDialog({ roots, root: firstRoot, onClose, onStarted }:
   const [countsFor, setCounts] = useState<{ root: number; counts: Record<PhoneWhich, number> } | null>(null);
   const [which, setWhich] = useState<PhoneWhich>('picks');
   const [follow, setFollow] = useState(true);
+  const [findMattes, setFindMattes] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const account = user?.id;
@@ -166,7 +168,7 @@ export function PhoneStartDialog({ roots, root: firstRoot, onClose, onStarted }:
     setBusy(true);
     setProblem(null);
     try {
-      const made = await startPhone(account, root, { which, follow, marksBack: true });
+      const made = await startPhone(account, root, { which, follow, marksBack: true, findMattes });
       onStarted(made);
     } catch (err) {
       setProblem(err instanceof Error ? err.message : 'It couldn’t be started. Try again.');
@@ -234,6 +236,12 @@ export function PhoneStartDialog({ roots, root: firstRoot, onClose, onStarted }:
                 detail="Pick a photo here and its copy follows. Rejecting one takes it off the phone."
               />
             </div>
+            <Toggle
+              on={findMattes}
+              onChange={setFindMattes}
+              title="Find subjects, skies and people for the phone"
+              detail="So the phone can make Subject, Sky, Background and People masks with no signal. This computer finds them after it sends the copies, which takes it a while. They don’t count toward your storage."
+            />
             <Sub>The phone gets</Sub>
             <p className="leading-5 text-[#C9C5BF]">
               <b className="text-[#ECEAE7]">Editing copies, 2048 px, about 1.2 MB each</b>
@@ -267,10 +275,10 @@ export function PhoneStartDialog({ roots, root: firstRoot, onClose, onStarted }:
 
 // ---------------------------------------------------------------- board 229
 
-export function PhonePanel({ shoot, working, offline, onClose }: {
+export function PhonePanel({ shoot, working: now, offline, onClose }: {
   shoot: PhoneShoot;
-  /** The photo being drawn or sent now, when it is this shoot's. */
-  working: string | null;
+  /** The photo being drawn, sent or found now, when it is this shoot's. */
+  working: { name: string; stage: 'drawing' | 'uploading' | 'finding' } | null;
   offline: boolean;
   onClose: () => void;
 }) {
@@ -278,6 +286,11 @@ export function PhonePanel({ shoot, working, offline, onClose }: {
   const [busy, setBusy] = useState(false);
   const total = shoot.sent + shoot.waiting + shoot.failed;
   const share = total ? shoot.sent / total : 0;
+  const working = now && now.stage !== 'finding' ? now.name : null;
+  const finding = now?.stage === 'finding' ? now.name : null;
+  // Finding starts once the copies are all sent.
+  const findShown = shoot.findMattes && shoot.waiting === 0 && shoot.sent > 0;
+  const findLeft = shoot.sent - shoot.mattesDone - shoot.mattesFailed;
 
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -306,6 +319,34 @@ export function PhonePanel({ shoot, working, offline, onClose }: {
           </div>
         ) : shoot.stopping ? (
           <p className="flex items-center gap-2 text-[#C9C5BF]"><Loader2 size={14} className="animate-spin" aria-hidden />Deleting the copies from Virgo…</p>
+        ) : findShown ? (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2 text-xs text-[#C9C5BF]">
+              <Check size={13} className="text-[#9CC27A]" aria-hidden />
+              <span className="flex-1">{shoot.failed > 0 ? `Copies sent, ${countText(shoot.failed)} couldn’t go up` : 'Copies sent'}</span>
+              <span className="tabular-nums">{countText(shoot.sent)} of {countText(total)}</span>
+            </div>
+            <div className="flex items-baseline gap-2 pt-1">
+              <span className="flex-1 font-semibold">{findLeft > 0 ? 'Finding subjects, skies and people' : 'Subjects, skies and people found'}</span>
+              <span className="tabular-nums text-[#C9C5BF]">{countText(shoot.mattesDone)} of {countText(shoot.sent)}</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-[#454545]">
+              <div className="h-full bg-[#E09A6A] transition-[width] duration-500" style={{ width: `${Math.round((shoot.mattesDone / shoot.sent) * 100)}%` }} />
+            </div>
+            <span className="text-xs leading-4 text-[#A19D97]">
+              {offline
+                ? 'Waiting for a connection. It carries on by itself.'
+                : findLeft > 0
+                  ? `${finding ? `Now: ${finding} · ` : ''}${shoot.mattesDone > 0 ? `the phone can use those masks on the first ${countText(shoot.mattesDone)} now. ` : ''}Culling and editing here go on as usual.`
+                  : 'The phone’s Subject, Sky, Background and People masks work on every copy, with no signal.'}
+            </span>
+            {(shoot.failed > 0 || shoot.mattesFailed > 0) && (
+              <span className="flex items-center gap-2 text-xs text-[#E8B27A]">
+                {shoot.mattesFailed > 0 ? `${countText(shoot.mattesFailed)} couldn’t be found.` : `${countText(shoot.failed)} couldn’t go up.`}
+                <button type="button" disabled={busy} onClick={() => void act(() => retryPhone(shoot.account, shoot.root))} className="font-semibold underline">Try again</button>
+              </span>
+            )}
+          </div>
         ) : (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-baseline gap-2">
@@ -332,6 +373,13 @@ export function PhonePanel({ shoot, working, offline, onClose }: {
         )}
 
         <div className="flex flex-col gap-3 border-t border-[#303030] pt-3">
+          <Toggle
+            on={shoot.findMattes}
+            disabled={busy || shoot.stopping}
+            onChange={(on) => void act(() => changePhone(shoot.account, shoot.root, { findMattes: on }))}
+            title="Find subjects, skies and people for the phone"
+            detail="So those masks work on the phone with no signal. Off: they stay computer-only for this shoot."
+          />
           <Toggle
             on={shoot.follow}
             disabled={busy || shoot.stopping}
@@ -379,7 +427,7 @@ export function PhonePanel({ shoot, working, offline, onClose }: {
             </button>
           )}
           <span className="text-xs leading-4 text-[#A19D97]">
-            Deletes the {formatBytes(shoot.bytes)} of copies from Virgo. Every edit stays here and in the .xmp files.
+            Deletes the {formatBytes(shoot.bytes)} of copies, and what was found for them, from Virgo. Every edit stays here and in the .xmp files.
           </span>
         </div>
       </div>

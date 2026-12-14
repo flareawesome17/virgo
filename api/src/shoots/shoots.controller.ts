@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsOptional,
   IsString,
@@ -12,16 +13,18 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { MAX_ITEMS_PER_CALL, ShootsService } from './shoots.service';
+import { MAX_ITEMS_PER_CALL, MAX_MATTE_KEYS, ShootsService } from './shoots.service';
 
 class CreateShootDto {
   @IsString() @MaxLength(200) name!: string;
   @IsOptional() @IsString() @MaxLength(100) computer?: string;
+  @IsOptional() @IsBoolean() findMattes?: boolean;
 }
 
 class UpdateShootDto {
   @IsOptional() @IsString() @MaxLength(200) name?: string;
   @IsOptional() @IsString() @MaxLength(100) computer?: string;
+  @IsOptional() @IsBoolean() findMattes?: boolean;
 }
 
 class ShootItemDto {
@@ -50,6 +53,14 @@ class RemoveItemsDto {
   @IsInt({ each: true })
   @Min(1, { each: true })
   localIds!: number[];
+}
+
+class MattesDto {
+  @IsArray()
+  @ArrayMaxSize(MAX_MATTE_KEYS)
+  @IsString({ each: true })
+  @MaxLength(1024, { each: true })
+  keys!: string[];
 }
 
 class MarksDto {
@@ -97,6 +108,12 @@ export class ShootsController {
   @Post(':id/items')
   putItems(@CurrentUser('id') userId: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PutItemsDto) {
     return this.shoots.putItems(userId, id, dto.items);
+  }
+
+  /** What the computer found for some copies, for the phone to keep (Subject, Sky and People offline). */
+  @Post(':id/mattes')
+  mattes(@CurrentUser('id') userId: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: MattesDto) {
+    return this.shoots.mattes(userId, id, dto.keys);
   }
 
   @Post(':id/items/remove')

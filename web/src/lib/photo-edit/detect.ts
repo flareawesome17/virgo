@@ -286,6 +286,23 @@ class Finder {
     return this.kept.has(`${photoKey}|${key}`);
   }
 
+  private holders = 0;
+
+  /**
+   * Keeps the finder while something uses it (the editor, the Library finding
+   * for the phone); the last to let go stops it and frees its models.
+   */
+  retain(): () => void {
+    this.holders += 1;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.holders -= 1;
+      if (this.holders === 0) this.release();
+    };
+  }
+
   /** Stops the finder and lets its models' memory go; found mattes stay. */
   release(): void {
     this.fail(new Error('The editor was closed.'));

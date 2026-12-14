@@ -8,7 +8,7 @@ import { hostname } from 'node:os';
 import {
   applyPhoneEdit, applyPhoneMarks, changePhoneShoot, endPhoneShoot, keepPhoneEdit, phoneCounts, phoneEditNotes, phoneEditSynced,
   phoneEditsSeen, phoneItemFailed, phoneItems, phoneItemSent, phoneItemsGone, phoneMarksSent, phoneShoots, retryPhoneFailures,
-  startPhoneShoot, stepPhoneShoot, restoreComputerEdit, phoneLeftovers, leftoverGone,
+  startPhoneShoot, stepPhoneShoot, restoreComputerEdit, phoneLeftovers, leftoverGone, phoneItemsToFind, phoneMattesDone,
 } from '@/lib/library/phone-catalog';
 import { idFrom, jsonError, NO_STORE, refusal } from '@/lib/library/guard';
 import { writeSidecarsSoon } from '@/lib/library/jobs';
@@ -48,6 +48,10 @@ export async function GET(request: Request): Promise<Response> {
     if (!root || !STATES.includes(state)) return jsonError(400, 'Which photos?');
     return Response.json(phoneItems(account, root, state, Number(params.get('limit')) || 50, Number(params.get('after')) || 0), { headers: NO_STORE });
   }
+  if (what === 'find') {
+    if (!root) return jsonError(400, 'Which shoot?');
+    return Response.json(phoneItemsToFind(account, root, Number(params.get('limit')) || 50, Number(params.get('after')) || 0), { headers: NO_STORE });
+  }
   if (what === 'counts') {
     if (!root) return jsonError(400, 'Which shoot?');
     return Response.json(phoneCounts(root), { headers: NO_STORE });
@@ -78,7 +82,7 @@ export async function POST(request: Request): Promise<Response> {
   switch (b.action) {
     case 'start': {
       const which = WHICH.includes(b.which as PhoneWhich) ? (b.which as PhoneWhich) : 'picks';
-      const shoot = startPhoneShoot(account, root, { which, follow: b.follow !== false, marksBack: b.marksBack !== false });
+      const shoot = startPhoneShoot(account, root, { which, follow: b.follow !== false, marksBack: b.marksBack !== false, findMattes: b.findMattes !== false });
       return shoot ? Response.json(shoot, { headers: NO_STORE }) : jsonError(404, 'That shoot isn’t in the Library any more.');
     }
     case 'change': {
@@ -87,6 +91,7 @@ export async function POST(request: Request): Promise<Response> {
       if (typeof b.follow === 'boolean') change.follow = b.follow;
       if (typeof b.marksBack === 'boolean') change.marksBack = b.marksBack;
       if (typeof b.stopping === 'boolean') change.stopping = b.stopping;
+      if (typeof b.findMattes === 'boolean') change.findMattes = b.findMattes;
       const shareId = text(b.shareId, 64);
       if (shareId) change.shareId = shareId;
       const since = text(b.since, 40);
@@ -108,6 +113,12 @@ export async function POST(request: Request): Promise<Response> {
       const marks = text(b.marks, 10);
       if (!photo || !key || !Number.isFinite(bytes) || !marks) return jsonError(400, 'Which copy?');
       phoneItemSent(account, root, photo, key, bytes, marks);
+      return new Response(null, { status: 204 });
+    }
+    case 'mattes': {
+      const key = text(b.key, 1024);
+      if (!photo || !key || typeof b.found !== 'boolean') return jsonError(400, 'Which copy?');
+      phoneMattesDone(account, root, photo, key, b.found);
       return new Response(null, { status: 204 });
     }
     case 'failed': {

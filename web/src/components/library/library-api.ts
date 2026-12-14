@@ -96,9 +96,12 @@ export const libraryApi = {
     call<PhoneEditNote[]>(`phone?account=${encodeURIComponent(account)}&root=${root}&what=notes`),
   phoneItems: (account: string, root: number, state: PhoneItemState, limit = 50, after = 0) =>
     call<PhoneItem[]>(`phone?account=${encodeURIComponent(account)}&root=${root}&what=items&state=${state}&limit=${limit}&after=${after}`),
+  /** Copies on the phone whose subject, sky and people this computer hasn't found yet. */
+  phoneToFind: (account: string, root: number, limit = 50, after = 0) =>
+    call<PhoneItem[]>(`phone?account=${encodeURIComponent(account)}&root=${root}&what=find&limit=${limit}&after=${after}`),
   phoneDo: <T = void>(account: string, root: number, action: string, body: Record<string, unknown> = {}) =>
     call<T>('phone', { method: 'POST', json: { ...body, account, root, action } }),
-  startPhone: (account: string, root: number, options: { which: PhoneWhich; follow: boolean; marksBack: boolean }) =>
+  startPhone: (account: string, root: number, options: { which: PhoneWhich; follow: boolean; marksBack: boolean; findMattes: boolean }) =>
     call<PhoneShoot>('phone', { method: 'POST', json: { ...options, account, root, action: 'start' } }),
   changePhone: (account: string, root: number, change: PhoneShootChange) =>
     call<PhoneShoot>('phone', { method: 'POST', json: { ...change, account, root, action: 'change' } }),
