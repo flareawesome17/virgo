@@ -121,7 +121,7 @@ async function make(save: PendingSave, enqueue: ReturnType<typeof useUploadActio
     const mattes: MatteSet = {};
     for (const model of mattesFor(recipe.masks.filter((mask) => !mask.off))) {
       const matte = await matteFor(save.file.key, model);
-      if (!matte) throw new Refused('It has a mask the computer hasn’t found for this photo yet. Open the photo in the editor on the computer once, then save it again.');
+      if (!matte) throw new Refused('It has a mask that hasn’t been found on this photo yet. Open it in the editor, find the mask on Virgo, then save it again.');
       mattes[model] = matte;
     }
     engine.setMattes(mattes);

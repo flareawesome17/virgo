@@ -114,6 +114,26 @@ export const photoEditsApi = {
     return api.post<{ key: string; model: string; madeAt: string }>('/photo-edits/matte', { body: { key, model, png } });
   },
 
+  /** Whether Virgo's server finds Subject, Sky, People and Object masks, and which. */
+  finder(): Promise<{ available: boolean; models: string[] }> {
+    return api.get<{ available: boolean; models: string[] }>('/photo-edits/finder');
+  },
+
+  /**
+   * Finds the subject, sky, people (and each area of them) or the object in
+   * `box` (left, top, right, bottom, 0–1) on Virgo's server, and keeps what
+   * it finds as a computer's find is kept. A few seconds; owners and album
+   * managers only. What was found before comes straight back.
+   */
+  async find(key: string, model: 'subject' | 'sky' | 'people' | 'object', box?: readonly number[], signal?: AbortSignal): Promise<PhotoMatte[]> {
+    const answer = await api.post<{ mattes: PhotoMatte[] }>('/photo-edits/find', {
+      body: { key, model, ...(box ? { box } : {}) },
+      signal,
+      timeoutMs: 120_000,
+    });
+    return answer.mattes;
+  },
+
   /** Every camera this person chose a lens for. */
   async lensChoices(): Promise<LensChoice[]> {
     const answer = await api.get<{ choices: LensChoice[] }>('/photo-edits/lens-choices');

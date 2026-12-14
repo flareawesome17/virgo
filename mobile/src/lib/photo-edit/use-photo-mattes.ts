@@ -1,17 +1,21 @@
 /**
- * What a computer found on this photo, for Subject, Sky, Background, People
- * and Object masks on the phone (Phase 6b, masking Phase 4), by matte name. The phone has no model to find
- * them; the computer saves what it finds (photoEditsApi.saveMatte). A copy
- * from the computer's Library has them on the phone already, kept with it
- * (offline/computer-shoots.ts), so they work there with no signal.
+ * What was found on this photo, for Subject, Sky, Background, People and
+ * Object masks on the phone (Phase 6b, masking Phase 4), by matte name. The
+ * phone has no model to find them: a computer saves what it finds
+ * (photoEditsApi.saveMatte), and Virgo's server finds them when the phone
+ * asks (photoEditsApi.find, boards 238–243). A copy from the computer's
+ * Library has them on the phone already (offline/computer-shoots.ts), and a
+ * photo only on the phone keeps its own (phone/phone-mattes.ts), so those
+ * work with no signal.
  *
  * Kept here, not in the query cache: that cache is written to disk, and a
  * decoded picture can't be.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Skia } from '@shopify/react-native-skia';
 import { photoEditsApi } from '@/src/api/endpoints/photoEdits';
 import { isShootKey, shootMatte } from './offline/computer-shoots';
+import { phoneMatte } from './phone/phone-mattes';
 import type { MatteImage, MatteSet } from './skia-masks';
 
 /** A matte's name: subject, sky, person, an area of people, or object-<8 hex>. */
@@ -28,10 +32,16 @@ interface Known {
 }
 
 const known = new Map<string, Known>();
+/** Bumped when something is found, so the open editor asks again. */
+let foundCount = 0;
+const listeners = new Set<() => void>();
 
 function ask(photoKey: string, model: Model): Promise<MatteImage | null> {
-  // The phone's own photos have no computer to find them.
-  if (photoKey.startsWith('phone:')) return Promise.resolve(null);
+  // The phone's own photos: what Virgo found is kept on the phone, or nothing yet.
+  if (photoKey.startsWith('phone:')) {
+    const here = phoneMatte(photoKey, model);
+    return here ? fromPhone(photoKey, model, here) : Promise.resolve(null);
+  }
   // A copy from the computer: what it found came down with the copy.
   const local = isShootKey(photoKey) ? shootMatte(photoKey, model) : null;
   if (local) return fromPhone(photoKey, model, local);
@@ -75,6 +85,29 @@ function fromPhone(photoKey: string, model: Model, local: { file: { bytes(): Pro
   return answer;
 }
 
+/**
+ * Mattes Virgo's server just found (photoEditsApi.find): kept as answers, so
+ * the editor draws them without asking for them again.
+ */
+export function rememberFound(photoKey: string, mattes: readonly { model: string; png: string; madeAt: string }[]): void {
+  for (const matte of mattes) {
+    const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBase64(matte.png));
+    if (!image) continue;
+    // A phone photo's are read from its own files from now on.
+    if (!photoKey.startsWith('phone:')) {
+      known.set(`${photoKey}|${matte.model}`, { at: Date.now(), answer: Promise.resolve({ id: `${matte.model}:${matte.madeAt}`, image }) });
+    }
+  }
+  while (known.size > KEPT * 2) known.delete(known.keys().next().value!);
+  foundCount += 1;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 /** One matte, asked once and kept a while: for a save drawn away from the editor (offline/pending-saves). */
 export function matteFor(photoKey: string, model: Model): Promise<MatteImage | null> {
   return ask(photoKey, model);
@@ -97,6 +130,7 @@ export function usePhotoMattes(photoKey: string, models: readonly Model[]): Phot
   const [answers, setAnswers] = useState<{ key: string; got: Partial<Record<Model, MatteImage | null>> }>({ key: photoKey, got: {} });
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);
+  const found = useSyncExternalStore(subscribe, () => foundCount);
 
   useEffect(() => {
     let gone = false;
@@ -115,7 +149,7 @@ export function usePhotoMattes(photoKey: string, models: readonly Model[]): Phot
     return () => {
       gone = true;
     };
-  }, [photoKey, wanted, tries]);
+  }, [photoKey, wanted, tries, found]);
 
   const got = useMemo(() => (answers.key === photoKey ? answers.got : {}), [answers, photoKey]);
   const mattes = useMemo(() => {

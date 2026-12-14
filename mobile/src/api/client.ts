@@ -27,6 +27,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** For the few calls that are slow by design; everything else gets REQUEST_TIMEOUT_MS. */
   timeoutMs?: number;
+  /** Bytes sent as they are, in place of a JSON body: a photo's small copy for the mask finder. */
+  raw?: { data: Uint8Array; type: string };
 }
 
 /**
@@ -129,10 +131,11 @@ async function rawFetch(
     return await fetch(buildUrl(path, options.query), {
       method,
       headers: {
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.raw ? { 'Content-Type': options.raw.type } : options.body ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+      // React Native's fetch sends a typed array's bytes as they are; the DOM types don't list it.
+      ...(options.raw ? { body: options.raw.data as unknown as BodyInit } : options.body ? { body: JSON.stringify(options.body) } : {}),
       signal: controller.signal,
     });
   } finally {

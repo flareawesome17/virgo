@@ -8,8 +8,10 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
+  PayloadTooLargeException,
   Post,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -17,16 +19,21 @@ import { Type } from 'class-transformer';
 import {
   Allow,
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
+  IsIn,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { MAX_LOOKUP_KEYS, MAX_PASTE, PhotoEditsService } from './photo-edits.service';
+import { FINDER_MODELS } from './finder/finder-models';
+import { MAX_LOCAL_BYTES, PhotoFindService } from './finder/photo-find.service';
 
 class PhotoKeyQuery {
   @IsString() @MaxLength(1024) key!: string;
@@ -68,6 +75,33 @@ class SaveMatteDto {
   @IsString() @MaxLength(98_400) png!: string;
 }
 
+class FindMatteDto {
+  @IsString() @MaxLength(1024) key!: string;
+  @IsIn(FINDER_MODELS) model!: string;
+  /** An object's box: left, top, right, bottom, 0–1; checked in the service. */
+  @IsOptional() @IsArray() @ArrayMinSize(4) @ArrayMaxSize(4) @IsNumber({}, { each: true }) box?: number[];
+}
+
+class FindLocalQuery {
+  @IsIn(FINDER_MODELS) model!: string;
+  /** An object's box as "left,top,right,bottom", 0–1. */
+  @IsOptional() @IsString() @MaxLength(80) box?: string;
+}
+
+/** A request's body as bytes, at most `limit` of them. */
+async function bodyBytes(request: Request, limit: number): Promise<Buffer> {
+  if (Buffer.isBuffer(request.body)) return request.body;
+  const parts: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of request) {
+    const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+    total += part.length;
+    if (total > limit) throw new PayloadTooLargeException('Send a smaller copy of the photo, 1024 pixels across.');
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+}
+
 class SaveLensChoiceDto {
   @IsString() @MaxLength(200) camera!: string;
   /** The lens, or null to forget the camera's choice; checked in the service. */
@@ -100,7 +134,10 @@ class PastePhotoEditsDto {
 export class PhotoEditsController {
   private readonly logger = new Logger(PhotoEditsController.name);
 
-  constructor(private readonly edits: PhotoEditsService) {}
+  constructor(
+    private readonly edits: PhotoEditsService,
+    private readonly finding: PhotoFindService,
+  ) {}
 
   @Get()
   get(@CurrentUser('id') userId: string, @Query() query: PhotoKeyQuery) {
@@ -149,6 +186,37 @@ export class PhotoEditsController {
   @Post('matte')
   saveMatte(@CurrentUser('id') userId: string, @Body() dto: SaveMatteDto) {
     return this.edits.saveMatte(userId, dto.key, dto.model, dto.png);
+  }
+
+  /** Whether this server finds Subject, Sky, People and Object masks for phones. */
+  @Get('finder')
+  finder() {
+    return this.finding.status();
+  }
+
+  /**
+   * Finds a part of an album photo the caller may edit, and keeps it as a
+   * computer's would be kept (boards 238–241). Takes a few seconds; one
+   * photo at a time across the server.
+   */
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('find')
+  async find(@CurrentUser('id') userId: string, @Body() dto: FindMatteDto) {
+    return { mattes: await this.finding.find(userId, dto.key, dto.model, dto.box) };
+  }
+
+  /**
+   * Finds a part of a photo that is only on the caller's phone, sent as a
+   * small JPEG (board 242). Nothing is kept: the mattes go back to the phone.
+   */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('find-local')
+  async findLocal(@CurrentUser('id') _userId: string, @Query() query: FindLocalQuery, @Req() request: Request) {
+    const box = query.box === undefined ? undefined : query.box.split(',').map(Number);
+    const body = await bodyBytes(request, MAX_LOCAL_BYTES);
+    return { mattes: await this.finding.findLocal(body, query.model, box) };
   }
 
   /** The lens this person chose for each camera whose photos name none. */

@@ -7,6 +7,9 @@ WORKDIR /app
 # Copy only the manifests first so this layer is cached until dependencies
 # actually change — editing source does not trigger a reinstall.
 COPY package.json package-lock.json ./
+# onnxruntime-node's install would fetch CUDA libraries; the finder runs on
+# the processor.
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 RUN npm ci
 
 # ── build ─────────────────────────────────────────────────────────────────────
@@ -17,14 +20,20 @@ COPY . .
 RUN npm run build
 
 # ── runtime ───────────────────────────────────────────────────────────────────
-FROM node:22-alpine AS runtime
+# Debian rather than Alpine: onnxruntime-node, which runs the editor's mask
+# finders, is built against glibc and does not load on musl, gcompat or not
+# ("fcntl64: symbol not found"). The build stages stay on Alpine; this stage
+# installs its own production dependencies.
+FROM node:22-trixie-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
 # ffprobe extracts duration/dimensions/tags; ffmpeg generates lightweight
 # poster frames for film tiles. Media bytes still move directly between B2
 # and the client during normal viewing.
-RUN apk add --no-cache ffmpeg
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 
 # The release this image was built from, for GET /version. Runtime env
 # rather than an inlined constant: the API serves the value, it does not
@@ -35,7 +44,11 @@ ARG APP_COMMIT
 ENV APP_COMMIT=$APP_COMMIT
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# The finder's runtime ships every platform's binaries; this image needs Linux x64's.
+RUN ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --omit=dev \
+  && npm cache clean --force \
+  && find node_modules/onnxruntime-node/bin -mindepth 2 -maxdepth 2 ! -name linux -exec rm -rf {} + \
+  && find node_modules/onnxruntime-node/bin -mindepth 3 -maxdepth 3 ! -name x64 -exec rm -rf {} +
 
 COPY --from=build /app/dist ./dist
 # The migration runner resolves `process.cwd()/migrations`, and WORKDIR is

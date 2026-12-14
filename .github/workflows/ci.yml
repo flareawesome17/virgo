@@ -56,8 +56,8 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          # Matches the node:22-alpine every Dockerfile in this repository
-          # builds on. A CI that passes on a different major than production
+          # Matches the Node 22 every Dockerfile in this repository builds
+          # on. A CI that passes on a different major than production
           # runs is a CI that can lie.
           node-version: '22'
           cache: npm
@@ -65,6 +65,9 @@ jobs:
 
       - run: npm ci
         working-directory: api
+        # The mask finder runs on the processor; skip onnxruntime's CUDA download.
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
       # `nest build` would catch this too, but far more slowly and with the
       # failure buried in a bundler's output.
