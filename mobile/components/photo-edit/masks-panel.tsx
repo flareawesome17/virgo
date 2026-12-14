@@ -34,6 +34,7 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
+import type { ShootFinding } from '@/src/lib/photo-edit/offline/computer-shoots';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 import {
@@ -199,6 +200,8 @@ export interface MasksPanelProps {
   missing: string[];
   mattesLoading: boolean;
   mattesFailed: boolean;
+  /** For a copy from the computer's Library: how its finding stands there. */
+  finding?: ShootFinding | null;
   onRetryMattes: () => void;
   onOverlay: (on: boolean) => void;
   onChoose: (maskId: string) => void;
@@ -320,8 +323,10 @@ export function MasksPanel(props: MasksPanelProps) {
       )}
 
       {lacking.length > 0 && (
-        <Note icon={MonitorIcon} tone={props.mattesFailed ? 'warning' : 'plain'}>
-          {props.mattesFailed ? (
+        <Note icon={MonitorIcon} tone={props.mattesFailed && !props.finding ? 'warning' : 'plain'}>
+          {props.finding ? (
+            <Text>{findingWords(props.finding, lacking)} It’s kept.</Text>
+          ) : props.mattesFailed ? (
             <Text onPress={props.onRetryMattes} accessibilityRole="button">
               Couldn’t get {lacking} the computer found. <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Try again</Text>
             </Text>
@@ -570,6 +575,14 @@ const FOUND: { kind: DetectedKind; label: string; detail: string }[] = [
   { kind: 'people', label: 'People', detail: 'Everyone, or only their hair, skin or clothes' },
 ];
 
+/** Where a copy from the computer's Library stands, for the masks it can't draw yet. */
+function findingWords(finding: ShootFinding, what: string): string {
+  const computer = finding.computer ?? 'The computer';
+  if (!finding.on) return `Finding ${what} is off for this shoot. Turn on “Find subjects, skies and people for the phone” on ${computer}.`;
+  if (finding.thisOne) return `${computer} has found ${what} for this photo. It comes down with the shoot’s copies.`;
+  return `${computer} is still finding ${what}: ${finding.found.toLocaleString('en-US')} of ${finding.total.toLocaleString('en-US')} photos. This one comes when it’s done and this phone is online.`;
+}
+
 /** The matte a found part on the add sheet needs to be there first. */
 const FOUND_NEEDS: Record<string, 'subject' | 'sky' | 'people'> = { subject: 'subject', sky: 'sky', background: 'subject', people: 'people' };
 
@@ -602,6 +615,7 @@ export function AddMaskSheet({
   mode,
   target,
   found,
+  finding = null,
   onClose,
   onPick,
 }: {
@@ -611,6 +625,8 @@ export function AddMaskSheet({
   target: Mask | null;
   /** Which of the computer's finds this photo has. */
   found: { subject: boolean; sky: boolean; people: boolean };
+  /** For a copy from the computer's Library (boards 232–233): how its finding stands there. */
+  finding?: ShootFinding | null;
   onClose: () => void;
   onPick: (kind: PartKind) => void;
 }) {
@@ -627,10 +643,28 @@ export function AddMaskSheet({
         {KINDS.map((k) => (
           <KindRow key={k.kind} icon={PART_ICONS[k.kind]} label={k.label} detail={k.detail} onPress={() => onPick(k.kind)} />
         ))}
-        {usable.map((f) => (
+        {finding ? (
+          <>
+            <Text className="text-muted-foreground text-[12px] font-bold px-1 pt-3 pb-1" style={{ letterSpacing: 0.5 }}>
+              {`FOUND ON ${(finding.computer ?? 'the computer').toUpperCase()}`}
+            </Text>
+            {FOUND.map((f) => {
+              const ready = usable.includes(f);
+              return <KindRow key={f.kind} icon={PART_ICONS[f.kind]} label={f.label} detail={f.detail} disabled={!ready} onPress={() => onPick(f.kind)} />;
+            })}
+            {usable.length < FOUND.length && (
+              <View className="flex-row gap-2.5 p-3 rounded-[14px] bg-muted mt-1.5">
+                <MonitorIcon size={18} color={palette.mutedForeground} />
+                <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
+                  {findingWords(finding, 'these')} Brush, Linear, Radial and the ranges work now.
+                </Text>
+              </View>
+            )}
+          </>
+        ) : usable.map((f) => (
           <KindRow key={f.kind} icon={PART_ICONS[f.kind]} label={f.label} detail={`${f.detail}, as the computer found it`} onPress={() => onPick(f.kind)} />
         ))}
-        {usable.length < FOUND.length && (
+        {!finding && usable.length < FOUND.length && (
           <>
             <KindRow
               icon={UserIcon}

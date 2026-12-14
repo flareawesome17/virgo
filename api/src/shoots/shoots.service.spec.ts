@@ -21,7 +21,7 @@ function setup({
       if (sql.startsWith('select id from shoot_shares')) return owns ? { id: SHARE } : null;
       if (sql.includes('count(*)::text as n')) return { n: String(shares) };
       if (sql.startsWith('insert into shoot_shares')) {
-        return { id: SHARE, name: params[1], computer: params[2], photo_count: '0', created_at: new Date(0), updated_at: new Date(0) };
+        return { id: SHARE, name: params[1], computer: params[2], find_mattes: params[3], photo_count: '0', created_at: new Date(0), updated_at: new Date(0) };
       }
       if (sql.startsWith('update shoot_share_items')) {
         return owns ? { flag: params[2] ?? 0, rating: params[3] ?? 0, marks_at: new Date('2026-12-13T08:00:00Z') } : null;
@@ -34,6 +34,9 @@ function setup({
       if (sql.startsWith('select key from user_files')) return files.filter((key) => (params[0] as string[]).includes(key)).map((key) => ({ key }));
       if (sql.startsWith('select local_id::text, key from shoot_share_items')) return existing;
       if (sql.startsWith('select key from shoot_share_items')) return existing.map(({ key }) => ({ key }));
+      if (sql.includes('from photo_edit_mattes pm')) {
+        return (params[1] as string[]).map((key) => ({ key, model: 'subject', width: 1024, height: 683, png: Buffer.from('png'), made_at: new Date('2026-12-14T01:00:00Z') }));
+      }
       return [];
     }),
     transaction: jest.fn(async (fn: (client: { query: (sql: string, params: unknown[]) => Promise<void> }) => Promise<void>) =>
@@ -54,8 +57,34 @@ describe('ShootsService', () => {
       name: 'Reyes wedding',
       computer: 'STUDIO-PC',
       photoCount: 0,
+      findMattes: false,
     });
-    expect(calls.find((c) => c.sql.startsWith('insert'))?.params).toEqual([ME, 'Reyes wedding', 'STUDIO-PC']);
+    expect(calls.find((c) => c.sql.startsWith('insert'))?.params).toEqual([ME, 'Reyes wedding', 'STUDIO-PC', false]);
+  });
+
+  it('records that the computer finds subjects, skies and people for the phone', async () => {
+    const { service, calls } = setup();
+    await expect(service.create(ME, { name: 'Reyes wedding', findMattes: true })).resolves.toMatchObject({ findMattes: true });
+    await service.update(ME, SHARE, { findMattes: false });
+    const update = calls.find((c) => c.sql.includes('update shoot_shares'));
+    expect(update?.params[5]).toBe(false);
+    await service.update(ME, SHARE, { name: 'Renamed' });
+    // Left alone when not given.
+    expect(calls.filter((c) => c.sql.includes('update shoot_shares')).at(-1)?.params[5]).toBeNull();
+  });
+
+  it('hands the phone the mattes of this shoot’s copies only, a few photos at a time', async () => {
+    const { service, calls } = setup();
+    await expect(service.mattes(ME, SHARE, [copy(1), copy(1), copy(2)])).resolves.toEqual([
+      { key: copy(1), model: 'subject', width: 1024, height: 683, png: Buffer.from('png').toString('base64'), madeAt: '2026-12-14T01:00:00.000Z' },
+      { key: copy(2), model: 'subject', width: 1024, height: 683, png: Buffer.from('png').toString('base64'), madeAt: '2026-12-14T01:00:00.000Z' },
+    ]);
+    const asked = calls.find((c) => c.sql.includes('from photo_edit_mattes pm'))!;
+    expect(asked.sql).toContain('i.share_id = $1');
+    expect(asked.sql).toContain("not like 'object-%'");
+    expect(asked.params).toEqual([SHARE, [copy(1), copy(2)]]);
+    await expect(service.mattes(ME, SHARE, Array.from({ length: 21 }, (_, i) => copy(i)))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(setup({ owns: false }).service.mattes(ME, SHARE, [copy(1)])).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('caps how many shoots are on the phone at once', async () => {

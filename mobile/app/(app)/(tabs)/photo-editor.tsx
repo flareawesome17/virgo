@@ -17,19 +17,20 @@ import { StatusBar } from 'expo-status-bar';
 import { Image } from 'expo-image';
 import { useIsFocused } from '@react-navigation/native';
 import * as MediaLibrary from 'expo-media-library';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloudIcon, CloudOffIcon, FolderIcon, ImageIcon, MonitorIcon, SlidersHorizontalIcon, StarIcon, XIcon, type LucideIcon } from 'lucide-react-native';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloudIcon, CloudOffIcon, FolderIcon, ImageIcon, MonitorIcon, SlidersHorizontalIcon, StarIcon, WifiIcon, XIcon, type LucideIcon } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useTabBottomInset } from '@/components';
 import { AlbumPickSheet } from '@/components/chat/files/AlbumPickSheet';
 import { ExportSheet } from '@/components/photo-edit/export-sheet';
 import { EDITOR } from '@/components/photo-edit/theme';
-import type { Album, StoredFile } from '@/src/api';
+import { formatBytes, type Album, type StoredFile } from '@/src/api';
 import { useOffline, useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 import { handToEditor } from '@/src/lib/photo-edit/editor-handoff';
 import { keptThumb, useKeptAlbums } from '@/src/lib/photo-edit/offline/kept-albums';
 import {
-  computerShootsListed, handToShootLoupe, markedItem, shootThumb, syncComputerShoots, useComputerShoots, type ShootStatus,
+  computerShootsListed, getShootNow, handToShootLoupe, markedItem, setCopiesOnMobileData, shootThumb, syncComputerShoots, useComputerShoots, useCopyRules,
+  type ShootStatus,
 } from '@/src/lib/photo-edit/offline/computer-shoots';
 import { useEditsOutbox } from '@/src/lib/photo-edit/offline/edits-outbox';
 import type { ShootItem } from '@/src/api/endpoints/shoots';
@@ -198,6 +199,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
   const marks = usePhoneMarks();
   const kept = useKeptAlbums();
   const shoots = useComputerShoots();
+  const rules = useCopyRules();
   const albums = usePhoneAlbums(true);
   const { enqueue } = useUploadActions();
   const [source, setSource] = useState<PhoneSource>({ kind: 'all' });
@@ -296,12 +298,17 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
                 ? `${count(total)} on this phone`
                 : `${count(total)} photo${total === 1 ? '' : 's'}`}
         </Text>
-        {isOffline && (
+        {isOffline ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: '#8A7F78' }} />
             <Text style={{ color: EDITOR.soft, fontSize: 12, fontWeight: '600' }}>Offline</Text>
           </View>
-        )}
+        ) : rules.onMobileData && (source.kind === 'computer' || source.kind === 'shoot') ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: EDITOR.accent }} />
+            <Text style={{ color: EDITOR.soft, fontSize: 12, fontWeight: '600' }}>Mobile data</Text>
+          </View>
+        ) : null}
       </View>
       {source.kind !== 'kept' && source.kind !== 'computer' && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 10 }}>
@@ -659,16 +666,20 @@ function shootPasses(filter: Filter, item: ShootItem, edited: boolean): boolean 
 function shootStateText(status: ShootStatus): string {
   if (status.total > 0 && status.done < status.total) {
     if (status.state === 'waiting-connection') return `Waiting for a connection: ${count(status.done)} of ${count(status.total)} here`;
+    if (status.state === 'waiting-wifi') return `Waiting for Wi‑Fi · ${count(status.done)} of ${count(status.total)} here`;
     if (status.state === 'failed') return `${count(status.total - status.done)} couldn’t come down. Pull to try again`;
     return `Coming down: ${count(status.done)} of ${count(status.total)}`;
   }
   if (status.state === 'getting') return 'Checking for changes…';
+  if (status.state === 'waiting-wifi') return 'Ready offline · new masks wait for Wi‑Fi';
   return status.state === 'waiting-connection' ? 'Ready offline · edits go when you’re online' : 'Ready offline · edits in step';
 }
 
 /** Board 222: the shoots chosen on the computer, kept here for editing anywhere. */
 function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStatus[]; bottom: number; onOpen: (status: ShootStatus) => void }) {
   const [refreshing, setRefreshing] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const rules = useCopyRules();
   const refresh = useCallback(() => {
     setRefreshing(true);
     void syncComputerShoots({ force: true }).finally(() => setRefreshing(false));
@@ -698,6 +709,7 @@ function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStat
         const { share } = status.shoot;
         const thumbs = status.shoot.items.slice(0, 3).map((item) => shootThumb(item.key) ?? item.thumbnailUrl);
         const going = status.total > 0 && status.done < status.total;
+        const left = status.total - status.done;
         return (
           <Pressable
             key={share.id}
@@ -735,11 +747,38 @@ function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStat
                   <View style={{ height: 3, width: `${Math.round((status.done / status.total) * 100)}%`, backgroundColor: EDITOR.accent }} />
                 </View>
               )}
+              {status.state === 'waiting-wifi' && going && (
+                <Pressable
+                  onPress={() => getShootNow(share.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Get the other ${count(left)} now on mobile data, about ${formatBytes(status.bytesLeft)}`}
+                  hitSlop={6}
+                  style={({ pressed }) => ({ alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: EDITOR.sheet, opacity: pressed ? 0.8 : 1 })}
+                >
+                  <Text style={{ color: EDITOR.text, fontSize: 12, fontWeight: '700' }}>
+                    Get the other {count(left)} now · about {formatBytes(status.bytesLeft)}
+                  </Text>
+                </Pressable>
+              )}
             </View>
             <ChevronRightIcon size={18} color={EDITOR.muted} />
           </Pressable>
         );
       })}
+      <Pressable
+        onPress={() => setRulesOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`Download copies on: ${rules.mobileData ? 'Wi‑Fi and mobile data' : 'Wi‑Fi only'}`}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: EDITOR.raised, opacity: pressed ? 0.85 : 1 })}
+      >
+        <WifiIcon size={20} color={EDITOR.soft} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '600' }}>Download copies</Text>
+          <Text style={{ color: EDITOR.muted, fontSize: 12 }}>Edits, picks and stars go on any connection</Text>
+        </View>
+        <Text style={{ color: EDITOR.soft, fontSize: 13 }}>{rules.mobileData ? 'Wi‑Fi and mobile data' : 'Wi‑Fi only'}</Text>
+        <ChevronRightIcon size={18} color={EDITOR.muted} />
+      </Pressable>
       <View style={{ paddingTop: 14, gap: 8 }}>
         <Text style={{ color: EDITOR.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6 }}>HOW IT GOES BACK AND FORTH</Text>
         {steps.map((step, i) => (
@@ -751,7 +790,59 @@ function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStat
           <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Through Virgo</Text>, so it works anywhere: at the venue, at home, on the road. The computer and phone never need the same Wi‑Fi.
         </Text>
       </View>
+      <CopiesSheet visible={rulesOpen} shoots={shoots} mobileData={rules.mobileData} onClose={() => setRulesOpen(false)} />
     </ScrollView>
+  );
+}
+
+/** Board 231: where copies may come down, and one shoot now on mobile data. */
+function CopiesSheet({ visible, shoots, mobileData, onClose }: { visible: boolean; shoots: readonly ShootStatus[]; mobileData: boolean; onClose: () => void }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const waiting = shoots.filter((status) => status.state === 'waiting-wifi' && status.done < status.total);
+  const option = (on: boolean, label: string, detail: string, choose: boolean) => (
+    <Pressable
+      onPress={() => setCopiesOnMobileData(choose)}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      className={`flex-row items-center gap-3 px-3 py-2.5 rounded-xl ${on ? 'bg-muted' : ''}`}
+    >
+      <View className="flex-1">
+        <Text className={`text-foreground text-[15px] leading-5 ${on ? 'font-bold' : 'font-medium'}`}>{label}</Text>
+        <Text className="text-muted-foreground text-[12px] leading-4">{detail}</Text>
+      </View>
+      {on && <CheckIcon size={18} color={palette.primary} strokeWidth={2.6} />}
+    </Pressable>
+  );
+  return (
+    <BottomSheet visible={visible} onClose={onClose}>
+      <View style={{ paddingHorizontal: 12, paddingBottom: 16, gap: 4 }}>
+        <Text accessibilityRole="header" className="text-foreground text-[19px] font-bold px-2 pt-1 pb-2">
+          Download copies on
+        </Text>
+        {option(!mobileData, 'Wi‑Fi only', 'Copies wait until this phone is on Wi‑Fi.', false)}
+        {option(mobileData, 'Wi‑Fi and mobile data', 'Copies come down anywhere, about 1 MB each.', true)}
+        <Text className="text-muted-foreground text-[13px] leading-[18px] px-2 pt-2">
+          Edits, picks and stars always go, on any connection. They’re tiny.
+        </Text>
+        {waiting.map((status) => (
+          <Pressable
+            key={status.shoot.share.id}
+            onPress={() => {
+              getShootNow(status.shoot.share.id);
+              onClose();
+            }}
+            accessibilityRole="button"
+            className="mt-3 px-4 py-3 rounded-2xl bg-primary"
+          >
+            <Text className="text-primary-foreground text-[15px] font-bold text-center">Get {status.shoot.share.name} now</Text>
+            <Text className="text-primary-foreground text-[12px] text-center opacity-80">
+              Just this once · {count(status.total - status.done)} copies · about {formatBytes(status.bytesLeft)} of mobile data
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </BottomSheet>
   );
 }
 

@@ -37,6 +37,8 @@ const SHOOT_COLUMNS = `s.*,
   (SELECT COUNT(*) FROM phone_items i WHERE i.account = s.account AND i.root_id = s.root_id AND i.state = 'waiting') AS waiting,
   (SELECT COUNT(*) FROM phone_items i WHERE i.account = s.account AND i.root_id = s.root_id AND i.state = 'failed') AS failed,
   (SELECT COUNT(*) FROM phone_items i WHERE i.account = s.account AND i.root_id = s.root_id AND i.state = 'leaving') AS leaving,
+  (SELECT COUNT(*) FROM phone_items i WHERE i.account = s.account AND i.root_id = s.root_id AND i.state = 'sent' AND i.mattes = 1) AS mattes_done,
+  (SELECT COUNT(*) FROM phone_items i WHERE i.account = s.account AND i.root_id = s.root_id AND i.state = 'sent' AND i.mattes = 2) AS mattes_failed,
   (SELECT COALESCE(SUM(i.bytes), 0) FROM phone_items i WHERE i.account = s.account AND i.root_id = s.root_id AND i.key IS NOT NULL) AS bytes,
   (SELECT COUNT(*) FROM phone_items i WHERE i.account = s.account AND i.root_id = s.root_id AND i.state <> 'leaving'
       AND i.phone_edit_at IS NOT NULL
@@ -65,6 +67,9 @@ function toShoot(r: Row): PhoneShoot {
     bytes: Number(r.bytes),
     phoneEdited: Number(r.phone_edited),
     unseen: Number(r.unseen),
+    findMattes: r.find_mattes !== 0,
+    mattesDone: Number(r.mattes_done),
+    mattesFailed: Number(r.mattes_failed),
   };
 }
 
@@ -98,15 +103,15 @@ export function phoneCounts(rootId: number): Record<PhoneWhich, number> {
 export function startPhoneShoot(
   account: string,
   rootId: number,
-  options: { which: PhoneWhich; follow: boolean; marksBack: boolean },
+  options: { which: PhoneWhich; follow: boolean; marksBack: boolean; findMattes?: boolean },
 ): PhoneShoot | null {
   const root = rootById(rootId);
   if (!root) return null;
   transaction(() => {
-    sql(`INSERT INTO phone_shoots (account, root_id, name, which, follow, marks_back, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    sql(`INSERT INTO phone_shoots (account, root_id, name, which, follow, marks_back, find_mattes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (account, root_id) DO UPDATE SET which = excluded.which, follow = excluded.follow,
-        marks_back = excluded.marks_back, stopping = 0, problem = NULL`).run(
-      account, rootId, root.name, options.which, options.follow ? 1 : 0, options.marksBack ? 1 : 0, Date.now(),
+        marks_back = excluded.marks_back, find_mattes = excluded.find_mattes, stopping = 0, problem = NULL`).run(
+      account, rootId, root.name, options.which, options.follow ? 1 : 0, options.marksBack ? 1 : 0, options.findMattes === false ? 0 : 1, Date.now(),
     );
     step(account, rootId, true);
   });
@@ -123,6 +128,7 @@ export function changePhoneShoot(account: string, rootId: number, change: PhoneS
   if (change.which && WHICH.includes(change.which)) set('which', change.which);
   if (change.follow !== undefined) set('follow', change.follow ? 1 : 0);
   if (change.marksBack !== undefined) set('marks_back', change.marksBack ? 1 : 0);
+  if (change.findMattes !== undefined) set('find_mattes', change.findMattes ? 1 : 0);
   if (change.shareId !== undefined) set('share_id', change.shareId);
   if (change.since !== undefined) set('since', change.since);
   if (change.problem !== undefined) set('problem', change.problem);
@@ -216,8 +222,21 @@ export function phoneItems(account: string, rootId: number, state: PhoneItemStat
  * so the next round sends the edit as the Library reads it (an .xmp's too).
  */
 export function phoneItemSent(account: string, rootId: number, photoId: number, key: string, bytes: number, marks: string): void {
-  sql(`UPDATE phone_items SET state = 'sent', key = ?, bytes = ?, error = NULL, synced_edit = -2, server_edit = '', marks = ?
+  sql(`UPDATE phone_items SET state = 'sent', key = ?, bytes = ?, error = NULL, synced_edit = -2, server_edit = '', marks = ?, mattes = 0
     WHERE account = ? AND root_id = ? AND photo_id = ?`).run(key, bytes, marks, account, rootId, photoId);
+}
+
+/** Copies on the phone whose subject, sky and people aren't found yet, a page at a time by photo id. */
+export function phoneItemsToFind(account: string, rootId: number, limit = 50, after = 0): PhoneItem[] {
+  return sql(`SELECT ${ITEM_COLUMNS} FROM phone_items i JOIN photos p ON p.id = i.photo_id
+    WHERE i.account = ? AND i.root_id = ? AND i.state = 'sent' AND i.mattes = 0 AND i.key IS NOT NULL AND i.photo_id > ?
+    ORDER BY i.photo_id LIMIT ?`).all(account, rootId, after, Math.max(1, Math.min(500, limit))).map(toItem);
+}
+
+/** The copy's subject, sky and people are on Virgo now (`found`), or couldn't be found. Only for the copy they were found on. */
+export function phoneMattesDone(account: string, rootId: number, photoId: number, key: string, found: boolean): void {
+  sql('UPDATE phone_items SET mattes = ? WHERE account = ? AND root_id = ? AND photo_id = ? AND key = ?')
+    .run(found ? 1 : 2, account, rootId, photoId, key);
 }
 
 export function phoneItemFailed(account: string, rootId: number, photoId: number, error: string): void {
@@ -227,6 +246,8 @@ export function phoneItemFailed(account: string, rootId: number, photoId: number
 
 /** Puts the photos that couldn't go up back in line. */
 export function retryPhoneFailures(account: string, rootId: number): number {
+  // Finding that failed is tried again too.
+  sql('UPDATE phone_items SET mattes = 0 WHERE account = ? AND root_id = ? AND mattes = 2').run(account, rootId);
   return Number(sql(`UPDATE phone_items SET state = 'waiting', error = NULL WHERE account = ? AND root_id = ? AND state = 'failed'`)
     .run(account, rootId).changes);
 }

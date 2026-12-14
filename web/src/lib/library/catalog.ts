@@ -214,6 +214,7 @@ CREATE TABLE IF NOT EXISTS phone_shoots (
   which TEXT NOT NULL DEFAULT 'picks',
   follow INTEGER NOT NULL DEFAULT 1,
   marks_back INTEGER NOT NULL DEFAULT 1,
+  find_mattes INTEGER NOT NULL DEFAULT 1,
   since TEXT,
   problem TEXT,
   stopping INTEGER NOT NULL DEFAULT 0,
@@ -236,6 +237,7 @@ CREATE TABLE IF NOT EXISTS phone_items (
   phone_edited_at INTEGER,
   before_version INTEGER,
   seen INTEGER NOT NULL DEFAULT 1,
+  mattes INTEGER NOT NULL DEFAULT 0,
   added_at INTEGER NOT NULL,
   PRIMARY KEY (account, root_id, photo_id),
   FOREIGN KEY (account, root_id) REFERENCES phone_shoots(account, root_id) ON DELETE CASCADE
@@ -264,9 +266,11 @@ CREATE TABLE IF NOT EXISTS phone_leftovers (
  * the computer (phone editor part 4): phone_shoots (a shoot also edited on
  * the phone, as a shoot on Virgo) and phone_items (each photo's editing copy
  * there, and how its edit and marks stand against Virgo's); see
- * phone-catalog.ts.
+ * phone-catalog.ts. 7: phone_shoots.find_mattes and phone_items.mattes
+ * (the subject, sky and people this computer finds for each copy: 0 not yet,
+ * 1 found and on Virgo, 2 couldn't be found).
  */
-const VERSION = 6;
+const VERSION = 7;
 
 interface Held {
   db: Database;
@@ -299,6 +303,11 @@ function held(): Held {
   const itemColumns = db.prepare("SELECT name FROM pragma_table_info('send_items')").all().map((r) => String(r.name));
   if (itemColumns.length && !itemColumns.includes('replaces')) {
     db.exec('ALTER TABLE send_items ADD COLUMN replaces TEXT; ALTER TABLE send_items ADD COLUMN edit_at INTEGER; ALTER TABLE sends ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;');
+  }
+  // And one from 6 has phone shoots without finding for the phone.
+  const shootColumns = db.prepare("SELECT name FROM pragma_table_info('phone_shoots')").all().map((r) => String(r.name));
+  if (shootColumns.length && !shootColumns.includes('find_mattes')) {
+    db.exec('ALTER TABLE phone_shoots ADD COLUMN find_mattes INTEGER NOT NULL DEFAULT 1; ALTER TABLE phone_items ADD COLUMN mattes INTEGER NOT NULL DEFAULT 0;');
   }
   db.exec(SCHEMA);
   // JPEGs scanned before v1.20.72 took their size from EXIF, which an editor
