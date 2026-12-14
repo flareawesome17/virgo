@@ -1,5 +1,5 @@
 /** Light, Colour and Effects: the editor's slider panels (boards 187–190). */
-import type { ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { ApertureIcon, MonitorIcon, PipetteIcon, WandSparklesIcon } from 'lucide-react-native';
 import { cameraName, isZoom, lensName, type LensLookup } from '@/src/lib/photo-edit/lens';
@@ -9,6 +9,7 @@ import { changedGroups, crsGroup } from '@/src/lib/photo-edit/presets';
 import { EditSlider } from './EditSlider';
 import { Chip, ChipRow, Note, PanelHead, Segments, SmallButton } from './bits';
 import type { EditApi } from './edit-api';
+import { GradingWheel } from './grading-wheel';
 import { TipsButton } from './tips-context';
 import { EDITOR, TRACKS } from './theme';
 
@@ -75,7 +76,74 @@ export function LightPanel({ edit, onAuto, children }: { edit: EditApi; onAuto: 
 
 // ---------------------------------------------------------------- colour
 
-export type ColourMode = 'balance' | 'mixer';
+export type ColourMode = 'balance' | 'mixer' | 'grading';
+
+/** The grading wheels, one at a time, as on the computer: Shadows, Midtones, Highlights, then all of the photo. */
+const GRADE_ZONES = [
+  ['Shadow', 'Shadows'],
+  ['Midtone', 'Midtones'],
+  ['Highlight', 'Highlights'],
+  ['Global', 'All'],
+] as const;
+type GradeZone = (typeof GRADE_ZONES)[number][0];
+
+/**
+ * Grading (boards 236–237): one wheel with its hue and saturation beside it,
+ * then its Luminance, and Blending and Balance for the whole grade. The
+ * numbers also show on the photo while a finger is on the wheel.
+ */
+function GradingSection({ edit, onHint }: { edit: EditApi; onHint?: (text: string) => void }) {
+  const [zone, setZone] = useState<GradeZone>('Shadow');
+  const [fine, setFine] = useState(false);
+  const name = GRADE_ZONES.find(([key]) => key === zone)![1];
+  const hueKey = `ColorGrade${zone}Hue`;
+  const satKey = `ColorGrade${zone}Sat`;
+  const hue = crsNumber(edit.recipe.crs, hueKey);
+  const saturation = crsNumber(edit.recipe.crs, satKey);
+  const latest = useRef({ edit, onHint, name });
+  latest.current = { edit, onHint, name };
+  return (
+    <>
+      <ChipRow>
+        {GRADE_ZONES.map(([key, label]) => (
+          <Chip key={key} label={label} on={key === zone} onPress={() => setZone(key)} />
+        ))}
+      </ChipRow>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18, paddingVertical: 4 }}>
+        <GradingWheel
+          hue={hue}
+          saturation={saturation}
+          size={156}
+          label={`${name} wheel`}
+          onDraft={(nextHue, nextSaturation) => {
+            latest.current.edit.patchCrs({ [hueKey]: nextHue, [satKey]: nextSaturation });
+            latest.current.onHint?.(
+              nextSaturation ? `${latest.current.name} · hue ${nextHue}° · saturation ${nextSaturation}` : `${latest.current.name}: no colour`,
+            );
+          }}
+          onCommit={() => latest.current.edit.commit(`${latest.current.name} grading`)}
+          onFine={setFine}
+        />
+        <View style={{ flex: 1, gap: 8 }}>
+          <View>
+            <Text style={{ color: EDITOR.muted, fontSize: 12 }}>Hue</Text>
+            <Text style={{ color: EDITOR.text, fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{saturation ? `${hue}°` : '–'}</Text>
+          </View>
+          <View>
+            <Text style={{ color: EDITOR.muted, fontSize: 12 }}>Saturation</Text>
+            <Text style={{ color: EDITOR.text, fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{saturation}</Text>
+          </View>
+          <Text style={{ color: fine ? EDITOR.accent : EDITOR.muted, fontSize: 12, lineHeight: 16 }}>
+            {fine ? 'Fine steps: move slowly.' : `Drag in the wheel to tint the ${zone === 'Global' ? 'whole photo' : name.toLowerCase()}. Hold still for fine steps. Double-tap clears it.`}
+          </Text>
+        </View>
+      </View>
+      <CrsSlider name={`ColorGrade${zone}Lum`} edit={edit} label="Luminance" />
+      <CrsSlider name="ColorGradeBlending" edit={edit} label="Blending" />
+      <CrsSlider name="ColorGradeBalance" edit={edit} label="Balance" />
+    </>
+  );
+}
 
 export const MIXER_TRACKS: Record<'hue' | 'sat' | 'lum', (colour: MixerColour) => readonly string[]> = {
   hue: (colour) => {
@@ -105,6 +173,7 @@ export function ColourPanel({
   onPicking,
   mixerColour,
   onMixerColour,
+  onHint,
 }: {
   edit: EditApi;
   mode: ColourMode;
@@ -116,6 +185,8 @@ export function ColourPanel({
   onPicking: (on: boolean) => void;
   mixerColour: MixerColour;
   onMixerColour: (colour: MixerColour) => void;
+  /** A short line on the photo, while a grading wheel moves. */
+  onHint?: (text: string) => void;
 }) {
   const mono = edit.recipe.mono;
   return (
@@ -126,12 +197,15 @@ export function ColourPanel({
           options={[
             ['balance', 'Balance'],
             ['mixer', 'Mixer'],
+            ['grading', 'Grading'],
           ]}
           onChange={onMode}
         />
         <TipsButton />
       </PanelHead>
-      {mode === 'balance' ? (
+      {mode === 'grading' ? (
+        <GradingSection edit={edit} onHint={onHint} />
+      ) : mode === 'balance' ? (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -220,7 +294,6 @@ const EFFECTS = ['Texture', 'Clarity2012', 'Dehaze', 'PostCropVignetteAmount', '
 /** Parts of an edit the phone draws but has no panel for (the computer's, or a preset's). */
 const KEPT_LABELS: Partial<Record<string, string>> = {
   curve: 'curve',
-  grading: 'grading',
   detail: 'sharpening',
   optics: 'colour fringes and lens sliders',
   geometry: 'perspective',

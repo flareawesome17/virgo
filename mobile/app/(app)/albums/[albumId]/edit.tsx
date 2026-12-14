@@ -1295,6 +1295,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             onPicking={setPicking}
             mixerColour={mixerColour}
             onMixerColour={setMixerColour}
+            onHint={(text) => say(text, 1400)}
           />
         );
       case 'effects':
