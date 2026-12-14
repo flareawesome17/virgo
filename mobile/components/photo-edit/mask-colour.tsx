@@ -5,17 +5,15 @@
  * MaskColour and `crs`), so the computer's Masks panel draws the same.
  */
 import { useRef, useState } from 'react';
-import { Pressable, Text, View, type GestureResponderEvent } from 'react-native';
-import { Canvas, Circle, RadialGradient, SweepGradient, vec } from '@shopify/react-native-skia';
+import { Pressable, Text, View } from 'react-native';
 import { MIXER_COLOURS, MIXER_SWATCH, crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
-import { wheelPoint, wheelValue } from '@/src/lib/photo-edit/develop';
 import { MASK_ZONES, hueRgb, maskColourValue, patchMaskColour, patchMaskCrs, withoutColour, type Mask, type MaskZone } from '@/src/lib/photo-edit/masks';
 import { EditSlider } from './EditSlider';
 import { Chip, ChipRow } from './bits';
+import { GradingWheel } from './grading-wheel';
 import { MIXER_TRACKS } from './panels';
 import { EDITOR } from './theme';
 
-const HUES = ['#E0503A', '#D84AC0', '#4A62E0', '#3AB8C8', '#5ABF4A', '#E0C23A', '#E0503A'];
 const HUE_TRACK = ['#E0503A', '#E0C23A', '#5ABF4A', '#3AB8C8', '#4A62E0', '#C44AE0', '#E0503A'] as const;
 const ZONE_NAMES: Record<MaskZone, string> = { Shadow: 'Shadows', Midtone: 'Midtones', Highlight: 'Highlights', Global: 'Overall' };
 
@@ -71,58 +69,23 @@ export function MaskSwatch({ mask, onDraft, onCommit }: MaskColourProps) {
   );
 }
 
-/** One grading wheel: drag anywhere in it to set hue and saturation; double-tap clears it. */
+/** One grading wheel of the mask (grading-wheel.tsx). */
 function Wheel({ zone, mask, size, onDraft, onCommit }: MaskColourProps & { zone: MaskZone; size: number }) {
   const hueKey = `ColorGrade${zone}Hue` as const;
   const satKey = `ColorGrade${zone}Sat` as const;
-  const hue = maskColourValue(mask.colour, hueKey);
-  const sat = maskColourValue(mask.colour, satKey);
-  const [px, py] = wheelPoint(hue, sat);
-  const radius = size / 2;
-  const lastTap = useRef(0);
   // The mask as the drag goes, so each move patches the latest one.
   const current = useRef(mask);
   current.current = mask;
-
-  const set = (event: GestureResponderEvent) => {
-    const { locationX, locationY } = event.nativeEvent;
-    const value = wheelValue((locationX - radius) / radius, -(locationY - radius) / radius);
-    onDraft(draft(current.current, { [hueKey]: value.hue, [satKey]: value.saturation }));
-  };
-
   return (
-    <View
-      accessible
-      accessibilityRole="adjustable"
-      accessibilityLabel={`${ZONE_NAMES[zone]} wheel`}
-      accessibilityValue={{ text: sat ? `Hue ${hue} degrees, saturation ${sat}` : 'No colour' }}
-      onStartShouldSetResponder={() => true}
-      onMoveShouldSetResponder={() => true}
-      onResponderTerminationRequest={() => false}
-      onResponderGrant={(event) => {
-        const now = Date.now();
-        if (now - lastTap.current < 300) {
-          lastTap.current = 0;
-          onDraft(draft(current.current, { [hueKey]: undefined, [satKey]: undefined }));
-          return;
-        }
-        lastTap.current = now;
-        set(event);
-      }}
-      onResponderMove={set}
-      onResponderRelease={() => onCommit(`${mask.name} colour grading`)}
-      style={{ width: size, height: size, alignSelf: 'center', marginVertical: 8 }}
-    >
-      <Canvas style={{ width: size, height: size }} pointerEvents="none">
-        <Circle cx={radius} cy={radius} r={radius}>
-          <SweepGradient c={vec(radius, radius)} colors={HUES} />
-        </Circle>
-        <Circle cx={radius} cy={radius} r={radius}>
-          <RadialGradient c={vec(radius, radius)} r={radius} colors={['#8C8C8C', 'rgba(140,140,140,0)']} />
-        </Circle>
-        <Circle cx={radius + px * radius} cy={radius - py * radius} r={7} color="rgba(0,0,0,0.5)" />
-        <Circle cx={radius + px * radius} cy={radius - py * radius} r={6} color="#FFFFFF" style="stroke" strokeWidth={2} />
-      </Canvas>
+    <View style={{ alignSelf: 'center', marginVertical: 8 }}>
+      <GradingWheel
+        hue={maskColourValue(mask.colour, hueKey)}
+        saturation={maskColourValue(mask.colour, satKey)}
+        size={size}
+        label={`${ZONE_NAMES[zone]} wheel`}
+        onDraft={(hue, saturation) => onDraft(draft(current.current, { [hueKey]: hue, [satKey]: saturation }))}
+        onCommit={() => onCommit(`${mask.name} colour grading`)}
+      />
     </View>
   );
 }
