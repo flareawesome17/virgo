@@ -4,7 +4,8 @@
  * stars go back to the computer; so does the edit.
  */
 import { useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
+import { FlatList, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';

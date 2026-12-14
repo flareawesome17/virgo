@@ -1,6 +1,6 @@
 /** Whether every slider shows its tip (the ? in a panel's head, board 212). */
 import { createContext, useContext } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { CircleHelpIcon } from 'lucide-react-native';
 import { EDITOR } from './theme';
 

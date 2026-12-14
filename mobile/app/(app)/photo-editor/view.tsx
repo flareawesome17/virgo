@@ -4,7 +4,8 @@
  * Edit, Export, Share, send it to an album or hide it from the list.
  */
 import { useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, Share, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
+import { FlatList, Share, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';

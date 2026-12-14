@@ -9,7 +9,8 @@
  * but Object once it has. An object is boxed on the computer.
  */
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import {
   BoxIcon,
   BrushIcon,
