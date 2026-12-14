@@ -280,7 +280,10 @@ function LensCorrections({ edit, lens }: { edit: EditApi; lens: LensUi }) {
             else delete crs.LensProfileEnable;
             edit.change({ ...edit.recipe, crs }, value ? 'Lens corrections on' : 'Lens corrections off');
           }}
-          trackColor={{ true: EDITOR.accent }}
+          // Off, the platform's own track is dark grey: on this dark panel it
+          // disappeared and only the knob showed.
+          trackColor={{ false: '#57514C', true: EDITOR.accent }}
+          ios_backgroundColor="#57514C"
           accessibilityLabel="Lens corrections"
         />
       </View>

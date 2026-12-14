@@ -112,7 +112,7 @@ export function IntroSheet({ visible, onClose }: { visible: boolean; onClose: ()
         ))}
         <View className="flex-row gap-2.5 items-center mt-2 px-3 py-2.5 rounded-xl bg-muted">
           <HandIcon size={18} color={palette.primary} />
-          <Text className="flex-1 text-foreground text-[13px] leading-[18px]">Hold the photo to see the original. ↶ undoes one step.</Text>
+          <Text className="flex-1 text-foreground text-[13px] leading-[18px]">Hold the photo to see the original. Undo, at the top, goes back one step.</Text>
         </View>
         <Pressable onPress={onClose} accessibilityRole="button" className="h-[50px] mt-4 rounded-[14px] bg-action items-center justify-center active:opacity-85">
           <Text className="text-action-foreground text-[15px] font-bold">Got it</Text>

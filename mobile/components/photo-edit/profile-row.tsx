@@ -8,7 +8,8 @@
  * the sliders stay in view; a tap opens the tiles.
  */
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { Canvas, Group, Picture } from '@shopify/react-native-skia';
 import { ChevronDownIcon, ChevronUpIcon, InfoIcon } from 'lucide-react-native';
 import { LOOKS, chosenLook, lookAmount, nearestLook, type LookSpec } from '@/src/lib/photo-edit/looks';

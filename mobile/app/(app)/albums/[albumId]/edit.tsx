@@ -19,7 +19,8 @@
  * one (offline/pending-saves).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, PixelRatio, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, PixelRatio, Text, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
@@ -802,7 +803,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     commit();
     if (auto()) {
       void Haptics.selectionAsync();
-      say('Auto light set. ↶ undoes it.');
+      say('Auto light set. Undo takes it back.');
     } else say('Auto has nothing to change on this photo.');
   };
 
@@ -854,7 +855,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       say(`Pasted the edits from ${clip.from}`);
     } else if (action === 'reset') {
       change(freshRecipe(), 'Reset all edits');
-      say('Back to the original. ↶ brings your edits back.', 4000);
+      say('Back to the original. Undo brings your edits back.', 4000);
     }
   };
   const afterMore = () => {

@@ -1,6 +1,7 @@
 /** Small parts the editor's panels share: heads, buttons, chips, notes. */
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import type { LucideIcon } from 'lucide-react-native';
 import { EDITOR } from './theme';
 

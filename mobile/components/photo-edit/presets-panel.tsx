@@ -5,7 +5,8 @@
  * Holding a tile offers Update, Rename, Move and Delete (board 216).
  */
 import { useMemo } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { Canvas, Group, Picture, type SkPicture } from '@shopify/react-native-skia';
 import { ChevronDownIcon, PlusIcon } from 'lucide-react-native';
 import type { Preset } from '@/src/lib/photo-edit/presets';

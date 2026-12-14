@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, Text, View, useColorScheme } from 'react-native';
+import { ScrollView, Text, View, useColorScheme } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { PALETTES } from '@/theme';
 
