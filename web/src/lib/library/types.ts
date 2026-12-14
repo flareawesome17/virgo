@@ -45,6 +45,8 @@ export interface LibraryPhoto {
   changed: boolean;
   /** The client picked it on an album's client link. */
   client: boolean;
+  /** On the phone (From the computer): 1 it is, 2 and its edit now is the one made there; 0 not. */
+  phone: 0 | 1 | 2;
 }
 
 export interface LibraryFolder {
@@ -281,4 +283,96 @@ export interface SendChange {
   albumId?: string;
   problem?: string | null;
   sectionIds?: Record<string, string>;
+}
+
+// ---------------------------------------------------------------- From the computer (phone editor part 4)
+
+/** Which of a shoot's photos go to the phone. */
+export type PhoneWhich = 'picks' | 'picks3' | 'all';
+
+/** A shoot also edited on the phone (boards 227–229). */
+export interface PhoneShoot {
+  account: string;
+  root: number;
+  /** The shoot on Virgo; null until it has been made there (it is made once online). */
+  shareId: string | null;
+  name: string;
+  which: PhoneWhich;
+  /** New picks go to the phone on their own, and rejects leave it. */
+  follow: boolean;
+  /** The phone's picks and stars come back as the photos' own. */
+  marksBack: boolean;
+  /** Virgo's clock when edits and marks were last brought back. */
+  since: string | null;
+  /** What stopped it, until Try again. */
+  problem: string | null;
+  /** Stop was pressed: its copies are being deleted from Virgo. */
+  stopping: boolean;
+  createdAt: number;
+  /** On the phone now. */
+  sent: number;
+  /** Still to go up. */
+  waiting: number;
+  /** Couldn't go up, with a reason each. */
+  failed: number;
+  /** Being taken off the phone. */
+  leaving: number;
+  /** What its copies take of the person's storage. */
+  bytes: number;
+  /** Photos whose edit now is the one made on the phone. */
+  phoneEdited: number;
+  /** Of those, not yet seen here (the banner). */
+  unseen: number;
+}
+
+export interface PhoneShootChange {
+  which?: PhoneWhich;
+  follow?: boolean;
+  marksBack?: boolean;
+  shareId?: string;
+  since?: string;
+  problem?: string | null;
+  stopping?: boolean;
+}
+
+export type PhoneItemState = 'waiting' | 'sent' | 'failed' | 'leaving';
+
+/** One photo of a shoot on the phone, with what the runner needs to draw and sync it. */
+export interface PhoneItem {
+  photoId: number;
+  root: number;
+  state: PhoneItemState;
+  name: string;
+  taken: string | null;
+  camera: string | null;
+  lens: string | null;
+  iso: number | null;
+  shutter: number | null;
+  aperture: number | null;
+  focal: number | null;
+  missing: boolean;
+  flag: Flag;
+  rating: number;
+  /** Its editing copy on Virgo, once up. */
+  key: string | null;
+  error: string | null;
+  /** The local edit (updated_at, or -1 for none) Virgo's copy carries; null before the first sync. */
+  syncedEdit: number | null;
+  /** Virgo's edit time when last in step ('' for none); null before the first sync. */
+  serverEdit: string | null;
+  /** The flag and stars Virgo last had from here, as "flag,rating". */
+  marks: string | null;
+  /** The flag or stars were last set on the phone. */
+  fromPhone: boolean;
+  /** The photo's edit now: updated_at, or -1 for none. */
+  editAt: number;
+}
+
+/** A photo's edit came from the phone (board 228). */
+export interface PhoneEditNote {
+  photoId: number;
+  /** When it was made on the phone (as it reached this computer), ms. */
+  at: number;
+  /** The computer's edit it replaced was kept in History. */
+  keptComputer: boolean;
 }

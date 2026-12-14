@@ -77,11 +77,11 @@ function sendAll(ids, { editAt = 0, albumId = ALBUM } = {}) {
   return send;
 }
 
-test('a catalog from L3 opens at version 5, with what the round trip records', () => {
+test('a catalog from L3 opens at version 5 or later, with what the round trip records', () => {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   const db = new DatabaseSync(join(catalogDir, 'catalog.db'));
   try {
-    assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 5);
+    assert.ok(Number(db.prepare('PRAGMA user_version').get().user_version) >= 5);
     const columns = (table) => db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map((r) => r.name);
     assert.ok(columns('send_items').includes('replaces') && columns('send_items').includes('edit_at'));
     assert.ok(columns('sends').includes('auto'));

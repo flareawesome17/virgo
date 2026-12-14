@@ -25,6 +25,7 @@ import { useEditsOutboxSender } from '@/src/lib/photo-edit/offline/edits-outbox'
 import { usePendingSavesSender } from '@/src/lib/photo-edit/offline/pending-saves';
 import { usePhoneMarksLoader } from '@/src/lib/photo-edit/phone/phone-marks';
 import { useKeptAlbumsSync } from '@/src/lib/photo-edit/offline/kept-albums';
+import { useComputerShootsSync } from '@/src/lib/photo-edit/offline/computer-shoots';
 import { useApplePurchaseSync } from '@/src/lib/apple-purchases';
 import { CrashScreen } from '@/components/CrashScreen';
 import { AlbumAudioProvider } from '@/src/providers/AlbumAudioProvider';
@@ -281,6 +282,7 @@ function NotificationServices() {
   usePendingSavesSender(user?.id);
   usePhoneMarksLoader(user?.id);
   useKeptAlbumsSync(user?.id);
+  useComputerShootsSync(user?.id);
   // Photos and files sent in chats, whose bytes are still on this phone: they
   // carry on when the connection is back, and after the app was closed.
   useChatUploadSender(user?.id);

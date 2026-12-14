@@ -9,6 +9,8 @@ export const UPLOAD_SCOPES = [
   'covers',
   'workspaces',
   'misc',
+  // Editing copies of a desktop Library shoot, for the phone (migration 136).
+  'shoots',
 ] as const;
 export type UploadScope = (typeof UPLOAD_SCOPES)[number];
 

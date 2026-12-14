@@ -6,7 +6,7 @@
  * photo is (its histogram, cull, details, and where it is on Virgo).
  */
 import { useEffect, useState } from 'react';
-import { Cloud, Flag, FolderOpen, HardDrive, Heart, Images, MoreHorizontal, Plus, RefreshCw, X } from 'lucide-react';
+import { Cloud, Flag, FolderOpen, HardDrive, Heart, Images, MoreHorizontal, Plus, RefreshCw, Smartphone, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { HistogramView } from '@/components/editor/edit-panels';
 import { countPixels, type Histogram } from '@/lib/photo-edit/histogram';
@@ -71,9 +71,12 @@ export function SourcesPanel({
   onSource,
   onAdd,
   onRootMenu,
+  phoneRoots,
 }: {
   roots: LibraryRoot[];
   photos: LibraryPhoto[];
+  /** Shoots also edited on the phone (From the computer). */
+  phoneRoots?: ReadonlySet<number>;
   /** Albums sent to from here (L4), for the account signed in. */
   albums: VirgoAlbum[];
   source: Source;
@@ -115,7 +118,11 @@ export function SourcesPanel({
             on={isRoot(r.id, null)}
             icon={r.online ? <FolderOpen size={14} aria-hidden /> : <HardDrive size={14} aria-hidden />}
             dim={!r.online}
-            badge={!r.online ? <span className="whitespace-nowrap rounded bg-[#2A2A2A] px-1.5 py-px text-[11px] font-semibold text-[#A19D97]">Drive not connected</span> : undefined}
+            badge={!r.online
+              ? <span className="whitespace-nowrap rounded bg-[#2A2A2A] px-1.5 py-px text-[11px] font-semibold text-[#A19D97]">Drive not connected</span>
+              : phoneRoots?.has(r.id)
+                ? <span title="Also on your phone" className="text-[#E09A6A]"><Smartphone size={12} aria-label="Also on your phone" /></span>
+                : undefined}
             onClick={() => onSource({ kind: 'root', root: r.id, dir: null })}
             menu={
               <button

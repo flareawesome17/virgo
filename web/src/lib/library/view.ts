@@ -14,7 +14,9 @@ export type Source =
   // sent, and what is in one album on Virgo.
   | { kind: 'client' }
   | { kind: 'changed' }
-  | { kind: 'album'; album: string };
+  | { kind: 'album'; album: string }
+  // From the computer: a shoot's photos whose edit now is the one made on the phone.
+  | { kind: 'phone'; root: number };
 
 /** A source kept from an earlier visit, if it is one this version knows. */
 export function knownSource(s: unknown): Source | null {
@@ -30,6 +32,8 @@ export function knownSource(s: unknown): Source | null {
       return Number.isInteger(v.root) ? { kind: 'root', root: Number(v.root), dir: typeof v.dir === 'string' ? v.dir : null } : null;
     case 'album':
       return typeof v.album === 'string' ? { kind: 'album', album: v.album } : null;
+    case 'phone':
+      return Number.isInteger(v.root) ? { kind: 'phone', root: Number(v.root) } : null;
     default:
       return null;
   }
@@ -55,6 +59,7 @@ export function inSource(p: LibraryPhoto, source: Source): boolean {
   if (source.kind === 'changed') return p.changed;
   if (source.kind === 'album') return p.albums.includes(source.album);
   if (p.root !== source.root) return false;
+  if (source.kind === 'phone') return p.phone === 2;
   return source.dir == null || p.dir === source.dir || p.dir.startsWith(`${source.dir}/`);
 }
 

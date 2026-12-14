@@ -3,7 +3,8 @@
  * phone's own photos, straight away, with no importing and no uploading, like
  * the Photo editor on the computer and Lightroom on a phone. Edits, picks and
  * stars are kept on the phone (phone-marks); the originals in Photos never
- * change. Albums kept for offline (part 2) are a source here too.
+ * change. Albums kept for offline (part 2) are a source here too, and so are
+ * shoots sent from the computer's Library (From the computer, board 222).
  *
  * Tap a photo for the one-photo view (board 224); hold one to choose several
  * and export them (board 225) or send them to an album.
@@ -16,7 +17,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Image } from 'expo-image';
 import { useIsFocused } from '@react-navigation/native';
 import * as MediaLibrary from 'expo-media-library';
-import { CheckIcon, ChevronDownIcon, CloudIcon, CloudOffIcon, FolderIcon, ImageIcon, SlidersHorizontalIcon, StarIcon, XIcon, type LucideIcon } from 'lucide-react-native';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloudIcon, CloudOffIcon, FolderIcon, ImageIcon, MonitorIcon, SlidersHorizontalIcon, StarIcon, XIcon, type LucideIcon } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useTabBottomInset } from '@/components';
 import { AlbumPickSheet } from '@/components/chat/files/AlbumPickSheet';
@@ -27,6 +28,11 @@ import { useOffline, useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 import { handToEditor } from '@/src/lib/photo-edit/editor-handoff';
 import { keptThumb, useKeptAlbums } from '@/src/lib/photo-edit/offline/kept-albums';
+import {
+  computerShootsListed, handToShootLoupe, markedItem, shootThumb, syncComputerShoots, useComputerShoots, type ShootStatus,
+} from '@/src/lib/photo-edit/offline/computer-shoots';
+import { useEditsOutbox } from '@/src/lib/photo-edit/offline/edits-outbox';
+import type { ShootItem } from '@/src/api/endpoints/shoots';
 import { exportPhonePhotos, phonePhotoUpload } from '@/src/lib/photo-edit/phone/phone-export';
 import { handToLoupe } from '@/src/lib/photo-edit/phone/phone-loupe';
 import { isEdited, usePhoneMarks, type PhoneMark } from '@/src/lib/photo-edit/phone/phone-marks';
@@ -191,6 +197,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
   const { isOffline } = useOffline();
   const marks = usePhoneMarks();
   const kept = useKeptAlbums();
+  const shoots = useComputerShoots();
   const albums = usePhoneAlbums(true);
   const { enqueue } = useUploadActions();
   const [source, setSource] = useState<PhoneSource>({ kind: 'all' });
@@ -212,6 +219,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
   );
   const edited = useEditedPhonePhotos(editedIds, source.kind === 'edited');
   const keptAlbum = source.kind === 'kept' ? kept.find((status) => status.album.albumId === source.albumId) : undefined;
+  const shoot = source.kind === 'shoot' ? shoots.find((status) => status.shoot.share.id === source.shareId) : undefined;
 
   const listed = source.kind === 'edited' ? edited : photos.assets;
   const shown = useMemo(() => listed.filter((asset) => passes(filter, marks[asset.id])), [listed, filter, marks]);
@@ -219,7 +227,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
   const total = source.kind === 'edited' ? edited.length : photos.total;
 
   const title =
-    source.kind === 'all' ? 'All photos' : source.kind === 'edited' ? 'Edited here' : source.title;
+    source.kind === 'all' ? 'All photos' : source.kind === 'edited' ? 'Edited here' : source.kind === 'computer' ? 'From the computer' : source.title;
 
   const open = (asset: MediaLibrary.Asset) => {
     if (selected) {
@@ -280,6 +288,10 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
             ? `${selected.size} chosen`
             : source.kind === 'kept'
               ? `${count(keptAlbum?.done ?? 0)} kept on this phone`
+              : source.kind === 'computer'
+                ? `${shoots.length} shoot${shoots.length === 1 ? '' : 's'}`
+                : source.kind === 'shoot'
+                  ? `${count(shoot?.total ?? 0)} photos${shoot && shoot.done < shoot.total ? ` · ${count(shoot.done)} on this phone` : ''}`
               : source.kind === 'all'
                 ? `${count(total)} on this phone`
                 : `${count(total)} photo${total === 1 ? '' : 's'}`}
@@ -291,7 +303,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
           </View>
         )}
       </View>
-      {source.kind !== 'kept' && (
+      {source.kind !== 'kept' && source.kind !== 'computer' && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 10 }}>
           {FILTERS.map((item) => {
             const on = item.key === filter;
@@ -316,7 +328,18 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
       )}
       {note && <Text style={{ color: EDITOR.soft, fontSize: 13, paddingHorizontal: 16, paddingBottom: 8 }}>{note}</Text>}
 
-      {source.kind === 'kept' ? (
+      {source.kind === 'computer' ? (
+        <ComputerShoots
+          shoots={shoots}
+          bottom={bottom}
+          onOpen={(status) => {
+            setSource({ kind: 'shoot', shareId: status.shoot.share.id, title: status.shoot.share.name });
+            setFilter('all');
+          }}
+        />
+      ) : source.kind === 'shoot' ? (
+        <ShootGrid status={shoot ?? null} filter={filter} bottom={bottom} onBack={() => setSource({ kind: 'computer' })} />
+      ) : source.kind === 'kept' ? (
         <KeptGrid albumId={source.albumId} albumName={source.title} files={keptAlbum?.album.files ?? []} bottom={bottom} />
       ) : (
         <FlatList
@@ -388,6 +411,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
         editedCount={editedIds.length}
         albums={albums}
         kept={kept.map((status) => ({ albumId: status.album.albumId, title: status.album.name, done: status.done }))}
+        shootCount={shoots.length}
         onClose={() => setSourcesOpen(false)}
         onChoose={(next) => {
           setSource(next);
@@ -549,6 +573,7 @@ function SourcesSheet({
   editedCount,
   albums,
   kept,
+  shootCount,
   onClose,
   onChoose,
 }: {
@@ -558,6 +583,7 @@ function SourcesSheet({
   editedCount: number;
   albums: { id: string; title: string; count: number }[];
   kept: { albumId: string; title: string; done: number }[];
+  shootCount: number;
   onClose: () => void;
   onChoose: (source: PhoneSource) => void;
 }) {
@@ -566,7 +592,8 @@ function SourcesSheet({
   const isOn = (next: PhoneSource) =>
     next.kind === source.kind &&
     (next.kind !== 'album' || (source.kind === 'album' && source.id === next.id)) &&
-    (next.kind !== 'kept' || (source.kind === 'kept' && source.albumId === next.albumId));
+    (next.kind !== 'kept' || (source.kind === 'kept' && source.albumId === next.albumId)) &&
+    (next.kind !== 'computer' || source.kind === 'computer' || source.kind === 'shoot');
   const item = (icon: LucideIcon, label: string, number: string, next: PhoneSource, detail?: string) => {
     const on = isOn(next);
     const Icon = icon;
@@ -600,9 +627,235 @@ function SourcesSheet({
         {item(ImageIcon, 'All photos', total !== null ? count(total) : '', { kind: 'all' })}
         {albums.map((album) => item(album.title === 'Favourites' ? StarIcon : FolderIcon, album.title, count(album.count), { kind: 'album', id: album.id, title: album.title }))}
         {item(SlidersHorizontalIcon, 'Edited here', count(editedCount), { kind: 'edited' })}
-        {kept.length > 0 && heading('From Virgo')}
+        {heading('From Virgo')}
         {kept.map((album) => item(CloudOffIcon, album.title, count(album.done), { kind: 'kept', albumId: album.albumId, title: album.title }, 'Kept for offline editing'))}
+        {item(
+          MonitorIcon,
+          'From the computer',
+          shootCount ? `${shootCount} shoot${shootCount === 1 ? '' : 's'}` : '',
+          { kind: 'computer' },
+          shootCount ? 'Shoots sent from the Photo editor on the computer' : 'On the computer: Photo editor › Edit on my phone',
+        )}
       </ScrollView>
     </BottomSheet>
+  );
+}
+
+function shootPasses(filter: Filter, item: ShootItem, edited: boolean): boolean {
+  switch (filter) {
+    case 'picked':
+      return item.flag === 1;
+    case 'edited':
+      return edited;
+    case 'not-edited':
+      return !edited;
+    case 'stars':
+      return item.rating >= 3;
+    default:
+      return true;
+  }
+}
+
+function shootStateText(status: ShootStatus): string {
+  if (status.total > 0 && status.done < status.total) {
+    if (status.state === 'waiting-connection') return `Waiting for a connection: ${count(status.done)} of ${count(status.total)} here`;
+    if (status.state === 'failed') return `${count(status.total - status.done)} couldn’t come down. Pull to try again`;
+    return `Coming down: ${count(status.done)} of ${count(status.total)}`;
+  }
+  if (status.state === 'getting') return 'Checking for changes…';
+  return status.state === 'waiting-connection' ? 'Ready offline · edits go when you’re online' : 'Ready offline · edits in step';
+}
+
+/** Board 222: the shoots chosen on the computer, kept here for editing anywhere. */
+function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStatus[]; bottom: number; onOpen: (status: ShootStatus) => void }) {
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = useCallback(() => {
+    setRefreshing(true);
+    void syncComputerShoots({ force: true }).finally(() => setRefreshing(false));
+  }, []);
+  const steps = [
+    'The computer sends small editing copies (about 1 MB each).',
+    'You edit here, online or not.',
+    'Each side picks up the other’s edits when it can.',
+  ];
+  return (
+    <ScrollView
+      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: bottom + 16, gap: 10 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#FFFFFF" />}
+    >
+      <Text style={{ color: EDITOR.soft, fontSize: 14, lineHeight: 20 }}>
+        Shoots you chose on the computer with <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Edit on my phone</Text>. The RAWs stay on the computer.
+      </Text>
+      {shoots.length === 0 && (
+        <View style={{ padding: 16, borderRadius: 16, backgroundColor: EDITOR.raised, gap: 6 }}>
+          <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>{computerShootsListed() ? 'No shoots yet' : 'Looking for shoots…'}</Text>
+          <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>
+            In the Photo editor on the computer, open a shoot and choose Edit on my phone. It shows up here, signed in to the same account.
+          </Text>
+        </View>
+      )}
+      {shoots.map((status) => {
+        const { share } = status.shoot;
+        const thumbs = status.shoot.items.slice(0, 3).map((item) => shootThumb(item.key) ?? item.thumbnailUrl);
+        const going = status.total > 0 && status.done < status.total;
+        return (
+          <Pressable
+            key={share.id}
+            onPress={() => onOpen(status)}
+            accessibilityRole="button"
+            accessibilityLabel={`${share.name}, ${count(status.total)} photos from ${share.computer ?? 'the computer'}. ${shootStateText(status)}`}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: EDITOR.raised, opacity: pressed ? 0.85 : 1 })}
+          >
+            <View style={{ width: 64, height: 64, borderRadius: 10, overflow: 'hidden', backgroundColor: EDITOR.sheet, flexDirection: 'row', flexWrap: 'wrap' }}>
+              {thumbs[0] ? (
+                <Image source={{ uri: thumbs[0] }} contentFit="cover" style={{ width: '100%', height: '100%' }} />
+              ) : (
+                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                  <MonitorIcon size={22} color={EDITOR.muted} />
+                </View>
+              )}
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text numberOfLines={1} style={{ color: EDITOR.text, fontSize: 16, fontWeight: '700' }}>{share.name}</Text>
+              <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 13 }}>
+                {count(status.total)} photo{status.total === 1 ? '' : 's'} · from {share.computer ?? 'the computer'}
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2 }}>
+                {going && status.state === 'getting' ? (
+                  <ActivityIndicator size="small" color={EDITOR.accent} style={{ transform: [{ scale: 0.7 }] }} />
+                ) : going ? (
+                  <CloudOffIcon size={13} color={EDITOR.accent} strokeWidth={2.4} />
+                ) : (
+                  <CheckIcon size={13} color={EDITOR.accent} strokeWidth={2.8} />
+                )}
+                <Text numberOfLines={1} style={{ flex: 1, color: going ? EDITOR.accent : EDITOR.soft, fontSize: 12, fontWeight: '600' }}>{shootStateText(status)}</Text>
+              </View>
+              {going && (
+                <View style={{ height: 3, borderRadius: 999, backgroundColor: EDITOR.sheet, overflow: 'hidden', marginTop: 4 }}>
+                  <View style={{ height: 3, width: `${Math.round((status.done / status.total) * 100)}%`, backgroundColor: EDITOR.accent }} />
+                </View>
+              )}
+            </View>
+            <ChevronRightIcon size={18} color={EDITOR.muted} />
+          </Pressable>
+        );
+      })}
+      <View style={{ paddingTop: 14, gap: 8 }}>
+        <Text style={{ color: EDITOR.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6 }}>HOW IT GOES BACK AND FORTH</Text>
+        {steps.map((step, i) => (
+          <Text key={step} style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18 }}>
+            {i + 1}. {step}
+          </Text>
+        ))}
+        <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>
+          <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Through Virgo</Text>, so it works anywhere: at the venue, at home, on the road. The computer and phone never need the same Wi‑Fi.
+        </Text>
+      </View>
+    </ScrollView>
+  );
+}
+
+/** One shoot from the computer: its copies, culled and edited here. */
+function ShootGrid({ status, filter, bottom, onBack }: { status: ShootStatus | null; filter: Filter; bottom: number; onBack: () => void }) {
+  const outbox = useEditsOutbox();
+  const [refreshing, setRefreshing] = useState(false);
+  const waiting = useMemo(() => new Set(outbox.map((entry) => entry.key)), [outbox]);
+  const items = useMemo(() => {
+    if (!status) return [];
+    const { shoot } = status;
+    return shoot.items
+      .map((item) => markedItem(shoot, item))
+      .filter((item) => shootPasses(filter, item, !!item.editedAt || !!shoot.edits[item.key]?.recipe || waiting.has(item.key)));
+  }, [status, filter, waiting]);
+  const rows = useMemo(() => {
+    const out: ShootItem[][] = [];
+    for (let i = 0; i < items.length; i += COLUMNS) out.push(items.slice(i, i + COLUMNS));
+    return out;
+  }, [items]);
+  if (!status) {
+    return (
+      <View style={{ alignItems: 'center', paddingTop: 48, paddingHorizontal: 32, gap: 14 }}>
+        <Text style={{ color: EDITOR.muted, fontSize: 15, textAlign: 'center' }}>This shoot isn’t on the phone any more. The computer stopped sending it.</Text>
+        <Pressable onPress={onBack} accessibilityRole="button">
+          <Text style={{ color: EDITOR.accent, fontSize: 15, fontWeight: '700' }}>See the other shoots</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  const { shoot } = status;
+  const open = (item: ShootItem) => {
+    handToShootLoupe(items.map((entry) => entry.localId));
+    router.push(`/photo-editor/shoot?share=${encodeURIComponent(shoot.share.id)}&index=${items.findIndex((entry) => entry.localId === item.localId)}`);
+  };
+  return (
+    <FlatList
+      data={rows}
+      keyExtractor={(row) => row[0].key}
+      contentContainerStyle={{ paddingBottom: bottom }}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            void syncComputerShoots({ force: true }).finally(() => setRefreshing(false));
+          }}
+          tintColor="#FFFFFF"
+        />
+      }
+      ListHeaderComponent={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
+          <MonitorIcon size={14} color={EDITOR.muted} />
+          <Text numberOfLines={1} style={{ flex: 1, color: EDITOR.muted, fontSize: 12 }}>
+            {shootStateText(status)} · from {shoot.share.computer ?? 'the computer'}
+          </Text>
+          <Pressable onPress={onBack} accessibilityRole="button" hitSlop={8}>
+            <Text style={{ color: EDITOR.accent, fontSize: 13, fontWeight: '700' }}>All shoots</Text>
+          </Pressable>
+        </View>
+      }
+      ListEmptyComponent={
+        <Text style={{ color: EDITOR.muted, fontSize: 15, textAlign: 'center', marginTop: 48, paddingHorizontal: 32 }}>
+          {shoot.items.length ? 'No photos match this.' : 'Nothing here yet. It fills in as the computer sends copies.'}
+        </Text>
+      }
+      renderItem={({ item: row }) => (
+        <View style={{ flexDirection: 'row', gap: GAP, marginBottom: GAP }}>
+          {row.map((item) => {
+            const thumb = shootThumb(item.key) ?? item.thumbnailUrl;
+            const edited = !!item.editedAt || !!shoot.edits[item.key]?.recipe || waiting.has(item.key);
+            const here = shoot.copies[item.key] !== undefined;
+            const label = [item.name, item.flag === 1 ? 'picked' : item.flag === -1 ? 'rejected' : null, item.rating ? `${item.rating} stars` : null, edited ? 'edited' : null, here ? null : 'not on the phone yet'];
+            return (
+              <Pressable
+                key={item.key}
+                onPress={() => open(item)}
+                accessibilityRole="imagebutton"
+                accessibilityLabel={label.filter(Boolean).join(', ')}
+                style={{ flex: 1, aspectRatio: 1, backgroundColor: EDITOR.raised }}
+              >
+                {thumb && <Image source={{ uri: thumb }} contentFit="cover" recyclingKey={item.key} transition={80} style={{ width: '100%', height: '100%', opacity: item.flag === -1 ? 0.35 : here ? 1 : 0.6 }} />}
+                {item.flag === 1 && (
+                  <View style={{ position: 'absolute', left: 4, top: 4, width: 18, height: 18, borderRadius: 999, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' }}>
+                    <CheckIcon size={11} color="#141210" strokeWidth={3} />
+                  </View>
+                )}
+                <View style={{ position: 'absolute', right: 4, bottom: 4, flexDirection: 'row', gap: 3 }}>
+                  {!here && <Badge icon={CloudIcon} />}
+                  {edited && <Badge icon={SlidersHorizontalIcon} />}
+                </View>
+                {item.rating > 0 && (
+                  <Text style={{ position: 'absolute', left: 5, bottom: 3, color: '#E8C36A', fontSize: 10, fontWeight: '800', textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 3 }}>
+                    {'★'.repeat(item.rating)}
+                  </Text>
+                )}
+              </Pressable>
+            );
+          })}
+          {Array.from({ length: COLUMNS - row.length }, (_, i) => (
+            <View key={`gap-${i}`} style={{ flex: 1 }} />
+          ))}
+        </View>
+      )}
+    />
   );
 }
