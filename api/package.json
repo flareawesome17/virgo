@@ -37,6 +37,7 @@
     "helmet": "^8.0.0",
     "libheif-js": "1.23.5",
     "nodemailer": "^9.0.3",
+    "onnxruntime-node": "1.31.1",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "pg": "^8.13.1",

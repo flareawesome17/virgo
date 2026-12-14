@@ -336,6 +336,28 @@ export class PhotoEditsService {
     const which = checkMatteModel(model);
     const { bytes, width, height } = checkMattePng(png);
     await this.assertPhoto(userId, key, 'manage');
+    const madeAt = await this.keepMatte(userId, key, which, bytes, width, height);
+    return { key, model: which, madeAt };
+  }
+
+  /**
+   * A photo this caller may find parts of, which is one they may edit, and
+   * the display copies it has (photo_edit_mattes takes what is found).
+   */
+  async photoToFind(userId: string, key: string): Promise<{ contentType: string; displayWidths: number[] }> {
+    const file = await this.assertPhoto(userId, key, 'manage');
+    const row = await this.db.queryOne<{ display_widths: number[] | null }>(
+      'select display_widths from user_files where key = $1',
+      [key],
+    );
+    return { contentType: file.content_type ?? '', displayWidths: row?.display_widths ?? [] };
+  }
+
+  /**
+   * Keeps a matte, replacing an older answer: from a computer (saveMatte) or
+   * found on this server (PhotoFindService). The caller has checked the photo.
+   */
+  async keepMatte(userId: string, key: string, which: MatteModel, bytes: Buffer, width: number, height: number): Promise<string> {
     const row = await this.db.queryOne<{ made_at: Date }>(
       `insert into photo_edit_mattes (key, model, width, height, png, made_by, made_at)
        values ($1, $2, $3, $4, $5, $6, now())
@@ -362,7 +384,7 @@ export class PhotoEditsService {
         [key, MAX_OBJECT_MATTES],
       );
     }
-    return { key, model: which, madeAt: (row?.made_at ?? new Date()).toISOString() };
+    return (row?.made_at ?? new Date()).toISOString();
   }
 
   /** Every camera this person chose a lens for. */

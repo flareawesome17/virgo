@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, normalize, sep } from 'node:path';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -432,6 +432,20 @@ export class MediaLinkService {
    * set — a width the old set had and the new one does not would otherwise sit
    * on the volume with nothing pointing at it. Never throws, like `removeFor`.
    */
+  /**
+   * A rendition's bytes from this server's volume, or null when it isn't
+   * there: the mask finder reads a photo's display copy rather than fetch
+   * the original from storage.
+   */
+  async readRendition(key: string): Promise<Buffer | null> {
+    if (!this.isSafeKey(key)) return null;
+    try {
+      return await readFile(this.pathFor(key));
+    } catch {
+      return null;
+    }
+  }
+
   async removeDisplayCopies(original: string, widths: readonly number[]): Promise<void> {
     for (const width of widths) {
       const key = displayKeyFor(original, width);
