@@ -77,6 +77,16 @@ export function phoneShoot(account: string, rootId: number): PhoneShoot | null {
   return r ? toShoot(r) : null;
 }
 
+/** Shoots on Virgo whose folder was removed from the Library, for the runner to delete. */
+export function phoneLeftovers(account: string): string[] {
+  return sql('SELECT share_id FROM phone_leftovers WHERE account = ? ORDER BY share_id').all(account).map((r) => String(r.share_id));
+}
+
+/** Forgets a leftover shoot once Virgo has deleted it. */
+export function leftoverGone(account: string, shareId: string): boolean {
+  return Number(sql('DELETE FROM phone_leftovers WHERE account = ? AND share_id = ?').run(account, shareId).changes) > 0;
+}
+
 /** How many of a folder's photos each rule would send, for the dialog (board 227). */
 export function phoneCounts(rootId: number): Record<PhoneWhich, number> {
   const count = (which: PhoneWhich) =>

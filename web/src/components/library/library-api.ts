@@ -86,7 +86,10 @@ export const libraryApi = {
   removedFromAlbum: (account: string, albumId: string, photoIds: number[]) =>
     call<{ removed: number }>('albums', { method: 'POST', json: { action: 'removed', account, albumId, photoIds } }),
   // From the computer (phone editor part 4): shoots also edited on the phone.
-  phone: (account: string) => call<{ computer: string; shoots: PhoneShoot[] }>(`phone?account=${encodeURIComponent(account)}`),
+  phone: (account: string) =>
+    call<{ computer: string; shoots: PhoneShoot[]; leftovers?: string[] }>(`phone?account=${encodeURIComponent(account)}`),
+  phoneLeftoverGone: (account: string, shareId: string) =>
+    call<{ gone: boolean }>('phone', { method: 'POST', json: { account, shareId, action: 'leftover-gone' } }),
   phoneCounts: (account: string, root: number) =>
     call<Record<PhoneWhich, number>>(`phone?account=${encodeURIComponent(account)}&root=${root}&what=counts`),
   phoneNotes: (account: string, root: number) =>
