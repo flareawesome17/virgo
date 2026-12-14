@@ -1,0 +1,238 @@
+/**
+ * What Remove draws over the photo (board 254): the spots, the chosen one's
+ * source as a dashed circle, and the finger painting a new one. The
+ * computer's remove-overlay.tsx, for fingers.
+ *
+ * Spots live on the original photograph (0–1, before crop and turn); every
+ * point goes through the mapping the engine draws with, and through the
+ * zoom (`tile`), so a circle sits on what it covers.
+ */
+import { useMemo, useRef, useState } from 'react';
+import { View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Svg, { Circle, G, Line, Polyline } from 'react-native-svg';
+import { outputPoint, outputSize, sourceMapping, sourcePoint, warpFrom, type Geometry } from '@/src/lib/photo-edit/geometry';
+import type { LensWarp } from '@/src/lib/photo-edit/lens';
+import type { CrsSettings } from '@/src/lib/photo-edit/recipe';
+import { moveSpot, spotPoints, type Spot } from '@/src/lib/photo-edit/spots';
+
+/** How near a finger has to land to take a spot or its source, in points, past its edge. */
+const REACH = 16;
+/** Movement under this, in points, is a tap. */
+const TAP = 6;
+
+type Drag =
+  | { what: 'paint'; points: number[]; trail: [number, number][] }
+  | { what: 'spot'; spot: Spot; from: [number, number]; moved: boolean }
+  | { what: 'source'; spot: Spot; from: [number, number] };
+
+export function SpotOverlay({
+  geometry,
+  crs,
+  lens = null,
+  original,
+  display,
+  tile,
+  spots,
+  selected,
+  shown,
+  size,
+  onMake,
+  onSelect,
+  onSpot,
+}: {
+  geometry: Geometry;
+  crs: CrsSettings;
+  lens?: LensWarp | null;
+  original: { width: number; height: number };
+  display: { width: number; height: number };
+  /** The part of the picture on screen when zoomed in (0–1: left, top, width, height). */
+  tile: [number, number, number, number];
+  spots: readonly Spot[];
+  selected: string | null;
+  /** Every spot drawn, or only the chosen one. */
+  shown: boolean;
+  /** The brush's radius for a new spot, a fraction of the photograph's longer side. */
+  size: number;
+  /** A dot or a stroke painted: its points, 0–1 of the photograph. */
+  onMake: (points: number[]) => void;
+  onSelect: (id: string | null) => void;
+  /** The chosen spot or its source moved: drafts while the finger is down, a commit when it lifts. */
+  onSpot: (spot: Spot, phase: 'draft' | 'commit') => void;
+}) {
+  const W = original.width;
+  const H = original.height;
+  const long = Math.max(W, H);
+  const mapping = useMemo(() => sourceMapping(geometry, warpFrom(crs), W, H, lens), [geometry, crs, W, H, lens]);
+  // Screen points per pixel of the photograph, near enough under a warp.
+  const scale = display.width / (outputSize(geometry, W, H).width * tile[2]);
+  const [trail, setTrail] = useState<[number, number][] | null>(null);
+
+  const toScreen = (x: number, y: number): [number, number] | null => {
+    const p = outputPoint(mapping, x, y);
+    return p ? [((p[0] - tile[0]) / tile[2]) * display.width, ((p[1] - tile[1]) / tile[3]) * display.height] : null;
+  };
+  const toSource = (sx: number, sy: number): [number, number] =>
+    sourcePoint(mapping, tile[0] + (sx / display.width) * tile[2], tile[1] + (sy / display.height) * tile[3]);
+  const radiusOf = (spot: Pick<Spot, 'size'>) => spot.size * long * scale;
+
+  const latest = useRef({ spots, selected, shown, size, toScreen, toSource, radiusOf, onMake, onSelect, onSpot });
+  latest.current = { spots, selected, shown, size, toScreen, toSource, radiusOf, onMake, onSelect, onSpot };
+  const drag = useRef<Drag | null>(null);
+
+  const gesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .minDistance(0)
+        .maxPointers(1)
+        // A second finger is a pinch to zoom: whatever this finger began is dropped.
+        .onTouchesDown((event) => {
+          if (event.numberOfTouches > 1 && drag.current) {
+            const was = drag.current;
+            if (was.what !== 'paint') latest.current.onSpot(was.spot, 'draft');
+            drag.current = null;
+            setTrail(null);
+          }
+        })
+        .onBegin((event) => {
+          const now = latest.current;
+          const at: [number, number] = [event.x, event.y];
+          const chosen = now.spots.find((spot) => spot.id === now.selected);
+          // The chosen spot's source first: it sits beside the spot and is the smaller target.
+          if (chosen) {
+            const first = spotPoints(chosen);
+            const source = now.toScreen(first[0] + chosen.dx, first[1] + chosen.dy);
+            if (source && Math.hypot(source[0] - at[0], source[1] - at[1]) <= now.radiusOf(chosen) + REACH) {
+              drag.current = { what: 'source', spot: chosen, from: now.toSource(at[0], at[1]) };
+              return;
+            }
+          }
+          const candidates = now.shown ? now.spots : chosen ? [chosen] : [];
+          for (let i = candidates.length - 1; i >= 0; i--) {
+            const spot = candidates[i];
+            const points = spotPoints(spot);
+            for (let j = 0; j < points.length; j += 2) {
+              const p = now.toScreen(points[j], points[j + 1]);
+              if (p && Math.hypot(p[0] - at[0], p[1] - at[1]) <= now.radiusOf(spot) + REACH / 2) {
+                drag.current = { what: 'spot', spot, from: now.toSource(at[0], at[1]), moved: false };
+                return;
+              }
+            }
+          }
+          const [x, y] = now.toSource(at[0], at[1]);
+          drag.current = { what: 'paint', points: [x, y], trail: [at] };
+          setTrail([at]);
+        })
+        .onUpdate((event) => {
+          const now = drag.current;
+          if (!now) return;
+          const { toSource, onSpot } = latest.current;
+          const [x, y] = toSource(event.x, event.y);
+          if (now.what === 'paint') {
+            const last = now.trail[now.trail.length - 1];
+            if (Math.hypot(event.x - last[0], event.y - last[1]) < 2) return;
+            now.points.push(x, y);
+            now.trail.push([event.x, event.y]);
+            setTrail(now.trail.slice());
+          } else if (now.what === 'spot') {
+            if (Math.hypot(event.translationX, event.translationY) < TAP && !now.moved) return;
+            now.moved = true;
+            onSpot(moveSpot(now.spot, x - now.from[0], y - now.from[1], true), 'draft');
+          } else {
+            const dx = x - now.from[0];
+            const dy = y - now.from[1];
+            const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+            onSpot({ ...now.spot, dx: Number(clamp(now.spot.dx + dx).toFixed(5)), dy: Number(clamp(now.spot.dy + dy).toFixed(5)) }, 'draft');
+          }
+        })
+        .onFinalize((event) => {
+          const now = drag.current;
+          drag.current = null;
+          setTrail(null);
+          if (!now) return;
+          const { onMake, onSelect, onSpot, toSource } = latest.current;
+          if (now.what === 'paint') {
+            const moved = now.trail.length > 1 && Math.hypot(event.translationX ?? 0, event.translationY ?? 0) >= TAP;
+            onMake(moved ? now.points : now.points.slice(0, 2));
+          } else if (now.what === 'spot') {
+            if (!now.moved) onSelect(now.spot.id);
+            else {
+              const [x, y] = toSource(event.x, event.y);
+              onSpot(moveSpot(now.spot, x - now.from[0], y - now.from[1], true), 'commit');
+            }
+          } else {
+            const [x, y] = toSource(event.x, event.y);
+            const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+            onSpot({ ...now.spot, dx: Number(clamp(now.spot.dx + x - now.from[0]).toFixed(5)), dy: Number(clamp(now.spot.dy + y - now.from[1]).toFixed(5)) }, 'commit');
+          }
+        }),
+    [],
+  );
+
+  const drawn = shown ? spots : spots.filter((spot) => spot.id === selected);
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        accessible
+        accessibilityLabel={`Remove: ${spots.length} ${spots.length === 1 ? 'spot' : 'spots'}`}
+        accessibilityHint="Paint over a spot to remove it. Drag a spot to move it, or its dashed circle to copy from somewhere else."
+        style={{ position: 'absolute', left: 0, top: 0, width: display.width, height: display.height }}
+      >
+        <Svg width={display.width} height={display.height} pointerEvents="none">
+          {drawn.map((spot) => {
+            const points = spotPoints(spot);
+            const on = spot.id === selected;
+            const r = radiusOf(spot);
+            const screen = [] as [number, number][];
+            for (let i = 0; i < points.length; i += 2) {
+              const p = toScreen(points[i], points[i + 1]);
+              if (p) screen.push(p);
+            }
+            if (!screen.length) return null;
+            const source = on ? toScreen(points[0] + spot.dx, points[1] + spot.dy) : null;
+            const sourceTrail = on
+              ? screen.map((_, i) => toScreen(points[i * 2] + spot.dx, points[i * 2 + 1] + spot.dy)).filter((p): p is [number, number] => !!p)
+              : [];
+            return (
+              <G key={spot.id}>
+                {screen.length > 1 ? (
+                  <Polyline
+                    points={screen.map((p) => p.join(',')).join(' ')}
+                    stroke={on ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.35)'}
+                    strokeWidth={r * 2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    fill="none"
+                  />
+                ) : (
+                  <Circle cx={screen[0][0]} cy={screen[0][1]} r={r} fill={on ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'} stroke="#FFFFFF" strokeWidth={on ? 2.5 : 1.5} />
+                )}
+                {source && (
+                  <>
+                    <Line x1={screen[0][0]} y1={screen[0][1]} x2={source[0]} y2={source[1]} stroke="#FFFFFF" strokeWidth={1.5} strokeDasharray="5 5" />
+                    {sourceTrail.length > 1 ? (
+                      <Polyline points={sourceTrail.map((p) => p.join(',')).join(' ')} stroke="#FFFFFF" strokeWidth={1.5} strokeDasharray="5 5" fill="none" />
+                    ) : (
+                      <Circle cx={source[0]} cy={source[1]} r={r} fill="none" stroke="#FFFFFF" strokeWidth={2.5} strokeDasharray="6 5" />
+                    )}
+                  </>
+                )}
+              </G>
+            );
+          })}
+          {trail && (
+            <Polyline
+              points={trail.map((p) => p.join(',')).join(' ')}
+              stroke="rgba(255,255,255,0.45)"
+              strokeWidth={size * long * scale * 2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          )}
+        </Svg>
+      </View>
+    </GestureDetector>
+  );
+}

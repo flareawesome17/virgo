@@ -31,13 +31,19 @@ import * as Haptics from 'expo-haptics';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import { Canvas, Group, Picture, Skia, type SkImage } from '@shopify/react-native-skia';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import {
+  ApertureIcon,
+  BandageIcon,
   BlendIcon,
   CheckIcon,
+  ChevronUpIcon,
   CloudOffIcon,
   CropIcon,
   DropletIcon,
   EllipsisIcon,
+  FocusIcon,
+  Grid3x3Icon,
   Redo2Icon,
   SparklesIcon,
   SunIcon,
@@ -61,7 +67,9 @@ import { isShootKey, shootFinding, useComputerShoots } from '@/src/lib/photo-edi
 import { keepPhoneEdit } from '@/src/lib/photo-edit/phone/phone-marks';
 import { drawPhonePhoto } from '@/src/lib/photo-edit/phone/phone-export';
 import { ExportSheet } from '@/components/photo-edit/export-sheet';
-import { PhotoEngine, MAX_SAVE_EDGE, type Size } from '@/src/lib/photo-edit/skia-engine';
+import { PhotoEngine, MAX_SAVE_EDGE, type DrawExtras, type Size } from '@/src/lib/photo-edit/skia-engine';
+import { fallbackSource, makeSpot, MAX_SPOTS, searchBox, sourcesIn, SPOT_DEFAULTS, type Spot, type SpotKind } from '@/src/lib/photo-edit/spots';
+import { fillScale, findUpright, UPRIGHT_EDGE, type UprightMode } from '@/src/lib/photo-edit/upright';
 import { mattesFor, missingMattes } from '@/src/lib/photo-edit/skia-masks';
 import { rememberFound, usePhotoMattes } from '@/src/lib/photo-edit/use-photo-mattes';
 import { findOnPhonePhoto } from '@/src/lib/photo-edit/phone/phone-mattes';
@@ -95,7 +103,7 @@ import { lensWarp, lookupLens, type CameraDetails, type LensLookup, type LensTab
 import { loadLensTable, originalHead } from '@/src/lib/photo-edit/lens-table';
 import { crsNumber, crsSpec, crsStart, type MixerColour } from '@/src/lib/photo-edit/crs';
 import { mixerBands, neutralBalance, whiteBalanceGains } from '@/src/lib/photo-edit/develop';
-import { cropForAspect, fitCrop, flipCrop, outputSize, turnCrop, turnedSize, type Geometry } from '@/src/lib/photo-edit/geometry';
+import { cropForAspect, fitCrop, flipCrop, outputSize, turnCrop, turnedSize, warpFrom, type Geometry } from '@/src/lib/photo-edit/geometry';
 import { APPLY_DEFAULTS, applyPreset, changedGroups, settingsFrom, type GroupKey, type Preset } from '@/src/lib/photo-edit/presets';
 import {
   FULL_CROP,
@@ -114,6 +122,12 @@ import {
 import { EDITOR } from '@/components/photo-edit/theme';
 import type { CrsPatch, EditApi } from '@/components/photo-edit/edit-api';
 import { ColourPanel, EffectsPanel, LightPanel, type ColourMode } from '@/components/photo-edit/panels';
+import { DetailPanel, GeometryPanel, OpticsPanel, RemovePanel, type RemoveBrush } from '@/components/photo-edit/pro-panels';
+import { SpotOverlay } from '@/components/photo-edit/spot-overlay';
+import { HistogramCard } from '@/components/photo-edit/histogram-card';
+import { CopySheet, HistorySheet, type VersionsUi } from '@/components/photo-edit/pro-sheets';
+import { MaskMenuSheet, MaskRenameSheet, type MaskMenuAction } from '@/components/photo-edit/mask-menu';
+import type { PhotoEditVersion } from '@/src/api/endpoints/photoEdits';
 import { CropOverlay, CropPanel } from '@/components/photo-edit/crop';
 import { PRESETS_PANEL_HEIGHT, PresetsPanel, type Thumb } from '@/components/photo-edit/presets-panel';
 import { GroupsSheet, MoveSheet, NewPresetSheet, PresetMenu, RenameSheet, type PresetAction } from '@/components/photo-edit/preset-sheets';
@@ -130,7 +144,25 @@ const AUTOSAVE_MS = 800;
 const SURROUND: [number, number, number] = [0x0e / 255, 0x0d / 255, 0x0c / 255];
 const TOOL_BAR = 60;
 /** How tall each tool's panel is: Presets low, so the photo stays big while trying them. */
-const PANEL_HEIGHTS: Record<Tab, number> = { presets: PRESETS_PANEL_HEIGHT, light: 322, colour: 322, effects: 322, crop: 280, masks: 322 };
+const PANEL_HEIGHTS: Record<Tab, number> = {
+  presets: PRESETS_PANEL_HEIGHT,
+  light: 322,
+  colour: 322,
+  effects: 322,
+  detail: 322,
+  optics: 322,
+  geometry: 322,
+  crop: 280,
+  masks: 322,
+  remove: 300,
+};
+/** A panel put down (board 244): a strip with its name, so the photo takes the screen. */
+const PANEL_DOWN = 58;
+/** How far in a double tap and the Detail and Optics peek go (board 245): of the 2048 copy on screen. */
+const ZOOM_IN = 3;
+const ZOOM_MAX = 8;
+/** The tools along the bottom are this wide, and scroll sideways (board 249). */
+const TOOL_WIDTH = 64;
 /** The biggest preset file or pack read from Files. */
 const MAX_PICKED_BYTES = 64 * 1024 * 1024;
 
@@ -139,8 +171,9 @@ const HISTORIES: HistoryStore = new Map();
 /** Presets applied lately, newest first, for the Recent chip. */
 let recentPresets: string[] = [];
 let holdHintShown = false;
+let aloneHintShown = false;
 
-type Tab = 'presets' | 'light' | 'colour' | 'effects' | 'crop' | 'masks';
+type Tab = 'presets' | 'light' | 'colour' | 'effects' | 'detail' | 'optics' | 'geometry' | 'crop' | 'masks' | 'remove';
 
 /** The tools along the bottom (board 210). Auto is a tap, not a panel. */
 const TOOLS: { key: Tab | 'auto'; label: string; icon: LucideIcon }[] = [
@@ -149,9 +182,29 @@ const TOOLS: { key: Tab | 'auto'; label: string; icon: LucideIcon }[] = [
   { key: 'light', label: 'Light', icon: SunIcon },
   { key: 'colour', label: 'Colour', icon: DropletIcon },
   { key: 'effects', label: 'Effects', icon: SparklesIcon },
+  { key: 'detail', label: 'Detail', icon: FocusIcon },
+  { key: 'optics', label: 'Optics', icon: ApertureIcon },
+  { key: 'geometry', label: 'Geometry', icon: Grid3x3Icon },
   { key: 'crop', label: 'Crop', icon: CropIcon },
   { key: 'masks', label: 'Masks', icon: BlendIcon },
+  { key: 'remove', label: 'Remove', icon: BandageIcon },
 ];
+
+interface Zoom {
+  /** 1 is the whole photo. */
+  scale: number;
+  /** The middle of what shows, 0–1 of the finished picture. */
+  cx: number;
+  cy: number;
+}
+const FIT: Zoom = { scale: 1, cx: 0.5, cy: 0.5 };
+
+/** The part of the picture a zoom shows: left, top, width, height, 0–1. */
+function tileOf(zoom: Zoom): [number, number, number, number] {
+  const w = 1 / zoom.scale;
+  const clamp = (c: number) => Math.max(0, Math.min(1 - w, c - w / 2));
+  return [clamp(zoom.cx), clamp(zoom.cy), w, w];
+}
 
 // ---------------------------------------------------------------- loading
 
@@ -273,6 +326,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   const insets = useSafeAreaInsets();
   const { enqueue } = useUploadActions();
   const density = PixelRatio.get();
+  const prefs = useEditorPrefs();
 
   const original = useMemo(() => uprightSize(file, preview), [file, preview]);
   const engine = useMemo(() => {
@@ -372,6 +426,8 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   // ---- what is on screen ----
   // No tool open: the photo takes the screen (board 210).
   const [tab, setTab] = useState<Tab | null>(null);
+  // The photo alone (board 245): a tap hides the bars and the panel, another brings them back.
+  const [alone, setAlone] = useState(false);
   const [allTips, setAllTips] = useState(false);
   const tips = useMemo(() => ({ all: allTips, toggleAll: () => setAllTips((on) => !on) }), [allTips]);
   /** Before and after side by side: where the line is, 0–1 across; null when off. */
@@ -380,7 +436,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   // ---- lens corrections (Phase 7, board 198) ----
   // The copy edited here has no camera details, so they come from the
   // original's first part, and only once lens corrections could matter.
-  const lensWanted = tab === 'effects' || crsNumber(history.recipe.crs, 'LensProfileEnable') > 0;
+  const lensWanted = tab === 'optics' || crsNumber(history.recipe.crs, 'LensProfileEnable') > 0;
   const [camera, setCamera] = useState<CameraDetails | null | undefined>(undefined);
   const [lensTable, setLensTable] = useState<LensTable | null>(null);
   const [lensFailed, setLensFailed] = useState(false);
@@ -443,6 +499,9 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   const selectedPart = selectedMask ? (selectedMask.parts.find((part) => part.id === maskSel.part) ?? selectedMask.parts[0] ?? null) : null;
   const overlayId = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
   const overlayIndex = masksTab && overlayOn && overlayId ? recipe.masks.findIndex((mask) => mask.id === overlayId) : -1;
+  const [maskMenu, setMaskMenu] = useState<string | null>(null);
+  const [maskRenaming, setMaskRenaming] = useState<Mask | null>(null);
+  const maskMenuNext = useRef<Mask | null>(null);
 
   // What the computer found, for Subject, Sky, Background, People and Object masks.
   const wantedModels = useMemo(
@@ -504,18 +563,53 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   const display: Size = { width: Math.max(1, Math.floor(drawnSize.width * fit)), height: Math.max(1, Math.floor(drawnSize.height * fit)) };
   const ready = stage.width > 0 && stage.height > 0;
 
+  // ---- zoom (board 245): pinch, double tap, and a peek while Detail or Optics slide ----
+  const [zoomState, setZoom] = useState<Zoom>(FIT);
+  const [peek, setPeek] = useState(false);
+  const remove = tab === 'remove';
+  const zoomable = !cropping && !masksTab && compare === null;
+  const zoom = !zoomable ? FIT : peek && zoomState.scale < ZOOM_IN ? { scale: ZOOM_IN, cx: zoomState.cx, cy: zoomState.cy } : zoomState;
+  const zoomed = zoom.scale > 1;
+  const tile = zoomed ? tileOf(zoom) : null;
+  const tileKey = tile ? tile.join(',') : '';
+  // The pinch as it happens, on the UI thread; the sharp picture comes when it ends.
+  const liveScale = useSharedValue(1);
+  const liveX = useSharedValue(0);
+  const liveY = useSharedValue(0);
+  const liveStyle = useAnimatedStyle(() => ({ transform: [{ translateX: liveX.value }, { translateY: liveY.value }, { scale: liveScale.value }] as const }));
+  useEffect(() => {
+    liveScale.value = 1;
+    liveX.value = 0;
+    liveY.value = 0;
+  }, [tileKey, liveScale, liveX, liveY]);
+
+  // ---- the histogram and clipping (board 255) ----
+  const [histogramOn, setHistogramOn] = useState(false);
+  const [clipShown, setClipShown] = useState({ highlights: false, shadows: false });
+  const counted = useMemo(() => (histogramOn ? engine.histogram(history.recipe) : null), [histogramOn, engine, history.recipe]);
+
+  const extras: DrawExtras = useMemo(
+    () => ({
+      tile: tile ?? undefined,
+      overlayColour: prefs.maskOverlay,
+      clip: histogramOn && (clipShown.highlights || clipShown.shadows) ? clipShown : undefined,
+    }),
+    // tile is derived from tileKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tileKey, prefs.maskOverlay, histogramOn, clipShown],
+  );
   const { picture, drawProblem } = useMemo(() => {
     if (!ready) return { picture: null, drawProblem: null };
     try {
       engine.setMattes(mattes);
       engine.setLensProfile(lensProfile);
-      return { picture: engine.picture(recipe, geometry, display, before, SURROUND, density, before ? -1 : overlayIndex), drawProblem: null };
+      return { picture: engine.picture(recipe, geometry, display, before, SURROUND, density, before ? -1 : overlayIndex, extras), drawProblem: null };
     } catch (err) {
       return { picture: null, drawProblem: err instanceof Error ? err.message : 'This phone could not draw the photo.' };
     }
     // display is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, recipe, geometry, display.width, display.height, before, density, ready, mattes, overlayIndex, lensProfile]);
+  }, [engine, recipe, geometry, display.width, display.height, before, density, ready, mattes, overlayIndex, lensProfile, extras]);
   // The original at the same size and crop, for Before and after (board 213).
   const comparing = compare !== null;
   const beforePicture = useMemo(() => {
@@ -576,7 +670,6 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
 
   // ---- presets: try, then keep (boards 214–217) ----
   const presets = usePhotoPresets();
-  const prefs = useEditorPrefs();
   const [recentIds, setRecentIds] = useState<string[]>(recentPresets);
   const noteRecent = (id: string) => {
     recentPresets = [id, ...recentPresets.filter((one) => one !== id)].slice(0, 9);
@@ -837,9 +930,13 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     return new Set<Tab>([
       ...(any('light', 'profile', 'curve') ? (['light'] as const) : []),
       ...(any('whiteBalance', 'colour', 'mixer', 'grading', 'calibration') ? (['colour'] as const) : []),
-      ...(any('effects', 'detail', 'optics', 'geometry') ? (['effects'] as const) : []),
+      ...(any('effects') ? (['effects'] as const) : []),
+      ...(any('detail') ? (['detail'] as const) : []),
+      ...(any('optics') ? (['optics'] as const) : []),
+      ...(any('geometry') ? (['geometry'] as const) : []),
       ...(any('crop') ? (['crop'] as const) : []),
       ...(history.recipe.masks.length ? (['masks'] as const) : []),
+      ...(history.recipe.spots.length ? (['remove'] as const) : []),
     ]);
   }, [history.recipe]);
 
@@ -856,9 +953,11 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     if (!prefs.introSeen) setEditorPrefs({ introSeen: true });
   };
   const edited = !isDefaultRecipe(history.recipe);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const onMore = (action: MoreAction) => {
     commit();
-    if (action === 'preset' || action === 'guide') {
+    if (action === 'preset' || action === 'guide' || action === 'history' || action === 'copy') {
       // Another sheet follows once this one has gone.
       moreNext.current = action;
       setMoreOpen(false);
@@ -870,9 +969,8 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       setTrial(null);
       setTab(null);
       setCompare(0.5);
-    } else if (action === 'copy') {
-      copyEdits(file.originalName, file.key, now);
-      say('Edits copied. Paste them on another photo from ⋯, or from the album.', 4000);
+    } else if (action === 'histogram') {
+      setHistogramOn((on) => !on);
     } else if (action === 'paste' && clip) {
       change(pasted(now, clip), `Paste edits from ${clip.from}`);
       say(`Pasted the edits from ${clip.from}`);
@@ -886,7 +984,87 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     moreNext.current = null;
     if (next === 'preset') setPresetSheet(true);
     else if (next === 'guide') setIntroOpen(true);
+    else if (next === 'history') setHistoryOpen(true);
+    else if (next === 'copy') setCopyOpen(true);
   };
+  const copyChosen = (groups: GroupKey[]) => {
+    setCopyOpen(false);
+    copyEdits(file.originalName, file.key, historyRef.current.recipe, groups);
+    say('Copied. Paste them on another photo from ⋯, or on many from the album.', 4000);
+  };
+
+  // ---- versions (board 256): an album photo's, shared with the computer ----
+  const versionsHere = !phone && !isShootKey(file.key) && keepsEdits;
+  const versionsKey = ['photo-edits', 'versions', file.key] as const;
+  const versions = useQuery({
+    queryKey: versionsKey,
+    queryFn: () => photoEditsApi.versions(file.key),
+    enabled: historyOpen && versionsHere && !isOffline,
+    staleTime: 30_000,
+    retry: false,
+  });
+  const [savingVersion, setSavingVersion] = useState(false);
+  const versionsUi: VersionsUi = {
+    available: versionsHere && !isOffline,
+    why: !versionsHere
+      ? phone
+        ? 'Versions are for photos in an album. This one is on the phone.'
+        : 'Versions are for photos in an album.'
+      : 'Versions need internet.',
+    list: versions.data ?? null,
+    loading: versions.isLoading,
+    failed: versions.isError,
+    saving: savingVersion,
+  };
+  const saveVersion = (name: string) => {
+    setSavingVersion(true);
+    photoEditsApi
+      .addVersion(file.key, name, historyRef.current.recipe as unknown as Record<string, unknown>)
+      .then(
+        () => {
+          void queryClient.invalidateQueries({ queryKey: versionsKey });
+          say(`Saved the version “${name}”`);
+        },
+        (err: unknown) => failed('save the version', err),
+      )
+      .finally(() => setSavingVersion(false));
+  };
+  const applyVersion = (version: PhotoEditVersion | null) => {
+    setHistoryOpen(false);
+    if (!version) {
+      change(freshRecipe(), 'Original');
+      return;
+    }
+    change(normaliseRecipe(version.recipe), `Version ${version.name}`);
+    say(`Using “${version.name}”. Undo goes back.`);
+  };
+  const deleteVersion = (version: PhotoEditVersion) =>
+    Alert.alert(`Delete “${version.name}”?`, 'It goes from the computer too. The photo’s edit stays as it is.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () =>
+          photoEditsApi.deleteVersion(version.id).then(
+            () => void queryClient.invalidateQueries({ queryKey: versionsKey }),
+            (err: unknown) => failed('delete the version', err),
+          ),
+      },
+    ]);
+  const lookThumb = useCallback(
+    (look: Recipe | null): Thumb | null => {
+      try {
+        const drawn = look ? normaliseRecipe(look) : freshRecipe();
+        const size = outputSize(drawn, original.width, original.height);
+        const scale = Math.max(104 / size.width, 70 / size.height);
+        const view = { width: Math.ceil(size.width * scale), height: Math.ceil(size.height * scale) };
+        return { picture: engine.picture(drawn, drawn, view, false, SURROUND, density), ...view };
+      } catch {
+        return null;
+      }
+    },
+    [engine, original, density],
+  );
 
   // ---- colour ----
   const [colourMode, setColourMode] = useState<ColourMode>('balance');
@@ -968,6 +1146,122 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     recipe.angle === 0 && recipe.turns === 0 && !recipe.flipH && !recipe.flipV && recipe.aspect === 'original' && sameCrop(recipe.crop, FULL_CROP);
   const cropTall = recipe.crop.h * frame.height > recipe.crop.w * frame.width;
   const cropRatio = recipe.aspect === 'free' ? null : (recipe.crop.w * frame.width) / Math.max(1e-6, recipe.crop.h * frame.height);
+
+  // ---- geometry (board 252): Upright from the photo's lines ----
+  const [upright, setUpright] = useState<UprightMode | null>(null);
+  const onUpright = (mode: UprightMode) => {
+    commit();
+    setUpright(mode);
+    // A frame for the spinner first: finding the lines takes a moment.
+    setTimeout(() => {
+      try {
+        const now = historyRef.current.recipe;
+        const grey = engine.plainGrey(now, 0, UPRIGHT_EDGE);
+        const found = grey ? findUpright(grey, { turns: now.turns, flipH: now.flipH, flipV: now.flipV }, original.width, original.height, mode) : null;
+        if (!found) {
+          say('No lines to straighten by in this photo');
+          return;
+        }
+        const crs = { ...now.crs };
+        const set = (name: string, value: number) => {
+          if (Math.abs(value) < 0.05 || (name === 'PerspectiveScale' && value === 100)) delete crs[name];
+          else crs[name] = Math.round(value * 10) / 10;
+        };
+        set('PerspectiveRotate', found.rotate);
+        set('PerspectiveVertical', found.vertical);
+        set('PerspectiveHorizontal', found.horizontal);
+        set('PerspectiveScale', found.scale);
+        // Upright levels it, so Straighten goes back to 0 and the crop is fitted again.
+        const size = turnedSize(original.width, original.height, now.turns);
+        const label = mode === 'auto' ? 'Auto' : mode === 'level' ? 'Level' : mode === 'vertical' ? 'Vertical' : 'Full';
+        change({ ...now, crs, angle: 0, crop: fitCrop(now.crop, 0, size.width, size.height) }, `Upright ${label}`);
+        void Haptics.selectionAsync();
+      } finally {
+        setUpright(null);
+      }
+    }, 30);
+  };
+  const onFillFrame = () => {
+    commit();
+    const now = historyRef.current.recipe;
+    const plain: Geometry = { crop: { ...FULL_CROP }, angle: now.angle, turns: now.turns, flipH: now.flipH, flipV: now.flipV };
+    const scale = fillScale(plain, { ...warpFrom(now.crs), scale: 100 }, original.width, original.height);
+    const crs = { ...now.crs };
+    if (scale === 100) delete crs.PerspectiveScale;
+    else crs.PerspectiveScale = scale;
+    if (crsNumber(now.crs, 'PerspectiveScale') === scale) {
+      say('No empty corners to fill');
+      return;
+    }
+    change({ ...now, crs }, 'Fill the frame');
+  };
+
+  // ---- remove (board 254): heal and clone spots ----
+  const [removeBrush, setRemoveBrush] = useState<RemoveBrush>({ ...SPOT_DEFAULTS });
+  const [spotSel, setSpotSel] = useState<string | null>(null);
+  const [spotsShown, setSpotsShown] = useState(true);
+  // A spot being moved or resized: drawn by the overlay, healed once the finger lifts.
+  const [spotDraft, setSpotDraftState] = useState<Spot | null>(null);
+  // Read when a slider lets go: its handler can be one made before the last draft.
+  const spotDraftRef = useRef<Spot | null>(null);
+  const setSpotDraft = useCallback((spot: Spot | null) => {
+    spotDraftRef.current = spot;
+    setSpotDraftState(spot);
+  }, []);
+  const aspect = original.width / Math.max(1, original.height);
+  const spotsOnScreen = spotDraft ? recipe.spots.map((spot) => (spot.id === spotDraft.id ? spotDraft : spot)) : recipe.spots;
+  const chosenSpot = spotsOnScreen.find((spot) => spot.id === spotSel) ?? null;
+  useEffect(() => {
+    if (!remove) {
+      setSpotSel(null);
+      setSpotDraft(null);
+    }
+  }, [remove, setSpotDraft]);
+  /** Where `spot` could copy from, best first, healing the other spots first. */
+  const sourcesFor = (spot: Spot, others: readonly Spot[]): [number, number][] => {
+    const region = engine.retouchedPixels(others, searchBox(spot, aspect));
+    const found = region ? sourcesIn(region, spot) : [];
+    return found.length ? found : [fallbackSource(spot, aspect)];
+  };
+  const makeSpotHere = (points: number[]) => {
+    commit();
+    const now = historyRef.current.recipe;
+    if (now.spots.length >= MAX_SPOTS) {
+      say(`A photo can have ${MAX_SPOTS} spots. Delete some to add more.`);
+      return;
+    }
+    const made = makeSpot(points, removeBrush, aspect);
+    const [dx, dy] = sourcesFor(made, now.spots)[0];
+    const spot = { ...made, dx, dy };
+    change({ ...now, spots: [...now.spots, spot] }, removeBrush.kind === 'heal' ? 'Heal a spot' : 'Clone a spot');
+    setSpotSel(spot.id);
+    void Haptics.selectionAsync();
+  };
+  const putSpot = (spot: Spot, label: string) => {
+    setSpotDraft(null);
+    const now = historyRef.current.recipe;
+    change({ ...now, spots: now.spots.map((s) => (s.id === spot.id ? spot : s)) }, label);
+  };
+  const anotherSource = () => {
+    const now = historyRef.current.recipe;
+    const spot = now.spots.find((s) => s.id === spotSel);
+    if (!spot) return;
+    const found = sourcesFor(spot, now.spots.filter((s) => s.id !== spot.id));
+    const at = found.findIndex(([dx, dy]) => Math.abs(dx - spot.dx) < 1e-4 && Math.abs(dy - spot.dy) < 1e-4);
+    const next = found[(at + 1) % found.length];
+    if (!next || (found.length === 1 && at === 0)) {
+      say('No other clean patch nearby. Drag the dashed circle to choose one.');
+      return;
+    }
+    putSpot({ ...spot, dx: next[0], dy: next[1] }, 'Spot source');
+  };
+  const removeSpots = (all: boolean) => {
+    const now = historyRef.current.recipe;
+    const spots = all ? [] : now.spots.filter((s) => s.id !== spotSel);
+    change({ ...now, spots }, all ? 'Clear spots' : 'Delete a spot');
+    setSpotSel(null);
+    say(all ? 'Cleared every spot. Undo brings them back.' : 'Deleted the spot. Undo brings it back.');
+  };
 
   // ---- masks ----
   // Opening the tab chooses the first mask, as the board shows one chosen.
@@ -1182,9 +1476,9 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     change({ ...now, masks: now.masks.map((m) => (m.id === mask.id ? { ...m, parts: m.parts.filter((p) => p.id !== selectedPart.id) } : m)) }, `Remove part of ${mask.name}`);
     setMaskSel({ mask: mask.id, part: null });
   };
-  const deleteMask = () => {
+  const deleteMask = (id = maskSel.mask) => {
     const now = historyRef.current.recipe;
-    const at = now.masks.findIndex((m) => m.id === maskSel.mask);
+    const at = now.masks.findIndex((m) => m.id === id);
     if (at < 0) return;
     const name = now.masks[at].name;
     const masks = now.masks.filter((_, i) => i !== at);
@@ -1193,6 +1487,54 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     setMaskSel({ mask: next?.id ?? null, part: null });
     say(`Deleted ${name}. Undo brings it back.`);
   };
+  /** A copy of `mask` beside it (board 247): Edit the rest too is the copy turned inside out, with sliders of its own. */
+  const copyMask = (mask: Mask, rest: boolean) => {
+    const now = historyRef.current.recipe;
+    if (now.masks.length >= MAX_MASKS) {
+      say('A photo can have 8 masks. Delete one to add another.');
+      return;
+    }
+    const { colour, crs, ...plain } = mask;
+    const copy: Mask = rest
+      ? { ...plain, id: newId(), name: `Rest of ${mask.name}`.slice(0, 60), invert: !mask.invert, off: false, adjust: {}, parts: mask.parts.map((part) => ({ ...part, id: newId() })) }
+      : { ...mask, id: newId(), name: `${mask.name} copy`.slice(0, 60), parts: mask.parts.map((part) => ({ ...part, id: newId() })) };
+    if (!rest) {
+      if (colour) copy.colour = colour;
+      if (crs) copy.crs = crs;
+    }
+    const at = now.masks.findIndex((m) => m.id === mask.id);
+    const masks = [...now.masks.slice(0, at + 1), copy, ...now.masks.slice(at + 1)];
+    change({ ...now, masks }, rest ? `Edit the rest of ${mask.name}` : `Duplicate ${mask.name}`);
+    setMaskSel({ mask: copy.id, part: null });
+    say(rest ? `${copy.name}: its sliders change everything outside ${mask.name}.` : `Made ${copy.name}`, 4000);
+  };
+  const onMaskMenu = (action: MaskMenuAction) => {
+    const mask = history.recipe.masks.find((m) => m.id === maskMenu);
+    setMaskMenu(null);
+    if (!mask) return;
+    if (action === 'rest') copyMask(mask, true);
+    else if (action === 'duplicate') copyMask(mask, false);
+    else if (action === 'hide') changeMask({ ...mask, off: !mask.off }, mask.off ? `Show ${mask.name}` : `Hide ${mask.name}`);
+    else if (action === 'delete') deleteMask(mask.id);
+    // Renaming opens its own sheet once this one has gone.
+    else if (action === 'rename') maskMenuNext.current = mask;
+  };
+  const maskThumbs = useMemo(() => {
+    if (!masksTab) return {};
+    const now = history.recipe;
+    const size = outputSize(now, original.width, original.height);
+    const scale = Math.min(40 / size.width, 30 / size.height);
+    const view = { width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) };
+    const thumbs: Record<string, Thumb | null> = {};
+    now.masks.forEach((mask, index) => {
+      try {
+        thumbs[mask.id] = { picture: engine.picture(now, now, view, false, SURROUND, density, index, { overlayColour: 'bw' }), ...view };
+      } catch {
+        thumbs[mask.id] = null;
+      }
+    });
+    return thumbs;
+  }, [masksTab, history.recipe, mattes, engine, original, density]); // eslint-disable-line react-hooks/exhaustive-deps
   const maskHint = masksTab ? (creating ? MAKING_HINTS[creating.kind] : partHint(selectedPart)) : null;
   const addTarget = addSheet?.target ? (history.recipe.masks.find((m) => m.id === addSheet.target) ?? null) : null;
 
@@ -1254,8 +1596,42 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
 
   /** Moves the Before and after line to where the finger is. */
   const slideCompare = (x: number) => setCompare(Math.max(0, Math.min(1, x / Math.max(1, latest.current.display.width))));
-  const touchRef = useRef({ pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag, slideCompare });
-  touchRef.current = { pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag, slideCompare };
+  // Zoom: where the pinch began, and a new zoom from how far it went.
+  const pinchFrom = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const settleZoom = (s: number, tx: number, ty: number) => {
+    const { display: size } = latest.current;
+    const now = zoomRef.current;
+    const [x, y, w] = tileOf(now);
+    const scale = Math.min(ZOOM_MAX, now.scale * s);
+    // The screen's middle shows this point of the old view, and so this point of the picture.
+    const cx = x + ((size.width / 2 - tx / s) / size.width) * w;
+    const cy = y + ((size.height / 2 - ty / s) / size.height) * w;
+    const next = scale < 1.05 ? FIT : { scale, cx, cy };
+    // Pushed past an edge, it shows what it showed: nothing redraws, so the pinch is undone here.
+    const keyOf = (z: Zoom) => (z.scale > 1 ? tileOf(z).join(',') : '');
+    if (keyOf(next) === keyOf(now)) {
+      liveScale.value = 1;
+      liveX.value = 0;
+      liveY.value = 0;
+    }
+    setZoom(next);
+  };
+  const toggleZoom = (px: number, py: number) => {
+    const { display: size } = latest.current;
+    const now = zoomRef.current;
+    if (now.scale > 1) {
+      setZoom(FIT);
+      return;
+    }
+    setZoom({ scale: ZOOM_IN, cx: px / size.width, cy: py / size.height });
+    void Haptics.selectionAsync();
+  };
+  const touchRef = useRef({ pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag, slideCompare, settleZoom, toggleZoom });
+  touchRef.current = { pickBalance, startMixerDrag, moveMixerDrag, endMixerDrag, slideCompare, settleZoom, toggleZoom };
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  // Taps on the photo hide everything but it, unless a tool is using them (board 245).
+  const tapsFree = tab !== 'crop' && tab !== 'masks' && tab !== 'remove';
   const photoGesture = useMemo(() => {
     if (comparing) {
       return Gesture.Pan()
@@ -1287,8 +1663,48 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         .onEnd(() => touchRef.current.endMixerDrag());
       return Gesture.Race(drag, hold);
     }
-    return hold;
-  }, [tab, colourMode, picking, comparing]);
+    const single = Gesture.Tap()
+      .runOnJS(true)
+      .enabled(tapsFree)
+      .onEnd((_event, success) => {
+        if (success) setAlone((on) => !on);
+      });
+    const double = Gesture.Tap()
+      .runOnJS(true)
+      .numberOfTaps(2)
+      .enabled(zoomable && tab !== 'remove')
+      .onEnd((event, success) => {
+        if (success) touchRef.current.toggleZoom(event.x, event.y);
+      });
+    const pinch = Gesture.Pinch()
+      .runOnJS(true)
+      .enabled(zoomable)
+      .onStart((event) => {
+        pinchFrom.current = { x: event.focalX, y: event.focalY };
+      })
+      .onUpdate((event) => {
+        const { display: size } = latest.current;
+        const now = zoomRef.current.scale;
+        const s = Math.max(0.6 / now, Math.min(ZOOM_MAX / now, event.scale));
+        const from = pinchFrom.current;
+        liveScale.value = s;
+        liveX.value = event.focalX - size.width / 2 - (from.x - size.width / 2) * s;
+        liveY.value = event.focalY - size.height / 2 - (from.y - size.height / 2) * s;
+      })
+      .onEnd(() => touchRef.current.settleZoom(liveScale.value, liveX.value, liveY.value));
+    // One finger moves round a zoomed photo; in Remove one finger paints, so it takes two.
+    const pan = Gesture.Pan()
+      .runOnJS(true)
+      .maxPointers(1)
+      .minDistance(8)
+      .enabled(zoomed && tab !== 'remove')
+      .onUpdate((event) => {
+        liveX.value = event.translationX;
+        liveY.value = event.translationY;
+      })
+      .onEnd(() => touchRef.current.settleZoom(1, liveX.value, liveY.value));
+    return Gesture.Race(Gesture.Exclusive(hold, Gesture.Exclusive(double, single)), Gesture.Simultaneous(pinch, pan));
+  }, [tab, colourMode, picking, comparing, tapsFree, zoomable, zoomed, liveScale, liveX, liveY]);
 
   // ---- saving a copy ----
   const [saveSheet, setSaveSheet] = useState(false);
@@ -1372,6 +1788,18 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   };
 
   // ---- the screen ----
+  // Detail and Optics zoom in while a finger is on a slider, to show what it does (board 250).
+  const peekEdit: EditApi = {
+    ...edit,
+    patchCrs: (part) => {
+      if (!peek) setPeek(true);
+      patchCrs(part);
+    },
+    commit: (label) => {
+      setPeek(false);
+      commit(label);
+    },
+  };
   const panel = (() => {
     switch (tab) {
       case 'presets':
@@ -1417,7 +1845,36 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
           />
         );
       case 'effects':
-        return <EffectsPanel edit={edit} lens={{ lookup: lensLookup, failed: lensFailed }} />;
+        return <EffectsPanel edit={edit} />;
+      case 'detail':
+        return <DetailPanel edit={peekEdit} />;
+      case 'optics':
+        return <OpticsPanel edit={peekEdit} lens={{ lookup: lensLookup, failed: lensFailed }} />;
+      case 'geometry':
+        return <GeometryPanel edit={edit} finding={upright} onUpright={onUpright} onFill={onFillFrame} />;
+      case 'remove':
+        return (
+          <RemovePanel
+            brush={removeBrush}
+            onBrush={setRemoveBrush}
+            spots={recipe.spots}
+            spot={chosenSpot}
+            shown={spotsShown}
+            onShown={setSpotsShown}
+            onSpotDraft={setSpotDraft}
+            onCommit={(label) => {
+              const drafted = spotDraftRef.current;
+              if (drafted) putSpot(drafted, label);
+            }}
+            onKind={(kind: SpotKind) => {
+              setRemoveBrush((now) => ({ ...now, kind }));
+              if (chosenSpot && chosenSpot.kind !== kind) putSpot({ ...chosenSpot, kind }, kind === 'heal' ? 'Spot to Heal' : 'Spot to Clone');
+            }}
+            onAnotherSource={anotherSource}
+            onDelete={() => removeSpots(false)}
+            onClear={() => removeSpots(true)}
+          />
+        );
       case 'crop':
         return (
           <CropPanel
@@ -1482,13 +1939,61 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             onCommit={(label) => commit(label)}
             onChange={changeMask}
             onDeletePart={deletePart}
-            onDeleteMask={deleteMask}
+            thumbs={maskThumbs}
+            onMenu={(id) => {
+              commit();
+              setMaskMenu(id);
+            }}
           />
         );
     }
   })();
 
   const presetsOpen = tab === 'presets';
+  // A panel put down (board 244): swipe the handle down, or tap it; swipe or tap the strip to bring it up.
+  const panelDown = prefs.panelDown && tab !== 'presets';
+  const lastStep = history.at > 0 ? history.steps[history.at]?.label : null;
+  const stripLine = lastStep ? `Last change: ${lastStep}` : tab && changedTools.has(tab) ? 'Changed before, nothing yet this time' : 'No changes yet';
+  const handleGesture = useMemo(
+    () =>
+      Gesture.Race(
+        Gesture.Pan()
+          .runOnJS(true)
+          .activeOffsetY([-12, 12])
+          .onEnd((event) => {
+            if (event.translationY > 24) setEditorPrefs({ panelDown: true });
+          }),
+        Gesture.Tap()
+          .runOnJS(true)
+          .onEnd((_event, success) => {
+            if (success) setEditorPrefs({ panelDown: true });
+          }),
+      ),
+    [],
+  );
+  const stripGesture = useMemo(
+    () =>
+      Gesture.Race(
+        Gesture.Pan()
+          .runOnJS(true)
+          .activeOffsetY([-12, 12])
+          .onEnd((event) => {
+            if (event.translationY < -16) setEditorPrefs({ panelDown: false });
+          }),
+        Gesture.Tap()
+          .runOnJS(true)
+          .onEnd((_event, success) => {
+            if (success) setEditorPrefs({ panelDown: false });
+          }),
+      ),
+    [],
+  );
+  useEffect(() => {
+    if (alone && !aloneHintShown) {
+      aloneHintShown = true;
+      say('Tap the photo again for the tools');
+    }
+  }, [alone, say]);
   const trying = trial !== null;
   const barHeight = TOOL_BAR + insets.bottom;
 
@@ -1496,6 +2001,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     <TipsContext.Provider value={tips}>
     <View style={{ flex: 1, backgroundColor: EDITOR.background }}>
       <SafeAreaView edges={['top']}>
+        {!alone && (
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 12, height: 52, gap: 2 }}>
           <IconButton icon={XIcon} label="Close the editor (your edits are kept)" onPress={() => router.back()} size={24} />
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -1509,7 +2015,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
           <IconButton icon={Redo2Icon} label="Redo" onPress={redo} disabled={!history.canRedo || trying} />
           <IconButton
             icon={EllipsisIcon}
-            label="More: compare, copy, paste, reset"
+            label="More: compare, histogram, history and versions, copy, paste, reset"
             onPress={() => {
               commit();
               setMoreOpen(true);
@@ -1535,6 +2041,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             <Text style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>Save</Text>
           </Pressable>
         </View>
+        )}
       </SafeAreaView>
 
       <View style={{ flex: 1 }} onLayout={(event) => setStage({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
@@ -1573,19 +2080,51 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
                 accessibilityLabel={
                   comparing ? 'Before and after: the original on the left of the line' : before ? 'The photo as it was' : `The photo being edited: ${file.originalName}`
                 }
-                accessibilityHint={comparing ? 'Drag across to move the line' : 'Hold to see the original'}
-                style={{ width: display.width, height: display.height }}
+                accessibilityHint={
+                  comparing
+                    ? 'Drag across to move the line'
+                    : tapsFree
+                      ? 'Hold to see the original. Tap to hide the tools, double tap or pinch to zoom'
+                      : 'Hold to see the original'
+                }
+                style={{ width: display.width, height: display.height, overflow: 'hidden' }}
               >
-                {picture && (
-                  <Canvas style={{ width: display.width, height: display.height }} pointerEvents="none">
-                    <Picture picture={picture} />
-                    {comparing && beforePicture && (
-                      <Group clip={Skia.XYWHRect(0, 0, display.width * (compare ?? 0.5), display.height)}>
-                        <Picture picture={beforePicture} />
-                      </Group>
-                    )}
-                  </Canvas>
-                )}
+                <Animated.View pointerEvents="box-none" style={[{ width: display.width, height: display.height }, liveStyle]}>
+                  {picture && (
+                    <Canvas style={{ width: display.width, height: display.height }} pointerEvents="none">
+                      <Picture picture={picture} />
+                      {comparing && beforePicture && (
+                        <Group clip={Skia.XYWHRect(0, 0, display.width * (compare ?? 0.5), display.height)}>
+                          <Picture picture={beforePicture} />
+                        </Group>
+                      )}
+                    </Canvas>
+                  )}
+                  {tab === 'geometry' && !before && <ThirdsGrid />}
+                  {remove && !before && (
+                    <SpotOverlay
+                      geometry={geometry}
+                      crs={recipe.crs}
+                      lens={drawnLens}
+                      original={original}
+                      display={display}
+                      tile={tile ?? [0, 0, 1, 1]}
+                      spots={spotsOnScreen}
+                      selected={spotSel}
+                      shown={spotsShown}
+                      size={chosenSpot?.size ?? removeBrush.size}
+                      onMake={makeSpotHere}
+                      onSelect={setSpotSel}
+                      onSpot={(spot, phase) => {
+                        if (phase === 'draft') setSpotDraft(spot);
+                        else {
+                          const was = historyRef.current.recipe.spots.find((s) => s.id === spot.id);
+                          putSpot(spot, was && (was.dx !== spot.dx || was.dy !== spot.dy) && was.points === spot.points ? 'Spot source' : 'Move a spot');
+                        }
+                      }}
+                    />
+                  )}
+                </Animated.View>
                 {comparing && (
                   <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: display.width * (compare ?? 0.5) - 1, width: 2, backgroundColor: '#FFFFFF' }}>
                     <View
@@ -1642,6 +2181,27 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             </GestureDetector>
           </View>
         )}
+        {histogramOn && !comparing && (
+          <View style={{ position: 'absolute', left: 10, top: 8, zIndex: 5 }}>
+            <HistogramCard histogram={counted} clip={clipShown} onClip={setClipShown} />
+          </View>
+        )}
+        {zoomed && !comparing && (
+          <View style={{ position: 'absolute', right: 10, top: 8, zIndex: 5 }}>
+            <Pressable
+              onPress={() => {
+                setPeek(false);
+                setZoom(FIT);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Zoomed in ${Math.round(zoom.scale * 10) / 10} times. Show the whole photo`}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 12, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.66)', opacity: pressed ? 0.7 : 1 })}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{`${Math.round(zoom.scale * 10) / 10}×`}</Text>
+              <Text style={{ color: EDITOR.soft, fontSize: 12, fontWeight: '600' }}>{peek ? 'Detail' : 'Fit'}</Text>
+            </Pressable>
+          </View>
+        )}
         {trial && !before && (
           <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 10, alignItems: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.6)', maxWidth: '90%' }}>
@@ -1675,15 +2235,51 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         )}
       </View>
 
-      {tab && (
-        <View style={{ height: PANEL_HEIGHTS[tab], backgroundColor: EDITOR.panel, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' }}>
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
-            {panel}
-          </ScrollView>
-        </View>
+      {tab && !alone && (
+        panelDown ? (
+          <GestureDetector gesture={stripGesture}>
+            <View
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={`${toolLabel(tab)} is put down. ${stripLine}. Bring the sliders back up`}
+              style={{ height: PANEL_DOWN, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 20, paddingRight: 12, backgroundColor: EDITOR.panel, borderTopLeftRadius: 20, borderTopRightRadius: 20 }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>{toolLabel(tab)}</Text>
+                <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 12 }}>
+                  {stripLine}
+                </Text>
+              </View>
+              <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: EDITOR.raised, alignItems: 'center', justifyContent: 'center' }}>
+                <ChevronUpIcon size={20} color="#FFFFFF" />
+              </View>
+            </View>
+          </GestureDetector>
+        ) : (
+          <View style={{ height: PANEL_HEIGHTS[tab], backgroundColor: EDITOR.panel, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' }}>
+            {tab !== 'presets' && (
+              <GestureDetector gesture={handleGesture}>
+                <View
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel="Put the panel down to see more of the photo"
+                  hitSlop={{ top: 6, bottom: 6 }}
+                  style={{ height: 22, alignItems: 'center', justifyContent: 'center', paddingTop: 4 }}
+                >
+                  <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.28)' }} />
+                </View>
+              </GestureDetector>
+            )}
+            <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: tab === 'presets' ? 4 : 0, paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
+              {panel}
+            </ScrollView>
+          </View>
+        )
       )}
 
-      {presetsOpen ? (
+      {alone ? (
+        <View style={{ height: insets.bottom }} />
+      ) : presetsOpen ? (
         // Presets swap the tools for ✕ and ✓, as Lightroom does (board 214).
         <View style={{ flexDirection: 'row', alignItems: 'center', height: barHeight, paddingBottom: insets.bottom, paddingHorizontal: 8, backgroundColor: EDITOR.background, borderTopWidth: 1, borderTopColor: EDITOR.line }}>
           <IconButton icon={XIcon} label={trying ? 'Put the photo back as it was' : 'Close presets'} onPress={closePresets} size={24} />
@@ -1700,10 +2296,13 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
           </Pressable>
         </View>
       ) : (
-        <View
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
           accessibilityRole="tablist"
           accessibilityLabel="Edit tools"
-          style={{ flexDirection: 'row', height: barHeight, paddingHorizontal: 4, paddingBottom: insets.bottom, backgroundColor: EDITOR.background, borderTopWidth: 1, borderTopColor: EDITOR.line }}
+          style={{ flexGrow: 0, height: barHeight, backgroundColor: EDITOR.background, borderTopWidth: 1, borderTopColor: EDITOR.line }}
+          contentContainerStyle={{ paddingHorizontal: 6, paddingBottom: insets.bottom, minWidth: stage.width }}
         >
           {TOOLS.map(({ key, label, icon: Icon }) => {
             const on = key === tab;
@@ -1724,7 +2323,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
                 accessibilityRole={key === 'auto' ? 'button' : 'tab'}
                 accessibilityLabel={key === 'auto' ? 'Auto: set the light for this photo' : `${label}${dot ? ', changed' : ''}`}
                 accessibilityState={key === 'auto' ? undefined : { selected: on }}
-                style={({ pressed }) => ({ flex: 1, height: TOOL_BAR, alignItems: 'center', justifyContent: 'center', gap: 4, opacity: pressed ? 0.6 : 1 })}
+                style={({ pressed }) => ({ width: TOOL_WIDTH, height: TOOL_BAR, alignItems: 'center', justifyContent: 'center', gap: 4, opacity: pressed ? 0.6 : 1 })}
               >
                 <View>
                   <Icon size={22} color={on ? EDITOR.accent : 'rgba(255,255,255,0.72)'} />
@@ -1736,7 +2335,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       )}
 
       <AddMaskSheet
@@ -1810,7 +2409,56 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         onSave={savePreset}
         onClose={() => setPresetSheet(false)}
       />
-      <MoreSheet visible={moreOpen} pasteFrom={clip ? clip.from : null} edited={edited} onPick={onMore} onClose={() => setMoreOpen(false)} onClosed={afterMore} />
+      <MoreSheet
+        visible={moreOpen}
+        pasteFrom={clip ? clip.from : null}
+        edited={edited}
+        histogram={histogramOn}
+        onPick={onMore}
+        onClose={() => setMoreOpen(false)}
+        onClosed={afterMore}
+      />
+      <HistorySheet
+        visible={historyOpen}
+        steps={history.steps}
+        at={history.at}
+        versions={versionsUi}
+        thumb={lookThumb}
+        onGoTo={(id) => {
+          commit();
+          setTrial(null);
+          history.goTo(id);
+        }}
+        onSaveVersion={saveVersion}
+        onUseVersion={applyVersion}
+        onDeleteVersion={deleteVersion}
+        onClose={() => setHistoryOpen(false)}
+      />
+      <CopySheet visible={copyOpen} recipe={history.recipe} onCopy={copyChosen} onClose={() => setCopyOpen(false)} />
+      <MaskMenuSheet
+        mask={history.recipe.masks.find((m) => m.id === maskMenu) ?? null}
+        full={history.recipe.masks.length >= MAX_MASKS}
+        overlay={prefs.maskOverlay}
+        onOverlay={(colour) => {
+          setEditorPrefs({ maskOverlay: colour });
+          setOverlayOn(true);
+        }}
+        onPick={onMaskMenu}
+        onClose={() => setMaskMenu(null)}
+        onClosed={() => {
+          const next = maskMenuNext.current;
+          maskMenuNext.current = null;
+          if (next) setMaskRenaming(next);
+        }}
+      />
+      <MaskRenameSheet
+        mask={maskRenaming}
+        onSave={(mask, name) => {
+          const now = historyRef.current.recipe.masks.find((m) => m.id === mask.id);
+          if (now) changeMask({ ...now, name }, `Rename ${mask.name} to ${name}`);
+        }}
+        onClose={() => setMaskRenaming(null)}
+      />
       <IntroSheet visible={introOpen} onClose={closeIntro} />
       {phone && (
         <ExportSheet
@@ -1852,6 +2500,25 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     </View>
     </TipsContext.Provider>
   );
+}
+
+/** Thirds over the photo while Geometry is open, to judge what is upright (board 252). */
+function ThirdsGrid() {
+  const line = { position: 'absolute' as const, backgroundColor: 'rgba(255,255,255,0.45)' };
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}>
+      {[1, 2].map((i) => (
+        <View key={`v${i}`} style={{ ...line, top: 0, bottom: 0, width: 1, left: `${(i * 100) / 3}%` }} />
+      ))}
+      {[1, 2].map((i) => (
+        <View key={`h${i}`} style={{ ...line, left: 0, right: 0, height: 1, top: `${(i * 100) / 3}%` }} />
+      ))}
+    </View>
+  );
+}
+
+function toolLabel(tab: Tab): string {
+  return TOOLS.find((tool) => tool.key === tab)?.label ?? '';
 }
 
 /** "Before" and "After" over the photo while comparing. */

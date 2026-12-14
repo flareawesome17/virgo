@@ -14,9 +14,13 @@ export interface EditorPrefs {
   hiddenGroups: string[];
   lastGroup: string | null;
   findWithoutAsking: boolean;
+  /** The tool panel slid down to one line, so the photo gets the screen (board 244). */
+  panelDown: boolean;
+  /** How the Masks tab shows a mask over the photo (board 247). */
+  maskOverlay: 'red' | 'green' | 'blue' | 'bw';
 }
 
-const DEFAULTS: EditorPrefs = { introSeen: false, hiddenGroups: [], lastGroup: null, findWithoutAsking: false };
+const DEFAULTS: EditorPrefs = { introSeen: false, hiddenGroups: [], lastGroup: null, findWithoutAsking: false, panelDown: false, maskOverlay: 'red' };
 
 let prefs: EditorPrefs = DEFAULTS;
 let loaded = false;
@@ -31,6 +35,8 @@ function read(raw: string | null): EditorPrefs {
       hiddenGroups: Array.isArray(value.hiddenGroups) ? value.hiddenGroups.filter((name): name is string => typeof name === 'string') : [],
       lastGroup: typeof value.lastGroup === 'string' ? value.lastGroup : null,
       findWithoutAsking: value.findWithoutAsking === true,
+      panelDown: value.panelDown === true,
+      maskOverlay: value.maskOverlay === 'green' || value.maskOverlay === 'blue' || value.maskOverlay === 'bw' ? value.maskOverlay : 'red',
     };
   } catch {
     return DEFAULTS;
@@ -76,7 +82,7 @@ export function useEditorPrefs(): EditorPrefs & { loaded: boolean } {
 
 let last: (EditorPrefs & { loaded: boolean }) | null = null;
 function snapshot(): EditorPrefs & { loaded: boolean } {
-  if (!last || last.introSeen !== prefs.introSeen || last.hiddenGroups !== prefs.hiddenGroups || last.lastGroup !== prefs.lastGroup || last.findWithoutAsking !== prefs.findWithoutAsking || last.loaded !== loaded) {
+  if (!last || last.introSeen !== prefs.introSeen || last.hiddenGroups !== prefs.hiddenGroups || last.lastGroup !== prefs.lastGroup || last.findWithoutAsking !== prefs.findWithoutAsking || last.panelDown !== prefs.panelDown || last.maskOverlay !== prefs.maskOverlay || last.loaded !== loaded) {
     last = { ...prefs, loaded };
   }
   return last;

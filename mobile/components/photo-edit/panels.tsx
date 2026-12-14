@@ -11,6 +11,7 @@ import { Chip, ChipRow, Note, PanelHead, Segments, SmallButton } from './bits';
 import type { EditApi } from './edit-api';
 import { GradingWheel } from './grading-wheel';
 import { TipsButton } from './tips-context';
+import { CurveSection } from './curve-editor';
 import { EDITOR, TRACKS } from './theme';
 
 function RecipeSlider({ spec, edit, track }: { spec: SliderSpec; edit: EditApi; track?: readonly string[] }) {
@@ -29,7 +30,7 @@ function RecipeSlider({ spec, edit, track }: { spec: SliderSpec; edit: EditApi; 
   );
 }
 
-function CrsSlider({ name, edit, label, track }: { name: string; edit: EditApi; label?: string; track?: readonly string[] }) {
+export function CrsSlider({ name, edit, label, track }: { name: string; edit: EditApi; label?: string; track?: readonly string[] }) {
   const spec = crsSpec(name);
   if (!spec) return null;
   return (
@@ -56,20 +57,59 @@ function resetKeys(edit: EditApi, keys: readonly SliderKey[], label: string) {
   edit.change(next, label);
 }
 
-/** `children` sit under the head: the Profile row (board 212). */
+/**
+ * `children` sit under the head: the Profile row (board 212). Basic is the
+ * sliders; Curve is the tone curve (board 249).
+ */
+let lightMode: 'basic' | 'curve' = 'basic';
+
 export function LightPanel({ edit, onAuto, children }: { edit: EditApi; onAuto: () => void; children?: ReactNode }) {
+  // Kept while the editor is open, so putting the panel down and up again stays on Curve.
+  const [mode, setModeState] = useState<'basic' | 'curve'>(lightMode);
+  const setMode = (next: 'basic' | 'curve') => {
+    lightMode = next;
+    setModeState(next);
+  };
   const untouched = LIGHT_KEYS.every((key) => edit.recipe[key] === 0);
+  const curved = changedGroups(edit.recipe).includes('curve');
   return (
     <View>
       <PanelHead title="Light">
-        <SmallButton label="Auto" icon={WandSparklesIcon} onPress={onAuto} accessibilityLabel="Auto: set the light for this photo" />
-        <SmallButton label="Reset" onPress={() => resetKeys(edit, LIGHT_KEYS, 'Reset light')} disabled={untouched} accessibilityLabel="Reset the light" />
-        <TipsButton />
+        <Segments
+          value={mode}
+          options={[
+            ['basic', 'Basic'],
+            ['curve', curved ? 'Curve •' : 'Curve'],
+          ]}
+          onChange={(value) => setMode(value === 'curve' ? 'curve' : 'basic')}
+        />
+        {mode === 'basic' && <SmallButton label="Auto" icon={WandSparklesIcon} onPress={onAuto} accessibilityLabel="Auto: set the light for this photo" />}
+        {mode === 'basic' ? (
+          <SmallButton label="Reset" onPress={() => resetKeys(edit, LIGHT_KEYS, 'Reset light')} disabled={untouched} accessibilityLabel="Reset the light" />
+        ) : (
+          <SmallButton
+            label="Reset"
+            disabled={!curved}
+            accessibilityLabel="Reset the curve"
+            onPress={() => {
+              const crs = { ...edit.recipe.crs };
+              for (const name of Object.keys(crs)) if (crsGroup(name) === 'curve') delete crs[name];
+              edit.change({ ...edit.recipe, crs }, 'Reset curve');
+            }}
+          />
+        )}
+        {mode === 'basic' && <TipsButton />}
       </PanelHead>
-      {children}
-      {LIGHT_SLIDERS.map((spec) => (
-        <RecipeSlider key={spec.key} spec={spec} edit={edit} />
-      ))}
+      {mode === 'curve' ? (
+        <CurveSection edit={edit} />
+      ) : (
+        <>
+          {children}
+          {LIGHT_SLIDERS.map((spec) => (
+            <RecipeSlider key={spec.key} spec={spec} edit={edit} />
+          ))}
+        </>
+      )}
     </View>
   );
 }
@@ -289,29 +329,39 @@ export function ColourPanel({
 
 // ---------------------------------------------------------------- effects
 
-const EFFECTS = ['Texture', 'Clarity2012', 'Dehaze', 'PostCropVignetteAmount', 'GrainAmount'] as const;
+/** Every slider the Effects tool shows (board 253), for its Reset. */
+const EFFECTS = [
+  'Texture',
+  'Clarity2012',
+  'Dehaze',
+  'PostCropVignetteAmount',
+  'PostCropVignetteMidpoint',
+  'PostCropVignetteRoundness',
+  'PostCropVignetteFeather',
+  'PostCropVignetteHighlightContrast',
+  'GrainAmount',
+  'GrainSize',
+  'GrainFrequency',
+] as const;
 
 /** Parts of an edit the phone draws but has no panel for (the computer's, or a preset's). */
 const KEPT_LABELS: Partial<Record<string, string>> = {
-  curve: 'curve',
-  detail: 'sharpening',
-  optics: 'colour fringes and lens sliders',
-  geometry: 'perspective',
   calibration: 'calibration',
-  profile: 'profile',
 };
 
 export function keptFromComputer(recipe: Recipe): string[] {
-  // Lens corrections have their switch here; the rest of Optics doesn't.
-  const opticsBeyondLens = Object.keys(recipe.crs).some((name) => crsGroup(name) === 'optics' && !/^LensProfile/.test(name));
-  const parts = changedGroups(recipe)
-    .filter((group) => group !== 'optics' || opticsBeyondLens)
+  return changedGroups(recipe)
     .map((group) => KEPT_LABELS[group])
     .filter((label): label is string => !!label);
-  // Masks have their own tab here; Remove's spots don't.
-  const spots = recipe.spots.length;
-  if (spots) parts.push(spots === 1 ? '1 spot' : `${spots} spots`);
-  return parts;
+}
+
+/** A small heading over a group of sliders. */
+export function SectionTitle({ title }: { title: string }) {
+  return (
+    <Text accessibilityRole="header" style={{ color: EDITOR.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6, marginTop: 14, marginBottom: 2 }}>
+      {title.toUpperCase()}
+    </Text>
+  );
 }
 
 /** What the Effects panel knows about the photo's lens. */
@@ -321,8 +371,8 @@ export interface LensUi {
   failed: boolean;
 }
 
-/** Lens corrections (board 198): the switch, the lens, and how much. */
-function LensCorrections({ edit, lens }: { edit: EditApi; lens: LensUi }) {
+/** Lens corrections (board 198): the switch, the lens, and how much. In Optics since board 251. */
+export function LensCorrections({ edit, lens }: { edit: EditApi; lens: LensUi }) {
   const on = crsNumber(edit.recipe.crs, 'LensProfileEnable') > 0;
   const { lookup } = lens;
   const profile = lookup?.profile ?? null;
@@ -373,7 +423,7 @@ function LensCorrections({ edit, lens }: { edit: EditApi; lens: LensUi }) {
   );
 }
 
-export function EffectsPanel({ edit, lens }: { edit: EditApi; lens?: LensUi }) {
+export function EffectsPanel({ edit }: { edit: EditApi }) {
   const kept = keptFromComputer(edit.recipe);
   const untouched = EFFECTS.every((name) => edit.recipe.crs[name] === undefined);
   return (
@@ -398,10 +448,19 @@ export function EffectsPanel({ edit, lens }: { edit: EditApi; lens?: LensUi }) {
           {kept.join(', ')}. Shown here and kept; change them on the computer.
         </Note>
       ) : null}
-      {lens ? <LensCorrections edit={edit} lens={lens} /> : null}
-      {EFFECTS.map((name) => (
-        <CrsSlider key={name} name={name} edit={edit} />
-      ))}
+      <CrsSlider name="Texture" edit={edit} />
+      <CrsSlider name="Clarity2012" edit={edit} />
+      <CrsSlider name="Dehaze" edit={edit} />
+      <SectionTitle title="Vignette" />
+      <CrsSlider name="PostCropVignetteAmount" label="Amount" edit={edit} />
+      <CrsSlider name="PostCropVignetteMidpoint" edit={edit} />
+      <CrsSlider name="PostCropVignetteRoundness" edit={edit} />
+      <CrsSlider name="PostCropVignetteFeather" edit={edit} />
+      <CrsSlider name="PostCropVignetteHighlightContrast" edit={edit} />
+      <SectionTitle title="Grain" />
+      <CrsSlider name="GrainAmount" label="Amount" edit={edit} />
+      <CrsSlider name="GrainSize" edit={edit} />
+      <CrsSlider name="GrainFrequency" edit={edit} />
     </View>
   );
 }
