@@ -713,6 +713,7 @@ export function AddMaskSheet({
   finding = null,
   finder = 'off',
   onClose,
+  onClosed,
   onPick,
 }: {
   visible: boolean;
@@ -726,6 +727,8 @@ export function AddMaskSheet({
   /** Whether Virgo can find the rest now. */
   finder?: FinderState;
   onClose: () => void;
+  /** Once the sheet has fully gone: the time to open another sheet (iOS can't show two at once). */
+  onClosed?: () => void;
   onPick: (kind: PartKind) => void;
 }) {
   const { isDark } = useTheme();
@@ -749,7 +752,7 @@ export function AddMaskSheet({
     </View>
   );
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}>
         <Text accessibilityRole="header" className="text-foreground text-[19px] font-bold px-1 pt-1 pb-1.5">
           {title}

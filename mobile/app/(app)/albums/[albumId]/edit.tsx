@@ -435,6 +435,10 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   const [overlayOn, setOverlayOn] = useState(true);
   const [brush, setBrush] = useState<BrushSettings>({ ...BRUSH_DEFAULTS, auto: false, erase: false });
   const [addSheet, setAddSheet] = useState<{ mode: PartMode; target: string | null } | null>(null);
+  // What was picked in Add a mask, started once the sheet has gone: a pick can
+  // open the ask sheet (board 242), and iOS shows nothing, and takes every tap,
+  // if a sheet opens while another is still closing.
+  const addPicked = useRef<{ kind: PartKind; mode: PartMode; target: string | null } | null>(null);
   const selectedMask = recipe.masks.find((mask) => mask.id === maskSel.mask) ?? null;
   const selectedPart = selectedMask ? (selectedMask.parts.find((part) => part.id === maskSel.part) ?? selectedMask.parts[0] ?? null) : null;
   const overlayId = creating ? (creating.mask ?? creating.newId) : maskSel.mask;
@@ -1746,7 +1750,12 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         onPick={(kind) => {
           const asked = addSheet;
           setAddSheet(null);
-          if (asked) startPart(kind, asked.mode, asked.target);
+          if (asked) addPicked.current = { kind, mode: asked.mode, target: asked.target };
+        }}
+        onClosed={() => {
+          const picked = addPicked.current;
+          addPicked.current = null;
+          if (picked) startPart(picked.kind, picked.mode, picked.target);
         }}
       />
       <FindAskSheet
