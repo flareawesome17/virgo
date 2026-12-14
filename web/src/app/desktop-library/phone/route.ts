@@ -8,7 +8,7 @@ import { hostname } from 'node:os';
 import {
   applyPhoneEdit, applyPhoneMarks, changePhoneShoot, endPhoneShoot, keepPhoneEdit, phoneCounts, phoneEditNotes, phoneEditSynced,
   phoneEditsSeen, phoneItemFailed, phoneItems, phoneItemSent, phoneItemsGone, phoneMarksSent, phoneShoots, retryPhoneFailures,
-  startPhoneShoot, stepPhoneShoot, restoreComputerEdit,
+  startPhoneShoot, stepPhoneShoot, restoreComputerEdit, phoneLeftovers, leftoverGone,
 } from '@/lib/library/phone-catalog';
 import { idFrom, jsonError, NO_STORE, refusal } from '@/lib/library/guard';
 import { writeSidecarsSoon } from '@/lib/library/jobs';
@@ -56,7 +56,10 @@ export async function GET(request: Request): Promise<Response> {
     if (!root) return jsonError(400, 'Which shoot?');
     return Response.json(phoneEditNotes(account, root), { headers: NO_STORE });
   }
-  return Response.json({ computer: computerName(), shoots: phoneShoots(account) }, { headers: NO_STORE });
+  return Response.json(
+    { computer: computerName(), shoots: phoneShoots(account), leftovers: phoneLeftovers(account) },
+    { headers: NO_STORE },
+  );
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -64,6 +67,11 @@ export async function POST(request: Request): Promise<Response> {
   if (refused) return refused;
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const account = text(b?.account);
+  if (b && account && b.action === 'leftover-gone') {
+    const share = text(b.shareId);
+    if (!share) return jsonError(400, 'Which shoot?');
+    return Response.json({ gone: leftoverGone(account, share) }, { headers: NO_STORE });
+  }
   const root = idFrom(String(b?.root ?? ''));
   if (!b || !account || !root) return jsonError(400, 'Which shoot?');
   const photo = idFrom(String(b.photoId ?? ''));

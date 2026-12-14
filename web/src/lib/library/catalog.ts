@@ -242,6 +242,13 @@ CREATE TABLE IF NOT EXISTS phone_items (
 );
 CREATE INDEX IF NOT EXISTS phone_items_photo ON phone_items (photo_id);
 CREATE INDEX IF NOT EXISTS phone_items_state ON phone_items (account, root_id, state, photo_id);
+-- Shoots on Virgo whose folder left the Library: their copies still count
+-- toward storage until the runner deletes them there.
+CREATE TABLE IF NOT EXISTS phone_leftovers (
+  account TEXT NOT NULL,
+  share_id TEXT NOT NULL,
+  PRIMARY KEY (account, share_id)
+);
 `;
 
 /**
@@ -408,6 +415,11 @@ export function setRootScanned(id: number): void {
 export function removeRoot(id: number): number[] {
   const ids = sql('SELECT id FROM photos WHERE root_id = ?').all(id).map((r) => Number(r.id));
   transaction(() => {
+    // A shoot also edited on the phone goes with the folder; its copies on
+    // Virgo are left for the runner to delete.
+    sql(
+      'INSERT OR IGNORE INTO phone_leftovers (account, share_id) SELECT account, share_id FROM phone_shoots WHERE root_id = ? AND share_id IS NOT NULL',
+    ).run(id);
     sql('DELETE FROM photos WHERE root_id = ?').run(id);
     sql('DELETE FROM roots WHERE id = ?').run(id);
   });

@@ -1,6 +1,7 @@
 // From the computer (phone editor part 4): a catalog from L4 opening with the
 // phone's tables, a shoot's rule kept as the cull changes, marks and edits
-// from the phone, and putting the computer's edit back.
+// from the phone, putting the computer's edit back, which side wins an edit,
+// and a folder removed while its shoot is on Virgo.
 // Run: node --experimental-strip-types --import ./src/lib/photo-edit/test-hooks.mjs --test src/lib/library/*.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +16,7 @@ process.env.VIRGO_LIBRARY_DIR = catalogDir;
 
 const catalog = await import('./catalog');
 const phone = await import('./phone-catalog');
+const { phoneEditStep } = await import('./phone-rules');
 
 after(() => {
   try {
@@ -146,4 +148,55 @@ test('stopping and ending forgets the shoot and its photos', () => {
   assert.equal(shoot(), null);
   assert.equal(photo(a).phone, 0);
   assert.deepEqual(items('sent'), []);
+});
+
+test('which side wins an edit: the one that changed, or the newer when both did', () => {
+  const agreed = { editAt: 1_000, syncedEdit: 1_000, serverEdit: '2026-12-13T08:00:00.000Z' };
+  const phoneAt = '2026-12-13T09:00:00.000Z';
+  const phoneMs = Date.parse(phoneAt);
+  assert.equal(phoneEditStep(agreed, agreed.serverEdit), 'none');
+  assert.equal(phoneEditStep({ ...agreed, editAt: 2_000 }, agreed.serverEdit), 'send');
+  assert.equal(phoneEditStep(agreed, phoneAt), 'apply');
+  // Both changed: the computer's is newer, so it stays and the phone's is kept.
+  assert.equal(phoneEditStep({ ...agreed, editAt: phoneMs + 60_000 }, phoneAt), 'keep');
+  // Both changed: the phone's is newer.
+  assert.equal(phoneEditStep({ ...agreed, editAt: phoneMs - 60_000 }, phoneAt), 'apply');
+  // A reset on the phone is the newest thing there is.
+  assert.equal(phoneEditStep({ ...agreed, editAt: phoneMs + 60_000 }, null, phoneMs + 120_000), 'apply');
+  // Never sent and no edit on Virgo: only this computer's side to look at.
+  assert.equal(phoneEditStep({ editAt: 5, syncedEdit: 0, serverEdit: '' }, null), 'send');
+});
+
+test('when the computer’s is newer, the phone’s edit is kept in History and the photo’s stays', () => {
+  const before = catalog.edit(b)?.recipe ?? null;
+  const count = catalog.versions(b).length;
+  phone.keepPhoneEdit(b, JSON.stringify({ v: 2, exposure: -0.5 }), 'From the phone, 9:00 AM');
+  assert.equal(catalog.edit(b)?.recipe ?? null, before);
+  const kept = catalog.versions(b);
+  assert.equal(kept.length, count + 1);
+  assert.equal(kept.at(-1).name, 'From the phone, 9:00 AM');
+  assert.equal(JSON.parse(kept.at(-1).recipe).exposure, -0.5);
+  // A phone with no edit has nothing to keep.
+  phone.keepPhoneEdit(b, null, 'From the phone, 9:05 AM');
+  assert.equal(catalog.versions(b).length, count + 1);
+});
+
+test('a folder removed with a shoot on Virgo leaves the shoot for the runner to delete there', () => {
+  const other = catalog.addRoot({ path: join(base, 'santos'), name: 'Santos', exclude: [], writeXmp: false, copyTo: null });
+  catalog.upsertPhoto(other, { dir: '', name: 'X.NEF', size: 100, mtime: 2, meta: META, sidecar: null, rating: null, label: null });
+  catalog.changePhotos({ ids: catalog.photos(other).map((p) => p.id), flag: 1 });
+  phone.startPhoneShoot(ME, other, { which: 'picks', follow: true, marksBack: true });
+  phone.changePhoneShoot(ME, other, { shareId: 'share-santos' });
+  const never = catalog.addRoot({ path: join(base, 'cruz'), name: 'Cruz', exclude: [], writeXmp: false, copyTo: null });
+  phone.startPhoneShoot(ME, never, { which: 'picks', follow: true, marksBack: true });
+
+  catalog.removeRoot(other);
+  catalog.removeRoot(never);
+  assert.equal(phone.phoneShoot(ME, other), null);
+  // Only the one made on Virgo has copies there to delete.
+  assert.deepEqual(phone.phoneLeftovers(ME), ['share-santos']);
+  assert.deepEqual(phone.phoneLeftovers('someone-else'), []);
+  assert.equal(phone.leftoverGone(ME, 'share-santos'), true);
+  assert.deepEqual(phone.phoneLeftovers(ME), []);
+  assert.equal(phone.leftoverGone(ME, 'share-santos'), false);
 });

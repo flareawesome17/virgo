@@ -21,6 +21,7 @@ import { useSyncExternalStore } from 'react';
 import { ApiError, isStorageFull, storageApi } from '@/api';
 import { photoEditsApi } from '@/api/endpoints/photoEdits';
 import { SHOOT_ITEMS_PER_CALL, shootsApi, type ShootItemInput } from '@/api/endpoints/shoots';
+import { phoneEditStep } from '@/lib/library/phone-rules';
 import type { PhoneItem, PhoneShoot } from '@/lib/library/types';
 import { libraryApi } from './library-api';
 import { draw, lensContext, prepare, type LensContext } from './send-render';
@@ -139,9 +140,11 @@ function stopFor(err: unknown): string | null {
 async function loop(id: number, account: string): Promise<void> {
   while (id === runId) {
     let shoots: PhoneShoot[];
+    let leftovers: string[];
     try {
       const answer = await libraryApi.phone(account);
       shoots = answer.shoots;
+      leftovers = answer.leftovers ?? [];
       publish({ computer: answer.computer, shoots });
     } catch {
       await nap(10_000);
@@ -154,7 +157,19 @@ async function loop(id: number, account: string): Promise<void> {
       continue;
     }
     let wentOffline = false;
-    for (const shoot of shoots) {
+    for (const share of leftovers) {
+      if (id !== runId) return;
+      try {
+        await removeLeftover(account, share);
+      } catch (err) {
+        if (offline(err)) {
+          wentOffline = true;
+          break;
+        }
+        // Tried again next round.
+      }
+    }
+    for (const shoot of wentOffline ? [] : shoots) {
       if (id !== runId) return;
       const controller = new AbortController();
       current = controller;
@@ -178,6 +193,16 @@ async function loop(id: number, account: string): Promise<void> {
     if (id !== runId) return;
     await nap(wentOffline ? OFFLINE_MS : ROUND_MS);
   }
+}
+
+/** Deletes, on Virgo, the shoot of a folder that left the Library, and its copies with it. */
+async function removeLeftover(account: string, share: string): Promise<void> {
+  try {
+    await shootsApi.remove(share);
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 404)) throw err;
+  }
+  await libraryApi.phoneLeftoverGone(account, share);
 }
 
 async function round(account: string, shoot: PhoneShoot, signal: AbortSignal): Promise<void> {
@@ -271,10 +296,9 @@ async function syncEdits(account: string, shoot: PhoneShoot, share: string, sign
     const item = byId.get(remote.localId);
     if (!item || item.key !== remote.key || item.syncedEdit == null || item.serverEdit == null) continue;
     const serverNow = remote.updatedAt ?? '';
-    const serverChanged = serverNow !== item.serverEdit;
-    const localChanged = item.editAt !== item.syncedEdit;
-    if (!serverChanged && !localChanged) continue;
-    if (!serverChanged) {
+    const step = phoneEditStep({ editAt: item.editAt, syncedEdit: item.syncedEdit, serverEdit: item.serverEdit }, remote.updatedAt);
+    if (step === 'none') continue;
+    if (step === 'send') {
       // Changed here only (or never sent): to the phone, as the Library reads it, an .xmp's included.
       const recipe = (await libraryApi.edit(item.photoId)).recipe;
       if (recipe == null && !serverNow) {
@@ -289,7 +313,7 @@ async function syncEdits(account: string, shoot: PhoneShoot, share: string, sign
     let phone: Record<string, unknown> | null = null;
     if (remote.updatedAt) phone = recipeOf(remote.recipe) ?? (await photoEditsApi.get(remote.key)).recipe;
     const phoneAt = remote.updatedAt ? Date.parse(remote.updatedAt) : Date.now();
-    if (localChanged && item.editAt > phoneAt) {
+    if (step === 'keep') {
       // Changed on both, and this computer's is newer: it stays and goes to the phone; the phone's is kept.
       await libraryApi.phoneDo(account, root, 'keep', {
         photoId: item.photoId, recipe: phone, name: `From the phone, ${timeText(phoneAt)}`,
@@ -301,7 +325,7 @@ async function syncEdits(account: string, shoot: PhoneShoot, share: string, sign
       photoId: item.photoId,
       recipe: phone,
       serverEdit: serverNow,
-      keptAs: localChanged ? `This computer, ${timeText(item.editAt)}` : 'Before the phone’s edit',
+      keptAs: item.editAt !== item.syncedEdit ? `This computer, ${timeText(item.editAt)}` : 'Before the phone’s edit',
     });
     photosChanged = true;
   }
