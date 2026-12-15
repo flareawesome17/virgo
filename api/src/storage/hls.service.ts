@@ -5,6 +5,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { scaleShortEdge } from './frame-scale';
 import { MediaLinkService, hlsPrefixFor } from './media-link.service';
+import { remoteInputArgs } from './remote-input';
 import { StorageService } from './storage.service';
 
 const run = promisify(execFile);
@@ -113,6 +114,7 @@ export function buildLadderArgs(
 
   const args = [
     '-v', 'error',
+    ...remoteInputArgs(sourceUrl),
     '-i', sourceUrl,
     '-filter_complex', `[0:v]split=${rungs.length}${splits}; ${scales}`,
   ];

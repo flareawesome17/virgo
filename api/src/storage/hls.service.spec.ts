@@ -1,6 +1,7 @@
 import { scaleShortEdge } from './frame-scale';
 import { LADDER, buildLadderArgs, ladderFor } from './hls.service';
 import { hlsPrefixFor } from './media-link.service';
+import { READ_THROUGH_BYTES, remoteInputArgs } from './remote-input';
 
 describe('ladderFor', () => {
   it('gives a 1080p landscape source all three rungs', () => {
@@ -58,6 +59,13 @@ describe('buildLadderArgs', () => {
   const rungs = ladderFor(1920, 1080);
   const args = buildLadderArgs('https://src.example/film.mov', '/srv/out', rungs);
   const valueAfter = (flag: string) => args[args.indexOf(flag) + 1];
+
+  it('reads through short seeks on the source rather than reconnecting', () => {
+    // A fragmented MP4 over HTTPS otherwise costs one TLS handshake per
+    // fragment (remote-input.ts). An input option, so before its -i.
+    expect(valueAfter('-short_seek_size')).toBe(String(READ_THROUGH_BYTES));
+    expect(args.indexOf('-short_seek_size')).toBeLessThan(args.indexOf('-i'));
+  });
 
   it('maps one variant per rung, video and audio paired', () => {
     // A wrong var_stream_map produces a master playlist that looks right and
@@ -139,5 +147,18 @@ describe('hlsPrefixFor', () => {
     // The /h/ location captures the ladder directory with a non-greedy
     // `.+?-hls`. A prefix not ending in that suffix would never match.
     expect(hlsPrefixFor('users/u/a/x.mp4').endsWith('-hls')).toBe(true);
+  });
+});
+
+describe('remoteInputArgs', () => {
+  it('keeps one connection through short seeks for a URL', () => {
+    expect(remoteInputArgs('https://b2.example/film.mp4?X-Amz-Signature=1')).toEqual([
+      '-short_seek_size',
+      String(READ_THROUGH_BYTES),
+    ]);
+  });
+
+  it('adds nothing for a file on disk, whose protocol has no such option', () => {
+    expect(remoteInputArgs('/tmp/virgo-voice-1/in')).toEqual([]);
   });
 });
