@@ -135,6 +135,19 @@ function isNewer(a: string, b: string): boolean {
   return false;
 }
 
+/** Every platform the download page offers a button for. */
+const DESKTOP_PLATFORMS: readonly DesktopPlatform[] = ['windows', 'macos'];
+
+/** `release` is recent enough to stand in for `newest` on one platform. */
+function withinFallback(
+  release: { published_at: string | null },
+  newest: { published_at: string | null },
+): boolean {
+  if (!release.published_at || !newest.published_at) return release === newest;
+  const gap = Date.parse(newest.published_at) - Date.parse(release.published_at);
+  return gap <= PLATFORM_FALLBACK_DAYS * 24 * 60 * 60_000;
+}
+
 /**
  * A release tag, exactly as the release workflow validates it.
  *
@@ -186,6 +199,20 @@ const COUNTS_TTL_MS = 10 * 60_000;
  */
 const RELEASES_PER_PAGE = 100;
 const RELEASE_PAGES = 5;
+
+/**
+ * How much older than the newest desktop release a platform's installers may
+ * be and still be offered, when the newest has none for that platform.
+ *
+ * A release's Mac leg can be cancelled while every other job succeeds: on
+ * 2026-12-15 GitHub had no macOS runner to give v1.20.84 or v1.20.85, three
+ * tries running, and the download page, which listed only the newest release
+ * with any installer, dropped its Mac buttons altogether. Each platform now
+ * comes from the newest release that has it. The limit is for a platform
+ * dropped on purpose, which should leave the page rather than linger on a
+ * build from months ago.
+ */
+const PLATFORM_FALLBACK_DAYS = 30;
 
 @Injectable()
 export class DownloadsService {
@@ -401,7 +428,19 @@ export class DownloadsService {
     // `darwin`. Anything else has never been built here.
     if (target !== 'windows' && target !== 'darwin') return null;
 
-    const release = await this.newestReleaseWithInstallers();
+    // The newest release that carries this platform's signed installer, not
+    // the newest release: a release whose Mac leg never ran still updates
+    // Windows, and must not leave every Mac on whatever it has (see
+    // PLATFORM_FALLBACK_DAYS).
+    const { found } = await this.walkReleases((candidate) => {
+      if (!TAG_PATTERN.test(candidate.tag_name)) return null;
+      const installer = this.updaterInstaller(candidate, target, arch, bundle);
+      return installer &&
+        candidate.assets.some((asset) => asset.name === `${installer.name}.sig`)
+        ? candidate
+        : null;
+    });
+    const release = found ?? (await this.newestReleaseWithInstallers());
     if (!release) return null;
 
     const version = release.tag_name.replace(/^v/, '');
@@ -430,24 +469,7 @@ export class DownloadsService {
     // and handing an Intel Mac the Apple Silicon build would install something
     // that cannot run. The plugin sends `aarch64` or `x86_64`; the release
     // names them `aarch64` and `x64`, following the .dmg names.
-    let installer: GitHubAsset | undefined;
-    if (wantsMsi) {
-      installer = release.assets.find((asset) =>
-        asset.name.toLowerCase().endsWith('.msi'),
-      );
-    } else if (target === 'windows') {
-      installer = release.assets.find((asset) =>
-        asset.name.toLowerCase().endsWith('-setup.exe'),
-      );
-    } else {
-      const suffix =
-        arch === 'aarch64' || arch === 'arm64'
-          ? '_aarch64.app.tar.gz'
-          : '_x64.app.tar.gz';
-      installer = release.assets.find((asset) =>
-        asset.name.toLowerCase().endsWith(suffix),
-      );
-    }
+    const installer = this.updaterInstaller(release, target, arch, bundle);
 
     // The .sig beside it is what proves the download is ours. Both come from
     // the same build; a release carrying one without the other is not offered
@@ -484,6 +506,24 @@ export class DownloadsService {
       url: `${this.publicApiUrl}/downloads/${release.tag_name}/${encodeURIComponent(installer.name)}`,
       signature: signature.trim(),
     };
+  }
+
+  /** The file the updater applies for this platform, as `updateFor` explains. */
+  private updaterInstaller(
+    release: GitHubRelease,
+    target: string,
+    arch: string,
+    bundle?: string,
+  ): GitHubAsset | undefined {
+    if (target === 'windows' && bundle === 'msi') {
+      return release.assets.find((asset) => asset.name.toLowerCase().endsWith('.msi'));
+    }
+    if (target === 'windows') {
+      return release.assets.find((asset) => asset.name.toLowerCase().endsWith('-setup.exe'));
+    }
+    const suffix =
+      arch === 'aarch64' || arch === 'arm64' ? '_aarch64.app.tar.gz' : '_x64.app.tar.gz';
+    return release.assets.find((asset) => asset.name.toLowerCase().endsWith(suffix));
   }
 
   /** Public wrapper, so the controller does not reach into the private half. */
@@ -702,27 +742,56 @@ export class DownloadsService {
       return this.cached.release;
     }
 
-    const { found, failed: response } = await this.walkReleases<LatestRelease>((release) => {
+    // The newest release with any installer names the page; each platform's
+    // buttons come from the newest release that has that platform, within
+    // PLATFORM_FALLBACK_DAYS of it. The walk stops once every platform has one.
+    let newest: GitHubRelease | null = null;
+    const byPlatform = new Map<DesktopPlatform, DownloadAsset[]>();
+    const { failed: response } = await this.walkReleases((release) => {
       if (!TAG_PATTERN.test(release.tag_name)) return null;
-
       const assets = release.assets
         .map((asset) => this.classify(asset, release.tag_name))
-        .filter((asset): asset is DownloadAsset => asset !== null)
-        // Windows first, then Apple Silicon, then Intel — the order the page
-        // reads top to bottom, so it does not have to re-sort.
-        .sort((a, b) => {
-          if (a.platform !== b.platform) return a.platform === 'windows' ? -1 : 1;
-          return a.arch === b.arch ? 0 : a.arch === 'arm64' ? -1 : 1;
-        });
-
+        .filter((asset): asset is DownloadAsset => asset !== null);
       if (assets.length === 0) return null;
-      return {
-        version: release.tag_name.replace(/^v/, ''),
-        tag: release.tag_name,
-        publishedAt: release.published_at,
-        assets,
-      };
+
+      newest ??= release;
+      if (!withinFallback(release, newest)) return true;
+      for (const platform of DESKTOP_PLATFORMS) {
+        if (byPlatform.has(platform)) continue;
+        const mine = assets.filter((asset) => asset.platform === platform);
+        if (mine.length === 0) continue;
+        // Said on the button when it is not the version the page is headed
+        // with, so a Mac user is not told 1.20.85 and handed 1.20.83.
+        const older = release !== newest;
+        byPlatform.set(
+          platform,
+          older
+            ? mine.map((asset) => ({
+                ...asset,
+                hint: `${asset.hint} · version ${release.tag_name.replace(/^v/, '')}`,
+              }))
+            : mine,
+        );
+      }
+      return byPlatform.size === DESKTOP_PLATFORMS.length ? true : null;
     });
+
+    const top = newest as GitHubRelease | null;
+    const found: LatestRelease | null = top
+      ? {
+          version: top.tag_name.replace(/^v/, ''),
+          tag: top.tag_name,
+          publishedAt: top.published_at,
+          assets: [...byPlatform.values()]
+            .flat()
+            // Windows first, then Apple Silicon, then Intel — the order the
+            // page reads top to bottom, so it does not have to re-sort.
+            .sort((a, b) => {
+              if (a.platform !== b.platform) return a.platform === 'windows' ? -1 : 1;
+              return a.arch === b.arch ? 0 : a.arch === 'arm64' ? -1 : 1;
+            }),
+        }
+      : null;
 
     if (response) {
       this.logger.error(

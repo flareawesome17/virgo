@@ -41,11 +41,12 @@ const RELEASE = {
   ],
 };
 
-/** Each signature is just its asset id, so a mismatch names the wrong file. */
-function stub(subject: DownloadsService, release: unknown = RELEASE): void {
-  jest
-    .spyOn(subject as never, 'newestReleaseWithInstallers')
-    .mockResolvedValue(release as never);
+/**
+ * GitHub's release list holding these releases, newest first. Each signature
+ * is just its asset id, so a mismatch names the wrong file.
+ */
+function stub(subject: DownloadsService, ...releases: unknown[]): void {
+  pages(subject, releases.length ? releases : [RELEASE]);
   jest
     .spyOn(subject as never, 'readAssetText')
     .mockImplementation(((id: number) => Promise.resolve(`sig-${id}`)) as never);
@@ -331,5 +332,104 @@ describe('DownloadsService: finding the phone app among web releases', () => {
     now.mockReturnValue(10 * 60_000);
     pages(subject);
     expect((await subject.getAndroid())?.version).toBe('1.3.4');
+  });
+});
+
+/** A desktop release; `mac: false` is one whose Mac leg never ran. */
+const desktop = (version: string, publishedAt: string, { mac = true } = {}) => ({
+  tag_name: `v${version}`,
+  name: `v${version}`,
+  published_at: publishedAt,
+  draft: false,
+  prerelease: false,
+  assets: [
+    { id: 1, name: `Virgo_${version}_x64-setup.exe`, size: 41 },
+    { id: 2, name: `Virgo_${version}_x64-setup.exe.sig`, size: 1 },
+    { id: 9, name: `Virgo_${version}_x64_en-US.msi`, size: 63 },
+    { id: 10, name: `Virgo_${version}_x64_en-US.msi.sig`, size: 1 },
+    ...(mac
+      ? [
+          { id: 3, name: `Virgo_${version}_aarch64.dmg`, size: 12 },
+          { id: 4, name: `Virgo_${version}_x64.dmg`, size: 13 },
+          { id: 5, name: 'Virgo_aarch64.app.tar.gz', size: 1 },
+          { id: 6, name: 'Virgo_aarch64.app.tar.gz.sig', size: 1 },
+          { id: 7, name: 'Virgo_x64.app.tar.gz', size: 1 },
+          { id: 8, name: 'Virgo_x64.app.tar.gz.sig', size: 1 },
+        ]
+      : []),
+  ],
+});
+
+/**
+ * On 2026-12-15 GitHub had no macOS runner for v1.20.84 or v1.20.85, and the
+ * download page, which took everything from the newest release with any
+ * installer, lost its Mac buttons.
+ */
+describe('DownloadsService: a release whose Mac build never ran', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('keeps the Mac buttons from the newest release that has them, and says which version', async () => {
+    const subject = service();
+    pages(subject, [
+      desktop('1.20.85', '2026-12-15T20:57:22Z', { mac: false }),
+      desktop('1.20.84', '2026-12-15T20:16:20Z', { mac: false }),
+      desktop('1.20.83', '2026-12-14T18:23:48Z'),
+      desktop('1.20.82', '2026-12-14T08:39:22Z'),
+    ]);
+
+    const latest = await subject.getLatest();
+
+    expect(latest.version).toBe('1.20.85');
+    expect(latest.assets.map((a) => a.url)).toEqual([
+      'https://api.virgo.ph/downloads/v1.20.85/Virgo_1.20.85_x64-setup.exe',
+      'https://api.virgo.ph/downloads/v1.20.85/Virgo_1.20.85_x64_en-US.msi',
+      'https://api.virgo.ph/downloads/v1.20.83/Virgo_1.20.83_aarch64.dmg',
+      'https://api.virgo.ph/downloads/v1.20.83/Virgo_1.20.83_x64.dmg',
+    ]);
+    expect(latest.assets.find((a) => a.arch === 'arm64')?.hint).toBe('M1, M2, M3 and later · version 1.20.83');
+    // The Windows buttons are the page's own version, so they say nothing more.
+    expect(latest.assets[0].hint).toBe('Windows 10 and 11, 64-bit');
+  });
+
+  it('leaves every hint alone when the newest release has everything', async () => {
+    const subject = service();
+    pages(subject, [desktop('1.20.83', '2026-12-14T18:23:48Z'), desktop('1.20.82', '2026-12-14T08:39:22Z')]);
+
+    const latest = await subject.getLatest();
+
+    expect(latest.assets.every((a) => a.url.includes('/v1.20.83/'))).toBe(true);
+    expect(latest.assets.some((a) => a.hint.includes('version'))).toBe(false);
+  });
+
+  it('drops a platform whose last build is more than 30 days older than the newest', async () => {
+    const subject = service();
+    pages(subject, [
+      desktop('1.30.0', '2027-03-01T00:00:00Z', { mac: false }),
+      desktop('1.20.83', '2026-12-14T18:23:48Z'),
+    ]);
+
+    const latest = await subject.getLatest();
+
+    expect(latest.assets.map((a) => a.platform)).toEqual(['windows', 'windows']);
+  });
+
+  it('updates a Mac from the newest release that has its build, and Windows from the newest', async () => {
+    const subject = service();
+    stub(
+      subject,
+      desktop('1.20.85', '2026-12-15T20:57:22Z', { mac: false }),
+      desktop('1.20.83', '2026-12-14T18:23:48Z'),
+    );
+
+    const mac = await subject.getUpdate('darwin', 'aarch64', '1.20.80');
+    expect(mac?.version).toBe('1.20.83');
+    expect(mac?.url).toBe('https://api.virgo.ph/downloads/v1.20.83/Virgo_aarch64.app.tar.gz');
+    expect(mac?.signature).toBe('sig-6');
+
+    const windows = await subject.getUpdate('windows', 'x86_64', '1.20.80');
+    expect(windows?.version).toBe('1.20.85');
+
+    // A Mac already on the newest Mac build is told it is current.
+    expect(await subject.getUpdate('darwin', 'aarch64', '1.20.83')).toBeNull();
   });
 });
