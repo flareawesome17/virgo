@@ -10,6 +10,7 @@ import { MediaLinkService } from './media-link.service';
 import { MediaProcessingService } from './media-processing.service';
 import { MediaSweepService } from './media-sweep.service';
 import { DisplayBackfillService } from './display-backfill.service';
+import { PreviewRetryService } from './preview-retry.service';
 import { FilmPosterService } from './film-poster.service';
 import { SupportFilesService } from './support-files.service';
 import { ReceiptFilesService } from './receipt-files.service';
@@ -40,6 +41,7 @@ import { PhotoReplaceService } from './photo-replace.service';
     HlsService,
     MediaSweepService,
     DisplayBackfillService,
+    PreviewRetryService,
     FilmPosterService,
     SupportFilesService,
     ReceiptFilesService,
