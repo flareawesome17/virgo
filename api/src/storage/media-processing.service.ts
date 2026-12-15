@@ -8,6 +8,7 @@ import { takenAtFromVideoTags } from './capture-time';
 import { RAW_CONTENT_TYPES } from './raw/raw-types';
 import { scaleLongEdge } from './frame-scale';
 import { MediaLinkService, proxyKeyFor } from './media-link.service';
+import { remoteInputArgs } from './remote-input';
 import { StorageService } from './storage.service';
 
 const run = promisify(execFile);
@@ -164,7 +165,13 @@ export function displayShape(stream: ProbeStream | undefined): {
 export async function probeMedia(sourceUrl: string): Promise<ProbeResult> {
   const { stdout } = await run(
     'ffprobe',
-    ['-v', 'error', '-show_entries', PROBE_ENTRIES, '-of', 'json', sourceUrl],
+    [
+      '-v', 'error',
+      '-show_entries', PROBE_ENTRIES,
+      '-of', 'json',
+      ...remoteInputArgs(sourceUrl),
+      sourceUrl,
+    ],
     { maxBuffer: 2 * 1024 * 1024, timeout: 120_000 },
   );
   return JSON.parse(stdout) as ProbeResult;
@@ -395,6 +402,7 @@ export class MediaProcessingService {
         'ffmpeg',
         [
           '-v', 'error',
+          ...remoteInputArgs(sourceUrl),
           '-i', sourceUrl,
           '-vf', PROXY_FILTER,
           '-c:v', 'libx264',

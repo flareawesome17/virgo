@@ -9,6 +9,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import sharp from 'sharp';
 import { DatabaseService } from '../database/database.service';
 import { scaleLongEdge } from '../storage/frame-scale';
+import { remoteInputArgs } from '../storage/remote-input';
 import { StorageService } from '../storage/storage.service';
 import { MAX_SOURCE_BYTES } from '../storage/thumbnails.service';
 import { MAX_RAW_SOURCE_BYTES, rawStill } from '../storage/raw/raw-preview';
@@ -587,6 +588,7 @@ export class ShowcaseMediaService {
         'ffmpeg',
         [
           '-v', 'error',
+          ...remoteInputArgs(sourceUrl),
           '-i', sourceUrl,
           // Shaped by the decoded frame, not the stored size, which an
           // iPhone HDR film's probe once got wrong (frame-scale.ts).

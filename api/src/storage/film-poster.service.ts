@@ -7,6 +7,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { blurDataUrl } from './blur';
+import { remoteInputArgs } from './remote-input';
 import { Semaphore } from './semaphore';
 import { StorageService } from './storage.service';
 
@@ -223,6 +224,7 @@ async function grabFrame(source: string, durationMs: number | null): Promise<Buf
       [
         '-v', 'error',
         '-ss', atSeconds,
+        ...remoteInputArgs(source),
         '-i', source,
         '-frames:v', '1',
         '-vf', "scale='min(1280,iw)':-2",
