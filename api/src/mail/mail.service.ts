@@ -1,7 +1,21 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { createTransport, type Transporter } from 'nodemailer';
 import { MailConfig } from './mail.config';
 import type { RenderedEmail } from './mail.templates';
+
+/**
+ * How a recipient appears in the logs: a short hash of the address, with its
+ * domain kept so a provider that refuses mail still shows up as a pattern.
+ * Support can find one person's sends by hashing their address the same way.
+ */
+export function loggedRecipient(address: string): string {
+  const normalised = address.trim().toLowerCase();
+  const at = normalised.lastIndexOf('@');
+  const domain = at >= 0 ? normalised.slice(at + 1) : '';
+  const hash = createHash('sha256').update(normalised).digest('hex').slice(0, 12);
+  return domain ? `${hash}@${domain}` : hash;
+}
 
 /**
  * Sending mail.
@@ -11,6 +25,11 @@ import type { RenderedEmail } from './mail.templates';
  * address exists, and tells the user their account is broken when it is not.
  * Failures are logged; the caller's own response says only that the request
  * was accepted.
+ *
+ * The logs never carry a subject or a full address. Subjects hold live
+ * verification codes ("123456 is your Virgo verification code"), names and
+ * support-ticket text; the message id is enough to find a send in the
+ * provider's activity log.
  */
 @Injectable()
 export class MailService implements OnModuleDestroy {
@@ -54,7 +73,7 @@ export class MailService implements OnModuleDestroy {
     if (!this.transporter) {
       // Loud enough to notice in development, where this is usually just an
       // unset key rather than a fault.
-      this.logger.warn(`Email not sent to ${to}: SMTP is not configured`);
+      this.logger.warn(`Email not sent to ${loggedRecipient(to)}: SMTP is not configured`);
       return false;
     }
 
@@ -67,10 +86,18 @@ export class MailService implements OnModuleDestroy {
         html: email.html,
         text: email.text,
       });
-      this.logger.log(`Sent "${email.subject}" to ${to} (${info.messageId})`);
+      this.logger.log(`Sent email to ${loggedRecipient(to)} (${info.messageId})`);
       return true;
     } catch (err) {
-      this.logger.error(`Failed to send "${email.subject}" to ${to}: ${String(err)}`);
+      // SMTP refusals often quote the address back, so it is masked there too.
+      const address = to.trim();
+      const reason = address
+        ? String(err).replace(
+            new RegExp(address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'),
+            () => loggedRecipient(to),
+          )
+        : String(err);
+      this.logger.error(`Failed to send email to ${loggedRecipient(to)}: ${reason}`);
       return false;
     }
   }
