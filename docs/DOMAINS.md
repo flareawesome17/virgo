@@ -69,7 +69,7 @@ that means a full-tree search found nothing outside comments and documentation.
 | **Purpose** | Every REST call and the WebSocket (`/ws`) |
 | **Environment** | Production |
 | **Target** | `api` container (NestJS), port 3000 |
-| **Referenced** | [web/src/api/config.ts](web/src/api/config.ts), [mobile/src/api/config.ts](mobile/src/api/config.ts), [.github/workflows/release.yml:110](.github/workflows/release.yml:110) |
+| **Referenced** | [web/src/api/config.ts](web/src/api/config.ts), [mobile/src/api/config.ts](mobile/src/api/config.ts), [.github/workflows/release.yml:257](.github/workflows/release.yml:257) |
 | **Variables** | `NEXT_PUBLIC_API_URL` (web + dashboard builds), `EXPO_PUBLIC_API_URL` (mobile), `WEB_API_URL` (compose build arg) |
 | **Required for v1.0.0** | Yes |
 | **Security** | `CORS_ORIGINS` allow-list, now **required in production** — the API refuses to boot without it rather than reflecting any origin. Rate limited on `CF-Connecting-IP`. |

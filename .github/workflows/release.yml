@@ -55,9 +55,86 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  # Publishing a release is all it takes for the production host to deploy it,
+  # so the release has to prove it is the code that was reviewed and tested:
+  # its commit is on main, and CI passed on that exact commit. Every other job
+  # waits for this one, so a tag on a feature branch, or on a commit whose CI
+  # failed or never ran, builds nothing and leaves no deploy marker.
+  #
+  # Releases are usually published the moment a PR merges, while CI for the
+  # merge commit is still running (2 to 3 minutes), so this waits for it rather
+  # than failing at once. A CI run cancelled by a newer push to main counts as
+  # not passed: re-run CI for this commit, then re-run the failed jobs here.
+  gate:
+    name: Release gate (on main, CI passed)
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v') }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # Full history and every tag, so the tag's commit can be compared with
+      # main. Nothing here pushes, so the token is not kept in .git/config.
+      - name: Check out the history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the commit on main and a passing CI run
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Release tag must be vMAJOR.MINOR.PATCH; received '$TAG'."
+            exit 1
+          fi
+          if ! SHA=$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}"); then
+            echo "::error::Tag '$TAG' does not exist in this repository."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::$TAG points at $SHA, which is not on main. Release only commits that were merged to main."
+            exit 1
+          fi
+          echo "$TAG is $SHA, on main."
+
+          # One line per poll: passed, still going, total, a passing run's
+          # link, and every conclusion, for the messages below.
+          SUMMARY='.workflow_runs as $r
+            | ($r | map(select(.conclusion == "success"))) as $ok
+            | [($ok | length), ($r | map(select(.status != "completed")) | length),
+               ($r | length), ($ok[0].html_url // "-"),
+               ($r | map(.conclusion // "running") | join(","))]
+            | @tsv'
+          deadline=$((SECONDS + 30 * 60))
+          while :; do
+            IFS=$'\t' read -r passed open total url conclusions < <(
+              gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=50" --jq "$SUMMARY")
+            if [ "$passed" -gt 0 ]; then
+              echo "CI passed on $SHA: $url"
+              exit 0
+            fi
+            if [ "$total" -gt 0 ] && [ "$open" -eq 0 ]; then
+              echo "::error::CI did not pass on $SHA ($conclusions). Fix it or re-run CI for this commit, then re-run the failed jobs of this release."
+              exit 1
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::No finished CI run for $SHA after 30 minutes. Run CI for this commit, then re-run the failed jobs of this release."
+              exit 1
+            fi
+            echo "Waiting for CI on $SHA ($total run(s), $open still going)..."
+            sleep 30
+          done
+
   build:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    needs: gate
     # Not every release here is this workflow's. `release: published` fires for
     # any tag, and mobile ships its own — `mobile-v1.3.0` started all seven
     # jobs, three of them macOS runners at ten times the billing rate, so that
@@ -238,6 +315,9 @@ jobs:
   desktop:
     name: desktop (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
+    # Installers reach people through the in-app updater, so they wait for the
+    # same gate as the images.
+    needs: gate
     # Not every release here is this workflow's. `release: published` fires for
     # any tag, and mobile ships its own — `mobile-v1.3.0` started all seven
     # jobs, three of them macOS runners at ten times the billing rate, so that
@@ -709,8 +789,8 @@ jobs:
   publish-desktop:
     name: Attach the desktop installers
     runs-on: ubuntu-latest
-    needs: desktop
-    if: ${{ always() && needs.desktop.result != 'cancelled' && (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')) }}
+    needs: [gate, desktop]
+    if: ${{ always() && needs.gate.result == 'success' && needs.desktop.result != 'cancelled' && (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')) }}
     permissions:
       contents: write
     steps:
@@ -771,7 +851,7 @@ jobs:
   verify:
     name: All images published
     runs-on: ubuntu-latest
-    needs: build
+    needs: [gate, build]
     if: ${{ always() && !inputs.desktop_only && (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')) }}
     permissions:
       contents: write
@@ -788,6 +868,10 @@ jobs:
           # otherwise publish a deploy marker for code nobody reviewed.
           if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != refs/heads/main ]; then
             echo "::error::Start a rebuild from main; this run is on '$REF'."
+            exit 1
+          fi
+          if [ "${{ needs.gate.result }}" != "success" ]; then
+            echo "::error::The release gate did not pass (commit not on main, or CI did not pass). This release is NOT deployable."
             exit 1
           fi
           if [ "${{ needs.build.result }}" != "success" ]; then
