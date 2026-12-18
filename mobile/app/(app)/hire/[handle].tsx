@@ -55,11 +55,11 @@ function PersonCard({
         style={{ width: 48, height: 48, borderRadius: 24 }}
       />
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
           {name}
         </Text>
         {about ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
             {about}
           </Text>
         ) : null}
@@ -124,16 +124,16 @@ export default function HireScreen() {
         <FormHeader title="Send an enquiry" />
         <View className="flex-1 items-center justify-center px-10">
           <UserSearchIcon size={30} className="text-muted-foreground" />
-          <Text className="text-foreground text-[17px] leading-6 font-bold mt-3">Profile not found</Text>
-          <Text className="text-muted-foreground text-[15px] leading-[22px] text-center mt-1.5">
+          <Text className="text-foreground text-heading leading-6 font-bold mt-3">Profile not found</Text>
+          <Text className="text-muted-foreground text-body leading-[22px] text-center mt-1.5">
             This profile is private, or the handle has changed.
           </Text>
           <Pressable
             onPress={() => goBackOr()}
             accessibilityRole="button"
-            className="mt-5 h-11 px-5 rounded-[14px] bg-secondary items-center justify-center active:opacity-70"
+            className="mt-5 h-11 px-5 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
           >
-            <Text className="text-foreground text-[15px] font-semibold">Go back</Text>
+            <Text className="text-foreground text-body font-semibold">Go back</Text>
           </Pressable>
         </View>
       </InsetFrame>
@@ -206,7 +206,7 @@ export default function HireScreen() {
 
           {/* The one dark card on the page: it is the answer to "did it send?". */}
           <View className="rounded-[20px] bg-foreground p-4 gap-1.5">
-            <Text className="text-background text-[13px] leading-[18px] font-semibold" style={{ opacity: 0.7 }}>
+            <Text className="text-background text-meta leading-[18px] font-semibold" style={{ opacity: 0.7 }}>
               Sent{' '}
               {new Date(waiting.createdAt).toLocaleDateString(undefined, {
                 day: 'numeric',
@@ -215,20 +215,20 @@ export default function HireScreen() {
               })}
               {waiting.roleWanted ? `, for ${article(waiting.roleWanted)} ${waiting.roleWanted}` : ''}
             </Text>
-            <Text className="text-background text-[17px] leading-6 font-bold tracking-[-0.2px]">
+            <Text className="text-background text-heading leading-6 font-bold tracking-[-0.2px]">
               You’ve already asked {firstName}
             </Text>
-            <Text className="text-background text-[15px] leading-[22px]" style={{ opacity: 0.9 }}>
+            <Text className="text-background text-body leading-[22px]" style={{ opacity: 0.9 }}>
               They haven’t answered yet. You’ll hear when they do, and a chat opens if they accept.
             </Text>
           </View>
 
           <View className="rounded-2xl bg-muted p-3.5 gap-1">
-            <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">
+            <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">
               What you sent
             </Text>
             <Text
-              className="text-secondary-foreground text-[15px] leading-[22px] italic"
+              className="text-secondary-foreground text-body leading-[22px] italic"
               numberOfLines={4}
             >
               {waiting.message}
@@ -239,16 +239,16 @@ export default function HireScreen() {
             <Pressable
               onPress={() => router.replace('/friends/enquiries')}
               accessibilityRole="button"
-              className="h-11 rounded-[14px] items-center justify-center bg-action active:opacity-85"
+              className="h-11 rounded-[14px] items-center justify-center bg-action active:opacity-60"
             >
-              <Text className="text-action-foreground text-[15px] font-semibold">See your enquiries</Text>
+              <Text className="text-action-foreground text-body font-semibold">See your enquiries</Text>
             </Pressable>
             <Pressable
               onPress={() => setAskAgain(true)}
               accessibilityRole="button"
-              className="h-11 rounded-[14px] items-center justify-center bg-muted active:opacity-70"
+              className="h-11 rounded-[14px] items-center justify-center bg-muted active:opacity-60"
             >
-              <Text className="text-foreground text-[15px] font-semibold">Ask about a different job</Text>
+              <Text className="text-foreground text-body font-semibold">Ask about a different job</Text>
             </Pressable>
           </View>
         </ScrollView>
@@ -303,8 +303,8 @@ export default function HireScreen() {
               onChange={(picked) => setEventDate(picked ? dateToKey(picked) : '')}
             />
             <View className="min-h-[52px] flex-row items-center gap-3 px-4 border-t border-border/40">
-              <Text className="w-[19px] text-center text-muted-foreground text-[16px] font-semibold">₱</Text>
-              <Text className="text-foreground text-[15px] font-medium">Budget</Text>
+              <Text className="w-[19px] text-center text-muted-foreground text-control font-semibold">₱</Text>
+              <Text className="text-foreground text-body font-medium">Budget</Text>
               <TextInput
                 value={budget}
                 onChangeText={setBudget}
@@ -313,7 +313,7 @@ export default function HireScreen() {
                 maxLength={60}
                 returnKeyType="done"
                 accessibilityLabel="Budget in pesos, optional"
-                className="flex-1 min-w-0 text-right text-foreground text-[15px] font-semibold"
+                className="flex-1 min-w-0 text-right text-foreground text-body font-semibold"
                 style={{ minHeight: 50, paddingVertical: 0 }}
               />
             </View>
@@ -323,7 +323,7 @@ export default function HireScreen() {
             <View className="flex-row items-baseline justify-between">
               <FormLabel>The brief</FormLabel>
               {!tooShort ? (
-                <Text className="text-muted-foreground text-[12px] leading-4">
+                <Text className="text-muted-foreground text-meta leading-4">
                   {message.length.toLocaleString('en-US')} of 2,000
                 </Text>
               ) : null}

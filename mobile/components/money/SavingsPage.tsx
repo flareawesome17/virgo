@@ -45,11 +45,11 @@ function SavingCard({ saving, today }: { saving: MoneySaving; today: string }) {
       className="h-[172px] rounded-[20px] border border-border/40 bg-card p-4"
     >
       <SavingTile saving={saving} />
-      <Text className="text-foreground text-[15px] leading-5 font-semibold mt-3" numberOfLines={1}>
+      <Text className="text-foreground text-body leading-5 font-semibold mt-3" numberOfLines={1}>
         {saving.name}
       </Text>
       <Text
-        className="text-foreground text-[20px] leading-[26px] font-bold tracking-tight mt-0.5"
+        className="text-foreground text-title leading-[26px] font-bold tracking-tight mt-0.5"
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.8}
@@ -63,7 +63,7 @@ function SavingCard({ saving, today }: { saving: MoneySaving; today: string }) {
           <SavingBar progress={progress} />
         </View>
       ) : null}
-      <Text className="text-muted-foreground text-[12px] leading-4 mt-2" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta leading-4 mt-2" numberOfLines={1}>
         {savingLine(saving, today)}
       </Text>
     </PressableScale>
@@ -126,28 +126,28 @@ export function SavingsPage({
       {savings.length === 0 ? (
         // Nothing yet: what it is for, and the one thing to do about it.
         <View className="rounded-[20px] border border-border/40 bg-card p-5">
-          <Text className="text-foreground text-[24px] leading-[30px] font-bold tracking-tight" accessibilityRole="header">
+          <Text className="text-foreground text-title leading-[30px] font-bold tracking-tight" accessibilityRole="header">
             Put some aside
           </Text>
-          <Text className="text-muted-foreground text-[15px] leading-[22px] mt-2">
+          <Text className="text-muted-foreground text-body leading-[22px] mt-2">
             For the next lens, the tax bill, the slow months. Make as many as you like, and move a share into them
             whenever a client pays.
           </Text>
           <Pressable
             onPress={add}
             accessibilityRole="button"
-            className="h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 mt-5 active:opacity-85"
+            className="h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 mt-5 active:opacity-60"
           >
             <PlusIcon size={18} className="text-action-foreground" />
-            <Text className="text-action-foreground text-[15px] font-semibold">New saving</Text>
+            <Text className="text-action-foreground text-body font-semibold">New saving</Text>
           </Pressable>
         </View>
       ) : (
         <>
           <View className="rounded-[20px] border border-border/40 bg-card p-5">
-            <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">Set aside</Text>
+            <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">Set aside</Text>
             <Text
-              className="text-foreground text-[26px] leading-8 font-bold tracking-tight mt-0.5"
+              className="text-foreground text-display font-bold tracking-tight mt-0.5"
               style={{ fontVariant: ['tabular-nums'] }}
               accessibilityRole="header"
             >
@@ -155,11 +155,11 @@ export function SavingsPage({
             </Text>
             <View className="flex-row gap-4 mt-4 pt-4 border-t border-border/40">
               <View className="flex-1 min-w-0">
-                <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+                <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
                   {thisMonth ? 'Added this month' : `Added in ${monthLabel(month, today)}`}
                 </Text>
                 <Text
-                  className={`text-[17px] leading-6 font-bold mt-0.5 ${monthMinor > 0 ? 'text-success' : 'text-foreground'}`}
+                  className={`text-heading leading-6 font-bold mt-0.5 ${monthMinor > 0 ? 'text-success' : 'text-foreground'}`}
                   numberOfLines={1}
                   style={{ fontVariant: ['tabular-nums'] }}
                 >
@@ -169,11 +169,11 @@ export function SavingsPage({
               </View>
               {free !== null ? (
                 <View className="flex-1 min-w-0">
-                  <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+                  <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
                     Kept, not set aside
                   </Text>
                   <Text
-                    className="text-foreground text-[17px] leading-6 font-bold mt-0.5"
+                    className="text-foreground text-heading leading-6 font-bold mt-0.5"
                     numberOfLines={1}
                     style={{ fontVariant: ['tabular-nums'] }}
                   >
@@ -201,14 +201,14 @@ export function SavingsPage({
                 <View className="w-10 h-10 rounded-xl bg-muted items-center justify-center">
                   <PlusIcon size={18} className="text-foreground" />
                 </View>
-                <Text className="text-foreground text-[15px] font-semibold">New saving</Text>
+                <Text className="text-foreground text-body font-semibold">New saving</Text>
               </PressableScale>
             </View>
           </View>
         </>
       )}
 
-      <Text className="text-muted-foreground text-[12px] leading-[17px] text-center mt-6 px-2">
+      <Text className="text-muted-foreground text-meta leading-[17px] text-center mt-6 px-2">
         Virgo doesn’t hold your money. These are your own notes of what you’ve put aside, wherever you keep it.
       </Text>
     </ScrollView>

@@ -90,7 +90,7 @@ import {
   type PartKind,
   type PartMode,
 } from '@/src/lib/photo-edit/masks';
-import { useEditHistory, type HistoryStore } from '@/src/lib/photo-edit/use-edit-history';
+import { recordElsewhere, useEditHistory, type HistoryStore } from '@/src/lib/photo-edit/use-edit-history';
 import { OWN_GROUP, usePhotoPresets } from '@/src/lib/photo-edit/use-photo-presets';
 import { ownGroupNames, presetGroups } from '@/src/lib/photo-edit/preset-groups';
 import { setEditorPrefs, useEditorPrefs } from '@/src/lib/photo-edit/editor-prefs';
@@ -138,6 +138,7 @@ import { withLook, type LookSpec } from '@/src/lib/photo-edit/looks';
 import { SavePhotoSheet, type SaveProgress, type SaveWhere } from '@/components/photo-edit/sheets';
 import { MaskOverlay, type BrushSettings, type Creating, type ObjectBox } from '@/components/photo-edit/mask-overlay';
 import { AddMaskSheet, FindAskSheet, MAKING_HINTS, MasksPanel, partHint, type FinderState } from '@/components/photo-edit/masks-panel';
+import { alertError } from '@/src/lib/toast';
 
 const AUTOSAVE_MS = 800;
 /** The editor's surround, as the shader takes it (0–1). */
@@ -225,7 +226,7 @@ export default function EditPhotoScreen() {
       .then(([copy, edit]) => {
         if (gone) return;
         const image = decodePhoto(copy.bytes);
-        if (!image) throw new Error('This phone could not read the photo.');
+        if (!image) throw new Error('This phone couldn’t read the photo.');
         setOpened({ preview: image, edit });
       })
       .catch((err: unknown) => {
@@ -390,6 +391,8 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
 
   // ---- keeping the edit ----
   const keepsEdits = file.capabilities.manage;
+  const keepsEditsRef = useRef(keepsEdits);
+  keepsEditsRef.current = keepsEdits;
   const savedRef = useRef<Recipe>(opened);
   const pendingRef = useRef<Recipe | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -419,8 +422,31 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => sendRef.current(), AUTOSAVE_MS);
   }, [history.recipe, keepsEdits]);
-  // Closing sends what is waiting rather than dropping it.
-  useEffect(() => () => sendRef.current(), []);
+  /*
+   * Closing sends what is waiting rather than dropping it — including a
+   * preset still being tried, or a slider let go of mid-drag. The close
+   * button promises the edits are kept, and a preset on the photo is what
+   * the person saw last. It goes into the photo's kept history as a step,
+   * so opening the photo again can still undo it.
+   */
+  useEffect(
+    () => () => {
+      const trying = trialRef.current;
+      const was = historyRef.current.recipe;
+      const last = trying ? trying.result : draftRef.current;
+      if (keepsEditsRef.current && last && !sameRecipe(last, was)) {
+        const label = trying
+          ? `Preset ${trying.preset.name}${trying.amount !== 100 ? ` ${Math.round(trying.amount)}%` : ''}`
+          : 'Edit';
+        recordElsewhere(HISTORIES, file.key, was, last, label);
+        pendingRef.current = last;
+      }
+      sendRef.current();
+    },
+    // Once, on the way out: everything it reads is a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   const retryKeep = () => void flushEditsOutbox(queryClient).then(() => setKeepFailed(!!waitingEdit(file.key)));
 
   // ---- what is on screen ----
@@ -605,7 +631,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       engine.setLensProfile(lensProfile);
       return { picture: engine.picture(recipe, geometry, display, before, SURROUND, density, before ? -1 : overlayIndex, extras), drawProblem: null };
     } catch (err) {
-      return { picture: null, drawProblem: err instanceof Error ? err.message : 'This phone could not draw the photo.' };
+      return { picture: null, drawProblem: err instanceof Error ? err.message : 'This phone couldn’t draw the photo.' };
     }
     // display is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -754,7 +780,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     setTimeout(open, 320);
   };
   const failed = (what: string, err: unknown) =>
-    Alert.alert(`Couldn’t ${what}`, err instanceof Error && err.message ? err.message : 'Check your connection and try again.');
+    alertError(`Couldn’t ${what}`, err);
   const onPresetAction = (action: PresetAction) => {
     const preset = held;
     if (!preset) return;

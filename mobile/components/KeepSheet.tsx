@@ -224,7 +224,7 @@ export function KeepSheet({
             <View className="min-h-8 flex-row items-center justify-between">
               <Text
                 accessibilityRole="header"
-                className="text-foreground text-[18px] leading-[26px] font-bold"
+                className="text-foreground text-heading leading-[26px] font-bold"
               >
                 {/* Known to be kept before the shelves say where. */}
                 {kept || (isLoading && item?.keptByMe) ? 'Kept' : 'Keep it on a shelf'}
@@ -238,11 +238,11 @@ export function KeepSheet({
                   className="active:opacity-60"
                   style={{ opacity: busy ? 0.5 : 1 }}
                 >
-                  <Text className="text-destructive text-[15px] font-semibold">Take it off</Text>
+                  <Text className="text-destructive text-body font-semibold">Take it off</Text>
                 </Pressable>
               ) : null}
             </View>
-            <Text className="text-muted-foreground text-[13px] leading-[18px] mt-1">
+            <Text className="text-muted-foreground text-meta leading-[18px] mt-1">
               {keptOn.length === 1
                 ? `It is on ${keptOn[0].name}. Choose another shelf to move it, or keep it on both.`
                 : kept
@@ -281,14 +281,14 @@ export function KeepSheet({
                       accessibilityRole="button"
                       accessibilityState={{ selected: on || holds }}
                       accessibilityHint={holds ? 'Kept here. Double tap to take it off.' : undefined}
-                      className={`min-h-[68px] flex-row items-center gap-3 pl-2.5 pr-4 py-2 active:opacity-70 ${
+                      className={`min-h-[68px] flex-row items-center gap-3 pl-2.5 pr-4 py-2 active:opacity-60 ${
                         index === 0 ? '' : 'border-t border-border/40'
                       }`}
                     >
                       <ShelfMosaic urls={shelfCoverUrls(shelf)} size={48} radius={12} />
                       <View className="flex-1 min-w-0">
                         <Text
-                          className="text-foreground text-[15px] leading-5 font-semibold"
+                          className="text-foreground text-body leading-5 font-semibold"
                           numberOfLines={1}
                         >
                           {shelf.name}
@@ -299,7 +299,7 @@ export function KeepSheet({
                           ) : (
                             <LockIcon size={12} className="text-muted-foreground" />
                           )}
-                          <Text className="text-muted-foreground text-[13px] leading-[18px]">
+                          <Text className="text-muted-foreground text-meta leading-[18px]">
                             {shelf.count} kept · {shelf.isPublic ? 'Public' : 'Private'}
                           </Text>
                         </View>
@@ -307,7 +307,7 @@ export function KeepSheet({
                       {holds ? (
                         <View className="flex-row items-center gap-1">
                           <CheckIcon size={14} strokeWidth={2.5} className="text-success" />
-                          <Text className="text-success text-[13px] leading-[18px] font-semibold">
+                          <Text className="text-success text-meta leading-[18px] font-semibold">
                             Kept here
                           </Text>
                         </View>
@@ -322,14 +322,14 @@ export function KeepSheet({
                   onPress={() => setNaming(true)}
                   disabled={busy}
                   accessibilityRole="button"
-                  className={`min-h-[60px] flex-row items-center gap-3 pl-2.5 pr-4 py-1.5 active:opacity-70 ${
+                  className={`min-h-[60px] flex-row items-center gap-3 pl-2.5 pr-4 py-1.5 active:opacity-60 ${
                     shelves.length === 0 ? '' : 'border-t border-border/40'
                   }`}
                 >
                   <View className="w-12 h-12 rounded-xl bg-muted items-center justify-center">
                     <PlusIcon size={20} className="text-foreground" />
                   </View>
-                  <Text className="text-foreground text-[15px] leading-5 font-semibold">
+                  <Text className="text-foreground text-body leading-5 font-semibold">
                     New shelf
                   </Text>
                 </Pressable>
@@ -338,7 +338,7 @@ export function KeepSheet({
 
             {chosen && (
               <View className="pt-4 gap-2">
-                <Text className="text-foreground text-[15px] leading-5 font-semibold">
+                <Text className="text-foreground text-body leading-5 font-semibold">
                   Why this one{' '}
                   <Text className="text-muted-foreground font-normal">
                     optional, shown on your shelf

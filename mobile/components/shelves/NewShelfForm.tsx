@@ -43,7 +43,7 @@ export function NewShelfForm({
   return (
     <View className="px-5 pb-3">
       <View className="min-h-8 justify-center">
-        <Text accessibilityRole="header" className="text-foreground text-[18px] leading-[26px] font-bold">
+        <Text accessibilityRole="header" className="text-foreground text-heading leading-[26px] font-bold">
           New shelf
         </Text>
       </View>
@@ -117,16 +117,16 @@ function VisibilityRow({
       disabled={disabled}
       accessibilityRole="radio"
       accessibilityState={{ selected: on, checked: on }}
-      className={`min-h-[60px] flex-row items-center gap-3 px-4 py-2 active:opacity-70 ${
+      className={`min-h-[60px] flex-row items-center gap-3 px-4 py-2 active:opacity-60 ${
         first ? '' : 'border-t border-border/40'
       }`}
     >
       <Icon size={20} className="text-secondary-foreground" />
       <View className="flex-1">
-        <Text className="text-foreground text-[15px] leading-5 font-semibold">
+        <Text className="text-foreground text-body leading-5 font-semibold">
           {isPublic ? 'Public' : 'Private'}
         </Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">
+        <Text className="text-muted-foreground text-meta leading-[18px]">
           {isPublic ? 'On your profile, under Taste' : 'Only you'}
         </Text>
       </View>

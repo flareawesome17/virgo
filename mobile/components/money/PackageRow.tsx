@@ -42,17 +42,17 @@ export const PackageRow = memo(function PackageRow({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${pkg.title}. ${packageStatus(pkg)}`}
-      className={`bg-card border-x border-b border-border/40 px-4 py-3.5 active:opacity-70 ${first ? 'rounded-t-[20px] border-t' : ''} ${last ? 'rounded-b-[20px]' : ''}`}
+      className={`bg-card border-x border-b border-border/40 px-4 py-3.5 active:opacity-60 ${first ? 'rounded-t-[20px] border-t' : ''} ${last ? 'rounded-b-[20px]' : ''}`}
     >
       <View className="flex-row items-center gap-2">
-        <Text className="text-foreground text-[15px] font-semibold flex-1" numberOfLines={1}>
+        <Text className="text-foreground text-body font-semibold flex-1" numberOfLines={1}>
           {pkg.title}
         </Text>
         {pkg.shareUrl ? <LinkIcon size={13} className="text-muted-foreground" /> : null}
         {pkg.paidInFull ? <CircleCheckIcon size={15} className="text-success" /> : null}
       </View>
       {pkg.clientName ? (
-        <Text className="text-muted-foreground text-[13px] mt-0.5" numberOfLines={1}>
+        <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
           {pkg.clientName}
         </Text>
       ) : null}
@@ -63,7 +63,7 @@ export const PackageRow = memo(function PackageRow({
         />
       </View>
       <Text
-        className={`text-[13px] mt-1.5 ${pkg.overdue ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}
+        className={`text-meta mt-1.5 ${pkg.overdue ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}
         numberOfLines={1}
       >
         {packageStatus(pkg)}

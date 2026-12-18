@@ -7,6 +7,7 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { PresenceDot } from '@/components/Presence';
 import { useTheme } from '@/src/hooks';
 import { typingLabel, useTypingIn } from '@/src/lib/presence-store';
+import { useChatDraft } from '@/src/lib/chat-drafts';
 import type { Conversation } from '@/src/api';
 import { PALETTES } from '@/theme';
 import { ChatAvatar, isTeamChat } from './ChatAvatar';
@@ -61,18 +62,29 @@ export function previewLine(c: Conversation): string {
  */
 function TypingOrPreview({ conversation }: { conversation: Conversation }) {
   const names = useTypingIn(conversation.id);
+  const draft = useChatDraft(conversation.id);
 
   if (names.length > 0) {
     return (
-      <Text className="text-primary text-[14px] leading-5 font-medium flex-1" numberOfLines={1}>
+      <Text className="text-primary text-body leading-5 font-medium flex-1" numberOfLines={1}>
         {conversation.isGroup ? typingLabel(names) : 'typing…'}
+      </Text>
+    );
+  }
+
+  // Something you started writing here and did not send.
+  if (draft) {
+    return (
+      <Text className="text-muted-foreground text-[14px] leading-5 flex-1" numberOfLines={1}>
+        <Text className="text-destructive font-semibold">Draft: </Text>
+        {draft.replace(/\s+/g, ' ').trim()}
       </Text>
     );
   }
 
   return (
     <Text
-      className={`text-[14px] leading-5 flex-1 ${
+      className={`text-meta leading-5 flex-1 ${
         looksUnread(conversation) ? 'text-foreground font-medium' : 'text-muted-foreground'
       }`}
       numberOfLines={1}
@@ -127,8 +139,8 @@ function RowMark({ item }: { item: Conversation }) {
         }`}
       >
         <Text
-          allowFontScaling={false}
-          className={`text-[12px] font-bold ${item.muted ? 'text-muted-foreground' : 'text-action-foreground'}`}
+          maxFontSizeMultiplier={1.3}
+          className={`text-meta font-bold ${item.muted ? 'text-muted-foreground' : 'text-action-foreground'}`}
         >
           {item.unread > 99 ? '99+' : item.unread}
         </Text>
@@ -173,6 +185,7 @@ export const ConversationRow = memo(function ConversationRow({
 }) {
   const rowRef = useRef<View>(null);
   const unread = looksUnread(item);
+  const draft = useChatDraft(item.id);
 
   const hold = useCallback(() => {
     if (!onHold) return;
@@ -206,14 +219,14 @@ export const ConversationRow = memo(function ConversationRow({
           item.pinned ? 'pinned' : null,
           item.unread > 0 ? `${item.unread} unread` : item.markedUnread ? 'marked unread' : null,
           item.muted ? 'muted' : null,
-          previewLine(item),
+          draft ? `draft: ${draft}` : previewLine(item),
           whenLabel(item.lastAt) || null,
         ]
           .filter(Boolean)
           .join(', ')}
         accessibilityActions={onHold ? [{ name: 'longpress', label: 'Chat options' }] : undefined}
         onAccessibilityAction={onHold ? onAction : undefined}
-        className="min-h-[72px] px-5 py-2.5 flex-row items-center gap-3 bg-background active:bg-muted/40"
+        className="min-h-[72px] px-5 py-2.5 flex-row items-center gap-3 bg-background active:opacity-60"
       >
         <RowAvatar item={item} />
 
@@ -221,7 +234,7 @@ export const ConversationRow = memo(function ConversationRow({
           <View className="flex-row items-center gap-2">
             <Text
               // Unread is the only thing in the list that gets weight.
-              className={`text-foreground text-[16px] leading-[22px] ${unread ? 'font-bold' : 'font-medium'}`}
+              className={`text-foreground text-control leading-[22px] ${unread ? 'font-bold' : 'font-medium'}`}
               numberOfLines={1}
               style={{ flexShrink: 1 }}
             >
@@ -230,7 +243,7 @@ export const ConversationRow = memo(function ConversationRow({
             {item.muted && <BellOffIcon size={13} className="text-muted-foreground" />}
             <View className="flex-1" />
             <Text
-              className={`text-[12px] ${
+              className={`text-meta ${
                 unread && !item.muted ? 'text-primary font-semibold' : 'text-muted-foreground'
               }`}
             >
@@ -252,7 +265,7 @@ export const ConversationRow = memo(function ConversationRow({
           {item.matchSnippet && (
             <View className="flex-row items-center gap-1.5 mt-1">
               <SearchIcon size={12} className="text-primary" />
-              <Text className="text-primary text-[13px] flex-1" numberOfLines={1}>
+              <Text className="text-primary text-meta flex-1" numberOfLines={1}>
                 {item.matchSnippet}
               </Text>
             </View>

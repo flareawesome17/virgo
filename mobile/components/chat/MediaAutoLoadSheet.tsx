@@ -18,10 +18,10 @@ export function MediaAutoLoadSheet({ visible, onClose }: { visible: boolean; onC
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <View className="px-5 pt-2 pb-5">
-        <Text className="text-foreground text-[17px] leading-6 font-bold" accessibilityRole="header">
+        <Text className="text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
           Load photos, films and voice notes automatically
         </Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px] mt-1">
+        <Text className="text-muted-foreground text-meta leading-[18px] mt-1">
           Anything that does not load by itself waits for a tap, so messages
           come first on a weak or costly signal. Kept on this phone only.
         </Text>
@@ -41,7 +41,7 @@ export function MediaAutoLoadSheet({ visible, onClose }: { visible: boolean; onC
                   i < CHOICES.length - 1 ? 'border-b border-border/40' : ''
                 }`}
               >
-                <Text className="flex-1 text-foreground text-[15px] leading-5">
+                <Text className="flex-1 text-foreground text-body leading-5">
                   {MEDIA_AUTO_LOAD_LABEL[choice]}
                 </Text>
                 {on ? <CheckIcon size={18} className="text-primary" /> : null}
@@ -54,7 +54,7 @@ export function MediaAutoLoadSheet({ visible, onClose }: { visible: boolean; onC
           accessibilityRole="button"
           className="mt-4 bg-muted rounded-[14px] h-11 items-center justify-center active:scale-[0.97]"
         >
-          <Text className="text-foreground text-[15px] font-semibold">Done</Text>
+          <Text className="text-foreground text-body font-semibold">Done</Text>
         </Pressable>
       </View>
     </BottomSheet>

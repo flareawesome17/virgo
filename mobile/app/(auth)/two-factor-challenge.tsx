@@ -6,6 +6,7 @@ import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { FormField, FormHint, FormInput } from '@/components/Form';
 import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { clock, CodeBoxes, useCountdown } from '@/components/auth/AuthFields';
+import { errorLine } from '@/src/lib/say-error';
 
 /** How long before another code can be asked for. One was sent on the way here. */
 const RESEND_WAIT = 30;
@@ -13,9 +14,9 @@ const RESEND_WAIT = 30;
 function messageOf(error: unknown): string {
   if (error && typeof error === 'object') {
     const value = error as { reason?: string; message?: string };
-    return value.reason || value.message || 'That code could not be verified.';
+    return value.reason || errorLine(error);
   }
-  return 'That code could not be verified.';
+  return 'That code couldn’t be verified.';
 }
 
 export default function TwoFactorChallengeScreen() {
@@ -130,7 +131,7 @@ export default function TwoFactorChallengeScreen() {
       <View className="gap-4">
         {!usingRecovery ? (
           <View className="flex-row items-center justify-between">
-            <Text className="text-muted-foreground text-[13px] leading-[18px]">Nothing arrived?</Text>
+            <Text className="text-muted-foreground text-meta leading-[18px]">Nothing arrived?</Text>
             <Pressable
               onPress={resend}
               disabled={resendOff}
@@ -140,7 +141,7 @@ export default function TwoFactorChallengeScreen() {
               className="active:opacity-60"
             >
               <Text
-                className={`text-[15px] leading-5 font-semibold ${resendOff ? 'text-muted-foreground' : 'text-primary'}`}
+                className={`text-body leading-5 font-semibold ${resendOff ? 'text-muted-foreground' : 'text-primary'}`}
               >
                 {resendTwoFactorCode.isPending
                   ? 'Sending…'
@@ -163,7 +164,7 @@ export default function TwoFactorChallengeScreen() {
           hitSlop={12}
           className="self-start active:opacity-60"
         >
-          <Text className="text-primary text-[15px] leading-5 font-semibold">
+          <Text className="text-primary text-body leading-5 font-semibold">
             {usingRecovery ? 'Use an email code instead' : 'Use a recovery code'}
           </Text>
         </Pressable>

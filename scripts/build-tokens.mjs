@@ -44,13 +44,23 @@ const MOBILE_KEYS = [
   ['mutedForeground', 'mutedForeground'],
   ['accent', 'brandAccent'],
   ['accentForeground', 'brandAccentForeground'],
-  ['destructive', 'destructive'],
+  // The phone's `destructive` is the red for words, lines and icons, and is
+  // lighter in the dark theme: #C8503C was 3.8:1 on a dark card. Filled red
+  // under white text keeps the darker red, as `destructiveSolid`. The web
+  // and the console still use `destructive` for both.
+  ['destructive', 'destructiveText'],
+  ['destructiveSolid', 'destructive'],
   ['destructiveForeground', 'destructiveForeground'],
   ['success', 'success'],
   ['warning', 'warning'],
   ['info', 'info'],
   ['border', 'border'],
-  ['input', 'input'],
+  // Fields and checkboxes on the phone get their own border, about 3:1 against
+  // the page (#D9C2B7 was 1.62:1 light, 1.30:1 dark, so an empty field was hard
+  // to find). Dividers and card edges keep `border`; the web keeps `input`.
+  ['input', 'fieldBorder'],
+  // Placeholder text in fields, one grey in each theme.
+  ['placeholder', 'placeholder'],
   ['ring', 'ring'],
 ];
 

@@ -45,7 +45,7 @@ export function HomeHeader({
   return (
     <View onLayout={onLayout} className="flex-row items-center gap-4 px-5 py-3">
       <View className="flex-1 min-w-0">
-        <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">
+        <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">
           {longDate(now)}
         </Text>
         <Text
@@ -53,7 +53,7 @@ export function HomeHeader({
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.75}
-          className="text-foreground text-[26px] leading-[32px] font-bold tracking-tight mt-0.5"
+          className="text-foreground text-display font-bold tracking-tight mt-0.5"
         >
           {first ? `${greeting(now)}, ${first}` : greeting(now)}
         </Text>
@@ -64,7 +64,7 @@ export function HomeHeader({
         accessibilityRole="button"
         accessibilityLabel="Your profile"
         hitSlop={4}
-        className="rounded-full border border-border/70 p-[2px] active:opacity-80"
+        className="rounded-full border border-border/70 p-[2px] active:opacity-60"
       >
         {profile?.avatarUrl ? (
           <RemoteImage
@@ -77,7 +77,7 @@ export function HomeHeader({
             className="rounded-full bg-primary/15 items-center justify-center"
             style={{ width: PHOTO, height: PHOTO }}
           >
-            <Text className="text-primary text-[16px] font-bold">
+            <Text className="text-primary text-control font-bold">
               {(name.charAt(0) || '?').toUpperCase()}
             </Text>
           </View>

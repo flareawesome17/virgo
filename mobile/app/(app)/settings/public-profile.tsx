@@ -1,7 +1,13 @@
 import {
-  View, Text, Pressable, TextInput, Switch,
-  ActivityIndicator, Alert, Share,
+  View,
+  Text,
+  Pressable,
+  TextInput,
+  ActivityIndicator,
+  Alert,
+  Share,
 } from 'react-native';
+import { AppSwitch } from '@/components/AppSwitch';
 import { RemoteImage } from '@/components/RemoteImage';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -20,18 +26,20 @@ import {
 } from '@/src/hooks';
 import { profilesApi, storageApi, profileUrl } from '@/src/api';
 import {
-  ArrowLeftIcon, AlertCircleIcon, CheckIcon, ExternalLinkIcon,
+  AlertCircleIcon, CheckIcon, ExternalLinkIcon,
   ImagePlusIcon, LayersIcon, TrashIcon, ArrowUpIcon, ArrowDownIcon, Share2Icon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { KeyboardFrame, KeyboardScroll, useKeyboardReveal } from '@/components/KeyboardForm';
 import { LoadFailed } from '@/components/LoadFailed';
+import { usePlaceholderColor } from '@/components/Form';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SITE, profileActionMessage } from '@/src/lib/profile-media';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [
-  ArrowLeftIcon, AlertCircleIcon, CheckIcon, ExternalLinkIcon,
+  AlertCircleIcon, CheckIcon, ExternalLinkIcon,
   ImagePlusIcon, LayersIcon, TrashIcon, ArrowUpIcon, ArrowDownIcon, Share2Icon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -79,12 +87,7 @@ export default function PublicProfileScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-      <View className="flex-row items-center gap-3 px-5 py-3">
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={10}>
-          <ArrowLeftIcon size={20} className="text-foreground" />
-        </Pressable>
-        <Text className="text-foreground text-lg font-bold">Public profile</Text>
-      </View>
+      <ScreenHeader title="Public profile" />
 
       {/* The address box is last on the page: the frame scrolls it clear of
           the keyboard, which a plain ScrollView left on Android. */}
@@ -97,22 +100,21 @@ export default function PublicProfileScreen() {
         <View className="bg-card rounded-2xl p-4 gap-3">
           <View className="flex-row items-start gap-3">
             <View className="flex-1">
-              <Text className="text-foreground text-[15px] font-bold">
+              <Text className="text-foreground text-body font-bold">
                 Show my profile publicly
               </Text>
-              <Text className="text-muted-foreground text-xs mt-1 leading-5">
+              <Text className="text-muted-foreground text-meta mt-1 leading-5">
                 A page anyone can see, so people looking to hire can find you and
                 send work. Off unless you turn it on.
               </Text>
             </View>
-            <Switch
+            <AppSwitch
               value={settings.published}
+              accessibilityLabel="Show my profile publicly"
               disabled={setPublished.isPending || (!settings.published && !settings.canPublish)}
-              trackColor={{ true: palette.primary, false: palette.muted }}
-              ios_backgroundColor={palette.muted}
               onValueChange={(next) =>
                 setPublished.mutate(next, {
-                  onError: (error: Error) => Alert.alert('Not yet', error.message),
+                  onError: (error: Error) => alertError('Not yet', error),
                 })
               }
             />
@@ -122,11 +124,11 @@ export default function PublicProfileScreen() {
             <View className="flex-row gap-2.5 rounded-xl bg-warning/15 p-3">
               <AlertCircleIcon size={15} className="text-warning" style={{ marginTop: 1 }} />
               <View className="flex-1">
-                <Text className="text-warning text-[12px] font-bold">
+                <Text className="text-warning text-meta font-bold">
                   Before you can publish
                 </Text>
                 {settings.blockers.map((blocker) => (
-                  <Text key={blocker} className="text-muted-foreground text-[12px] mt-0.5">
+                  <Text key={blocker} className="text-muted-foreground text-meta mt-0.5">
                     · {blocker}
                   </Text>
                 ))}
@@ -139,24 +141,28 @@ export default function PublicProfileScreen() {
               {/* Their own page, in the app — the same view a signed-in visitor
                   gets, so there is no need to leave to check it. */}
               <Pressable
-                className="flex-row items-center gap-1.5"
+                className="flex-row items-center gap-1.5 active:opacity-60"
+                accessibilityRole="button"
+                hitSlop={12}
                 onPress={() => router.push(`/u/${settings.handle}`)}
               >
                 <ExternalLinkIcon size={13} className="text-primary" />
-                <Text className="text-primary text-[12px] font-semibold">
+                <Text className="text-primary text-meta font-semibold">
                   View my profile
                 </Text>
               </Pressable>
               {/* Sharing is the one case that genuinely wants the public URL:
                   it is going into somebody's Instagram bio, not the app. */}
               <Pressable
-                className="flex-row items-center gap-1.5"
+                className="flex-row items-center gap-1.5 active:opacity-60"
+                accessibilityRole="button"
+                hitSlop={12}
                 onPress={() =>
                   Share.share({ message: profileUrl(settings.handle!, SITE) })
                 }
               >
                 <Share2Icon size={13} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-[12px] font-semibold">
+                <Text className="text-muted-foreground text-meta font-semibold">
                   Share link
                 </Text>
               </Pressable>
@@ -188,8 +194,7 @@ function HandleCard({
   const [debounced, setDebounced] = useState('');
   const reveal = useKeyboardReveal();
   const setHandle = useSetHandle();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
 
   useEffect(() => setValue(current ?? ''), [current]);
 
@@ -215,23 +220,23 @@ function HandleCard({
 
   return (
     <View className="bg-card rounded-2xl p-4 gap-2.5">
-      <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px]">
+      <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px]">
         Your address
       </Text>
       <View className="flex-row items-center gap-2">
         <View className="flex-1 flex-row items-center bg-background rounded-xl px-3 py-2.5">
-          <Text className="text-muted-foreground text-sm">virgo.ph/@</Text>
+          <Text className="text-muted-foreground text-meta">virgo.ph/@</Text>
           <TextInput
             value={value}
             editable={!lockedUntil}
             onChangeText={(v) => setValue(v.replace(/[^A-Za-z0-9_]/g, '').toLowerCase())}
             placeholder="yourname"
-            placeholderTextColor={palette.mutedForeground}
+            placeholderTextColor={placeholder}
             autoCapitalize="none"
             autoCorrect={false}
             maxLength={30}
             onFocus={reveal.onFocus}
-            className="text-foreground text-sm flex-1"
+            className="text-foreground text-body flex-1"
           />
         </View>
         <Pressable
@@ -253,7 +258,7 @@ function HandleCard({
             const next = value.trim().toLowerCase();
             const save = () =>
               setHandle.mutate(next, {
-                onError: (error: Error) => Alert.alert("Couldn't save it", error.message),
+                onError: (error: Error) => alertError("Couldn't save it", error),
               });
             Alert.alert(
               current ? `Change to virgo.ph/@${next}?` : `Claim virgo.ph/@${next}?`,
@@ -267,28 +272,28 @@ function HandleCard({
             );
           }}
         >
-          <Text className="text-action-foreground text-[13px] font-bold">
+          <Text className="text-action-foreground text-meta font-bold">
             {current ? 'Change' : 'Claim'}
           </Text>
         </Pressable>
       </View>
 
       {lockedUntil ? (
-        <Text className="text-muted-foreground text-[11px] leading-4">
+        <Text className="text-muted-foreground text-meta leading-4">
           You can change this again on{' '}
           {lockedUntil.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}.
         </Text>
       ) : unchanged ? (
-        <Text className="text-muted-foreground text-[11px] leading-4">
+        <Text className="text-muted-foreground text-meta leading-4">
           {current
             ? 'Changing this breaks every link you have already shared — the old address is not kept or redirected.'
             : 'Letters, numbers and underscores. This becomes your public link.'}
         </Text>
       ) : check.isFetching ? (
-        <Text className="text-muted-foreground text-[11px]">Checking…</Text>
+        <Text className="text-muted-foreground text-meta">Checking…</Text>
       ) : check.data ? (
         <Text
-          className={`text-[11px] ${check.data.available ? 'text-success' : 'text-destructive'}`}
+          className={`text-meta ${check.data.available ? 'text-success' : 'text-destructive'}`}
         >
           {check.data.available ? 'Available' : check.data.reason}
         </Text>

@@ -29,12 +29,12 @@ import {
   useUpdateMoneyEntry,
 } from '@/src/hooks';
 import { DetailFallback } from '@/components/DetailFallback';
-import { ScreenHeader } from '@/components/ScreenHeader';
+import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
 import { PressableScale } from '@/components/PressableScale';
 import { MoneyRow, rowOf } from '@/components/money/MoneyRow';
 import { packageProgress } from '@/components/money/PackageRow';
 
-for (const Icon of [CalendarPlusIcon, MinusIcon, PencilIcon, PlusIcon, QrCodeIcon, Share2Icon, Trash2Icon, WalletIcon]) {
+for (const Icon of [CalendarPlusIcon, MinusIcon, PlusIcon, QrCodeIcon, Share2Icon, Trash2Icon, WalletIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -157,14 +157,11 @@ export default function MoneyPackageScreen() {
         title={pkg.title}
         subtitle={subtitle || undefined}
         right={
-          <Pressable
+          <HeaderIconButton
+            icon={PencilIcon}
+            label="Edit package"
             onPress={() => router.push(`/money/packages/new?edit=${pkg.id}`)}
-            accessibilityRole="button"
-            accessibilityLabel="Edit package"
-            className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:opacity-70"
-          >
-            <PencilIcon size={17} className="text-foreground" />
-          </Pressable>
+          />
         }
       />
       <ScrollView
@@ -174,13 +171,13 @@ export default function MoneyPackageScreen() {
         {/* Where it stands. */}
         <View className="bg-card rounded-3xl border border-border/40 p-5">
           {pkg.paidInFull ? (
-            <Text className="text-success text-[24px] font-bold tracking-tight">Paid in full</Text>
+            <Text className="text-success text-title font-bold tracking-tight">Paid in full</Text>
           ) : (
             <Text
-              className="text-foreground text-[28px] font-bold tracking-tight"
+              className="text-foreground text-display font-bold tracking-tight"
               style={{ fontVariant: ['tabular-nums'] }}
             >
-              {formatMoney(pkg.balanceMinor)} <Text className="text-muted-foreground text-[16px] font-semibold">left</Text>
+              {formatMoney(pkg.balanceMinor)} <Text className="text-muted-foreground text-control font-semibold">left</Text>
             </Text>
           )}
           <View className="h-2 rounded-full bg-muted mt-3 overflow-hidden">
@@ -189,26 +186,26 @@ export default function MoneyPackageScreen() {
               style={{ width: `${Math.round(progress * 100)}%` }}
             />
           </View>
-          <Text className="text-muted-foreground text-[13px] mt-2" style={{ fontVariant: ['tabular-nums'] }}>
+          <Text className="text-muted-foreground text-meta mt-2" style={{ fontVariant: ['tabular-nums'] }}>
             {formatMoney(pkg.receivedMinor)} paid of {formatMoney(pkg.totalMinor)}
           </Text>
           {!pkg.paidInFull && pkg.nextDueOn ? (
-            <Text className={`text-[14px] font-semibold mt-3 ${pkg.overdue ? 'text-destructive' : 'text-foreground'}`}>
+            <Text className={`text-body font-semibold mt-3 ${pkg.overdue ? 'text-destructive' : 'text-foreground'}`}>
               {pkg.overdue ? 'A payment is overdue — it was due' : 'Next payment due'} {dayLabel(pkg.nextDueOn)}
             </Text>
           ) : null}
           {costsMinor > 0 ? (
             <View className="mt-4 pt-3 border-t border-border gap-1.5">
               <View className="flex-row justify-between">
-                <Text className="text-muted-foreground text-[14px] font-semibold">Costs</Text>
-                <Text className="text-foreground text-[15px] font-bold" style={{ fontVariant: ['tabular-nums'] }}>
+                <Text className="text-muted-foreground text-meta font-semibold">Costs</Text>
+                <Text className="text-foreground text-body font-bold" style={{ fontVariant: ['tabular-nums'] }}>
                   {formatMoney(costsMinor)}
                 </Text>
               </View>
               <View className="flex-row justify-between">
-                <Text className="text-foreground text-[14px] font-bold">Earned so far</Text>
+                <Text className="text-foreground text-body font-bold">Earned so far</Text>
                 <Text
-                  className={`text-[15px] font-bold ${profitMinor < 0 ? 'text-destructive' : 'text-success'}`}
+                  className={`text-body font-bold ${profitMinor < 0 ? 'text-destructive' : 'text-success'}`}
                   style={{ fontVariant: ['tabular-nums'] }}
                 >
                   {formatMoney(profitMinor)}
@@ -227,7 +224,7 @@ export default function MoneyPackageScreen() {
             className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl bg-success/15"
           >
             <PlusIcon size={17} className="text-success" />
-            <Text className="text-success text-[15px] font-bold">Record payment</Text>
+            <Text className="text-success text-body font-bold">Record payment</Text>
           </PressableScale>
           <PressableScale
             onPress={sendStatement}
@@ -238,7 +235,7 @@ export default function MoneyPackageScreen() {
             className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl bg-primary/10"
           >
             <Share2Icon size={17} className="text-primary" />
-            <Text className="text-primary text-[15px] font-bold">
+            <Text className="text-primary text-body font-bold">
               {pkg.shareUrl ? 'Send statement' : 'Share statement'}
             </Text>
           </PressableScale>
@@ -246,11 +243,11 @@ export default function MoneyPackageScreen() {
 
         {pkg.shareUrl ? (
           <View className="flex-row items-center justify-between -mt-1 px-1">
-            <Text className="text-muted-foreground text-[12px] flex-1">
+            <Text className="text-muted-foreground text-meta flex-1">
               Shared — anyone with the link can see this statement.
             </Text>
-            <Pressable onPress={stopSharing} accessibilityRole="button" className="min-h-9 justify-center pl-3 active:opacity-60">
-              <Text className="text-destructive text-[12px] font-semibold">Stop sharing</Text>
+            <Pressable onPress={stopSharing} accessibilityRole="button" className="min-h-11 justify-center pl-3 active:opacity-60">
+              <Text className="text-destructive text-meta font-semibold">Stop sharing</Text>
             </Pressable>
           </View>
         ) : null}
@@ -268,7 +265,7 @@ export default function MoneyPackageScreen() {
             className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl bg-secondary"
           >
             <QrCodeIcon size={17} className="text-foreground" />
-            <Text className="text-foreground text-[15px] font-bold">
+            <Text className="text-foreground text-body font-bold">
               {payMethods.length === 0
                 ? 'Add a QR to collect in person'
                 : `Show QR to collect ${formatMoney(collectMinor)}`}
@@ -278,11 +275,11 @@ export default function MoneyPackageScreen() {
 
         {/* Every payment toward it, in the order they fall. */}
         <View>
-          <Text className="text-muted-foreground text-[12px] font-bold uppercase tracking-[1.5px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mb-2 ml-1">
             Payments
           </Text>
           {payments.length === 0 ? (
-            <Text className="text-muted-foreground text-[13px] ml-1">No payments yet.</Text>
+            <Text className="text-muted-foreground text-meta ml-1">No payments yet.</Text>
           ) : (
             <View>
               {payments.map((entry, i) => (
@@ -301,7 +298,7 @@ export default function MoneyPackageScreen() {
             <Pressable
               onPress={() => router.push(`/money/new?package=${pkg.id}`)}
               accessibilityRole="button"
-              className={`bg-card flex-row items-center gap-3 px-4 py-3 min-h-[56px] active:opacity-70 ${
+              className={`bg-card flex-row items-center gap-3 px-4 py-3 min-h-[56px] active:opacity-60 ${
                 payments.length === 0 ? 'rounded-2xl' : 'rounded-b-2xl border-t border-border'
               }`}
             >
@@ -309,10 +306,10 @@ export default function MoneyPackageScreen() {
                 <CalendarPlusIcon size={16} className="text-muted-foreground" />
               </View>
               <View className="flex-1">
-                <Text className="text-foreground text-[15px] font-semibold">
+                <Text className="text-foreground text-body font-semibold">
                   {formatMoney(pkg.unscheduledMinor)} not scheduled yet
                 </Text>
-                <Text className="text-muted-foreground text-[13px] mt-0.5">Add it as a payment, with when it is due</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5">Add it as a payment, with when it is due</Text>
               </View>
             </Pressable>
           ) : null}
@@ -320,7 +317,7 @@ export default function MoneyPackageScreen() {
 
         {/* What the job cost: kept here, never on the client's statement. */}
         <View>
-          <Text className="text-muted-foreground text-[12px] font-bold uppercase tracking-[1.5px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mb-2 ml-1">
             Costs
           </Text>
           {costs.length > 0 ? (
@@ -340,7 +337,7 @@ export default function MoneyPackageScreen() {
           <Pressable
             onPress={() => router.push(`/money/new?package=${pkg.id}&kind=expense`)}
             accessibilityRole="button"
-            className={`bg-card flex-row items-center gap-3 px-4 py-3 min-h-[56px] active:opacity-70 ${
+            className={`bg-card flex-row items-center gap-3 px-4 py-3 min-h-[56px] active:opacity-60 ${
               costs.length === 0 ? 'rounded-2xl' : 'rounded-b-2xl'
             }`}
           >
@@ -348,8 +345,8 @@ export default function MoneyPackageScreen() {
               <MinusIcon size={16} className="text-primary" />
             </View>
             <View className="flex-1">
-              <Text className="text-foreground text-[15px] font-semibold">Add a cost</Text>
-              <Text className="text-muted-foreground text-[13px] mt-0.5">
+              <Text className="text-foreground text-body font-semibold">Add a cost</Text>
+              <Text className="text-muted-foreground text-meta mt-0.5">
                 {costs.length > 0 ? 'Crew, transport, the venue' : 'Crew, transport, the venue — to see what the job earned'}
               </Text>
             </View>
@@ -360,12 +357,12 @@ export default function MoneyPackageScreen() {
         <Pressable
           onPress={() => router.push('/money/pay-methods')}
           accessibilityRole="button"
-          className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:opacity-70"
+          className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
         >
           <WalletIcon size={18} className="text-muted-foreground" />
           <View className="flex-1">
-            <Text className="text-foreground text-[15px] font-semibold">How clients pay you</Text>
-            <Text className="text-muted-foreground text-[13px] mt-0.5" numberOfLines={1}>
+            <Text className="text-foreground text-body font-semibold">How clients pay you</Text>
+            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
               {payMethods.length > 0
                 ? payMethods.map(payMethodName).join(' · ')
                 : 'Add GCash, Maya or bank details for your statements'}
@@ -374,17 +371,17 @@ export default function MoneyPackageScreen() {
         </Pressable>
 
         {pkg.note ? (
-          <Text className="text-muted-foreground text-[13px] leading-[19px] px-1">{pkg.note}</Text>
+          <Text className="text-muted-foreground text-meta leading-[19px] px-1">{pkg.note}</Text>
         ) : null}
 
         <Pressable
           onPress={confirmDelete}
           disabled={remove.isPending}
           accessibilityRole="button"
-          className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl active:bg-destructive/10 mt-4"
+          className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-60 mt-4"
         >
           <Trash2Icon size={16} className="text-destructive" />
-          <Text className="text-destructive text-[15px] font-semibold">
+          <Text className="text-destructive text-body font-semibold">
             {remove.isPending ? 'Deleting…' : 'Delete package'}
           </Text>
         </Pressable>

@@ -79,26 +79,26 @@ export default function PayMethodsScreen() {
                 onPress={() => router.push(`/money/pay-methods/edit?id=${main.id}`)}
                 accessibilityRole="button"
                 accessibilityLabel={`Edit ${payMethodName(main)}`}
-                className="flex-1 min-w-0 active:opacity-70"
+                className="flex-1 min-w-0 active:opacity-60"
               >
                 <View className="self-start rounded-full bg-action/10 px-2 py-0.5 mb-1.5">
-                  <Text className="text-action text-[11px] font-bold uppercase tracking-[1px]">Main</Text>
+                  <Text className="text-action text-eyebrow font-bold uppercase tracking-[1px]">Main</Text>
                 </View>
-                <Text className="text-foreground text-[17px] font-bold">{payMethodName(main)}</Text>
+                <Text className="text-foreground text-heading font-bold">{payMethodName(main)}</Text>
                 {main.accountName ? (
-                  <Text className="text-muted-foreground text-[14px]" numberOfLines={1}>
+                  <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                     {main.accountName}
                   </Text>
                 ) : null}
                 {main.accountNumber ? (
                   <Text
-                    className="text-foreground text-[17px] font-bold mt-0.5"
+                    className="text-foreground text-heading font-bold mt-0.5"
                     style={{ fontVariant: ['tabular-nums'], letterSpacing: 0.4 }}
                   >
                     {main.accountNumber}
                   </Text>
                 ) : null}
-                <Text className="text-action text-[13px] font-semibold mt-1.5">Edit</Text>
+                <Text className="text-action text-meta font-semibold mt-1.5">Edit</Text>
               </Pressable>
               <Pressable onPress={() => show(main.id)} accessibilityRole="button" accessibilityLabel="Show QR">
                 <PayQr method={main} size={112} radius={12} />
@@ -108,24 +108,24 @@ export default function PayMethodsScreen() {
               <Pressable
                 onPress={() => show(main.id)}
                 accessibilityRole="button"
-                className="flex-1 h-12 rounded-[14px] bg-foreground flex-row items-center justify-center gap-2 active:opacity-85"
+                className="flex-1 h-12 rounded-[14px] bg-foreground flex-row items-center justify-center gap-2 active:opacity-60"
               >
                 <QrCodeIcon size={18} className="text-background" />
-                <Text className="text-background text-[15px] font-semibold">Show QR</Text>
+                <Text className="text-background text-body font-semibold">Show QR</Text>
               </Pressable>
               <Pressable
                 onPress={() => setSending(true)}
                 accessibilityRole="button"
-                className="flex-1 h-12 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 active:opacity-70"
+                className="flex-1 h-12 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 active:opacity-60"
               >
                 <ShareIcon size={18} className="text-foreground" />
-                <Text className="text-foreground text-[15px] font-semibold">Send</Text>
+                <Text className="text-foreground text-body font-semibold">Send</Text>
               </Pressable>
             </View>
           </View>
 
           <View className="gap-2.5">
-            <Text className="text-foreground text-[17px] font-bold">Other ways to pay</Text>
+            <Text className="text-foreground text-heading font-bold">Other ways to pay</Text>
             <View className="bg-card rounded-[20px] border border-border/40 overflow-hidden">
               {others.map((m, i) => (
                 <Pressable
@@ -133,14 +133,14 @@ export default function PayMethodsScreen() {
                   onPress={() => show(m.id)}
                   accessibilityRole="button"
                   accessibilityLabel={`Show ${payMethodName(m)}`}
-                  className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-3.5 active:opacity-70 ${
+                  className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-3.5 active:opacity-60 ${
                     i > 0 ? 'border-t border-border/40' : ''
                   }`}
                 >
                   <PayQr method={m} size={44} radius={10} />
                   <View className="flex-1 min-w-0">
-                    <Text className="text-foreground text-[15px] font-semibold">{payMethodName(m)}</Text>
-                    <Text className="text-muted-foreground text-[13px]" numberOfLines={1}>
+                    <Text className="text-foreground text-body font-semibold">{payMethodName(m)}</Text>
+                    <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                       {[m.accountNumber, m.qr ? null : 'no QR'].filter(Boolean).join(' · ') || 'QR code'}
                     </Text>
                   </View>
@@ -151,19 +151,19 @@ export default function PayMethodsScreen() {
                 <Pressable
                   onPress={add}
                   accessibilityRole="button"
-                  className={`min-h-[52px] flex-row items-center gap-3 px-5 active:opacity-70 ${
+                  className={`min-h-[52px] flex-row items-center gap-3 px-5 active:opacity-60 ${
                     others.length > 0 ? 'border-t border-border/40' : ''
                   }`}
                 >
                   <PlusIcon size={17} className="text-action" />
-                  <Text className="flex-1 text-action text-[15px] font-semibold">Add a way to pay</Text>
-                  <Text className="text-muted-foreground text-[13px]">
+                  <Text className="flex-1 text-action text-body font-semibold">Add a way to pay</Text>
+                  <Text className="text-muted-foreground text-meta">
                     {payMethods.length} of {MAX_PAY_METHODS}
                   </Text>
                 </Pressable>
               ) : null}
             </View>
-            <Text className="text-muted-foreground text-[13px] leading-[18px] px-1">
+            <Text className="text-muted-foreground text-meta leading-[18px] px-1">
               {others.length > 0
                 ? 'Tap one to show it. Make another your main from its edit screen.'
                 : 'Add another, a bank or a second wallet, and it shows here.'}
@@ -171,7 +171,7 @@ export default function PayMethodsScreen() {
           </View>
 
           <View className="gap-2.5">
-            <Text className="text-foreground text-[17px] font-bold">Where clients see it</Text>
+            <Text className="text-foreground text-heading font-bold">Where clients see it</Text>
             <View className="bg-card rounded-[20px] border border-border/40 overflow-hidden">
               <WhereRow icon={SmartphoneIcon} text="On your phone, when you tap Show QR" />
               <WhereRow icon={ShareIcon} text="Wherever you send it: Messenger, Viber, a text" divided />
@@ -183,8 +183,8 @@ export default function PayMethodsScreen() {
           <View className="bg-secondary rounded-[20px] px-4 py-3.5 flex-row gap-3">
             <ShieldCheckIcon size={20} className="text-foreground mt-0.5" />
             <View className="flex-1">
-              <Text className="text-foreground text-[15px] font-semibold">Locked to you</Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">
+              <Text className="text-foreground text-body font-semibold">Locked to you</Text>
+              <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
                 Adding or changing a way to pay asks for your password, and we email you when it changes.
                 Virgo never holds a payment: clients pay you directly.
               </Text>
@@ -201,7 +201,7 @@ function WhereRow({ icon: Icon, text, divided }: { icon: typeof LinkIcon; text: 
   return (
     <View className={`min-h-[52px] flex-row items-center gap-3 px-4 py-3 ${divided ? 'border-t border-border/40' : ''}`}>
       <Icon size={19} className="text-muted-foreground" />
-      <Text className="flex-1 text-foreground text-[15px] leading-5">{text}</Text>
+      <Text className="flex-1 text-foreground text-body leading-5">{text}</Text>
     </View>
   );
 }

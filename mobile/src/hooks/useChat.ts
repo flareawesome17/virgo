@@ -44,6 +44,7 @@ import {
   updateOutbox,
   type OutboxItem,
 } from '@/src/lib/outbox';
+import { loadChatDrafts, resetChatDrafts } from '@/src/lib/chat-drafts';
 
 export const chatKeys = {
   conversations: (q?: string) => ['chat', 'conversations', q ?? ''] as const,
@@ -830,8 +831,10 @@ export function useOutboxSender(userId: string | undefined): void {
     if (!userId) {
       resetOutbox();
       resetChatActions();
+      resetChatDrafts();
       return undefined;
     }
+    void loadChatDrafts(userId);
     void Promise.all([loadOutbox(userId), loadChatActions(userId)]).then(() =>
       flushOutbox(queryClient),
     );

@@ -66,7 +66,7 @@ export function PasswordInput({
  * message it just arrived in, and pasting all six at once.
  *
  * Transparent ink rather than zero opacity: iOS does not deliver touches to a
- * view it considers invisible, and the boxes could not then be tapped.
+ * view it considers invisible, and the boxes couldn’t then be tapped.
  */
 export function CodeBoxes({
   value,
@@ -100,7 +100,7 @@ export function CodeBoxes({
                 : 'border border-border'
           }`}
         >
-          <Text className="text-foreground text-[24px] leading-[30px] font-bold">{value[i] ?? ''}</Text>
+          <Text className="text-foreground text-title leading-[30px] font-bold">{value[i] ?? ''}</Text>
         </View>
       ))}
       <TextInput
@@ -161,12 +161,12 @@ export function RoleChip({
       accessibilityRole={removable ? 'button' : 'checkbox'}
       accessibilityState={removable ? undefined : { checked: selected }}
       accessibilityLabel={removable ? `Remove ${label}` : label}
-      className={`h-11 rounded-full flex-row items-center gap-1.5 active:opacity-80 ${
+      className={`h-11 rounded-full flex-row items-center gap-1.5 active:opacity-60 ${
         removable ? 'pl-4 pr-2.5' : 'px-4'
       } ${selected ? 'bg-foreground' : 'bg-muted'}`}
     >
       <Text
-        className={`text-[15px] ${selected ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}
+        className={`text-body ${selected ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}
         numberOfLines={1}
       >
         {label}

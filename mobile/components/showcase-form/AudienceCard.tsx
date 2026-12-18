@@ -57,12 +57,12 @@ export function AudienceCard({
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               accessibilityLabel={`${label}. ${detail}`}
-              className={`min-h-16 flex-row items-center gap-3 px-4 py-2 active:opacity-70 ${i > 0 ? 'border-t border-border/40' : ''}`}
+              className={`min-h-16 flex-row items-center gap-3 px-4 py-2 active:opacity-60 ${i > 0 ? 'border-t border-border/40' : ''}`}
             >
               <Icon size={19} color={palette.secondaryForeground} />
               <View className="flex-1">
-                <Text className="text-foreground text-[15px] leading-5 font-semibold">{label}</Text>
-                <Text className="text-muted-foreground text-[13px] leading-[18px]">{detail}</Text>
+                <Text className="text-foreground text-body leading-5 font-semibold">{label}</Text>
+                <Text className="text-muted-foreground text-meta leading-[18px]">{detail}</Text>
               </View>
               {/* Dark when chosen, like a chip: terracotta is the button's. */}
               <View

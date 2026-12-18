@@ -21,12 +21,14 @@ export interface Palette {
   accent: string;
   accentForeground: string;
   destructive: string;
+  destructiveSolid: string;
   destructiveForeground: string;
   success: string;
   warning: string;
   info: string;
   border: string;
   input: string;
+  placeholder: string;
   ring: string;
 }
 
@@ -49,12 +51,14 @@ export const PALETTES: { light: Palette; dark: Palette } = {
     accent: '#C17745',
     accentForeground: '#FFFFFF',
     destructive: '#B44632',
+    destructiveSolid: '#B44632',
     destructiveForeground: '#FFFFFF',
     success: '#4A6B3A',
     warning: '#9A5424',
     info: '#4A6A88',
     border: '#D9C2B7',
-    input: '#D9C2B7',
+    input: '#A08D82',
+    placeholder: '#A08D82',
     ring: '#B66A40',
   },
   dark: {
@@ -74,13 +78,15 @@ export const PALETTES: { light: Palette; dark: Palette } = {
     mutedForeground: '#A08E84',
     accent: '#B66A40',
     accentForeground: '#FFFFFF',
-    destructive: '#C8503C',
+    destructive: '#E0705C',
+    destructiveSolid: '#C8503C',
     destructiveForeground: '#FFFFFF',
     success: '#7DA55C',
     warning: '#D9986A',
     info: '#6D90B1',
     border: '#362F2B',
-    input: '#362F2B',
+    input: '#7A6A60',
+    placeholder: '#8A7A70',
     ring: '#C17745',
   },
 };

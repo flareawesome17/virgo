@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CheckIcon, FileIcon, FolderInputIcon, Trash2Icon } from 'lucide-react-native';
+import { CheckIcon, FileIcon, FolderCheckIcon, FolderInputIcon, Trash2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useQueryClient } from '@tanstack/react-query';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
 import { RemoteImage } from '@/components/RemoteImage';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
@@ -15,10 +16,12 @@ import {
   useAttachToAlbum,
   useAuth,
   useDeleteFiles,
+  useTheme,
   useUnassignedFiles,
 } from '@/src/hooks';
 import { formatBytes } from '@/src/api';
 import { plural } from '@/src/lib/workspaces';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [CheckIcon, FileIcon, FolderInputIcon, Trash2Icon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -35,6 +38,8 @@ for (const Icon of [CheckIcon, FileIcon, FolderInputIcon, Trash2Icon]) {
  */
 export default function UnfiledScreen() {
   const queryClient = useQueryClient();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { user } = useAuth();
   const { files, isLoading, loadFailed, refetch } = useUnassignedFiles();
   const { albums } = useAlbums({ limit: 100 });
@@ -68,7 +73,7 @@ export default function UnfiledScreen() {
       { keys, albumId },
       {
         onSuccess: () => setPicked(new Set()),
-        onError: () => Alert.alert('Could not file them', 'Check your connection and try again.'),
+        onError: () => Alert.alert('Couldn’t file them', 'Check your connection and try again.'),
       },
     );
 
@@ -95,7 +100,7 @@ export default function UnfiledScreen() {
                 }
               },
               onError: () =>
-                Alert.alert('Could not delete', 'Check your connection and try again.'),
+                Alert.alert('Couldn’t delete', 'Check your connection and try again.'),
             }),
         },
       ],
@@ -107,19 +112,17 @@ export default function UnfiledScreen() {
 
       {isLoading ? (
         <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#B66A40" />
+          <ActivityIndicator color={palette.primary} />
         </View>
       ) : loadFailed && files.length === 0 ? (
         <LoadFailed what="these files" onRetry={() => void refetch()} />
       ) : files.length === 0 ? (
-        <View className="flex-1 items-center justify-center px-10">
-          <Text className="text-foreground text-[15px] font-bold text-center">
-            Every file is in an album
-          </Text>
-          <Text className="text-muted-foreground text-[13px] text-center mt-1.5 leading-5">
-            Files left behind by a deleted album, or an upload that stopped before its album
-            was chosen, show up here.
-          </Text>
+        <View className="flex-1 justify-center">
+          <EmptyState
+            icon={FolderCheckIcon}
+            title="Every file is in an album"
+            body="Files left behind by a deleted album, or an upload that stopped before its album was chosen, show up here."
+          />
         </View>
       ) : (
         <>
@@ -132,7 +135,7 @@ export default function UnfiledScreen() {
               className="flex-row items-center gap-2.5 flex-1"
             >
               <Tick on={allPicked} />
-              <Text className="text-muted-foreground text-xs font-semibold">
+              <Text className="text-muted-foreground text-meta font-semibold">
                 {picked.size > 0 ? `${picked.size} selected` : plural(files.length, 'file')}
               </Text>
             </Pressable>
@@ -165,10 +168,10 @@ export default function UnfiledScreen() {
                     </View>
                   )}
                   <View className="flex-1 min-w-0">
-                    <Text className="text-foreground text-sm" numberOfLines={1}>
+                    <Text className="text-foreground text-body" numberOfLines={1}>
                       {fileNameFromKey(file.key)}
                     </Text>
-                    <Text className="text-muted-foreground text-xs mt-0.5">
+                    <Text className="text-muted-foreground text-meta mt-0.5">
                       {formatBytes(file.sizeBytes)}
                     </Text>
                   </View>
@@ -187,15 +190,15 @@ export default function UnfiledScreen() {
                   onPress={() => setChoosing(true)}
                   disabled={busy || ownAlbums.length === 0}
                   accessibilityRole="button"
-                  className="flex-1 min-h-12 flex-row items-center justify-center gap-2 rounded-xl bg-action active:opacity-90"
+                  className="flex-1 min-h-12 flex-row items-center justify-center gap-2 rounded-xl bg-action active:opacity-60"
                   style={{ opacity: busy || ownAlbums.length === 0 ? 0.5 : 1 }}
                 >
                   {attach.isPending ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <ActivityIndicator size="small" color={palette.actionForeground} />
                   ) : (
                     <FolderInputIcon size={16} className="text-action-foreground" />
                   )}
-                  <Text className="text-action-foreground text-[13px] font-bold">
+                  <Text className="text-action-foreground text-meta font-bold">
                     {ownAlbums.length === 0 ? 'Make an album first' : 'File into an album'}
                   </Text>
                 </Pressable>
@@ -204,10 +207,10 @@ export default function UnfiledScreen() {
                   disabled={busy}
                   accessibilityRole="button"
                   accessibilityLabel="Delete the selected files"
-                  className="min-h-12 px-4 flex-row items-center justify-center gap-2 rounded-xl border border-border active:opacity-70"
+                  className="min-h-12 px-4 flex-row items-center justify-center gap-2 rounded-xl border border-border active:opacity-60"
                 >
                   {remove.isPending ? (
-                    <ActivityIndicator size="small" color="#C76B4A" />
+                    <ActivityIndicator size="small" color={palette.destructive} />
                   ) : (
                     <Trash2Icon size={16} className="text-destructive" />
                   )}

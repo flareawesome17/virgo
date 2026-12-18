@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   Text,
   View,
@@ -23,6 +22,7 @@ import { useAlbum, useAuth, useUpdateAlbum } from '@/src/hooks';
 import { DetailFallback } from '@/components/DetailFallback';
 import { RetentionPicker } from '@/components/RetentionPicker';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { alertError } from '@/src/lib/toast';
 
 /**
  * How long an album keeps its files, changed after it was made.
@@ -72,10 +72,7 @@ function RetentionEditor({ album }: { album: Album }) {
       {
         onSuccess: () => router.back(),
         onError: (error) =>
-          Alert.alert(
-            "Couldn't save it",
-            error instanceof ApiError && error.message ? error.message : 'Please try again.',
-          ),
+          alertError("Couldn't save it", error),
       },
     );
 
@@ -89,20 +86,20 @@ function RetentionEditor({ album }: { album: Album }) {
           keyboardDismissMode="on-drag"
         >
           <View className="rounded-2xl bg-muted px-4 py-3">
-            <Text className="text-muted-foreground text-[12px] font-bold uppercase tracking-[1.5px]">Now</Text>
-            <Text className="text-foreground text-[15px] leading-6 mt-1">{retentionSummary(current)}</Text>
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px]">Now</Text>
+            <Text className="text-foreground text-body leading-6 mt-1">{retentionSummary(current)}</Text>
           </View>
 
           {isOwner ? (
             <RetentionPicker value={retention} onChange={setRetention} />
           ) : (
-            <Text className="text-muted-foreground text-[14px] leading-6">
+            <Text className="text-muted-foreground text-meta leading-6">
               Only the album’s owner can change this.
             </Text>
           )}
 
           {isOwner && retention.mode !== 'forever' && (
-            <Text className="text-muted-foreground text-[13px] leading-5">
+            <Text className="text-muted-foreground text-meta leading-5">
               Anything already past it is removed in the next overnight clean-up, and you’ll get a
               note saying how many files went. Removed files can’t be brought back.
             </Text>
@@ -114,13 +111,13 @@ function RetentionEditor({ album }: { album: Album }) {
               disabled={!ready}
               accessibilityRole="button"
               accessibilityState={{ disabled: !ready, busy: update.isPending }}
-              className="rounded-2xl min-h-[52px] items-center justify-center bg-action active:opacity-85"
+              className="rounded-2xl min-h-[52px] items-center justify-center bg-action active:opacity-60"
               style={{ opacity: ready ? 1 : 0.45 }}
             >
               {update.isPending ? (
                 <ActivityIndicator color="#fff" />
               ) : (
-                <Text className="text-action-foreground text-[15px] font-bold">
+                <Text className="text-action-foreground text-body font-bold">
                   {changed ? 'Save' : 'No changes'}
                 </Text>
               )}

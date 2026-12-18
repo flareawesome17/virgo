@@ -1,3 +1,4 @@
+import { PressableScale } from '@/components/PressableScale';
 import {
   View,
   Text,
@@ -6,10 +7,10 @@ import {
   Alert,
   ActivityIndicator,
   RefreshControl,
-  Switch,
   Linking,
   Platform,
 } from 'react-native';
+import { AppSwitch } from '@/components/AppSwitch';
 import { RemoteImage } from '@/components/RemoteImage';
 import * as Haptics from 'expo-haptics';
 import { profileActionMessage } from '@/src/lib/profile-media';
@@ -17,7 +18,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
-  ArrowLeftIcon,
   MapPinIcon,
   MessageCircleIcon,
   UserPlusIcon,
@@ -47,10 +47,12 @@ import {
 } from '@/src/hooks';
 import { RolePicker } from '@/components';
 import type { NearbyPerson, NearbySource } from '@/src/api';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 import { PersonSafetySheet } from '@/components/PersonSafetySheet';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(MapPinIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(MessageCircleIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(UserPlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -94,6 +96,7 @@ function whereLabel(person: NearbyPerson): string {
  */
 export default function NearbyScreen() {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [radiusKm, setRadiusKm] = useState(50);
   /** Empty means everyone; otherwise only people who do one of these. */
   const [roleFilter, setRoleFilter] = useState<string[]>([]);
@@ -172,7 +175,7 @@ export default function NearbyScreen() {
     !!result &&
     !searchPlace &&
     (result.origin !== undefined ? result.origin === null : !result.sharing);
-  /** An address on the profile whose city the server could not place. */
+  /** An address on the profile whose city the server couldn’t place. */
   const addressUnplaced =
     !!profile?.addressCity && profile.addressPlace === null;
 
@@ -348,7 +351,7 @@ export default function NearbyScreen() {
       className="px-4 py-3 flex-row items-center gap-3"
       style={
         i < total - 1
-          ? { borderBottomWidth: 1, borderBottomColor: isDark ? '#2A2522' : '#F0E8E2' }
+          ? { borderBottomWidth: 1, borderBottomColor: palette.muted }
           : undefined
       }
     >
@@ -360,23 +363,23 @@ export default function NearbyScreen() {
       ) : (
         <View
           className="w-11 h-11 rounded-full items-center justify-center"
-          style={{ backgroundColor: '#B66A4018' }}
+          style={{ backgroundColor: palette.primary + '18' }}
         >
-          <Text style={{ color: '#B66A40', fontWeight: '700', fontSize: 16 }}>
+          <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 16 }}>
             {person.name.charAt(0).toUpperCase()}
           </Text>
         </View>
       )}
 
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
           {person.name}
         </Text>
         {/* Two lines rather than one: beside the buttons on a narrow phone,
             "about 4 km" was the part that got cut. */}
         <View className="flex-row items-start gap-1 mt-0.5">
           <MapPinIcon size={11} className="text-muted-foreground mt-0.5" />
-          <Text className="text-muted-foreground text-xs flex-1" numberOfLines={2}>
+          <Text className="text-muted-foreground text-meta flex-1" numberOfLines={2}>
             {whereLabel(person)}
           </Text>
         </View>
@@ -395,7 +398,7 @@ export default function NearbyScreen() {
                   className={`px-1.5 py-0.5 rounded-md ${matched ? 'bg-action' : 'bg-primary/10'}`}
                 >
                   <Text
-                    className={`text-[11px] font-bold ${
+                    className={`text-eyebrow font-bold ${
                       matched ? 'text-action-foreground' : 'text-primary'
                     }`}
                   >
@@ -419,25 +422,25 @@ export default function NearbyScreen() {
             onPress={() => router.push(`/u/${person.handle}`)}
           >
             <BriefcaseIcon size={12} className="text-primary" />
-            <Text className="text-primary text-xs font-semibold">View profile</Text>
+            <Text className="text-primary text-meta font-semibold">View profile</Text>
           </Pressable>
         )}
       </View>
 
       {person.relationship === 'accepted' ? (
-        <Pressable
+        <PressableScale
           onPress={() => message(person)}
           disabled={openDirect.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Message ${person.name}`}
-          className="px-3 min-h-[44px] rounded-xl bg-action flex-row items-center gap-1.5 active:scale-[0.96]"
+          className="px-3 min-h-[44px] rounded-xl bg-action flex-row items-center gap-1.5"
         >
           <MessageCircleIcon size={14} className="text-action-foreground" />
-          <Text className="text-action-foreground text-xs font-bold">Message</Text>
-        </Pressable>
+          <Text className="text-action-foreground text-meta font-bold">Message</Text>
+        </PressableScale>
       ) : person.relationship === 'pending_out' ? (
         <View className="px-3 min-h-[44px] justify-center rounded-xl bg-muted">
-          <Text className="text-foreground text-xs font-bold">Requested</Text>
+          <Text className="text-foreground text-meta font-bold">Requested</Text>
         </View>
       ) : person.relationship === 'pending_in' ? (
         <Pressable
@@ -445,26 +448,26 @@ export default function NearbyScreen() {
           disabled={respond.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Accept ${person.name}'s request`}
-          className="px-4 min-h-[44px] justify-center rounded-xl bg-action active:scale-[0.96]"
+          className="px-4 min-h-[44px] justify-center rounded-xl bg-action active:scale-[0.97]"
           style={{ opacity: respond.isPending ? 0.6 : 1 }}
         >
           {respond.isPending ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={palette.actionForeground} />
           ) : (
-            <Text className="text-action-foreground text-xs font-bold">Accept</Text>
+            <Text className="text-action-foreground text-meta font-bold">Accept</Text>
           )}
         </Pressable>
       ) : (
-        <Pressable
+        <PressableScale
           onPress={() => addFriend(person)}
           disabled={sendRequest.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Connect with ${person.name}`}
-          className="px-3 min-h-[44px] rounded-xl bg-action flex-row items-center gap-1.5 active:scale-[0.96]"
+          className="px-3 min-h-[44px] rounded-xl bg-action flex-row items-center gap-1.5"
         >
           <UserPlusIcon size={14} className="text-action-foreground" />
-          <Text className="text-action-foreground text-xs font-bold">Connect</Text>
-        </Pressable>
+          <Text className="text-action-foreground text-meta font-bold">Connect</Text>
+        </PressableScale>
       )}
 
       {/* Nearby is where strangers meet, so every row carries the way out. */}
@@ -503,26 +506,11 @@ export default function NearbyScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={isDark ? '#C17745' : '#B66A40'}
+            tintColor={palette.primary}
           />
         }
       >
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-foreground text-[22px] font-bold tracking-tight">
-              Nearby
-            </Text>
-            <Text className="text-muted-foreground text-sm mt-0.5">
-              Freelancers and collaborators around you
-            </Text>
-          </View>
-        </View>
+        <ScreenHeader title="Nearby" subtitle="Freelancers and collaborators around you" />
 
         {/* How you are placed. Being shown is the default — everyone with an
             address is here at their city — so this says where, offers the
@@ -533,13 +521,13 @@ export default function NearbyScreen() {
             <View className="flex-row items-center gap-3">
               <View
                 className="w-10 h-10 rounded-xl items-center justify-center"
-                style={{ backgroundColor: sharing ? '#6B8E4E18' : '#A8948920' }}
+                style={{ backgroundColor: sharing ? palette.success + '18' : palette.mutedForeground + '20' }}
               >
-                <MapPinIcon size={18} color={sharing ? '#6B8E4E' : '#8B7355'} />
+                <MapPinIcon size={18} color={sharing ? palette.success : palette.warning} />
               </View>
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-sm font-bold">{placement.title}</Text>
-                <Text className="text-muted-foreground text-xs mt-0.5 leading-4">
+                <Text className="text-foreground text-body font-bold">{placement.title}</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5 leading-4">
                   {placement.detail}
                 </Text>
                 {/* A city picked in an older version places them until they
@@ -552,7 +540,7 @@ export default function NearbyScreen() {
                     hitSlop={6}
                     className="mt-1.5 self-start"
                   >
-                    <Text className="text-primary text-xs font-bold">
+                    <Text className="text-primary text-meta font-bold">
                       Use {status.addressPlace} from my address instead
                     </Text>
                   </Pressable>
@@ -563,21 +551,21 @@ export default function NearbyScreen() {
                     hitSlop={6}
                     className="mt-1.5 self-start"
                   >
-                    <Text className="text-primary text-xs font-bold">
+                    <Text className="text-primary text-meta font-bold">
                       {addressUnplaced ? 'Check my address' : 'Add my city'}
                     </Text>
                   </Pressable>
                 ) : null}
               </View>
               {loadingStatus ? (
-                <ActivityIndicator size="small" color="#B66A40" />
+                <ActivityIndicator size="small" color={palette.primary} />
               ) : statusUnknown ? (
                 <Pressable
                   onPress={() => void refetchStatus()}
                   accessibilityRole="button"
                   className="min-h-[44px] px-2 justify-center active:opacity-60"
                 >
-                  <Text className="text-primary text-[13px] font-bold">Try again</Text>
+                  <Text className="text-primary text-meta font-bold">Try again</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -587,13 +575,13 @@ export default function NearbyScreen() {
             {!statusUnknown && (
               <View
                 className="flex-row items-center gap-3 mt-3.5 pt-3.5"
-                style={{ borderTopWidth: 1, borderTopColor: isDark ? '#2A2522' : '#F0E8E2' }}
+                style={{ borderTopWidth: 1, borderTopColor: palette.muted }}
               >
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-sm font-semibold">
+                  <Text className="text-foreground text-body font-semibold">
                     Use my exact location
                   </Text>
-                  <Text className="text-muted-foreground text-xs mt-0.5 leading-4">
+                  <Text className="text-muted-foreground text-meta mt-0.5 leading-4">
                     {exactDetail}
                   </Text>
                   {exactLocation && (positionAgeing || positionExpired) && (
@@ -604,21 +592,19 @@ export default function NearbyScreen() {
                       hitSlop={6}
                       className="mt-1.5 self-start"
                     >
-                      <Text className="text-primary text-xs font-bold">
+                      <Text className="text-primary text-meta font-bold">
                         {positionExpired ? 'Update my position' : 'Update it before it expires'}
                       </Text>
                     </Pressable>
                   )}
                 </View>
                 {startSharing.isPending || stopSharing.isPending || loadingStatus ? (
-                  <ActivityIndicator size="small" color="#B66A40" />
+                  <ActivityIndicator size="small" color={palette.primary} />
                 ) : (
-                  <Switch
+                  <AppSwitch
                     value={exactLocation}
                     onValueChange={toggleExact}
                     accessibilityLabel="Use my exact location"
-                    trackColor={{ false: isDark ? '#3A322C' : '#E5D9D1', true: '#B66A40' }}
-                    thumbColor="#FFFFFF"
                   />
                 )}
               </View>
@@ -628,10 +614,10 @@ export default function NearbyScreen() {
               onPress={() => router.push('/settings/privacy')}
               accessibilityRole="button"
               className="flex-row items-center gap-2 mt-3.5 pt-3.5 active:opacity-60"
-              style={{ borderTopWidth: 1, borderTopColor: isDark ? '#2A2522' : '#F0E8E2' }}
+              style={{ borderTopWidth: 1, borderTopColor: palette.muted }}
             >
               <ShieldCheckIcon size={13} className="text-muted-foreground" />
-              <Text className="text-muted-foreground text-[11px] flex-1 leading-4">
+              <Text className="text-muted-foreground text-meta flex-1 leading-4">
                 Others see your city, or how far away you are — never your
                 street.{' '}
                 <Text className="text-primary font-bold">
@@ -647,12 +633,12 @@ export default function NearbyScreen() {
             own can still look around one. */}
         <View className="px-5 mt-5">
           <View className="flex-row items-center justify-between mb-2">
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] ml-1">
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] ml-1">
               Near
             </Text>
             {searchPlace && placedBy !== null ? (
-              <Pressable onPress={() => setPlaceInput('')} className="active:opacity-60">
-                <Text className="text-primary text-xs font-semibold">
+              <Pressable onPress={() => setPlaceInput('')} accessibilityRole="button" hitSlop={12} className="active:opacity-60">
+                <Text className="text-primary text-meta font-semibold">
                   Back to my location
                 </Text>
               </Pressable>
@@ -673,18 +659,20 @@ export default function NearbyScreen() {
                   <Pressable
                     key={event.id}
                     onPress={() => setPlaceInput(place)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
                     className={`px-3 py-2 rounded-2xl active:scale-[0.96] ${on ? 'bg-action' : 'bg-card'}`}
                     style={on ? undefined : cardShadow}
                   >
                     <Text
                       numberOfLines={1}
-                      className={`text-xs font-bold ${on ? 'text-white' : 'text-foreground'}`}
+                      className={`text-meta font-bold ${on ? 'text-action-foreground' : 'text-foreground'}`}
                     >
                       {event.title}
                     </Text>
                     <Text
                       numberOfLines={1}
-                      className={`text-[10px] ${on ? 'text-white/80' : 'text-muted-foreground'}`}
+                      className={`text-eyebrow ${on ? 'text-action-foreground/80' : 'text-muted-foreground'}`}
                     >
                       {place}
                     </Text>
@@ -698,7 +686,7 @@ export default function NearbyScreen() {
             onChange={setPlaceInput}
             placeholder={myPlace ?? (placedBy === 'gps' ? 'Where you are' : 'Cebu City')}
           />
-          <Text className="text-muted-foreground text-xs mt-2 ml-1 leading-4">
+          <Text className="text-muted-foreground text-meta mt-2 ml-1 leading-4">
             {searchPlace
               ? `Measuring from ${searchPlace}. This does not move you.`
               : placedBy === 'gps'
@@ -713,7 +701,7 @@ export default function NearbyScreen() {
             roles: until then there is nothing for it to narrow. */}
         {!nowhere && (
         <View className="px-5 mt-5">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Within
           </Text>
           <ScrollView
@@ -727,11 +715,15 @@ export default function NearbyScreen() {
                 <Pressable
                   key={r}
                   onPress={() => setRadiusKm(r)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Within ${r} km`}
+                  accessibilityState={{ selected: on }}
+                  hitSlop={{ top: 5, bottom: 5 }}
                   className={`px-4 py-2 rounded-full active:scale-[0.95] ${on ? 'bg-action' : 'bg-card'}`}
                   style={on ? undefined : cardShadow}
                 >
                   <Text
-                    className={`text-xs font-bold ${on ? 'text-white' : 'text-muted-foreground'}`}
+                    className={`text-meta font-bold ${on ? 'text-action-foreground' : 'text-muted-foreground'}`}
                   >
                     {r} km
                   </Text>
@@ -747,15 +739,18 @@ export default function NearbyScreen() {
         {!nowhere && (
           <View className="px-5 mt-5">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] ml-1">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] ml-1">
                 Looking for
               </Text>
               {roleFilter.length > 0 && (
                 <Pressable
                   onPress={() => setRoleFilter([])}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear the roles"
+                  hitSlop={12}
                   className="active:opacity-60"
                 >
-                  <Text className="text-primary text-xs font-semibold">Clear</Text>
+                  <Text className="text-primary text-meta font-semibold">Clear</Text>
                 </Pressable>
               )}
             </View>
@@ -764,7 +759,7 @@ export default function NearbyScreen() {
               onChange={setRoleFilter}
               counts={counts}
             />
-            <Text className="text-muted-foreground text-xs mt-2 ml-1 leading-4">
+            <Text className="text-muted-foreground text-meta mt-2 ml-1 leading-4">
               {roleFilter.length === 0
                 ? `Everyone within ${radiusKm} km${near}. Pick a role to narrow it down — the number is how many are in range.`
                 : `Anyone who does ${roleFilter.join(' or ')}.`}
@@ -774,33 +769,26 @@ export default function NearbyScreen() {
 
         {/* Results */}
         {nowhere ? (
-          <View className="px-10 pt-14 items-center">
-            <View className="w-16 h-16 rounded-full bg-muted items-center justify-center mb-4">
-              <MapPinIcon size={26} className="text-muted-foreground" />
-            </View>
-            <Text className="text-foreground text-base font-bold text-center">
-              {addressUnplaced
+          <EmptyState
+            icon={MapPinIcon}
+            title={
+              addressUnplaced
                 ? "We couldn't place your city"
-                : "Add your city to see who's near you"}
-            </Text>
-            <Text className="text-muted-foreground text-sm text-center mt-2 leading-5">
-              {addressUnplaced
+                : "Add your city to see who's near you"
+            }
+            body={
+              addressUnplaced
                 ? 'Nearby measures from the city in your address. Check its spelling, and the province, in your profile.'
-                : 'Nearby measures from the city in your address — never your street. Or type a city above to look around it.'}
-            </Text>
-            <Pressable
-              onPress={() => router.push('/settings/profile')}
-              accessibilityRole="button"
-              className="mt-4 bg-action rounded-xl px-5 min-h-[44px] justify-center active:scale-[0.96]"
-            >
-              <Text className="text-action-foreground text-sm font-bold">
-                {addressUnplaced ? 'Check my address' : 'Add my address'}
-              </Text>
-            </Pressable>
-          </View>
+                : 'Nearby measures from the city in your address — never your street. Or type a city above to look around it.'
+            }
+            action={{
+              label: addressUnplaced ? 'Check my address' : 'Add my address',
+              onPress: () => router.push('/settings/profile'),
+            }}
+          />
         ) : isLoading ? (
           <View className="pt-14 items-center">
-            <ActivityIndicator size="small" color="#B66A40" />
+            <ActivityIndicator size="small" color={palette.primary} />
           </View>
         ) : loadFailed ? (
           <View className="pt-14">
@@ -808,12 +796,12 @@ export default function NearbyScreen() {
           </View>
         ) : people.length === 0 ? (
           <View className="px-10 pt-14 items-center">
-            <Text className="text-foreground text-base font-bold text-center">
+            <Text className="text-foreground text-control font-bold text-center">
               {roleFilter.length > 0
                 ? `No ${roleFilter.join(' or ')} within ${radiusKm} km${near}`
                 : `Nobody within ${radiusKm} km${near}`}
             </Text>
-            <Text className="text-muted-foreground text-sm text-center mt-2 leading-5">
+            <Text className="text-muted-foreground text-meta text-center mt-2 leading-5">
               {roleFilter.length > 0
                 ? 'Try a wider radius, a different role, or another city.'
                 : 'Try a wider radius or another city.'}
@@ -821,10 +809,11 @@ export default function NearbyScreen() {
             {roleFilter.length > 0 && (
               <Pressable
                 onPress={() => setRoleFilter([])}
-                className="mt-4 bg-card rounded-xl px-5 py-2.5 active:scale-[0.96]"
+                accessibilityRole="button"
+                className="mt-4 bg-card rounded-xl px-5 py-2.5 active:scale-[0.97]"
                 style={cardShadow}
               >
-                <Text className="text-foreground text-sm font-semibold">
+                <Text className="text-foreground text-body font-semibold">
                   Clear the filter
                 </Text>
               </Pressable>
@@ -834,7 +823,7 @@ export default function NearbyScreen() {
           <>
             {suggested.length > 0 && (
               <View className="px-5 mt-6">
-                <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+                <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
                   Suggested collaborators
                 </Text>
                 <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
@@ -845,7 +834,7 @@ export default function NearbyScreen() {
 
             {friendsNearby.length > 0 && (
               <View className="px-5 mt-6">
-                <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+                <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
                   Connections nearby
                 </Text>
                 <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>

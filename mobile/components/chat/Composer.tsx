@@ -17,8 +17,10 @@ import { sendTyping } from '@/src/lib/presence-store';
 import { getConnectionQuality } from '@/src/hooks/useConnectionQuality';
 import { useTheme } from '@/src/hooks';
 import { useKeyboardUp } from '@/src/lib/keyboard';
+import { chatDrafts } from '@/src/lib/chat-drafts';
 import { NATIVE_FEATURES } from '@/src/lib/native-features';
 import { PALETTES } from '@/theme';
+import { usePlaceholderColor } from '@/components/Form';
 import { quoteLine } from './files/files-words';
 import { VoiceRecorderButton } from './voice/VoiceRecorderButton';
 
@@ -101,9 +103,14 @@ export const Composer = memo(function Composer({
   const insets = useSafeAreaInsets();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const keyboardUp = useKeyboardUp();
-  const [draft, setDraft] = useState('');
-  const [mentioned, setMentioned] = useState<Participant[]>([]);
+  // Opens with whatever was left unsent in this chat last time.
+  const [draft, setDraft] = useState(() => chatDrafts.get(conversationId));
+  const [mentioned, setMentioned] = useState<Participant[]>(() => {
+    const kept = chatDrafts.get(conversationId);
+    return kept ? others.filter((p) => kept.includes(`@${p.name}`)) : [];
+  });
   const inputRef = useRef<TextInput>(null);
 
   // The latest of each, for the effects and timers below, which should not
@@ -158,6 +165,33 @@ export const Composer = memo(function Composer({
     // must not start the edit again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingId]);
+
+  /*
+   * The draft is kept outside the composer, so leaving the chat (a swipe
+   * back, a notification, the app closing) does not lose it. Not while a
+   * sent message is being changed: the box holds the edit then, and the
+   * draft is the stash, which comes back afterwards.
+   */
+  useEffect(() => {
+    if (editingId) return;
+    chatDrafts.set(conversationId, draft);
+  }, [conversationId, draft, editingId]);
+
+  useEffect(() => {
+    // Opened before the last session's drafts were read (a cold start from a
+    // notification): fill an untouched box once they are.
+    let live = true;
+    void chatDrafts.whenLoaded().then(() => {
+      const kept = chatDrafts.get(conversationId);
+      if (!live || !kept || latest.current.draft) return;
+      setDraft(kept);
+      setMentioned(latest.current.others.filter((p) => kept.includes(`@${p.name}`)));
+    });
+    return () => {
+      live = false;
+      chatDrafts.flush();
+    };
+  }, [conversationId]);
 
   const restoreStash = () => {
     const kept = stash.current;
@@ -256,12 +290,13 @@ export const Composer = memo(function Composer({
     }
     setDraft('');
     setMentioned([]);
+    chatDrafts.clear(conversationId);
     // Sending is the clearest possible "stopped typing".
     stopTyping();
     onSend({ body, mentionIds });
   };
 
-  const border = isDark ? '#2A2522' : '#F0E8E2';
+  const border = palette.muted;
   const ready = draft.trim().length > 0;
   /*
    * Voice notes, on a build that has the microphone: with nothing typed, the
@@ -292,7 +327,7 @@ export const Composer = memo(function Composer({
             style={{ borderBottomWidth: 1, borderBottomColor: border }}
           >
             <AtSignIcon size={12} className="text-primary" />
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[1.5px]">
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px]">
               Mention
             </Text>
           </View>
@@ -303,7 +338,7 @@ export const Composer = memo(function Composer({
                 onPress={() => pickMention(p)}
                 accessibilityRole="button"
                 accessibilityLabel={`Mention ${p.name}`}
-                className="px-4 min-h-[44px] py-2 flex-row items-center gap-3 active:bg-muted/40"
+                className="px-4 min-h-[44px] py-2 flex-row items-center gap-3 active:opacity-60"
                 style={
                   i < mentionOptions.length - 1
                     ? { borderBottomWidth: 1, borderBottomColor: border }
@@ -311,11 +346,11 @@ export const Composer = memo(function Composer({
                 }
               >
                 <View className="w-7 h-7 rounded-full items-center justify-center bg-primary/10">
-                  <Text className="text-primary font-bold text-xs">
+                  <Text className="text-primary font-bold text-meta">
                     {p.name.charAt(0).toUpperCase()}
                   </Text>
                 </View>
-                <Text className="text-foreground text-sm font-semibold">{p.name}</Text>
+                <Text className="text-foreground text-body font-semibold">{p.name}</Text>
               </Pressable>
             ))}
           </ScrollView>
@@ -330,10 +365,10 @@ export const Composer = memo(function Composer({
         >
           <ReplyIcon size={14} className="text-primary" />
           <View className="flex-1 min-w-0 py-2.5">
-            <Text className="text-primary text-xs font-bold" numberOfLines={1}>
+            <Text className="text-primary text-meta font-bold" numberOfLines={1}>
               Replying to {replyTo.sender_name}
             </Text>
-            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta" numberOfLines={1}>
               {quoteLine(replyTo)}
             </Text>
           </View>
@@ -356,8 +391,8 @@ export const Composer = memo(function Composer({
         >
           <PencilIcon size={18} className="text-primary" />
           <View className="flex-1 min-w-0">
-            <Text className="text-primary text-[13px] leading-[18px] font-bold">Editing</Text>
-            <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+            <Text className="text-primary text-meta leading-[18px] font-bold">Editing</Text>
+            <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
               {editNote}
             </Text>
           </View>
@@ -388,7 +423,7 @@ export const Composer = memo(function Composer({
             accessibilityLabel="Share something"
             accessibilityHint="Photos or a file from your phone, album photos, a date, a booking, a job post, a post, a package, how to pay, or a saved reply"
             onPress={onPlus}
-            className="w-11 h-11 rounded-full bg-muted items-center justify-center active:scale-[0.94]"
+            className="w-11 h-11 rounded-full bg-muted items-center justify-center active:scale-[0.97]"
           >
             <PlusIcon size={20} className="text-foreground" />
           </Pressable>
@@ -406,13 +441,13 @@ export const Composer = memo(function Composer({
             placeholder={
               editing ? 'Edit your message' : isGroup ? 'Message — use @ to mention' : 'Message'
             }
-            placeholderTextColor={palette.mutedForeground}
+            placeholderTextColor={placeholder}
             accessibilityLabel={editing ? 'Edit message' : 'Message'}
             multiline
             // The server's limit. Past it the send was refused, and the
             // bubble offered a retry that could only fail again.
             maxLength={4000}
-            className="text-foreground text-[15px]"
+            className="text-foreground text-body"
             style={{ maxHeight: 120 }}
           />
         </View>

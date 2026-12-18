@@ -15,7 +15,6 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeftIcon,
   ImageIcon,
   LayersIcon,
   MusicIcon,
@@ -35,12 +34,13 @@ import {
 import { formatBytes, type Album, type AlbumStatus } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { FilterChip } from '@/components/FilterChip';
+import { EmptyState } from '@/components/EmptyState';
+import { usePlaceholderColor } from '@/components/Form';
+import { ScreenHeader } from '@/components/ScreenHeader';
 import { PALETTES } from '@/theme';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
-cssInterop(ArrowLeftIcon, interop);
 cssInterop(ImageIcon, interop);
-cssInterop(LayersIcon, interop);
 cssInterop(MusicIcon, interop);
 cssInterop(PlusIcon, interop);
 cssInterop(SearchIcon, interop);
@@ -89,6 +89,7 @@ export default function AlbumsListScreen() {
   const { user } = useAuth();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const { workspaceId } = useLocalSearchParams<{ workspaceId?: string }>();
 
   const [status, setStatus] = useState<AlbumStatus | 'all'>('all');
@@ -113,7 +114,7 @@ export default function AlbumsListScreen() {
     { enabled: !!user?.id },
   );
   // Archived ones too, for the labels: albums in a workspace you archived
-  // were filed under "Shared with you", because its name could not be found.
+  // were filed under "Shared with you", because its name couldn’t be found.
   const { workspaces, refetch: refetchWorkspaces } = useWorkspaces(
     { limit: 100, archived: 'include' },
     { enabled: !!user?.id },
@@ -178,10 +179,10 @@ export default function AlbumsListScreen() {
       section.title ? (
         <View className="bg-background px-5 pt-3 pb-2 flex-row items-baseline gap-2">
           <View className="w-1.5 h-1.5 rounded-full bg-primary self-center" />
-          <Text className="text-foreground text-xs font-bold uppercase tracking-widest" accessibilityRole="header">
+          <Text className="text-foreground text-eyebrow font-bold uppercase tracking-widest" accessibilityRole="header">
             {section.title}
           </Text>
-          <Text className="text-muted-foreground text-xs">
+          <Text className="text-muted-foreground text-meta">
             {section.count} album{section.count === 1 ? '' : 's'}
           </Text>
         </View>
@@ -210,54 +211,41 @@ export default function AlbumsListScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.primary} />
         }
         ListHeaderComponent={
-          <View className="gap-3 pt-4 pb-1">
-            <View className="px-5 flex-row items-start justify-between gap-3">
-              <View className="flex-row items-center gap-3 flex-1 min-w-0">
-                {workspaceId && (
-                  <Pressable
-                    onPress={() => router.back()}
-                    accessibilityRole="button"
-                    accessibilityLabel="Back"
-                    className="w-11 h-11 rounded-2xl bg-card border border-border items-center justify-center active:opacity-70"
-                  >
-                    <ArrowLeftIcon size={18} className="text-foreground" />
-                  </Pressable>
-                )}
-                <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-[28px] font-bold tracking-tight" accessibilityRole="header">
-                    Albums
-                  </Text>
-                  <Text className="text-muted-foreground text-sm mt-0.5" numberOfLines={1}>
-                    {albumsQuery.total.toLocaleString()} album{albumsQuery.total === 1 ? '' : 's'}
-                    {!workspaceId && groups.length > 1 ? ` · ${groups.length} workspaces` : ''}
-                  </Text>
-                </View>
-              </View>
-              <Pressable
-                onPress={create}
-                accessibilityRole="button"
-                accessibilityLabel="Create an album"
-                className="w-11 h-11 rounded-2xl bg-action items-center justify-center active:opacity-85"
-              >
-                <PlusIcon size={20} className="text-action-foreground" />
-              </Pressable>
-            </View>
+          <View className="gap-3 pb-1">
+            {/* Always a way back (board 281): opened from a notification there
+                is nothing behind it, and goBackOr goes home instead. */}
+            <ScreenHeader
+              title="Albums"
+              subtitle={`${albumsQuery.total.toLocaleString()} album${albumsQuery.total === 1 ? '' : 's'}${
+                !workspaceId && groups.length > 1 ? ` · ${groups.length} workspaces` : ''
+              }`}
+              right={
+                <Pressable
+                  onPress={create}
+                  accessibilityRole="button"
+                  accessibilityLabel="Create an album"
+                  className="w-11 h-11 rounded-xl bg-action items-center justify-center active:opacity-60"
+                >
+                  <PlusIcon size={20} className="text-action-foreground" />
+                </Pressable>
+              }
+            />
 
             <View className="px-5">
-              <View className="flex-row items-center gap-2 rounded-2xl border border-border bg-card px-3.5 h-11">
+              <View className="flex-row items-center gap-2 rounded-2xl border border-input bg-card px-3.5 h-11">
                 <SearchIcon size={16} className="text-muted-foreground" />
                 <TextInput
                   value={typed}
                   onChangeText={setTyped}
                   placeholder="Album, client or workspace"
-                  placeholderTextColor={palette.mutedForeground}
+                  placeholderTextColor={placeholder}
                   returnKeyType="search"
                   autoCorrect={false}
                   accessibilityLabel="Search albums"
-                  className="flex-1 text-foreground text-[15px]"
+                  className="flex-1 text-foreground text-body"
                 />
                 {typed.length > 0 && (
-                  <Pressable onPress={() => setTyped('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
+                  <Pressable onPress={() => setTyped('')} hitSlop={14} accessibilityRole="button" accessibilityLabel="Clear search">
                     <XIcon size={16} className="text-muted-foreground" />
                   </Pressable>
                 )}
@@ -286,7 +274,7 @@ export default function AlbumsListScreen() {
               <ActivityIndicator color={palette.primary} />
             </View>
           ) : shown > 0 && !albumsQuery.hasNextPage && albumsQuery.total > 100 ? (
-            <Text className="text-muted-foreground text-xs text-center py-4">
+            <Text className="text-muted-foreground text-meta text-center py-4">
               All {albumsQuery.total.toLocaleString()} albums
             </Text>
           ) : null
@@ -303,30 +291,18 @@ export default function AlbumsListScreen() {
             </View>
           ) : search || status !== 'all' ? (
             <View className="px-10 pt-12 items-center">
-              <Text className="text-foreground text-base font-semibold">No albums match</Text>
-              <Text className="text-muted-foreground text-sm text-center mt-1">
+              <Text className="text-foreground text-control font-semibold">No albums match</Text>
+              <Text className="text-muted-foreground text-meta text-center mt-1">
                 {search ? `Nothing called or described as “${search}”.` : 'Try another status.'}
               </Text>
             </View>
           ) : (
-            <View className="px-5 pt-12 items-center gap-4">
-              <View className="w-16 h-16 rounded-full bg-muted items-center justify-center">
-                <LayersIcon size={28} className="text-muted-foreground" />
-              </View>
-              <View className="items-center gap-1">
-                <Text className="text-foreground text-lg font-bold">No albums yet</Text>
-                <Text className="text-muted-foreground text-sm text-center px-8">
-                  Create your first album to organise and deliver your work.
-                </Text>
-              </View>
-              <Pressable
-                onPress={create}
-                className="bg-action rounded-2xl px-6 py-3.5 flex-row items-center gap-2 active:opacity-85"
-              >
-                <PlusIcon size={18} className="text-action-foreground" />
-                <Text className="text-action-foreground text-sm font-semibold">Create album</Text>
-              </Pressable>
-            </View>
+            <EmptyState
+              icon={LayersIcon}
+              title="No albums yet"
+              body="Create your first album to organise and deliver your work."
+              action={{ label: 'Create album', onPress: create, icon: PlusIcon }}
+            />
           )
         }
       />
@@ -350,7 +326,7 @@ function AlbumCard({ album }: { album: Album }) {
       onPress={() => router.push(`/albums/${album.id}`)}
       accessibilityRole="button"
       accessibilityLabel={`${album.name}, ${pill.label}, ${parts.map((p) => `${p.n} ${p.label}`).join(', ') || 'empty'}${album.size_bytes ? `, ${formatBytes(album.size_bytes)}` : ''}`}
-      className="flex-1 bg-card rounded-2xl overflow-hidden border border-border active:opacity-85"
+      className="flex-1 bg-card rounded-2xl overflow-hidden border border-border active:opacity-60"
     >
       <View style={{ width: '100%', aspectRatio: 4 / 3 }} className="bg-muted">
         {album.cover_url ? (
@@ -361,11 +337,11 @@ function AlbumCard({ album }: { album: Album }) {
           </View>
         )}
         <View className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 ${pill.className}`}>
-          <Text className={`text-[10px] font-bold uppercase tracking-wide ${pill.text}`}>{pill.label}</Text>
+          <Text className={`text-eyebrow font-bold uppercase tracking-wide ${pill.text}`}>{pill.label}</Text>
         </View>
       </View>
       <View className="p-3 gap-1.5">
-        <Text className="text-foreground text-sm font-bold" numberOfLines={1}>
+        <Text className="text-foreground text-body font-bold" numberOfLines={1}>
           {album.name}
         </Text>
         <View className="flex-row items-center gap-2.5 flex-wrap">
@@ -373,17 +349,17 @@ function AlbumCard({ album }: { album: Album }) {
             parts.map(({ n, Icon, label }) => (
               <View key={label} className="flex-row items-center gap-1">
                 <Icon size={11} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-[11px] font-medium">{n.toLocaleString()}</Text>
+                <Text className="text-muted-foreground text-meta font-medium">{n.toLocaleString()}</Text>
               </View>
             ))
           ) : (
-            <Text className="text-muted-foreground text-[11px]">Empty</Text>
+            <Text className="text-muted-foreground text-meta">Empty</Text>
           )}
           {/* The storage it takes; absent from an API older than it. */}
           {album.size_bytes ? (
-            <Text className="text-muted-foreground text-[11px] font-medium">{formatBytes(album.size_bytes)}</Text>
+            <Text className="text-muted-foreground text-meta font-medium">{formatBytes(album.size_bytes)}</Text>
           ) : null}
-          <Text className="text-muted-foreground text-[11px] ml-auto">{timeAgo(album.updated_at)}</Text>
+          <Text className="text-muted-foreground text-meta ml-auto">{timeAgo(album.updated_at)}</Text>
         </View>
       </View>
     </Pressable>

@@ -1,4 +1,5 @@
 import { ApiError, chatRefusal } from '@/src/api';
+import { errorLine, serverWords } from '@/src/lib/say-error';
 
 /**
  * What a failed chat action says.
@@ -12,8 +13,8 @@ export function chatError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 0) return "You're offline. Try again when you're connected.";
     if (err.status === 429) return "You've done this a lot in a short time. Try again in a bit.";
-    if (err.status === 400 && err.message) return err.message;
-    if (chatRefusal(err)) return err.message || "You can't do that in this conversation.";
+    if (err.status === 400) return serverWords(err) ?? errorLine(err);
+    if (chatRefusal(err)) return serverWords(err) ?? "You can't do that in this conversation.";
     if (err.status === 404) return "That isn't here any more. It may have been deleted.";
   }
   return 'Something went wrong. Please try again.';
@@ -25,7 +26,7 @@ export function chatError(err: unknown): string {
  * a 403 from a group as a whole sentence, so that is shown too.
  */
 export function groupError(err: unknown): string {
-  if (err instanceof ApiError && err.status === 403 && err.message) return err.message;
+  if (err instanceof ApiError && err.status === 403) return serverWords(err) ?? chatError(err);
   return chatError(err);
 }
 

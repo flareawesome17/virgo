@@ -20,7 +20,7 @@ function LastSeen({ person }: { person: Participant }) {
   const lastSeenAt = presence.lastSeenAt ?? person.last_seen_at;
   if (!online && !lastSeenAt) return null;
   return (
-    <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+    <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
       {online ? 'Online' : lastSeenLabel(lastSeenAt)}
     </Text>
   );
@@ -73,7 +73,7 @@ export function SeenBySheet({
   const heading = (label: string, count: number) => (
     <Text
       accessibilityRole="header"
-      className="px-5 pt-4 pb-1.5 text-muted-foreground text-[11px] font-bold uppercase tracking-[1px]"
+      className="px-5 pt-4 pb-1.5 text-muted-foreground text-eyebrow font-bold uppercase tracking-[1px]"
     >
       {label} · {count}
     </Text>
@@ -83,13 +83,13 @@ export function SeenBySheet({
     <View key={p.id} className="min-h-[56px] px-5 flex-row items-center gap-3">
       <ChatAvatar name={p.name} url={p.avatar_url} size={40} />
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
           {p.name}
         </Text>
         {detail === 'presence' ? <LastSeen person={p} /> : null}
       </View>
       {detail === 'time' && p.last_read_at ? (
-        <Text className="text-muted-foreground text-[13px]">{momentLabel(p.last_read_at)}</Text>
+        <Text className="text-muted-foreground text-meta">{momentLabel(p.last_read_at)}</Text>
       ) : null}
       {detail === 'presence' && !p.blocked_by_me ? (
         <Pressable
@@ -99,12 +99,12 @@ export function SeenBySheet({
           accessibilityLabel={`Message ${p.name}`}
           // 36 high as drawn, 44 to the thumb.
           hitSlop={{ top: 4, bottom: 4 }}
-          className="h-9 px-3.5 rounded-xl bg-muted items-center justify-center active:opacity-70"
+          className="h-9 px-3.5 rounded-xl bg-muted items-center justify-center active:opacity-60"
         >
           {openDirect.isPending && openDirect.variables === p.id ? (
             <ActivityIndicator size="small" />
           ) : (
-            <Text className="text-foreground text-[14px] font-semibold" numberOfLines={1}>
+            <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
               Message {firstNameOf(p.name)}
             </Text>
           )}
@@ -116,11 +116,11 @@ export function SeenBySheet({
   return (
     <BottomSheet visible={!!message} onClose={onClose}>
       <View className="pt-1 pb-3" style={{ flexShrink: 1 }}>
-        <Text className="text-foreground text-[17px] leading-6 font-bold px-5" accessibilityRole="header">
+        <Text className="text-foreground text-heading leading-6 font-bold px-5" accessibilityRole="header">
           {"Who's seen it"}
         </Text>
         {message?.body ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px] px-5 mt-0.5" numberOfLines={2}>
+          <Text className="text-muted-foreground text-meta leading-[18px] px-5 mt-0.5" numberOfLines={2}>
             {quoteLine(message)}
           </Text>
         ) : null}

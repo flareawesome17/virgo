@@ -79,9 +79,9 @@ export function QuietButton({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-70"
+      className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
     >
-      <Text className="text-foreground text-[15px] leading-5 font-semibold">{label}</Text>
+      <Text className="text-foreground text-body leading-5 font-semibold">{label}</Text>
     </Pressable>
   );
 }
@@ -100,12 +100,12 @@ function FootButton({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      className={`h-[52px] rounded-[14px] items-center justify-center active:opacity-80 ${
-        destructive ? 'bg-destructive' : 'bg-action'
+      className={`h-[52px] rounded-[14px] items-center justify-center active:opacity-60 ${
+        destructive ? 'bg-destructive-solid' : 'bg-action'
       }`}
     >
       <Text
-        className={`text-[16px] leading-[22px] font-semibold ${
+        className={`text-control leading-[22px] font-semibold ${
           destructive ? 'text-destructive-foreground' : 'text-action-foreground'
         }`}
       >
@@ -163,12 +163,12 @@ export function PostConfirmSheet({
           )}
         </View>
         <Text
-          className="text-foreground text-[18px] leading-[26px] font-bold text-center"
+          className="text-foreground text-heading leading-[26px] font-bold text-center"
           accessibilityRole="header"
         >
           {deleting ? 'Delete this post?' : 'Make this private?'}
         </Text>
-        <Text className="text-muted-foreground text-[15px] leading-[22px] text-center mt-1.5">
+        <Text className="text-muted-foreground text-body leading-[22px] text-center mt-1.5">
           {sentence}
         </Text>
         <View className="self-stretch gap-2 mt-5">
@@ -205,10 +205,10 @@ function ShareTile({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className="w-[76px] items-center gap-1.5 active:opacity-70"
+      className="w-[76px] items-center gap-1.5 active:opacity-60"
     >
       <View className="w-14 h-14 rounded-[18px] bg-muted items-center justify-center">{icon}</View>
-      <Text className="text-muted-foreground text-[12px] leading-4 text-center">{label}</Text>
+      <Text className="text-muted-foreground text-meta leading-4 text-center">{label}</Text>
     </Pressable>
   );
 }
@@ -291,7 +291,7 @@ function ShareBody({
   return (
     <View className="px-5 pb-3">
       <View className="min-h-[32px] justify-center">
-        <Text className="text-foreground text-[18px] leading-[26px] font-bold" accessibilityRole="header">
+        <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
           Share this post
         </Text>
       </View>
@@ -299,13 +299,13 @@ function ShareBody({
       <View className="mt-3 mb-4 flex-row items-center gap-3 pr-3.5 rounded-[20px] border border-border/40 bg-card overflow-hidden">
         <PostThumb item={item} size={76} rounded={false} />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
             {item.title?.trim() || 'Post'}
           </Text>
-          <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
             by {makerOf(item).displayName}
           </Text>
-          <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
             {link}
           </Text>
         </View>
@@ -330,7 +330,7 @@ function ShareBody({
         />
       </View>
 
-      <Text className="text-muted-foreground text-[12px] leading-4 text-center mt-4 mb-2">
+      <Text className="text-muted-foreground text-meta leading-4 text-center mt-4 mb-2">
         Anyone with the link can see the post, with or without Virgo.
       </Text>
       <QuietButton label="Cancel" onPress={onClose} />
@@ -350,10 +350,10 @@ function NoLinkBody({
   const removed = showcaseStatus(item) === 'removed';
   return (
     <View className="px-5 pt-1.5 pb-3">
-      <Text className="text-foreground text-[18px] leading-[26px] font-bold" accessibilityRole="header">
+      <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
         {NOT_SHAREABLE}
       </Text>
-      <Text className="text-muted-foreground text-[15px] leading-[22px] mt-1.5">
+      <Text className="text-muted-foreground text-body leading-[22px] mt-1.5">
         {removed
           ? 'Virgo took this post down, so it has no public link.'
           : 'Only a public post has a link other people can open.'}

@@ -1,9 +1,11 @@
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { BriefcaseIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useBooking, useConfirmBooking } from '@/src/hooks';
+import { useBooking, useConfirmBooking, useTheme } from '@/src/hooks';
 import { rateLabel, type Booking, type JobAcceptedContext } from '@/src/api';
+import { alertError } from '@/src/lib/toast';
+import { PALETTES } from '@/theme';
 
 cssInterop(BriefcaseIcon, {
   className: { target: 'style', nativeStyleToProp: { color: true } },
@@ -40,31 +42,41 @@ export function JobAcceptedCard({ context }: { context: JobAcceptedContext }) {
   const { booking, isLoading, loadFailed } = useBooking(context.bookingId);
   const confirm = useConfirmBooking(context.bookingId);
   const rate = booking ? rateLabel(booking.rateMinor, booking.currency) : null;
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
 
   return (
     <View className="border-border bg-card my-1.5 gap-2 rounded-2xl border p-4">
       <View className="flex-row items-center gap-1.5">
-        <BriefcaseIcon size={12} color="#9ca3af" />
-        <Text className="text-muted-foreground text-[10px] font-bold uppercase tracking-[1.5px]">
+        <BriefcaseIcon size={12} className="text-muted-foreground" />
+        <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px]">
           {context.role ? `Hired as ${context.role}` : 'Hired'}
         </Text>
       </View>
 
-      <Pressable onPress={() => router.push(`/jobs/${context.postSlug}`)}>
-        <Text className="text-foreground text-[15px] font-bold leading-snug">
+      <Pressable
+        onPress={() => router.push(`/jobs/${context.postSlug}`)}
+        accessibilityRole="button"
+        className="active:opacity-60"
+      >
+        <Text className="text-foreground text-body font-bold leading-snug">
           {context.postTitle}
         </Text>
       </Pressable>
 
       {isLoading ? (
-        <ActivityIndicator color="#B66A40" className="my-2" />
+        <ActivityIndicator color={palette.primary} className="my-2" />
       ) : loadFailed || !booking ? (
         // The card is the only path to the booking from here, so a failed load
         // has to say so rather than quietly show a title and nothing.
-        <Pressable onPress={() => router.push('/bookings')}>
-          <Text className="text-muted-foreground text-[12px] leading-5">
-            Could not load the terms.{' '}
-            <Text style={{ color: '#B66A40', fontWeight: '600' }}>Open bookings</Text>
+        <Pressable
+          onPress={() => router.push('/bookings')}
+          accessibilityRole="button"
+          className="active:opacity-60"
+        >
+          <Text className="text-muted-foreground text-meta leading-5">
+            Couldn’t load the terms.{' '}
+            <Text className="text-primary font-semibold">Open bookings</Text>
           </Text>
         </Pressable>
       ) : (
@@ -82,7 +94,7 @@ export function JobAcceptedCard({ context }: { context: JobAcceptedContext }) {
             <Row label="Rate" value={rate} strong />
           </View>
 
-          <Text className="text-muted-foreground text-[11px] leading-5">
+          <Text className="text-muted-foreground text-meta leading-5">
             {stateOf(booking)}
           </Text>
 
@@ -90,26 +102,28 @@ export function JobAcceptedCard({ context }: { context: JobAcceptedContext }) {
               with your own offer is a step with no decision in it. */}
           {!booking.cancelledAt && !booking.confirmed && booking.yourSide === 'creative' && (
             <Pressable
-              className="items-center rounded-xl py-3"
-              style={{ backgroundColor: '#B66A40', opacity: confirm.isPending ? 0.5 : 1 }}
+              className="items-center rounded-xl py-3 bg-action"
+              style={{ opacity: confirm.isPending ? 0.5 : 1 }}
               disabled={confirm.isPending}
+              accessibilityRole="button"
               onPress={() =>
                 confirm.mutate(undefined, {
-                  onError: (e: Error) => Alert.alert('Could not confirm', e.message),
+                  onError: (e: Error) => alertError('Couldn’t confirm', e),
                 })
               }
             >
-              <Text className="text-[13px] font-bold text-white">
+              <Text className="text-meta font-bold text-action-foreground">
                 Confirm these terms
               </Text>
             </Pressable>
           )}
 
           <Pressable
-            className="border-border items-center rounded-xl border py-3"
+            className="border-border items-center rounded-xl border py-3 active:opacity-60"
+            accessibilityRole="button"
             onPress={() => router.push(`/bookings/${booking.id}`)}
           >
-            <Text className="text-foreground text-[13px] font-bold">
+            <Text className="text-foreground text-meta font-bold">
               {/* Only the poster gets an offer to change them. The creative is
                   looking at somebody else's terms, and this chat is where they
                   say what they think of them. */}
@@ -119,7 +133,7 @@ export function JobAcceptedCard({ context }: { context: JobAcceptedContext }) {
             </Text>
           </Pressable>
 
-          <Text className="text-muted-foreground text-[10px] leading-4">
+          <Text className="text-muted-foreground text-meta leading-5">
             A record of what you agreed, not a legal contract.{' '}
             {booking.yourSide === 'poster'
               ? 'Changing anything clears their confirmation, so you cannot alter agreed terms on your own.'
@@ -142,14 +156,14 @@ function Row({
 }) {
   return (
     <View className="flex-row items-baseline justify-between gap-4">
-      <Text className="text-muted-foreground text-[12px]">{label}</Text>
+      <Text className="text-muted-foreground text-meta">{label}</Text>
       <Text
         className={
           value
             ? strong
-              ? 'text-foreground flex-1 text-right text-[12px] font-bold'
-              : 'text-foreground flex-1 text-right text-[12px]'
-            : 'text-muted-foreground flex-1 text-right text-[12px]'
+              ? 'text-foreground flex-1 text-right text-meta font-bold'
+              : 'text-foreground flex-1 text-right text-meta'
+            : 'text-muted-foreground flex-1 text-right text-meta'
         }
       >
         {value || 'Not set'}

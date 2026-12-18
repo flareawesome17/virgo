@@ -54,20 +54,20 @@ export function JobPostCard({ message, mine, senderName, meta, cardRef, onHold, 
           right={
             status ? (
               <View className="rounded-full bg-muted px-2 py-px">
-                <Text className="text-muted-foreground text-[11px] font-bold">{status}</Text>
+                <Text className="text-muted-foreground text-eyebrow font-bold">{status}</Text>
               </View>
             ) : null
           }
         />
-        <Text className="text-foreground text-[16px] leading-[22px] font-bold" numberOfLines={2}>
+        <Text className="text-foreground text-control leading-[22px] font-bold" numberOfLines={2}>
           {job.title}
         </Text>
         {details ? (
-          <Text className="text-secondary-foreground text-[13px] leading-[18px]" numberOfLines={2}>
+          <Text className="text-secondary-foreground text-meta leading-[18px]" numberOfLines={2}>
             {details}
           </Text>
         ) : null}
-        {budget ? <Text className="text-foreground text-[15px] leading-5 font-bold">{budget}</Text> : null}
+        {budget ? <Text className="text-foreground text-body leading-5 font-bold">{budget}</Text> : null}
       </View>
       <CardButton
         label="View job"

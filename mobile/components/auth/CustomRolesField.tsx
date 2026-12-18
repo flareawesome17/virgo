@@ -103,10 +103,10 @@ export function CustomRolesField({
           accessibilityRole="button"
           accessibilityLabel="Add this role"
           accessibilityState={{ disabled: !draft.trim() }}
-          className="h-[52px] px-[18px] rounded-[14px] bg-secondary items-center justify-center active:opacity-80"
+          className="h-[52px] px-[18px] rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
         >
           <Text
-            className={`text-[15px] font-semibold ${draft.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
+            className={`text-body font-semibold ${draft.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
           >
             Add
           </Text>

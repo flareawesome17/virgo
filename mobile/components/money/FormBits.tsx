@@ -18,7 +18,7 @@ export const CARD_SHADOW = {
 /** A field's caption, with "(optional)" when it is. */
 export function Label({ children, optional }: { children: string; optional?: boolean }) {
   return (
-    <Text className="text-foreground text-[15px] leading-5 font-semibold mb-2">
+    <Text className="text-foreground text-body leading-5 font-semibold mb-2">
       {children}
       {optional ? <Text className="text-muted-foreground font-normal"> optional</Text> : null}
     </Text>
@@ -47,7 +47,7 @@ export function Choice({
       className={`h-10 flex-row items-center gap-1.5 rounded-full px-4 ${on ? 'bg-foreground' : 'bg-muted'}`}
     >
       {Icon ? <Icon size={15} className={on ? 'text-background' : 'text-foreground'} /> : null}
-      <Text className={`text-[14px] font-semibold ${on ? 'text-background' : 'text-foreground'}`}>
+      <Text className={`text-body font-semibold ${on ? 'text-background' : 'text-foreground'}`}>
         {label}
       </Text>
     </PressableScale>
@@ -86,10 +86,10 @@ export function FormSaveBar({
         onPress={onPress}
         disabled={busy}
         accessibilityRole="button"
-        className="h-[52px] rounded-[14px] items-center justify-center bg-action active:opacity-85"
+        className="h-[52px] rounded-[14px] items-center justify-center bg-action active:opacity-60"
         style={{ opacity: busy ? 0.6 : 1 }}
       >
-        <Text className="text-action-foreground text-[16px] font-semibold">{label}</Text>
+        <Text className="text-action-foreground text-control font-semibold">{label}</Text>
       </Pressable>
     </View>
   );

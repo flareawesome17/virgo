@@ -52,11 +52,11 @@ export function UploadSourceSheet({
     >
       <View className="px-5 pt-1 pb-3">
         <View className="flex-row items-baseline justify-between gap-3 pb-1.5">
-          <Text className="flex-1 text-foreground text-[18px] leading-[26px] font-bold" numberOfLines={1} accessibilityRole="header">
+          <Text className="flex-1 text-foreground text-heading leading-[26px] font-bold" numberOfLines={1} accessibilityRole="header">
             {albumName ? `Add to ${albumName}` : 'Add files'}
           </Text>
           {storageLimitBytes != null ? (
-            <Text className="text-muted-foreground text-[13px]">
+            <Text className="text-muted-foreground text-meta">
               {formatBytes(Math.max(storageLimitBytes - storageUsedBytes, 0))} free
             </Text>
           ) : null}
@@ -102,14 +102,14 @@ function Source({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${name}. ${detail}`}
-      className={`min-h-[64px] flex-row items-center gap-3.5 active:opacity-70 ${first ? '' : 'border-t border-border/40'}`}
+      className={`min-h-[64px] flex-row items-center gap-3.5 active:opacity-60 ${first ? '' : 'border-t border-border/40'}`}
     >
       <View className="w-11 h-11 rounded-[14px] bg-muted items-center justify-center">
         <Icon size={21} className="text-foreground" />
       </View>
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-[16px] leading-[22px] font-semibold">{name}</Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">{detail}</Text>
+        <Text className="text-foreground text-control leading-[22px] font-semibold">{name}</Text>
+        <Text className="text-muted-foreground text-meta leading-[18px]">{detail}</Text>
       </View>
     </Pressable>
   );

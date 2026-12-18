@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { router } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuth, useTheme } from '@/src/hooks';
@@ -19,7 +19,9 @@ import { appleSignInAvailable, askApple } from '@/src/lib/apple-sign-in';
 export function AppleButton() {
   const { signInWithApple } = useAuth();
   const { isDark } = useTheme();
-  const [available, setAvailable] = useState(false);
+  // Null while asked. An iPhone almost always says yes, so its room is kept
+  // meanwhile and Sign in does not jump when the answer comes (board 281).
+  const [available, setAvailable] = useState<boolean | null>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
 
@@ -33,6 +35,7 @@ export function AppleButton() {
     };
   }, []);
 
+  if (available === null) return Platform.OS === 'ios' ? <View style={{ height: 52 }} /> : null;
   if (!available) return null;
 
   const busy = asking || signInWithApple.isPending;

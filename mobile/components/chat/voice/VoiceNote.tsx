@@ -221,7 +221,7 @@ function Bars({
       onPress={onSeek ? (e: GestureResponderEvent) => onSeek(e.nativeEvent.locationX / span) : undefined}
       onLongPress={onLongPress}
       delayLongPress={300}
-      hitSlop={{ top: 8, bottom: 8 }}
+      hitSlop={{ top: 9, bottom: 9 }}
       accessible={false}
       style={{ width: span, height: BARS_HEIGHT }}
     >
@@ -267,7 +267,7 @@ function PlayCircle({
       disabled={!canPlay}
       hitSlop={4}
       accessible={false}
-      className={`rounded-full items-center justify-center active:opacity-80 ${
+      className={`rounded-full items-center justify-center active:opacity-60 ${
         mine ? 'bg-action-foreground' : 'bg-action'
       } ${canPlay ? '' : 'opacity-50'}`}
       style={{ width: CIRCLE, height: CIRCLE }}
@@ -290,11 +290,11 @@ function SpeedChip({ mine, rate, onPress }: { mine: boolean; rate: VoiceRate; on
       onPress={onPress}
       hitSlop={{ top: 8, bottom: 8 }}
       accessible={false}
-      className={`w-11 h-7 rounded-full items-center justify-center active:opacity-70 ${
+      className={`w-11 h-7 rounded-full items-center justify-center active:opacity-60 ${
         mine ? 'bg-action-foreground/20' : 'bg-muted'
       }`}
     >
-      <Text className={`text-[12px] font-bold ${mine ? 'text-action-foreground' : 'text-foreground'}`}>
+      <Text className={`text-meta font-bold ${mine ? 'text-action-foreground' : 'text-foreground'}`}>
         {voiceRateLabel(rate)}
       </Text>
     </Pressable>
@@ -383,11 +383,11 @@ export const VoiceNote = memo(function VoiceNote({
         {circle}
         <View className="flex-1 min-w-0 gap-1">
           {waveform}
-          {status ? words(status, 'text-action-foreground text-[12px] leading-4', 2) : null}
+          {status ? words(status, 'text-action-foreground text-meta leading-4', 2) : null}
         </View>
         {words(
           going ? voiceClock(playback.positionMs) : voiceLength(durationMs),
-          'text-action-foreground text-[13px] font-semibold text-right',
+          'text-action-foreground text-meta font-semibold text-right',
           1,
           { width: LENGTH_WIDTH },
         )}
@@ -405,7 +405,7 @@ export const VoiceNote = memo(function VoiceNote({
       {circle}
       <View className="flex-1 min-w-0 gap-1">
         {waveform}
-        {words(line, `text-[12px] leading-4 ${retry ? 'text-primary font-semibold' : 'text-muted-foreground'}`, 2)}
+        {words(line, `text-meta leading-4 ${retry ? 'text-primary font-semibold' : 'text-muted-foreground'}`, 2)}
       </View>
       {chip}
     </View>
@@ -429,7 +429,7 @@ export function PendingVoiceNote({ durationMs }: { durationMs: number }) {
         <Bars waveform={null} count={bars} mine progress={null} />
       </View>
       <Text
-        className="text-action-foreground text-[13px] font-semibold text-right"
+        className="text-action-foreground text-meta font-semibold text-right"
         style={{ width: LENGTH_WIDTH }}
         numberOfLines={1}
       >

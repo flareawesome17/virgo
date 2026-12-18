@@ -143,6 +143,11 @@ export type PhoneSource =
 /**
  * The phone's photos, newest first, a page at a time. Read again whenever
  * the source changes or `reload` is called (back from the editor, say).
+ *
+ * Turning `enabled` off (the tab losing focus) keeps what was read. Coming
+ * back to the same source only adds photos taken in the meantime at the top:
+ * the grid was emptied and read from the start every time, so leaving the
+ * tab for a moment threw away the place reached deep in the camera roll.
  */
 export function usePhonePhotos(source: PhoneSource, enabled: boolean) {
   const [assets, setAssets] = useState<MediaLibrary.Asset[]>([]);
@@ -151,6 +156,10 @@ export function usePhonePhotos(source: PhoneSource, enabled: boolean) {
   const [failed, setFailed] = useState(false);
   const cursor = useRef<{ after?: string; more: boolean }>({ more: true });
   const run = useRef(0);
+  /** Which source the assets on hand are from: 'all', an album id, or none. */
+  const readFrom = useRef<string | null>(null);
+  const assetsRef = useRef(assets);
+  assetsRef.current = assets;
   const album = source.kind === 'album' ? source.id : undefined;
   const reads = enabled && (source.kind === 'all' || source.kind === 'album');
 
@@ -182,7 +191,41 @@ export function usePhonePhotos(source: PhoneSource, enabled: boolean) {
     [reads, album, loading],
   );
 
+  /** Back on the same source: new photos go on top, the rest stay where they are. */
+  const addNewest = useCallback(async () => {
+    const id = run.current;
+    try {
+      const result = await MediaLibrary.getAssetsAsync({
+        first: PAGE,
+        album,
+        mediaType: MediaLibrary.MediaType.photo,
+        sortBy: [[MediaLibrary.SortBy.creationTime, false]],
+      });
+      if (id !== run.current) return;
+      setTotal(result.totalCount);
+      const known = new Set(assetsRef.current.map((asset) => asset.id));
+      const added = result.assets.filter((asset) => !known.has(asset.id));
+      if (added.length === 0) return;
+      if (added.length === result.assets.length) {
+        // More new photos than a page: there would be a gap. Start over.
+        cursor.current = { after: result.endCursor, more: result.hasNextPage };
+        setAssets(result.assets);
+        return;
+      }
+      setAssets((now) => [...added, ...now]);
+    } catch {
+      // What is on screen stays; pulling down reads it all again.
+    }
+  }, [album]);
+
   useEffect(() => {
+    if (!reads) return;
+    const from = album ?? 'all';
+    if (readFrom.current === from && assetsRef.current.length > 0) {
+      void addNewest();
+      return;
+    }
+    readFrom.current = from;
     cursor.current = { more: true };
     setAssets([]);
     void page(true);

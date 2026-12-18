@@ -4,7 +4,6 @@ import { router, useNavigation } from 'expo-router';
 import { usePreventRemove } from '@react-navigation/native';
 import { useAuth, useRoles, useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
 import { LoadFailed } from '@/components/LoadFailed';
 import { CitySuggestions } from '@/components/LocationField';
 import { ChoiceChips, FormField, FormInput, FormNotice } from '@/components/Form';
@@ -45,12 +44,11 @@ export default function AlmostThere() {
   const [named, setNamed] = useState(false);
   const [roles, setRoles] = useState<string[]>([]);
   const [customRoles, setCustomRoles] = useState<string[]>([]);
-  const [line1, setLine1] = useState('');
   const [city, setCity] = useState('');
   const [cityFocused, setCityFocused] = useState(false);
   const [province, setProvince] = useState('');
-  const [postal, setPostal] = useState('');
-  const [country, setCountry] = useState('PH');
+  // No street, postal code or country, as at sign-up (option B, board 274).
+  // Settings › Profile keeps a place for all three.
 
   // The name Apple or Google passed on, once it has arrived, and never over typing.
   useEffect(() => {
@@ -79,10 +77,8 @@ export default function AlmostThere() {
     [!name.trim() && 'your name'].filter(Boolean) as string[],
     [roles.length + customRoles.length === 0 && 'at least one role'].filter(Boolean) as string[],
     [
-      !line1.trim() && 'a street address',
-      !city.trim() && 'a city or municipality',
-      !province.trim() && 'a province or region',
-      country.trim().length !== 2 && 'a two-letter country code',
+      !city.trim() && 'a city or town',
+      !province.trim() && 'a province',
     ].filter(Boolean) as string[],
   ];
   const stepReady = missing[step].length === 0;
@@ -100,11 +96,9 @@ export default function AlmostThere() {
         displayName: name.trim(),
         roles,
         customRoles,
-        addressLine1: line1.trim(),
         addressCity: city.trim(),
         addressProvince: province.trim(),
-        addressCountry: country.trim().toUpperCase(),
-        ...(postal.trim() ? { addressPostal: postal.trim() } : {}),
+        addressCountry: 'PH',
       },
       {
         onSuccess: () => {
@@ -164,18 +158,18 @@ export default function AlmostThere() {
 
           <View className="rounded-[20px] border border-border/40 bg-card overflow-hidden">
             <View className="min-h-[60px] justify-center px-4 py-2">
-              <Text className="text-foreground text-[15px] leading-5 font-semibold">Signed in with {by}</Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px]">
+              <Text className="text-foreground text-body leading-5 font-semibold">Signed in with {by}</Text>
+              <Text className="text-muted-foreground text-meta leading-[18px]">
                 {google
                   ? 'No password to remember. Your Google account signs you in.'
                   : 'No password to remember. Face ID or your passcode signs you in.'}
               </Text>
             </View>
             <View className="min-h-[60px] justify-center px-4 py-2 border-t border-border/40">
-              <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+              <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                 {relay ? 'Email hidden by Apple' : email}
               </Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px]">
+              <Text className="text-muted-foreground text-meta leading-[18px]">
                 {relay
                   ? 'Mail from Virgo reaches you through Apple’s relay address.'
                   : 'Mail from Virgo goes to this address.'}
@@ -221,7 +215,7 @@ export default function AlmostThere() {
       {step === 2 && (
         <>
           <AuthTitle title="Where do you work?">
-            Your town puts nearby jobs and people first. Your street is never shown.
+            Your town and province show on your profile, so jobs and people nearby come first.
           </AuthTitle>
 
           <FormField label="City or town">
@@ -246,46 +240,8 @@ export default function AlmostThere() {
             </View>
           </FormField>
 
-          <View className="flex-row gap-3">
-            <View style={{ flex: 1.4 }}>
-              <FormField label="Province">
-                <FormInput value={province} onChangeText={setProvince} placeholder="Cebu" maxLength={120} />
-              </FormField>
-            </View>
-            <View className="flex-1">
-              <FormField label="Postal code">
-                <FormInput
-                  value={postal}
-                  onChangeText={setPostal}
-                  placeholder="Optional"
-                  keyboardType="number-pad"
-                  inputAccessoryViewID={KEYBOARD_DONE}
-                  maxLength={20}
-                />
-              </FormField>
-            </View>
-          </View>
-
-          <FormField
-            label="Street"
-            hint="Private. Only your city and province show on your profile, and you can hide from Nearby in Privacy."
-          >
-            <FormInput
-              value={line1}
-              onChangeText={setLine1}
-              placeholder="123 Rizal Street, Barangay San Roque"
-              maxLength={200}
-            />
-          </FormField>
-
-          <FormField label="Country" hint="Two letters. PH is the Philippines.">
-            <FormInput
-              value={country}
-              onChangeText={(v) => setCountry(v.toUpperCase())}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              maxLength={2}
-            />
+          <FormField label="Province">
+            <FormInput value={province} onChangeText={setProvince} placeholder="Cebu" maxLength={120} />
           </FormField>
         </>
       )}

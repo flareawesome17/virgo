@@ -15,7 +15,6 @@ import {
   BellIcon,
   CheckCheckIcon,
   CheckIcon,
-  ChevronLeftIcon,
   MailIcon,
   SlidersHorizontalIcon,
   Trash2Icon,
@@ -27,7 +26,11 @@ import {
   useNotificationFeed,
   useTheme,
 } from '@/src/hooks';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
+import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
+import { destination } from '@/src/lib/notification-topics';
+import { openHref } from '@/src/lib/navigation';
 import { NotificationIcon } from '@/components/NotificationIcon';
 import type { AppNotification, NotificationCategory } from '@/src/api';
 import {
@@ -62,6 +65,7 @@ function Row({
   palette,
   onToggleRead,
   onDelete,
+  onOpen,
 }: {
   n: AppNotification;
   today: boolean;
@@ -70,9 +74,10 @@ function Row({
   palette: Palette;
   onToggleRead: (n: AppNotification) => void;
   onDelete: (n: AppNotification) => void;
+  onOpen: (n: AppNotification) => void;
 }) {
   const unread = !n.readAt;
-  const open = () => router.push(`/notifications/${n.id}` as never);
+  const opensDetail = WORDS_ARE_THE_POINT.has(n.topic) || !destination(n);
 
   return (
     <ReanimatedSwipeable
@@ -100,6 +105,7 @@ function Row({
               swipeable.close();
               onToggleRead(n);
             }}
+            accessibilityRole="button"
             accessibilityLabel={unread ? 'Mark as read' : 'Mark as unread'}
             style={{
               width: 78,
@@ -110,31 +116,32 @@ function Row({
             }}
           >
             {unread ? <CheckIcon size={18} color="#fff" /> : <MailIcon size={18} color="#fff" />}
-            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '600' }}>
+            <Text style={{ color: '#fff', fontSize: 13, fontWeight: '600' }}>
               {unread ? 'Read' : 'Unread'}
             </Text>
           </Pressable>
           <Pressable
             onPress={() => onDelete(n)}
+            accessibilityRole="button"
             accessibilityLabel="Delete"
             style={{
               width: 78,
-              backgroundColor: palette.destructive,
+              backgroundColor: palette.destructiveSolid,
               alignItems: 'center',
               justifyContent: 'center',
               gap: 4,
             }}
           >
             <Trash2Icon size={18} color="#fff" />
-            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '600' }}>Delete</Text>
+            <Text style={{ color: '#fff', fontSize: 13, fontWeight: '600' }}>Delete</Text>
           </Pressable>
         </View>
       )}
     >
       <Pressable
-        onPress={open}
+        onPress={() => onOpen(n)}
         accessibilityRole="button"
-        accessibilityHint="Opens the whole notification"
+        accessibilityHint={opensDetail ? 'Opens the whole notification' : 'Opens what it is about'}
         accessibilityActions={[
           { name: unread ? 'markRead' : 'markUnread', label: unread ? 'Mark as read' : 'Mark as unread' },
           { name: 'delete', label: 'Delete' },
@@ -143,7 +150,7 @@ function Row({
           if (event.nativeEvent.actionName === 'delete') onDelete(n);
           else onToggleRead(n);
         }}
-        className="flex-row items-start gap-3 px-3.5 py-3"
+        className="flex-row items-start gap-3 px-3.5 py-3 active:opacity-60"
         style={{
           backgroundColor: unread ? `${palette.primary}0D` : palette.card,
           borderTopWidth: first ? 0 : 1,
@@ -154,17 +161,17 @@ function Row({
         <View className="min-w-0 flex-1" style={{ gap: 2 }}>
           <View className="flex-row items-baseline gap-2">
             <Text
-              className="text-foreground min-w-0 flex-1 text-[15px] leading-5"
+              className="text-foreground min-w-0 flex-1 text-body leading-5"
               style={{ fontWeight: unread ? '600' : '500' }}
             >
               {n.title}
             </Text>
-            <Text className="text-muted-foreground text-[12px]">
+            <Text className="text-muted-foreground text-meta">
               {today ? ago(n.createdAt) : timeOfDay(n.createdAt)}
             </Text>
           </View>
           <Text
-            className={`text-[13px] leading-[18px] ${unread ? 'text-foreground/80' : 'text-muted-foreground'}`}
+            className={`text-meta leading-[18px] ${unread ? 'text-foreground/80' : 'text-muted-foreground'}`}
             numberOfLines={2}
           >
             {n.body}
@@ -182,13 +189,16 @@ function Row({
   );
 }
 
+/** Topics whose row opens the notification itself: its text is the news. */
+const WORDS_ARE_THE_POINT = new Set<AppNotification['topic']>(['app-update', 'announcement']);
+
 /**
  * Everything that happened while you were not looking.
  *
  * Grouped by day, filterable by kind, and paged back through everything the
  * server keeps (90 days) as you scroll. Each notification opens in full on
  * its own screen; before that screen existed, a notification longer than two
- * lines could not be read anywhere on the phone.
+ * lines couldn’t be read anywhere on the phone.
  */
 export default function NotificationsScreen() {
   const { isDark } = useTheme();
@@ -229,13 +239,31 @@ export default function NotificationsScreen() {
   const toggleRead = (n: AppNotification) =>
     n.readAt ? markUnread.mutate([n.id]) : markRead.mutate([n.id]);
 
+  /**
+   * A row opens what it is about (board 280), where a push for the same thing
+   * goes: the booking, the thread, the album's picks. It opened a page that
+   * repeated the row with one button on it. News and app updates still open
+   * that page — their words are the point — and so does anything with
+   * nowhere else to go. Opened is read, as with a push.
+   */
+  const openRow = (n: AppNotification) => {
+    if (!n.readAt) markRead.mutate([n.id]);
+    const href = destination(n);
+    if (!href || WORDS_ARE_THE_POINT.has(n.topic) || /^https?:\/\//.test(href)) {
+      router.push(`/notifications/${n.id}` as never);
+      return;
+    }
+    openHref(href);
+  };
+
   const chip = (label: string, active: boolean, onPress: () => void) => (
     <Pressable
       key={label}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
-      className="h-[34px] justify-center rounded-full px-3.5"
+      // 44pt to tap, as everywhere else; it was 34.
+      className="h-11 justify-center rounded-full px-4"
       style={{
         backgroundColor: active ? palette.foreground : palette.card,
         borderWidth: active ? 0 : 1,
@@ -243,7 +271,7 @@ export default function NotificationsScreen() {
       }}
     >
       <Text
-        className="text-[13px]"
+        className="text-meta"
         style={{ color: active ? palette.background : palette.foreground, fontWeight: active ? '600' : '500' }}
       >
         {label}
@@ -261,48 +289,25 @@ export default function NotificationsScreen() {
     // 'top' as well as 'bottom'. The stack runs headerShown:false, so nothing
     // above this reserves the status bar.
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
-      <View className="flex-row items-center justify-between px-2 pt-1">
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityLabel="Back"
-          hitSlop={8}
-          className="h-11 w-11 items-center justify-center"
-        >
-          <ChevronLeftIcon size={24} color={palette.secondaryForeground} />
-        </Pressable>
-        <Pressable
-          onPress={() => router.push('/settings/notifications' as never)}
-          accessibilityLabel="Notification settings"
-          hitSlop={8}
-          className="h-11 w-11 items-center justify-center"
-        >
-          <SlidersHorizontalIcon size={21} color={palette.secondaryForeground} />
-        </Pressable>
-      </View>
-
-      <View className="flex-row items-end justify-between px-5 pb-3">
-        <View>
-          <Text className="text-foreground text-[28px] font-bold" style={{ letterSpacing: -0.5 }}>
-            Notifications
-          </Text>
-          <Text className="text-muted-foreground mt-0.5 text-[13px]">
-            {unread > 0 ? `${unread} unread` : 'All caught up'}
-          </Text>
-        </View>
-        {unread > 0 && (
-          <Pressable
-            onPress={() => markRead.mutate(category ? { category } : undefined)}
-            disabled={markRead.isPending}
-            className="h-9 flex-row items-center gap-1.5"
-            style={{ opacity: markRead.isPending ? 0.5 : 1 }}
-          >
-            <CheckCheckIcon size={16} color={palette.primary} />
-            <Text className="text-[13px] font-semibold" style={{ color: palette.primary }}>
-              Mark all read
-            </Text>
-          </Pressable>
-        )}
-      </View>
+      <ScreenHeader
+        title="Notifications"
+        subtitle={unread > 0 ? `${unread} unread` : undefined}
+        right={
+          <View className="flex-row items-center">
+            <HeaderIconButton
+              icon={CheckCheckIcon}
+              label="Mark all read"
+              onPress={() => markRead.mutate(category ? { category } : undefined)}
+              disabled={unread === 0 || markRead.isPending}
+            />
+            <HeaderIconButton
+              icon={SlidersHorizontalIcon}
+              label="Notification settings"
+              onPress={() => router.push('/settings/notifications' as never)}
+            />
+          </View>
+        }
+      />
 
       <View>
         <ScrollView
@@ -330,12 +335,12 @@ export default function NotificationsScreen() {
       ) : loadFailed && notifications.length === 0 ? (
         <LoadFailed what="your notifications" onRetry={() => refetch()} />
       ) : notifications.length === 0 ? (
-        <View className="mt-16 items-center px-10">
-          <BellIcon size={26} color={palette.mutedForeground} />
-          <Text className="text-foreground mt-3 text-[15px] font-semibold">{emptyTitle}</Text>
-          <Text className="text-muted-foreground mt-1 text-center text-[12px] leading-5">
-            Applications, answers, bookings and client picks will show up here.
-          </Text>
+        <View className="mt-4">
+          <EmptyState
+            icon={BellIcon}
+            title={emptyTitle}
+            body="Applications, answers, bookings and client picks will show up here."
+          />
         </View>
       ) : (
         <SectionList
@@ -345,7 +350,7 @@ export default function NotificationsScreen() {
           contentContainerStyle={{ paddingBottom: 40 }}
           renderSectionHeader={({ section }) => (
             <Text
-              className="text-muted-foreground px-5 pb-2 pt-4 text-[11px] font-bold uppercase"
+              className="text-muted-foreground px-5 pb-2 pt-4 text-eyebrow font-bold uppercase"
               style={{ letterSpacing: 1.5 }}
             >
               {section.title}
@@ -360,6 +365,7 @@ export default function NotificationsScreen() {
               palette={palette}
               onToggleRead={toggleRead}
               onDelete={(n) => remove.mutate([n.id])}
+              onOpen={openRow}
             />
           )}
           onEndReached={() => {
@@ -370,7 +376,7 @@ export default function NotificationsScreen() {
             isFetchingNextPage ? (
               <ActivityIndicator color={palette.primary} className="mt-5" />
             ) : !hasNextPage ? (
-              <Text className="text-muted-foreground mt-6 text-center text-[12px]">
+              <Text className="text-muted-foreground mt-6 text-center text-meta">
                 That is everything from the last 90 days.
               </Text>
             ) : null

@@ -1,9 +1,11 @@
 import { View, Text, Pressable, ActivityIndicator, Alert } from 'react-native';
 import { useState } from 'react';
-import { useCollaboratorInvitations, useRespondToInvitation } from '@/src/hooks';
+import { useCollaboratorInvitations, useRespondToInvitation, useTheme } from '@/src/hooks';
 import { LoadFailed } from '@/components/LoadFailed';
 import { WorkspaceTile } from '@/components/WorkspaceBits';
 import { invitationOffer } from '@/src/lib/workspaces';
+import { alertError } from '@/src/lib/toast';
+import { PALETTES } from '@/theme';
 
 /**
  * Workspace invitations waiting on an answer, each saying what accepting
@@ -20,6 +22,8 @@ import { invitationOffer } from '@/src/lib/workspaces';
 export function WorkspaceInvitations() {
   const { invitations, loadFailed, refetch } = useCollaboratorInvitations();
   const respond = useRespondToInvitation();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [acting, setActing] = useState<{ id: string; accept: boolean } | null>(null);
 
   const answer = (id: string, accept: boolean) => {
@@ -27,7 +31,7 @@ export function WorkspaceInvitations() {
     respond.mutate(
       { id, accept },
       {
-        onError: (error: Error) => Alert.alert('Could not respond', error.message),
+        onError: (error: Error) => alertError('Couldn’t respond', error),
         onSettled: () => setActing(null),
       },
     );
@@ -53,12 +57,12 @@ export function WorkspaceInvitations() {
         return (
           <View key={inv.id} className="bg-card rounded-2xl p-3.5 gap-3 border border-border/40">
             <View className="flex-row gap-3">
-              <WorkspaceTile name={workspace} color={inv.workspace_color ?? '#B66A40'} size={40} />
+              <WorkspaceTile name={workspace} color={inv.workspace_color ?? palette.accent} size={40} />
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-sm font-semibold">
+                <Text className="text-foreground text-body font-semibold">
                   {inv.inviter_name ?? 'Someone'} invited you to {workspace}
                 </Text>
-                <Text className="text-muted-foreground text-xs mt-0.5">{invitationOffer(inv)}</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5">{invitationOffer(inv)}</Text>
               </View>
             </View>
             <View className="flex-row gap-2">
@@ -83,7 +87,7 @@ export function WorkspaceInvitations() {
                 {busy && !acting?.accept ? (
                   <ActivityIndicator size="small" />
                 ) : (
-                  <Text className="text-foreground text-sm font-semibold">Decline</Text>
+                  <Text className="text-foreground text-body font-semibold">Decline</Text>
                 )}
               </Pressable>
               <Pressable
@@ -91,12 +95,12 @@ export function WorkspaceInvitations() {
                 disabled={busy}
                 accessibilityRole="button"
                 accessibilityLabel={`Accept the invitation to ${workspace}`}
-                className="flex-1 h-10 rounded-xl bg-action items-center justify-center active:scale-[0.97]"
+                className="flex-1 h-11 rounded-xl bg-action items-center justify-center active:scale-[0.97]"
               >
                 {busy && acting?.accept ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={palette.actionForeground} />
                 ) : (
-                  <Text className="text-action-foreground text-sm font-bold">Accept</Text>
+                  <Text className="text-action-foreground text-body font-bold">Accept</Text>
                 )}
               </Pressable>
             </View>

@@ -1,11 +1,13 @@
-import { View, Text, Pressable, ScrollView, Alert } from 'react-native';
+import { View, Text, Pressable, ScrollView } from 'react-native';
 import { useState } from 'react';
 import { SparklesIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useAuth } from '@/src/hooks';
+import { useAuth, useTheme } from '@/src/hooks';
+import { PALETTES } from '@/theme';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useAppleFinishing } from '@/src/lib/apple-sign-in';
 import { RolePicker } from '@/components/RolePicker';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(SparklesIcon, {
   className: { target: 'style', nativeStyleToProp: { color: true } },
@@ -28,6 +30,8 @@ cssInterop(SparklesIcon, {
  */
 export function RolesRequiredSheet() {
   const { profile, isAuthenticated, updateProfile } = useAuth();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [picked, setPicked] = useState<string[]>([]);
   const [postponed, setPostponed] = useState(false);
   // A new Apple or Google account is being asked the same thing, with the rest, on
@@ -45,7 +49,7 @@ export function RolesRequiredSheet() {
       { roles: picked },
       {
         onError: (err: any) =>
-          Alert.alert('Could not save', err?.message || 'Please try again.'),
+          alertError('Couldn’t save', err),
       },
     );
   };
@@ -66,7 +70,7 @@ export function RolesRequiredSheet() {
             width: 44,
             height: 44,
             borderRadius: 14,
-            backgroundColor: '#B66A4022',
+            backgroundColor: `${palette.primary}22`,
             alignItems: 'center',
             justifyContent: 'center',
           }}
@@ -74,10 +78,10 @@ export function RolesRequiredSheet() {
           <SparklesIcon size={20} className="text-primary" />
         </View>
 
-        <Text className="text-foreground text-[20px] font-bold tracking-tight mt-3">
+        <Text className="text-foreground text-title font-bold tracking-tight mt-3">
           What do you do on a shoot?
         </Text>
-        <Text className="text-muted-foreground text-sm mt-2 leading-5">
+        <Text className="text-muted-foreground text-meta mt-2 leading-5">
           {profile?.signsInWithApple
             ? 'Apple told us who you are, not what you do. '
             : profile?.signsInWithGoogle
@@ -100,21 +104,24 @@ export function RolesRequiredSheet() {
         <View className="flex-row gap-3 mt-6">
           <Pressable
             onPress={() => setPostponed(true)}
+            accessibilityRole="button"
             className="flex-1 bg-card rounded-2xl py-3.5 items-center active:scale-[0.97]"
           >
-            <Text className="text-muted-foreground text-base font-semibold">
+            <Text className="text-muted-foreground text-control font-semibold">
               Not now
             </Text>
           </Pressable>
           <Pressable
             onPress={save}
             disabled={picked.length === 0 || updateProfile.isPending}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: picked.length === 0 || updateProfile.isPending }}
             className={`flex-[1.6] rounded-2xl py-3.5 items-center active:scale-[0.97] ${
               picked.length > 0 ? 'bg-action' : 'bg-muted'
             }`}
           >
             <Text
-              className={`text-base font-bold ${
+              className={`text-control font-bold ${
                 picked.length > 0 ? 'text-white' : 'text-muted-foreground'
               }`}
             >

@@ -4,7 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
-  ArrowLeftIcon,
   CloudIcon,
   HardDriveIcon,
   ImageIcon,
@@ -19,8 +18,10 @@ import { cssInterop } from 'nativewind';
 import { formatBytes } from '@/src/api';
 import { useStorageBreakdown, useUsage, useWipeStorage, useTheme } from '@/src/hooks';
 import { LoadFailed } from '@/components/LoadFailed';
+import { usePlaceholderColor } from '@/components/Form';
+import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
+import { CHART_COLORS, PALETTES, type Palette } from '@/theme';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CloudIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(HardDriveIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ImageIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -31,11 +32,12 @@ cssInterop(RefreshCwIcon, { className: { target: 'style', nativeStyleToProp: { c
 cssInterop(Trash2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(AlertTriangleIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
-const TYPE_META: Record<string, { label: string; icon: typeof ImageIcon; color: string }> = {
-  image: { label: 'Photos', icon: ImageIcon, color: '#B66A40' },
-  video: { label: 'Videos', icon: VideoIcon, color: '#C17745' },
-  audio: { label: 'Audio', icon: MusicIcon, color: '#8B5E3C' },
-  other: { label: 'Other', icon: FileIcon, color: '#A89489' },
+/** The Storage screen's colours for each kind, read from the palette when drawn. */
+const TYPE_META: Record<string, { label: string; icon: typeof ImageIcon; color: (p: Palette) => string }> = {
+  image: { label: 'Photos', icon: ImageIcon, color: (p) => p.primary },
+  video: { label: 'Videos', icon: VideoIcon, color: (p) => p.accent },
+  audio: { label: 'Audio', icon: MusicIcon, color: () => CHART_COLORS.brown },
+  other: { label: 'Other', icon: FileIcon, color: (p) => p.mutedForeground },
 };
 
 /** Typed into the confirmation box before the wipe is allowed to run. */
@@ -50,6 +52,8 @@ const CONFIRM_WORD = 'DELETE';
  */
 export default function SyncStorageScreen() {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const {
     storageUsedBytes,
     storageLimitBytes,
@@ -93,7 +97,7 @@ export default function SyncStorageScreen() {
           Alert.alert(
             'Partly wiped',
             `Deleted ${result.deleted} file${result.deleted === 1 ? '' : 's'} ` +
-              `(${formatBytes(result.freedBytes)}). ${result.failed} could not be ` +
+              `(${formatBytes(result.freedBytes)}). ${result.failed} couldn’t be ` +
               `deleted and still count against your storage. Try again.`,
           );
         } else {
@@ -105,7 +109,7 @@ export default function SyncStorageScreen() {
         }
       },
       onError: () =>
-        Alert.alert('Error', 'Could not wipe storage. Please try again.'),
+        Alert.alert('Error', 'Couldn’t wipe storage. Please try again.'),
     });
   };
 
@@ -122,30 +126,18 @@ export default function SyncStorageScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {/* Header */}
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <Text className="text-foreground text-[22px] font-bold tracking-tight flex-1">
-            Sync & storage
-          </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh"
-            onPress={refresh}
-            disabled={isRefreshing}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-          >
-            {isRefreshing ? (
-              <ActivityIndicator size="small" color="#B66A40" />
+        <ScreenHeader
+          title="Sync & storage"
+          right={
+            isRefreshing ? (
+              <View className="w-11 h-11 items-center justify-center" accessibilityLabel="Refreshing">
+                <ActivityIndicator size="small" color={palette.primary} />
+              </View>
             ) : (
-              <RefreshCwIcon size={16} className="text-foreground" />
-            )}
-          </Pressable>
-        </View>
+              <HeaderIconButton icon={RefreshCwIcon} label="Refresh" onPress={refresh} />
+            )
+          }
+        />
 
         {failed && (
           <View className="mx-5 mt-4 bg-card rounded-2xl">
@@ -160,22 +152,22 @@ export default function SyncStorageScreen() {
             style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 3 }}
           >
             <View className="flex-row items-center gap-3">
-              <View className="w-11 h-11 rounded-2xl items-center justify-center" style={{ backgroundColor: '#8B5E3C18' }}>
-                <CloudIcon size={20} color="#8B5E3C" />
+              <View className="w-11 h-11 rounded-2xl items-center justify-center" style={{ backgroundColor: `${palette.warning}18` }}>
+                <CloudIcon size={20} color={palette.warning} />
               </View>
               <View className="flex-1">
-                <Text className="text-foreground text-base font-bold">Cloud storage</Text>
-                <Text className="text-muted-foreground text-xs mt-0.5">
+                <Text className="text-foreground text-control font-bold">Cloud storage</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5">
                   {fileCount} file{fileCount === 1 ? '' : 's'} across all albums
                 </Text>
               </View>
             </View>
 
             <View className="flex-row items-baseline gap-1.5 mt-4">
-              <Text className="text-foreground text-[26px] font-bold tracking-tight">
+              <Text className="text-foreground text-display font-bold tracking-tight">
                 {formatBytes(storageUsedBytes)}
               </Text>
-              <Text className="text-muted-foreground text-sm font-medium">
+              <Text className="text-muted-foreground text-meta font-medium">
                 {storageLimitBytes != null ? `of ${formatBytes(storageLimitBytes)}` : 'used'}
               </Text>
             </View>
@@ -186,7 +178,7 @@ export default function SyncStorageScreen() {
                   className="h-full rounded-full"
                   style={{
                     width: `${Math.round(storageFraction * 100)}%`,
-                    backgroundColor: storageFraction > 0.9 ? '#C76B4A' : '#B66A40',
+                    backgroundColor: storageFraction > 0.9 ? palette.destructive : palette.primary,
                   }}
                 />
               </View>
@@ -194,17 +186,18 @@ export default function SyncStorageScreen() {
 
             <Pressable
               onPress={() => router.push('/settings/storage')}
+              accessibilityRole="button"
               className="mt-4 rounded-2xl py-3 items-center active:scale-[0.97]"
-              style={{ backgroundColor: '#B66A4014' }}
+              style={{ backgroundColor: `${palette.primary}14` }}
             >
-              <Text className="text-primary text-sm font-bold">View storage details</Text>
+              <Text className="text-primary text-body font-bold">View storage details</Text>
             </Pressable>
           </View>
         </View>
 
         {/* By media type */}
         <View className="px-5 mt-6">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             By type
           </Text>
           <View
@@ -213,31 +206,32 @@ export default function SyncStorageScreen() {
           >
             {breakdown.byType.length === 0 ? (
               <View className="px-4 py-5">
-                <Text className="text-muted-foreground text-sm text-center">
-                  {breakdownData ? 'Nothing stored yet.' : breakdownFailed ? 'Could not load this.' : 'Loading…'}
+                <Text className="text-muted-foreground text-meta text-center">
+                  {breakdownData ? 'Nothing stored yet.' : breakdownFailed ? 'Couldn’t load this.' : 'Loading…'}
                 </Text>
               </View>
             ) : (
               breakdown.byType.map((row, i) => {
                 const meta = TYPE_META[row.kind] ?? TYPE_META.other;
                 const Icon = meta.icon;
+                const color = meta.color(palette);
                 const pct = storageUsedBytes > 0 ? (row.bytes / storageUsedBytes) * 100 : 0;
                 return (
                   <View
                     key={row.kind}
                     className="px-4 py-3.5 flex-row items-center gap-3"
-                    style={i < breakdown.byType.length - 1 ? { borderBottomWidth: 1, borderBottomColor: isDark ? '#2A2522' : '#F0E8E2' } : undefined}
+                    style={i < breakdown.byType.length - 1 ? { borderBottomWidth: 1, borderBottomColor: palette.muted } : undefined}
                   >
-                    <View className="w-8 h-8 rounded-xl items-center justify-center" style={{ backgroundColor: `${meta.color}14` }}>
-                      <Icon size={15} color={meta.color} />
+                    <View className="w-8 h-8 rounded-xl items-center justify-center" style={{ backgroundColor: `${color}14` }}>
+                      <Icon size={15} color={color} />
                     </View>
                     <View className="flex-1">
-                      <Text className="text-foreground text-sm font-semibold">{meta.label}</Text>
-                      <Text className="text-muted-foreground text-xs mt-0.5">
+                      <Text className="text-foreground text-body font-semibold">{meta.label}</Text>
+                      <Text className="text-muted-foreground text-meta mt-0.5">
                         {row.files} file{row.files === 1 ? '' : 's'} · {Math.round(pct)}%
                       </Text>
                     </View>
-                    <Text className="text-foreground text-sm font-semibold">
+                    <Text className="text-foreground text-body font-semibold">
                       {formatBytes(row.bytes)}
                     </Text>
                   </View>
@@ -249,7 +243,7 @@ export default function SyncStorageScreen() {
 
         {/* By album */}
         <View className="px-5 mt-6">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             By album
           </Text>
           <View
@@ -258,8 +252,8 @@ export default function SyncStorageScreen() {
           >
             {breakdown.byAlbum.length === 0 ? (
               <View className="px-4 py-5">
-                <Text className="text-muted-foreground text-sm text-center">
-                  {breakdownData ? 'Nothing stored yet.' : breakdownFailed ? 'Could not load this.' : 'Loading…'}
+                <Text className="text-muted-foreground text-meta text-center">
+                  {breakdownData ? 'Nothing stored yet.' : breakdownFailed ? 'Couldn’t load this.' : 'Loading…'}
                 </Text>
               </View>
             ) : (
@@ -268,23 +262,24 @@ export default function SyncStorageScreen() {
                   key={row.albumId ?? 'unfiled'}
                   onPress={row.albumId ? () => router.push(`/albums/${row.albumId}`) : undefined}
                   disabled={!row.albumId}
-                  className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
-                  style={i < breakdown.byAlbum.length - 1 ? { borderBottomWidth: 1, borderBottomColor: isDark ? '#2A2522' : '#F0E8E2' } : undefined}
+                  accessibilityRole={row.albumId ? 'button' : undefined}
+                  className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
+                  style={i < breakdown.byAlbum.length - 1 ? { borderBottomWidth: 1, borderBottomColor: palette.muted } : undefined}
                 >
-                  <View className="w-8 h-8 rounded-xl items-center justify-center" style={{ backgroundColor: '#B66A4014' }}>
-                    <HardDriveIcon size={15} color="#B66A40" />
+                  <View className="w-8 h-8 rounded-xl items-center justify-center" style={{ backgroundColor: `${palette.primary}14` }}>
+                    <HardDriveIcon size={15} color={palette.primary} />
                   </View>
                   <View className="flex-1">
                     {/* A null album name means the file was uploaded before an
                         album was chosen, so it belongs to none. */}
-                    <Text className="text-foreground text-sm font-semibold">
+                    <Text className="text-foreground text-body font-semibold">
                       {row.name ?? 'Not in an album'}
                     </Text>
-                    <Text className="text-muted-foreground text-xs mt-0.5">
+                    <Text className="text-muted-foreground text-meta mt-0.5">
                       {row.files} file{row.files === 1 ? '' : 's'}
                     </Text>
                   </View>
-                  <Text className="text-foreground text-sm font-semibold">
+                  <Text className="text-foreground text-body font-semibold">
                     {formatBytes(row.bytes)}
                   </Text>
                 </Pressable>
@@ -295,18 +290,18 @@ export default function SyncStorageScreen() {
 
         {/* Danger zone */}
         <View className="px-5 mt-8">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Danger zone
           </Text>
           <View
             className="rounded-2xl p-4"
-            style={{ backgroundColor: '#C76B4A10', borderWidth: 1, borderColor: '#C76B4A33' }}
+            style={{ backgroundColor: `${palette.destructive}10`, borderWidth: 1, borderColor: `${palette.destructive}33` }}
           >
             <View className="flex-row items-center gap-2">
-              <AlertTriangleIcon size={16} color="#C76B4A" />
-              <Text className="text-[#C76B4A] text-sm font-bold">Wipe all cloud data</Text>
+              <AlertTriangleIcon size={16} color={palette.destructive} />
+              <Text className="text-destructive text-body font-bold">Wipe all cloud data</Text>
             </View>
-            <Text className="text-[#C76B4A] text-xs mt-2 leading-[18px]">
+            <Text className="text-destructive text-meta mt-2 leading-[18px]">
               Permanently deletes every photo, video and audio file you have
               stored — across all workspaces and albums. Your albums and
               workspaces stay, but they will be empty. This cannot be undone.
@@ -316,11 +311,13 @@ export default function SyncStorageScreen() {
               <Pressable
                 onPress={() => setConfirmOpen(true)}
                 disabled={!hasFiles}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !hasFiles }}
                 className="mt-3 rounded-xl py-3 items-center flex-row justify-center gap-2 active:scale-[0.97]"
-                style={{ backgroundColor: hasFiles ? '#C76B4A' : '#C76B4A55' }}
+                style={{ backgroundColor: hasFiles ? palette.destructiveSolid : `${palette.destructiveSolid}55` }}
               >
-                <Trash2Icon size={15} color="#FFFFFF" />
-                <Text className="text-white text-sm font-bold">
+                <Trash2Icon size={15} color={palette.destructiveForeground} />
+                <Text className="text-destructive-foreground text-body font-bold">
                   {hasFiles
                     ? `Wipe ${fileCount} file${fileCount === 1 ? '' : 's'} (${formatBytes(storageUsedBytes)})`
                     : usage
@@ -330,41 +327,44 @@ export default function SyncStorageScreen() {
               </Pressable>
             ) : (
               <View className="mt-3">
-                <Text className="text-[#C76B4A] text-xs font-semibold mb-2">
+                <Text className="text-destructive text-meta font-semibold mb-2">
                   Type {CONFIRM_WORD} to confirm
                 </Text>
                 <TextInput
                   value={confirmText}
                   onChangeText={setConfirmText}
                   placeholder={CONFIRM_WORD}
-                  placeholderTextColor="#C76B4A77"
+                  placeholderTextColor={placeholder}
                   autoCapitalize="characters"
                   autoCorrect={false}
                   editable={!wipe.isPending}
-                  className="bg-card rounded-xl px-4 py-3 text-foreground text-base"
-                  style={{ borderWidth: 1, borderColor: '#C76B4A44' }}
+                  className="bg-card border border-input rounded-xl px-4 py-3 text-foreground text-control"
+                  style={{ borderWidth: 1, borderColor: `${palette.destructive}44` }}
                 />
                 <View className="flex-row gap-2 mt-3">
                   <Pressable
                     onPress={() => { setConfirmOpen(false); setConfirmText(''); }}
                     disabled={wipe.isPending}
+                    accessibilityRole="button"
                     className="flex-1 bg-card rounded-xl py-3 items-center active:scale-[0.97]"
                   >
-                    <Text className="text-foreground text-sm font-semibold">Cancel</Text>
+                    <Text className="text-foreground text-body font-semibold">Cancel</Text>
                   </Pressable>
                   <Pressable
                     onPress={runWipe}
                     disabled={confirmText.trim() !== CONFIRM_WORD || wipe.isPending}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: confirmText.trim() !== CONFIRM_WORD || wipe.isPending, busy: wipe.isPending }}
                     className="flex-1 rounded-xl py-3 items-center flex-row justify-center gap-2 active:scale-[0.97]"
                     style={{
                       backgroundColor:
                         confirmText.trim() === CONFIRM_WORD && !wipe.isPending
-                          ? '#C76B4A'
-                          : '#C76B4A55',
+                          ? palette.destructiveSolid
+                          : `${palette.destructiveSolid}55`,
                     }}
                   >
-                    {wipe.isPending && <ActivityIndicator size="small" color="#FFFFFF" />}
-                    <Text className="text-white text-sm font-bold">
+                    {wipe.isPending && <ActivityIndicator size="small" color={palette.destructiveForeground} />}
+                    <Text className="text-destructive-foreground text-body font-bold">
                       {wipe.isPending ? 'Wiping…' : 'Wipe everything'}
                     </Text>
                   </Pressable>

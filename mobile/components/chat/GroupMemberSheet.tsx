@@ -55,7 +55,7 @@ function Row({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={caption ? `${label}. ${caption}` : label}
-      className={`${caption ? 'min-h-[64px]' : 'min-h-[56px]'} px-5 py-2 flex-row items-center gap-3.5 active:bg-muted/40`}
+      className={`${caption ? 'min-h-[64px]' : 'min-h-[56px]'} px-5 py-2 flex-row items-center gap-3.5 active:opacity-60`}
     >
       <View
         className={`w-10 h-10 rounded-xl items-center justify-center ${destructive ? 'bg-destructive/10' : 'bg-muted'}`}
@@ -64,12 +64,12 @@ function Row({
       </View>
       <View className="flex-1 min-w-0">
         <Text
-          className={`text-[15px] leading-5 font-semibold ${destructive ? 'text-destructive' : 'text-foreground'}`}
+          className={`text-body leading-5 font-semibold ${destructive ? 'text-destructive' : 'text-foreground'}`}
         >
           {label}
         </Text>
         {caption ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px]">{caption}</Text>
+          <Text className="text-muted-foreground text-meta leading-[18px]">{caption}</Text>
         ) : null}
       </View>
     </Pressable>
@@ -120,25 +120,25 @@ export function GroupMemberSheet({
     <BottomSheet visible={!!member} onClose={onClose} onClosed={runChosen}>
       {p && asking ? (
         <View className="px-5 pt-1 pb-2">
-          <Text className="text-foreground text-[18px] leading-[26px] font-bold" accessibilityRole="header">
+          <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
             Remove {first} from the group?
           </Text>
-          <Text className="text-muted-foreground text-[14px] leading-5 mt-1">
+          <Text className="text-muted-foreground text-meta leading-5 mt-1">
             {`${first} won't see new messages. The chat says ${first} was removed.`}
           </Text>
           <Pressable
             onPress={() => pick('remove')}
             accessibilityRole="button"
-            className="mt-4 h-11 rounded-[14px] bg-destructive items-center justify-center active:opacity-80"
+            className="mt-4 h-11 rounded-[14px] bg-destructive-solid items-center justify-center active:opacity-60"
           >
-            <Text className="text-destructive-foreground text-[15px] font-semibold">Remove {first}</Text>
+            <Text className="text-destructive-foreground text-body font-semibold">Remove {first}</Text>
           </Pressable>
           <Pressable
             onPress={() => setConfirming(null)}
             accessibilityRole="button"
-            className="mt-2 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-70"
+            className="mt-2 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
           >
-            <Text className="text-foreground text-[15px] font-semibold">Cancel</Text>
+            <Text className="text-foreground text-body font-semibold">Cancel</Text>
           </Pressable>
         </View>
       ) : p ? (
@@ -146,11 +146,11 @@ export function GroupMemberSheet({
           <View className="mx-5 mt-1.5 mb-2.5 flex-row items-center gap-3">
             <ChatAvatar name={p.name} url={p.avatar_url} size={48} />
             <View className="flex-1 min-w-0">
-              <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+              <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                 {p.name}
               </Text>
               {line ? (
-                <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={2}>
+                <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={2}>
                   {line}
                 </Text>
               ) : null}
@@ -193,9 +193,9 @@ export function GroupMemberSheet({
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-70"
+              className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
             >
-              <Text className="text-foreground text-[15px] font-semibold">Cancel</Text>
+              <Text className="text-foreground text-body font-semibold">Cancel</Text>
             </Pressable>
           </View>
         </View>

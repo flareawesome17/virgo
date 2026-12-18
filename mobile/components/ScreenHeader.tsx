@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { ArrowLeftIcon } from 'lucide-react-native';
+import { ArrowLeftIcon, type LucideIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { useTheme } from '@/src/hooks';
+import { PALETTES } from '@/theme';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -45,7 +47,7 @@ export function ScreenHeader({
         onPress={onBack ?? (() => goBackOr())}
         accessibilityRole="button"
         accessibilityLabel="Go back"
-        className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:scale-[0.96]"
+        className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:scale-[0.97]"
       >
         <ArrowLeftIcon size={18} className="text-foreground" />
       </Pressable>
@@ -53,17 +55,50 @@ export function ScreenHeader({
         <Text
           accessibilityRole="header"
           numberOfLines={1}
-          className="text-foreground text-[22px] font-bold tracking-tight"
+          className="text-foreground text-title font-bold tracking-tight"
         >
           {title}
         </Text>
         {subtitle ? (
-          <Text numberOfLines={1} className="text-muted-foreground text-sm mt-0.5">
+          <Text numberOfLines={1} className="text-muted-foreground text-meta mt-0.5">
             {subtitle}
           </Text>
         ) : null}
       </View>
       {right}
     </View>
+  );
+}
+
+/**
+ * A button for ScreenHeader's right side: 44pt, an icon, a name for
+ * VoiceOver. Headers used to draw their own at 28–40pt, some with no name at
+ * all, and the Notifications screen spent a row on two of them.
+ */
+export function HeaderIconButton({
+  icon: Icon,
+  label,
+  onPress,
+  disabled,
+}: {
+  icon: LucideIcon;
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      hitSlop={4}
+      className={`w-11 h-11 rounded-xl items-center justify-center active:opacity-60 ${disabled ? 'opacity-40' : ''}`}
+    >
+      <Icon size={20} color={palette.foreground} />
+    </Pressable>
   );
 }

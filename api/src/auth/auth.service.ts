@@ -394,6 +394,56 @@ export class AuthService {
     return this.dummyHash;
   }
 
+  /**
+   * "Wrong address? Change it", on the screen that waits for the link.
+   *
+   * Signing up again under the right address made a second account and left
+   * the first behind. This moves the one account instead, checked with its
+   * password exactly as signing in checks it (and counted against the same
+   * guesses), and only while nobody has confirmed it. The caller sends the
+   * new link; issuing it retires the one that went to the wrong address.
+   */
+  async changeUnconfirmedEmail(
+    email: string,
+    password: string,
+    newEmail: string,
+    options: SignInContext = {},
+  ): Promise<{ id: string; email: string }> {
+    const normalized = this.normalizeEmail(email);
+    const next = this.normalizeEmail(newEmail);
+    this.passwordGuesses.assertAllowed(normalized, options.ip);
+    const user = await this.users.findByEmail(normalized);
+    const hash = user?.password_hash ?? this.getDummyHash();
+    const valid = await bcrypt.compare(password, hash);
+    if (!user || !valid) {
+      this.passwordGuesses.recordFailure(normalized, options.ip);
+      throw new UnauthorizedException('Invalid email or password');
+    }
+    this.passwordGuesses.clear(normalized, options.ip);
+    if (user.email_verified_at) {
+      throw new ConflictException('That address is already confirmed. Sign in with it instead.');
+    }
+    if (next === normalized) return { id: user.id, email: normalized };
+    if (await this.users.findByEmail(next)) {
+      throw new ConflictException('An account with that email already exists');
+    }
+    let moved: UserRow | null;
+    try {
+      moved = await this.users.setUnconfirmedEmail(user.id, next);
+    } catch (error) {
+      // Taken between the check above and the write.
+      if ((error as { code?: string }).code === '23505') {
+        throw new ConflictException('An account with that email already exists');
+      }
+      throw error;
+    }
+    if (!moved) {
+      throw new ConflictException('That address is already confirmed. Sign in with it instead.');
+    }
+    this.logger.log(`An unconfirmed account moved to another address (${user.id})`);
+    return { id: moved.id, email: moved.email };
+  }
+
   async login(
     email: string,
     password: string,
@@ -960,8 +1010,9 @@ export class AuthService {
       customRoles?: string[];
       // Not nullable, like roles: signup requires these, so accepting null
       // here would make the edit screen a way around that. Omit to leave the
-      // address as it is.
-      addressLine1?: string;
+      // address as it is. The street alone may be emptied: signup no longer
+      // asks for it.
+      addressLine1?: string | null;
       addressCity?: string;
       addressProvince?: string;
       addressCountry?: string;

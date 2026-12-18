@@ -188,7 +188,7 @@ export const DaySeparator = memo(function DaySeparator({ label }: { label: strin
   return (
     <View className="items-center py-2" accessibilityRole="header">
       <View className="px-3 py-1">
-        <Text className="text-muted-foreground text-[12px] font-semibold">{label}</Text>
+        <Text className="text-muted-foreground text-meta font-semibold">{label}</Text>
       </View>
     </View>
   );
@@ -202,7 +202,7 @@ export const NoticeLine = memo(function NoticeLine({ body }: { body: string }) {
   return (
     <View className="items-center py-1.5">
       <View className="rounded-full bg-muted px-3 py-1" style={{ maxWidth: '88%' }}>
-        <Text className="text-secondary-foreground text-[12px] leading-4 text-center">{body}</Text>
+        <Text className="text-secondary-foreground text-meta leading-4 text-center">{body}</Text>
       </View>
     </View>
   );
@@ -212,7 +212,7 @@ export const UnreadDivider = memo(function UnreadDivider() {
   return (
     <View className="flex-row items-center gap-3 py-1" accessibilityRole="header">
       <View className="flex-1 h-px bg-primary/40" />
-      <Text className="text-primary text-[11px] font-bold uppercase tracking-[1.5px]">
+      <Text className="text-primary text-eyebrow font-bold uppercase tracking-[1.5px]">
         New messages
       </Text>
       <View className="flex-1 h-px bg-primary/40" />
@@ -220,14 +220,20 @@ export const UnreadDivider = memo(function UnreadDivider() {
   );
 });
 
+/**
+ * On your own bubble, which is the action colour in either theme; so is the
+ * colour drawn on it.
+ */
+const ON_ACTION = PALETTES.light.actionForeground;
+
 /** The tick, clock or warning next to your own message. */
 export function DeliveryMark({ state }: { state: Delivery }) {
-  if (state === 'failed') return <AlertCircleIcon size={13} color="#FFFFFF" />;
-  if (state === 'sending') return <ClockIcon size={12} color="#FFFFFFCC" />;
-  if (state === 'sent') return <CheckIcon size={13} color="#FFFFFFCC" />;
+  if (state === 'failed') return <AlertCircleIcon size={13} color={ON_ACTION} />;
+  if (state === 'sending') return <ClockIcon size={12} color={`${ON_ACTION}CC`} />;
+  if (state === 'sent') return <CheckIcon size={13} color={`${ON_ACTION}CC`} />;
   // Delivered and read differ by weight, not by shape — two ticks that go
   // solid, which is the convention people already read without a legend.
-  return <CheckCheckIcon size={13} color={state === 'read' ? '#FFFFFF' : '#FFFFFFCC'} />;
+  return <CheckCheckIcon size={13} color={state === 'read' ? ON_ACTION : `${ON_ACTION}CC`} />;
 }
 
 const DELIVERY_WORDS: Record<Delivery, string> = {
@@ -358,13 +364,13 @@ export function MessageBody({
   const hasLink = parts.some((p) => p.kind === 'link');
   if (!hasLink && (!matcher || !body.includes('@'))) {
     return (
-      <Text className={`text-[15px] leading-5 ${colour}`} numberOfLines={numberOfLines}>
+      <Text className={`text-body leading-5 ${colour}`} numberOfLines={numberOfLines}>
         {withHighlight(body, highlight, mine, 'b')}
       </Text>
     );
   }
   return (
-    <Text className={`text-[15px] leading-5 ${colour}`} numberOfLines={numberOfLines}>
+    <Text className={`text-body leading-5 ${colour}`} numberOfLines={numberOfLines}>
       {parts.map((part, i) =>
         part.kind === 'link' ? (
           <Text
@@ -579,10 +585,10 @@ export const MessageBubble = memo(function MessageBubble({
           accessibilityLabel={`${words}, ${time}`}
           accessibilityActions={actions}
           onAccessibilityAction={onAction}
-          className="rounded-[20px] px-3.5 py-2.5 bg-muted active:opacity-80"
+          className="rounded-[20px] px-3.5 py-2.5 bg-muted active:opacity-60"
           style={{ maxWidth: '80%' }}
         >
-          <Text className="text-muted-foreground text-sm italic">{words}</Text>
+          <Text className="text-muted-foreground text-meta italic">{words}</Text>
         </Pressable>
         {pills}
       </View>,
@@ -681,7 +687,7 @@ export const MessageBubble = memo(function MessageBubble({
   const metaColour = mine ? 'text-action-foreground' : 'text-muted-foreground';
   const timeLine = (
     <>
-      <Text className={`text-[11px] ${metaColour}`}>
+      <Text className={`text-meta ${metaColour}`}>
         {time}
         {/* A change still on this phone is not a failure: it goes when the
             signal comes back, and says so quietly. */}
@@ -689,7 +695,7 @@ export const MessageBubble = memo(function MessageBubble({
       </Text>
       {mine && <DeliveryMark state={state} />}
       {mine && showSeenBy && seenBy > 0 && (
-        <Text className="text-action-foreground text-[11px]">Seen by {seenBy}</Text>
+        <Text className="text-action-foreground text-meta">Seen by {seenBy}</Text>
       )}
     </>
   );
@@ -699,7 +705,7 @@ export const MessageBubble = memo(function MessageBubble({
       {/* Only groups need the sender's name; in a direct chat the side of the
           bubble already says who sent it. */}
       {showName && (
-        <Text className="text-muted-foreground text-xs mb-0.5 ml-1" numberOfLines={1}>
+        <Text className="text-muted-foreground text-meta mb-0.5 ml-1" numberOfLines={1}>
           {message.sender_name}
         </Text>
       )}
@@ -711,7 +717,7 @@ export const MessageBubble = memo(function MessageBubble({
         accessibilityHint="Long press to react, reply, forward, copy, edit or delete"
         accessibilityActions={bubbleActions}
         onAccessibilityAction={onAction}
-        className={`rounded-[20px] px-3.5 py-2.5 active:opacity-80 ${mine ? 'bg-action' : 'bg-card border border-border/40'}`}
+        className={`rounded-[20px] px-3.5 py-2.5 active:opacity-60 ${mine ? 'bg-action' : 'bg-card border border-border/40'}`}
         style={[
           { maxWidth: '80%' },
           // The match you are on, or the pin you jumped to: ringed, so it
@@ -740,7 +746,7 @@ export const MessageBubble = memo(function MessageBubble({
         {message.forwarded ? (
           <View className="flex-row items-center gap-1 mb-1">
             <ForwardIcon size={12} className={metaColour} />
-            <Text className={`text-[12px] ${metaColour}`}>Forwarded</Text>
+            <Text className={`text-meta ${metaColour}`}>Forwarded</Text>
           </View>
         ) : null}
         {/* What this message answers. Shown even when the original was
@@ -751,18 +757,18 @@ export const MessageBubble = memo(function MessageBubble({
             style={{
               backgroundColor: mine ? '#00000026' : isDark ? '#00000033' : '#0000000A',
               borderLeftWidth: 2,
-              borderLeftColor: mine ? '#FFFFFF' : '#A85D35',
+              borderLeftColor: mine ? ON_ACTION : (isDark ? PALETTES.dark : PALETTES.light).primary,
             }}
           >
             <View className="flex-1 min-w-0">
               <Text
-                className={`text-[11px] font-bold ${mine ? 'text-action-foreground' : 'text-primary'}`}
+                className={`text-eyebrow font-bold ${mine ? 'text-action-foreground' : 'text-primary'}`}
                 numberOfLines={1}
               >
                 {message.reply_to_sender ?? 'Message'}
               </Text>
               <Text
-                className={`text-xs ${mine ? 'text-action-foreground' : 'text-muted-foreground'}`}
+                className={`text-meta ${mine ? 'text-action-foreground' : 'text-muted-foreground'}`}
                 numberOfLines={1}
               >
                 {replyLineOf(message, quoted)}
@@ -848,25 +854,25 @@ export const OutgoingBubble = memo(function OutgoingBubble({
         onLongPress={failed || refused || waiting ? () => onLongPress(item) : undefined}
         accessibilityRole={tappable ? 'button' : undefined}
         accessibilityLabel={`You: ${item.body}, ${status}`}
-        className="rounded-[20px] px-3.5 py-2.5 bg-action active:opacity-80"
+        className="rounded-[20px] px-3.5 py-2.5 bg-action active:opacity-60"
         style={{ maxWidth: '80%' }}
       >
         {item.replyToBody != null && (
           <View
             className="rounded-lg px-2 py-1.5 mb-1.5"
-            style={{ backgroundColor: '#00000026', borderLeftWidth: 2, borderLeftColor: '#FFFFFF' }}
+            style={{ backgroundColor: '#00000026', borderLeftWidth: 2, borderLeftColor: ON_ACTION }}
           >
-            <Text className="text-action-foreground text-[11px] font-bold" numberOfLines={1}>
+            <Text className="text-action-foreground text-eyebrow font-bold" numberOfLines={1}>
               {item.replyToSender}
             </Text>
-            <Text className="text-action-foreground text-xs" numberOfLines={1}>
+            <Text className="text-action-foreground text-meta" numberOfLines={1}>
               {item.replyToBody}
             </Text>
           </View>
         )}
-        <Text className="text-[15px] leading-5 text-action-foreground">{item.body}</Text>
+        <Text className="text-body leading-5 text-action-foreground">{item.body}</Text>
         <View className="flex-row items-center gap-1 mt-1 self-end">
-          <Text className="text-[11px] text-action-foreground">{status}</Text>
+          <Text className="text-meta text-action-foreground">{status}</Text>
           <DeliveryMark state={failed || refused ? 'failed' : 'sending'} />
         </View>
       </Pressable>

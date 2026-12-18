@@ -180,25 +180,25 @@ export const ShowcaseCard = memo(function ShowcaseCard({
           accessibilityLabel={
             (mine ? 'Your profile' : `${maker.displayName}'s profile`) + (posted.label ? `. ${posted.label}` : '')
           }
-          className="flex-1 min-w-0 min-h-[48px] flex-row items-center gap-3 px-1.5 rounded-xl active:opacity-70"
+          className="flex-1 min-w-0 min-h-[48px] flex-row items-center gap-3 px-1.5 rounded-xl active:opacity-60"
         >
           <View className="w-10 h-10 rounded-full overflow-hidden bg-muted items-center justify-center">
             {maker.avatarUrl ? (
               <RemoteImage source={{ uri: maker.avatarUrl }} style={{ width: 40, height: 40 }} />
             ) : (
-              <Text className="text-foreground text-[15px] font-bold">
+              <Text className="text-foreground text-body font-bold">
                 {maker.displayName.charAt(0).toUpperCase()}
               </Text>
             )}
           </View>
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+            <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
               {mine ? 'You' : maker.displayName}
             </Text>
             {subtitle || connectionsOnly ? (
               <View className="flex-row items-center gap-1">
                 {connectionsOnly ? <LockIcon size={12} className="text-muted-foreground" /> : null}
-                <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                   {[connectionsOnly ? 'Connections only' : null, mine ? posted.short : subtitle]
                     .filter(Boolean)
                     .join(' · ')}
@@ -214,9 +214,9 @@ export const ShowcaseCard = memo(function ShowcaseCard({
             accessibilityLabel={`Hire ${maker.displayName}`}
             // 36 pt to look at, 44 pt to touch.
             hitSlop={{ top: 4, bottom: 4 }}
-            className="h-9 px-4 rounded-xl bg-action items-center justify-center active:opacity-90"
+            className="h-9 px-4 rounded-xl bg-action items-center justify-center active:opacity-60"
           >
-            <Text className="text-action-foreground text-[14px] font-semibold">Hire</Text>
+            <Text className="text-action-foreground text-body font-semibold">Hire</Text>
           </Pressable>
         ) : null}
         <Pressable
@@ -278,7 +278,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
           // Keeping your own work is refused, so there is no Keep on it; how
           // many people kept it is what is worth seeing instead.
           item.keptCount > 0 ? (
-            <Text className="text-muted-foreground text-[13px] leading-[18px]">{item.keptCount} kept</Text>
+            <Text className="text-muted-foreground text-meta leading-[18px]">{item.keptCount} kept</Text>
           ) : null
         ) : (
           <Pressable
@@ -291,7 +291,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
             accessibilityHint={item.keptByMe ? undefined : 'Long press to choose the shelf'}
             // 36 pt to look at, 44 pt to touch.
             hitSlop={{ top: 4, bottom: 4 }}
-            className={`h-9 pl-3 pr-3.5 rounded-xl flex-row items-center gap-1.5 active:opacity-70 ${
+            className={`h-9 pl-3 pr-3.5 rounded-xl flex-row items-center gap-1.5 active:opacity-60 ${
               item.keptByMe ? 'bg-foreground' : 'bg-muted'
             }`}
           >
@@ -302,7 +302,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
               // "kept" and an outline that means "keep" are the same picture.
               fill={item.keptByMe ? palette.background : 'none'}
             />
-            <Text className={`text-[14px] font-semibold ${item.keptByMe ? 'text-background' : 'text-foreground'}`}>
+            <Text className={`text-body font-semibold ${item.keptByMe ? 'text-background' : 'text-foreground'}`}>
               {item.keptByMe ? 'Kept' : 'Keep'}
             </Text>
           </Pressable>
@@ -311,12 +311,12 @@ export const ShowcaseCard = memo(function ShowcaseCard({
 
       <View className="px-5 pt-1">
         {item.title ? (
-          <Text className="text-foreground text-[17px] leading-6 font-bold" accessibilityRole="header">
+          <Text className="text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
             {item.title}
           </Text>
         ) : null}
         {about ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5" numberOfLines={1}>
             {about}
           </Text>
         ) : null}
@@ -330,10 +330,10 @@ export const ShowcaseCard = memo(function ShowcaseCard({
             accessibilityState={item.craftNote ? { expanded: craftOpen } : undefined}
             accessibilityLabel={`How it was made${item.craftTags.length > 0 ? `: ${item.craftTags.join(', ')}` : ''}`}
             accessibilityHint={item.craftNote && !craftOpen ? 'Shows the note' : undefined}
-            className="mt-2.5 rounded-2xl border border-border/40 bg-card px-3.5 py-3 gap-2.5 active:opacity-80"
+            className="mt-2.5 rounded-2xl border border-border/40 bg-card px-3.5 py-3 gap-2.5 active:opacity-60"
           >
             <View className="flex-row items-center justify-between">
-              <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">How it was made</Text>
+              <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">How it was made</Text>
               {item.craftNote ? (
                 <View style={{ transform: [{ rotate: craftOpen ? '180deg' : '0deg' }] }}>
                   <ChevronDownIcon size={16} className="text-muted-foreground" />
@@ -344,14 +344,14 @@ export const ShowcaseCard = memo(function ShowcaseCard({
               <View className="flex-row flex-wrap gap-1.5">
                 {item.craftTags.map((tag) => (
                   <View key={tag} className="rounded-full bg-muted px-2.5 py-1">
-                    <Text className="text-secondary-foreground text-[13px] leading-[18px] font-medium">{tag}</Text>
+                    <Text className="text-secondary-foreground text-meta leading-[18px] font-medium">{tag}</Text>
                   </View>
                 ))}
               </View>
             ) : null}
             {/* With no tags there is nothing to show closed, so the note is. */}
             {item.craftNote && (craftOpen || item.craftTags.length === 0) ? (
-              <Text className="text-secondary-foreground text-[15px] leading-[22px]">{item.craftNote}</Text>
+              <Text className="text-secondary-foreground text-body leading-[22px]">{item.craftNote}</Text>
             ) : null}
           </Pressable>
         ) : null}
@@ -384,7 +384,7 @@ function CountButton({
     >
       {children}
       {count > 0 ? (
-        <Text className="text-foreground text-[15px] font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+        <Text className="text-foreground text-body font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
           {count > 9999 ? `${Math.floor(count / 1000)}k` : count}
         </Text>
       ) : null}
@@ -524,10 +524,10 @@ function PrivateBadge({ removed, label }: { removed: boolean; label: string }) {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       className="absolute left-3 top-3 flex-row items-center gap-1 rounded-full px-2.5 py-1"
-      style={{ backgroundColor: removed ? palette.destructive : 'rgba(0,0,0,0.55)' }}
+      style={{ backgroundColor: removed ? palette.destructiveSolid : 'rgba(0,0,0,0.55)' }}
     >
       <LockIcon size={11} color="#FFFFFF" />
-      <Text className="text-[11px] font-bold" style={{ color: '#FFFFFF' }}>
+      <Text className="text-eyebrow font-bold" style={{ color: '#FFFFFF' }}>
         {label}
       </Text>
     </View>
@@ -631,7 +631,7 @@ function Caption({ text }: { text: string }) {
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           pointerEvents="none"
-          className="absolute left-0 right-0 top-0 text-[15px] leading-[22px] opacity-0"
+          className="absolute left-0 right-0 top-0 text-body leading-[22px] opacity-0"
         >
           {text}
         </Text>
@@ -643,7 +643,7 @@ function Caption({ text }: { text: string }) {
         // Still clamped while it is being measured, so the first frame is not
         // the whole caption collapsing into two lines.
         numberOfLines={expanded || cut === '' ? undefined : CAPTION_LINES}
-        className="text-secondary-foreground text-[15px] leading-[22px]"
+        className="text-secondary-foreground text-body leading-[22px]"
       >
         {shownText}
         {clamped ? <Text className="text-muted-foreground">more</Text> : null}

@@ -62,11 +62,11 @@ export function ReactionsSheet({
         accessibilityRole="tab"
         accessibilityLabel={a11y}
         accessibilityState={{ selected: on }}
-        className={`h-9 px-3.5 rounded-full items-center justify-center active:opacity-70 ${
+        className={`h-9 px-3.5 rounded-full items-center justify-center active:opacity-60 ${
           on ? 'bg-foreground' : 'bg-muted'
         }`}
       >
-        <Text className={`text-[14px] font-semibold ${on ? 'text-background' : 'text-foreground'}`}>
+        <Text className={`text-body font-semibold ${on ? 'text-background' : 'text-foreground'}`}>
           {label}
         </Text>
       </Pressable>
@@ -76,11 +76,11 @@ export function ReactionsSheet({
   return (
     <BottomSheet visible={!!message} onClose={onClose}>
       <View className="pt-1 pb-3" style={{ flexShrink: 1 }}>
-        <Text className="text-foreground text-[17px] leading-6 font-bold px-5" accessibilityRole="header">
+        <Text className="text-foreground text-heading leading-6 font-bold px-5" accessibilityRole="header">
           Reactions
         </Text>
         {message?.body ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px] px-5 mt-0.5" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-[18px] px-5 mt-0.5" numberOfLines={1}>
             {quoteLine(message)}
           </Text>
         ) : null}
@@ -111,10 +111,10 @@ export function ReactionsSheet({
                 className="min-h-[60px] px-5 flex-row items-center gap-3"
               >
                 <ChatAvatar name={person?.name ?? name} url={person?.avatar_url} size={40} />
-                <Text className="flex-1 text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+                <Text className="flex-1 text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                   {name}
                 </Text>
-                <Text allowFontScaling={false} style={{ fontSize: 22, lineHeight: 28 }}>
+                <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 22, lineHeight: 28 }}>
                   {REACTION_EMOJI[r.reaction]}
                 </Text>
               </View>
@@ -122,7 +122,7 @@ export function ReactionsSheet({
           })}
         </ScrollView>
 
-        <Text className="text-muted-foreground text-[13px] leading-[18px] px-5 pt-2">
+        <Text className="text-muted-foreground text-meta leading-[18px] px-5 pt-2">
           A ringed reaction is yours. Tap it on the message to take it back.
         </Text>
       </View>

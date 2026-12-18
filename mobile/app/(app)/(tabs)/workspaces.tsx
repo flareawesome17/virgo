@@ -15,11 +15,12 @@ import {
   useWorkspaces,
   usePlanLimits,
 } from '@/src/hooks';
-import { useChromeScroll } from '@/src/providers/ChromeProvider';
+import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import { useCallback, useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { ArchiveIcon, ChevronRightIcon, FolderPlusIcon, SearchIcon, Trash2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { usePlaceholderColor } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
 import { WorkspaceInvitations } from '@/components/WorkspaceInvitations';
 import { WorkspaceCard } from '@/components/WorkspaceCard';
@@ -42,11 +43,14 @@ const SCOPES: { key: Scope; label: string }[] = [
 
 export default function WorkspacesScreen() {
   const onScroll = useChromeScroll();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const bottomInset = useTabBottomInset();
   const { guardWorkspaceCreate } = usePlanLimits();
   const { user } = useAuth();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const [refreshing, setRefreshing] = useState(false);
   const [scope, setScope] = useState<Scope>('all');
   const [query, setQuery] = useState('');
@@ -102,6 +106,7 @@ export default function WorkspacesScreen() {
   return (
     <TabScreen title="Workspaces" create="workspace">
       <Animated.FlatList
+        ref={topRef}
         onScroll={onScroll}
         scrollEventThrottle={16}
         data={visible}
@@ -126,8 +131,8 @@ export default function WorkspacesScreen() {
                     value={query}
                     onChangeText={setQuery}
                     placeholder="Search workspaces"
-                    placeholderTextColor={palette.mutedForeground}
-                    className="flex-1 text-foreground text-[15px]"
+                    placeholderTextColor={placeholder}
+                    className="flex-1 text-foreground text-body"
                     autoCapitalize="none"
                     autoCorrect={false}
                     returnKeyType="search"
@@ -173,11 +178,11 @@ export default function WorkspacesScreen() {
                   onPress={() => router.push('/workspaces/archived')}
                   accessibilityRole="button"
                   accessibilityLabel={`Archived, ${archivedCount}`}
-                  className="min-h-[52px] flex-row items-center gap-3 pl-4 pr-3 active:bg-muted/40"
+                  className="min-h-[52px] flex-row items-center gap-3 pl-4 pr-3 active:opacity-60"
                 >
                   <ArchiveIcon size={20} className="text-secondary-foreground" />
-                  <Text className="text-foreground text-[15px] font-medium flex-1">Archived</Text>
-                  <Text className="text-muted-foreground text-[14px]">{archivedCount}</Text>
+                  <Text className="text-foreground text-body font-medium flex-1">Archived</Text>
+                  <Text className="text-muted-foreground text-meta">{archivedCount}</Text>
                   <ChevronRightIcon size={16} className="text-muted-foreground" />
                 </Pressable>
               ) : null}
@@ -186,13 +191,13 @@ export default function WorkspacesScreen() {
                   onPress={() => router.push('/workspaces/deleted')}
                   accessibilityRole="button"
                   accessibilityLabel={`Recently deleted, ${deleted.length}`}
-                  className={`min-h-[52px] flex-row items-center gap-3 pl-4 pr-3 active:bg-muted/40 ${
+                  className={`min-h-[52px] flex-row items-center gap-3 pl-4 pr-3 active:opacity-60 ${
                     archivedCount > 0 ? 'border-t border-border/30' : ''
                   }`}
                 >
                   <Trash2Icon size={20} className="text-secondary-foreground" />
-                  <Text className="text-foreground text-[15px] font-medium flex-1">Recently deleted</Text>
-                  <Text className="text-muted-foreground text-[14px]">{deleted.length}</Text>
+                  <Text className="text-foreground text-body font-medium flex-1">Recently deleted</Text>
+                  <Text className="text-muted-foreground text-meta">{deleted.length}</Text>
                   <ChevronRightIcon size={16} className="text-muted-foreground" />
                 </Pressable>
               ) : null}

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { BookmarkIcon, EllipsisIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { EmptyState } from '@/components/EmptyState';
 import { KeptGrid } from '@/components/KeptGrid';
 import { LoadFailed } from '@/components/LoadFailed';
 import { NameSheet } from '@/components/NameSheet';
@@ -18,9 +19,7 @@ import { PALETTES } from '@/theme';
 const isGone = (error: unknown) =>
   error instanceof ApiError && (error.status === 404 || error.status === 403);
 
-for (const Icon of [BookmarkIcon, EllipsisIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(EllipsisIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * One shelf, as a grid of what is on it (see KeptGrid).
@@ -155,26 +154,21 @@ export default function ShelfScreen() {
         // Deleted, or made private since the link was shared. Not a
         // connection problem, and a Retry could only fail again.
         <View className="items-center px-10 mt-12">
-          <Text className="text-foreground text-[15px] font-bold text-center">
+          <Text className="text-foreground text-body font-bold text-center">
             This shelf is no longer available
           </Text>
-          <Text className="text-muted-foreground text-[13px] text-center mt-2 leading-5">
+          <Text className="text-muted-foreground text-meta text-center mt-2 leading-5">
             Whoever made it deleted it or made it private.
           </Text>
         </View>
       ) : loadFailed && entries.length === 0 ? (
         <LoadFailed what="this shelf" onRetry={() => refetch()} />
       ) : entries.length === 0 ? (
-        <View className="items-center px-10 mt-12">
-          <View className="w-16 h-16 rounded-full bg-primary/10 items-center justify-center mb-4">
-            <BookmarkIcon size={24} className="text-primary" />
-          </View>
-          <Text className="text-foreground text-[15px] font-bold">Nothing on this shelf</Text>
-          <Text className="text-muted-foreground text-[13px] text-center mt-2 leading-5">
-            Work kept here shows up with whoever made it. If they take a piece down, it
-            leaves the shelf.
-          </Text>
-        </View>
+        <EmptyState
+          icon={BookmarkIcon}
+          title="Nothing on this shelf"
+          body="Work kept here shows up with whoever made it. If they take a piece down, it leaves the shelf."
+        />
       ) : (
         <KeptGrid
           entries={entries}

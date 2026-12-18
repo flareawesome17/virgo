@@ -1,3 +1,4 @@
+import { PressableScale } from '@/components/PressableScale';
 import {
   View, Text, ScrollView, RefreshControl, Pressable, Alert, ActivityIndicator, useWindowDimensions,
 } from 'react-native';
@@ -49,6 +50,8 @@ import {
 import { RemoteImage } from '@/components/RemoteImage';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { LoadFailed } from '@/components/LoadFailed';
+import { EmptyState } from '@/components/EmptyState';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { PageTabs } from '@/components/PageTabs';
 import { DateTile } from '@/components/DateTile';
 import { WorkspaceCover } from '@/components/WorkspaceCover';
@@ -56,11 +59,11 @@ import { WorkspaceActivity } from '@/components/WorkspaceActivity';
 import { ActionSheet, PersonAvatar, Pill } from '@/components/WorkspaceBits';
 import { ownerLine } from '@/components/WorkspaceCard';
 import { PALETTES } from '@/theme';
+import { alertError, toast } from '@/src/lib/toast';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CalendarPlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(FolderXIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(LockIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(LogOutIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(MoreHorizontalIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -84,20 +87,6 @@ function sharingLabel(album: Album): string {
   return 'Private';
 }
 
-/** The back button on a header tinted with the workspace's colour. */
-function BackButton() {
-  return (
-    <Pressable
-      onPress={() => router.back()}
-      accessibilityRole="button"
-      accessibilityLabel="Back"
-      className="w-11 h-11 items-center justify-center active:opacity-60"
-    >
-      <ArrowLeftIcon size={20} className="text-foreground" />
-    </Pressable>
-  );
-}
-
 /** A quiet square button for the actions beside Upload. */
 function IconAction({ icon: Icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) {
   return (
@@ -105,7 +94,7 @@ function IconAction({ icon: Icon, label, onPress }: { icon: LucideIcon; label: s
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className="w-11 h-11 rounded-[14px] bg-muted items-center justify-center active:scale-[0.96]"
+      className="w-11 h-11 rounded-[14px] bg-muted items-center justify-center active:scale-[0.97]"
     >
       <Icon size={19} className="text-foreground" />
     </Pressable>
@@ -118,10 +107,10 @@ function UploadAction({ onPress }: { onPress: () => void }) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-90"
+      className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
     >
       <UploadIcon size={17} className="text-action-foreground" />
-      <Text className="text-action-foreground text-[15px] font-semibold">Upload</Text>
+      <Text className="text-action-foreground text-body font-semibold">Upload</Text>
     </Pressable>
   );
 }
@@ -132,7 +121,7 @@ function Card({ children, className = '' }: { children: ReactNode; className?: s
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <Text accessibilityRole="header" className="text-foreground text-[17px] leading-6 font-bold tracking-tight mb-2.5">
+    <Text accessibilityRole="header" className="text-foreground text-heading leading-6 font-bold tracking-tight mb-2.5">
       {children}
     </Text>
   );
@@ -146,7 +135,7 @@ function OnCover({ icon: Icon, label, onPress }: { icon: LucideIcon; label: stri
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={4}
-      className="w-10 h-10 rounded-full bg-background/90 items-center justify-center active:opacity-70"
+      className="w-10 h-10 rounded-full bg-background/90 items-center justify-center active:opacity-60"
     >
       <Icon size={20} className="text-foreground" />
     </Pressable>
@@ -187,25 +176,25 @@ function Hero({
       <View>
         <WorkspaceCover workspace={workspace} width={width} height={Math.round(width * 0.5)} radius={0} />
         <View className="absolute left-2 right-2 top-2 flex-row justify-between">
-          <OnCover icon={ArrowLeftIcon} label="Back" onPress={() => router.back()} />
+          <OnCover icon={ArrowLeftIcon} label="Go back" onPress={() => goBackOr('/(app)/(tabs)/workspaces')} />
           {onMore ? <OnCover icon={MoreHorizontalIcon} label="Workspace options" onPress={onMore} /> : null}
         </View>
       </View>
       <View className="px-5 pt-4">
         <Text
           accessibilityRole="header"
-          className="text-foreground text-[24px] leading-[30px] font-bold tracking-tight"
+          className="text-foreground text-title leading-[30px] font-bold tracking-tight"
           numberOfLines={2}
         >
           {workspace.name}
         </Text>
-        <Text className="text-secondary-foreground text-[14px] leading-5 mt-1">{holds}</Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">
+        <Text className="text-secondary-foreground text-body leading-5 mt-1">{holds}</Text>
+        <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
           {workspace.archived_at ? 'Archived · ' : ''}
           {whose}
         </Text>
         {workspace.description ? (
-          <Text className="text-secondary-foreground text-[14px] leading-5 mt-2.5" numberOfLines={3}>
+          <Text className="text-secondary-foreground text-body leading-5 mt-2.5" numberOfLines={3}>
             {workspace.description}
           </Text>
         ) : null}
@@ -223,7 +212,7 @@ function EventRow({ event }: { event: ScheduleEvent }) {
     <Pressable
       onPress={() => router.push(`/schedule/${event.id}`)}
       accessibilityRole="button"
-      className="flex-row items-center gap-3 active:opacity-70"
+      className="flex-row items-center gap-3 active:opacity-60"
     >
       {/* The tile every dated row starts with, so dates line up here as they
           do on the Dashboard and the Schedule. */}
@@ -232,10 +221,10 @@ function EventRow({ event }: { event: ScheduleEvent }) {
         large={date.getDate()}
       />
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
           {event.title}
         </Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+        <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
           {when}
         </Text>
       </View>
@@ -294,7 +283,7 @@ function AlbumGrid({
             onPress={() => router.push(`/albums/${album.id}`)}
             accessibilityRole="button"
             accessibilityLabel={`${album.name}, ${detail}${isPrivate ? ', private' : ''}`}
-            className="active:opacity-80"
+            className="active:opacity-60"
             style={{ width: tile }}
           >
             <View className="rounded-2xl overflow-hidden bg-muted" style={{ height }}>
@@ -310,10 +299,10 @@ function AlbumGrid({
                 </View>
               )}
             </View>
-            <Text className="text-foreground text-[14px] leading-5 font-semibold mt-2" numberOfLines={1}>
+            <Text className="text-foreground text-body leading-5 font-semibold mt-2" numberOfLines={1}>
               {album.name}
             </Text>
-            <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
               {detail}
             </Text>
           </Pressable>
@@ -385,8 +374,8 @@ function OwnerView({
 
   const sendAgain = (member: WorkspaceMember) =>
     resend.mutate(member.id!, {
-      onSuccess: () => Alert.alert('Sent again', `${firstName(member.name)} has the invitation again.`),
-      onError: (err: Error) => Alert.alert('Not sent', err.message),
+      onSuccess: () => toast(`Sent again — ${firstName(member.name)} has the invitation`),
+      onError: (err: Error) => alertError('Not sent', err),
     });
 
   const confirmCancel = (member: WorkspaceMember) =>
@@ -400,7 +389,7 @@ function OwnerView({
           style: 'destructive',
           onPress: () =>
             cancelInvite.mutate(member.id!, {
-              onError: (err: Error) => Alert.alert('Could not cancel it', err.message),
+              onError: (err: Error) => alertError('Couldn’t cancel it', err),
             }),
         },
       ],
@@ -420,7 +409,7 @@ function OwnerView({
             router.back();
           }
         },
-        onError: (err: Error) => Alert.alert('Could not change that', err.message),
+        onError: (err: Error) => alertError('Couldn’t change that', err),
       },
     );
   };
@@ -464,15 +453,20 @@ function OwnerView({
               <View className="flex-row items-center gap-3 px-4 py-3 rounded-2xl bg-card border border-border/40">
                 <LockIcon size={18} className="text-warning" />
                 <View className="flex-1">
-                  <Text className="text-foreground text-[14px] leading-5 font-semibold">
+                  <Text className="text-foreground text-body leading-5 font-semibold">
                     {unshared.length === 1
                       ? `${unshared[0].name} isn’t shared yet`
                       : `${unshared.length} albums aren’t shared yet`}
                   </Text>
-                  <Text className="text-muted-foreground text-[13px] leading-[18px]">New albums start private.</Text>
+                  <Text className="text-muted-foreground text-meta leading-[18px]">New albums start private.</Text>
                 </View>
-                <Pressable onPress={() => setSegment('members')} accessibilityRole="button" hitSlop={8}>
-                  <Text className="text-primary text-[14px] font-semibold">Share</Text>
+                <Pressable
+                  onPress={() => setSegment('members')}
+                  accessibilityRole="button"
+                  hitSlop={12}
+                  className="active:opacity-60"
+                >
+                  <Text className="text-primary text-body font-semibold">Share</Text>
                 </Pressable>
               </View>
             )}
@@ -480,12 +474,12 @@ function OwnerView({
               <View className="flex-row items-center gap-3 px-4 py-3 rounded-2xl bg-card border border-border/40">
                 <RefreshCwIcon size={16} className="text-secondary-foreground" />
                 <View className="flex-1">
-                  <Text className="text-foreground text-[14px] leading-5 font-semibold">
+                  <Text className="text-foreground text-body leading-5 font-semibold">
                     {waiting.length === 1
                       ? `${firstName(waiting[0].name)} hasn’t answered yet`
                       : `${waiting.length} invitations waiting`}
                   </Text>
-                  <Text className="text-secondary-foreground text-xs mt-0.5">
+                  <Text className="text-secondary-foreground text-meta mt-0.5">
                     {waiting.length === 1
                       ? `Sent ${invitedWhen(waiting[0].invited_at)}, as ${roleInSentence(waiting[0].role)}.`
                       : 'Resend or cancel them from Members.'}
@@ -494,28 +488,34 @@ function OwnerView({
                 <Pressable
                   onPress={() => (waiting.length === 1 ? sendAgain(waiting[0]) : setSegment('members'))}
                   accessibilityRole="button"
-                  hitSlop={8}
+                  hitSlop={12}
                   disabled={resend.isPending}
+                  className="active:opacity-60"
                 >
-                  <Text className="text-primary text-[14px] font-semibold">{waiting.length === 1 ? 'Resend' : 'See'}</Text>
+                  <Text className="text-primary text-body font-semibold">{waiting.length === 1 ? 'Resend' : 'See'}</Text>
                 </Pressable>
               </View>
             )}
 
             <Card className="px-3.5 pt-3">
-              <Text className="text-foreground text-[15px] font-semibold">What’s been happening</Text>
+              <Text className="text-foreground text-body font-semibold">What’s been happening</Text>
               <WorkspaceActivity workspaceId={id} waiting={waitingIds} limit={6} divider={palette.border} />
             </Card>
 
             <Card className="p-3.5 gap-3">
               <View className="flex-row items-center justify-between">
-                <Text className="text-foreground text-[15px] font-semibold">Coming up</Text>
-                <Pressable onPress={() => router.push(`/schedule/create?workspaceId=${id}`)} hitSlop={8}>
-                  <Text className="text-primary text-[14px] font-semibold">Add</Text>
+                <Text className="text-foreground text-body font-semibold">Coming up</Text>
+                <Pressable
+                  onPress={() => router.push(`/schedule/create?workspaceId=${id}`)}
+                  accessibilityRole="button"
+                  hitSlop={12}
+                  className="active:opacity-60"
+                >
+                  <Text className="text-primary text-body font-semibold">Add</Text>
                 </Pressable>
               </View>
               {upcoming.length === 0 ? (
-                <Text className="text-muted-foreground text-sm">Nothing scheduled for this workspace.</Text>
+                <Text className="text-muted-foreground text-meta">Nothing scheduled for this workspace.</Text>
               ) : (
                 upcoming.map((event) => <EventRow key={event.id} event={event} />)
               )}
@@ -532,11 +532,15 @@ function OwnerView({
             </Card>
           ) : albums.length === 0 ? (
             <Card className="p-6 items-center gap-2">
-              <Text className="text-muted-foreground text-sm text-center">
+              <Text className="text-muted-foreground text-meta text-center">
                 No albums yet. An album holds one shoot or one delivery.
               </Text>
-              <Pressable onPress={newAlbum} className="bg-action rounded-xl px-4 py-2 mt-1 active:scale-[0.96]">
-                <Text className="text-white text-sm font-semibold">Create the first album</Text>
+              <Pressable
+                onPress={newAlbum}
+                accessibilityRole="button"
+                className="min-h-11 justify-center bg-action rounded-xl px-4 py-2 mt-1 active:scale-[0.97]"
+              >
+                <Text className="text-action-foreground text-body font-semibold">Create the first album</Text>
               </Pressable>
             </Card>
           ) : (
@@ -546,17 +550,17 @@ function OwnerView({
         {segment === 'members' && (
           <>
             <View className="flex-row items-center justify-between">
-              <Text className="text-muted-foreground text-[13px] flex-1 mr-3">
+              <Text className="text-muted-foreground text-meta flex-1 mr-3">
                 Everyone here can see who else is.
               </Text>
-              <Pressable
+              <PressableScale
                 onPress={() => router.push(`/workspaces/${id}/invite`)}
                 accessibilityRole="button"
-                className="h-11 px-4 rounded-xl bg-action flex-row items-center gap-1.5 active:scale-[0.96]"
+                className="h-11 px-4 rounded-xl bg-action flex-row items-center gap-1.5"
               >
                 <UserPlusIcon size={15} className="text-action-foreground" />
-                <Text className="text-action-foreground text-[13px] font-bold">Invite</Text>
-              </Pressable>
+                <Text className="text-action-foreground text-meta font-bold">Invite</Text>
+              </PressableScale>
             </View>
             {membersQuery.isLoading ? (
               <ActivityIndicator className="py-6" />
@@ -576,11 +580,11 @@ function OwnerView({
                       <>
                         <PersonAvatar name={member.name} url={member.avatar_url} size={38} />
                         <View className="flex-1 min-w-0">
-                          <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+                          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                             {member.name}
                             {member.is_you ? ' (you)' : ''}
                           </Text>
-                          <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+                          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                             {line}
                           </Text>
                         </View>
@@ -597,7 +601,7 @@ function OwnerView({
                         onPress={() => router.push(`/workspaces/${id}/member/${member.id}`)}
                         accessibilityRole="button"
                         accessibilityHint="Change their role and what they can do in each album"
-                        className="flex-row items-center gap-3 px-3.5 py-3 active:opacity-70"
+                        className="flex-row items-center gap-3 px-3.5 py-3 active:opacity-60"
                         style={style}
                       >
                         {row}
@@ -630,14 +634,14 @@ function OwnerView({
                                 ? 'Choose their role and what they see once they accept'
                                 : undefined
                             }
-                            className="flex-row items-center gap-3 active:opacity-70"
+                            className="flex-row items-center gap-3 active:opacity-60"
                           >
                             <PersonAvatar name={member.name} url={member.avatar_url} size={38} />
                             <View className="flex-1 min-w-0">
-                              <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+                              <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                                 {member.name}
                               </Text>
-                              <Text className="text-muted-foreground text-xs mt-0.5">
+                              <Text className="text-muted-foreground text-meta mt-0.5">
                                 {ROLE_LABEL[member.role]} ·{' '}
                                 {member.status === 'pending' ? `invited ${invitedWhen(member.invited_at)}` : 'declined'}
                               </Text>
@@ -653,29 +657,30 @@ function OwnerView({
                                   router.push(`/workspaces/${id}/invite?person=${member.user_id ?? ''}`)
                                 }
                                 accessibilityRole="button"
-                                hitSlop={8}
+                                hitSlop={12}
+                                className="active:opacity-60"
                               >
-                                <Text className="text-primary text-[13px] font-bold">Invite again</Text>
+                                <Text className="text-primary text-meta font-bold">Invite again</Text>
                               </Pressable>
                             )}
                           </Pressable>
                           {member.status === 'pending' && (
                             <View className="flex-row gap-2 pl-[50px]">
-                              <Pressable
+                              <PressableScale
                                 onPress={() => sendAgain(member)}
                                 disabled={resend.isPending}
                                 accessibilityRole="button"
-                                className="h-11 px-3.5 rounded-xl border border-border flex-row items-center gap-1.5 active:scale-[0.96]"
+                                className="h-11 px-3.5 rounded-xl border border-border flex-row items-center gap-1.5"
                               >
                                 <RefreshCwIcon size={14} className="text-foreground" />
-                                <Text className="text-foreground text-[13px] font-semibold">Resend</Text>
-                              </Pressable>
+                                <Text className="text-foreground text-meta font-semibold">Resend</Text>
+                              </PressableScale>
                               <Pressable
                                 onPress={() => confirmCancel(member)}
                                 accessibilityRole="button"
                                 className="h-11 px-3.5 rounded-xl items-center justify-center active:opacity-60"
                               >
-                                <Text className="text-secondary-foreground text-[13px] font-semibold">
+                                <Text className="text-secondary-foreground text-meta font-semibold">
                                   Cancel invite
                                 </Text>
                               </Pressable>
@@ -754,7 +759,7 @@ function SharedView({ workspace }: { workspace: Workspace }) {
           onPress: () =>
             leave.mutate(id, {
               onSuccess: () => router.dismissTo('/(app)/(tabs)/workspaces'),
-              onError: (err: Error) => Alert.alert('Could not leave', err.message),
+              onError: (err: Error) => alertError('Couldn’t leave', err),
             }),
         },
       ],
@@ -794,7 +799,7 @@ function SharedView({ workspace }: { workspace: Workspace }) {
             </Card>
           ) : albums.length === 0 ? (
             <Card className="p-4">
-              <Text className="text-muted-foreground text-sm">
+              <Text className="text-muted-foreground text-meta">
                 {owner} hasn’t shared an album with you yet. They appear here as soon as one is.
               </Text>
             </Card>
@@ -802,7 +807,7 @@ function SharedView({ workspace }: { workspace: Workspace }) {
             <AlbumGrid albums={albums} showAccess />
           )}
           {hidden > 0 && (
-            <Text className="text-muted-foreground text-xs mt-2 mx-1">
+            <Text className="text-muted-foreground text-meta mt-2 mx-1">
               {hidden === 1
                 ? `${owner}’s other album isn’t shared with you.`
                 : `${owner}’s other ${hidden} albums aren’t shared with you.`}
@@ -811,7 +816,7 @@ function SharedView({ workspace }: { workspace: Workspace }) {
         </View>
 
         <Card className="px-3.5 pt-3">
-          <Text className="text-foreground text-[15px] font-semibold">What’s been happening</Text>
+          <Text className="text-foreground text-body font-semibold">What’s been happening</Text>
           <WorkspaceActivity workspaceId={id} limit={6} divider={palette.border} />
         </Card>
 
@@ -826,26 +831,26 @@ function SharedView({ workspace }: { workspace: Workspace }) {
               >
                 <PersonAvatar name={member.name} url={member.avatar_url} size={38} />
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+                  <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                     {member.name}
                     {member.is_you ? ' (you)' : ''}
                   </Text>
-                  <Text className="text-muted-foreground text-xs mt-0.5">{ROLE_LABEL[member.role]}</Text>
+                  <Text className="text-muted-foreground text-meta mt-0.5">{ROLE_LABEL[member.role]}</Text>
                 </View>
               </View>
             ))}
           </Card>
         </View>
 
-        <Pressable
+        <PressableScale
           onPress={confirmLeave}
           disabled={leave.isPending}
           accessibilityRole="button"
-          className="h-12 rounded-2xl bg-destructive/10 flex-row items-center justify-center gap-2 active:scale-[0.98]"
+          className="h-12 rounded-2xl bg-destructive/10 flex-row items-center justify-center gap-2"
         >
           <LogOutIcon size={17} className="text-destructive" />
-          <Text className="text-destructive text-sm font-bold">Leave workspace</Text>
-        </Pressable>
+          <Text className="text-destructive text-body font-bold">Leave workspace</Text>
+        </PressableScale>
       </View>
     </ScrollView>
   );
@@ -874,31 +879,21 @@ export default function WorkspaceDetailScreen() {
         </View>
       ) : !gone && (isError || isPaused) ? (
         <View className="flex-1">
-          <View className="px-2 pt-1">
-            <BackButton />
-          </View>
+          <ScreenHeader title="Workspace" onBack={() => goBackOr('/(app)/(tabs)/workspaces')} />
           <LoadFailed what="this workspace" onRetry={() => void refetch()} />
         </View>
       ) : (
         // Deleted, left, removed, or never there: one answer, since the server
         // gives one. This spun on "Loading workspace..." forever before.
         <View className="flex-1">
-          <View className="px-2 pt-1">
-            <BackButton />
-          </View>
-          <View className="flex-1 items-center justify-center px-10 gap-3 pb-24">
-            <FolderXIcon size={30} className="text-muted-foreground" />
-            <Text className="text-foreground text-lg font-bold text-center">This workspace isn’t available</Text>
-            <Text className="text-muted-foreground text-sm text-center">
-              It may have been deleted, or you are no longer a member.
-            </Text>
-            <Pressable
-              onPress={() => router.dismissTo('/(app)/(tabs)/workspaces')}
-              accessibilityRole="button"
-              className="mt-2 bg-action rounded-2xl px-5 py-3 active:scale-[0.96]"
-            >
-              <Text className="text-white text-sm font-semibold">Your workspaces</Text>
-            </Pressable>
+          <ScreenHeader title="Workspace" onBack={() => goBackOr('/(app)/(tabs)/workspaces')} />
+          <View className="flex-1 justify-center pb-24">
+            <EmptyState
+              icon={FolderXIcon}
+              title="This workspace isn’t available"
+              body="It may have been deleted, or you are no longer a member."
+              action={{ label: 'Your workspaces', onPress: () => router.dismissTo('/(app)/(tabs)/workspaces') }}
+            />
           </View>
         </View>
       )}

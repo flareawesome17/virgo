@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CheckIcon, CopyIcon, DownloadIcon, ShieldCheckIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { payMethodName, type MoneyPayMethod } from '@/src/api';
 import { PayQr } from '@/components/money/PayQr';
 import { CAN_HANDLE_FILES, copyPayNumber, savePayQr, useScreenAwake } from '@/src/lib/pay-method-actions';
+import { toast } from '@/src/lib/toast';
 
 for (const Icon of [CheckIcon, CopyIcon, DownloadIcon, ShieldCheckIcon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -44,7 +45,7 @@ export function PayQrModal({
     setSaving(true);
     try {
       if (await savePayQr(method)) {
-        Alert.alert('Saved', 'The QR code is in your photos. Upload it in your GCash, Maya or bank app to pay.');
+        toast('QR code saved to Photos. Upload it in your GCash, Maya or bank app to pay.');
       }
     } finally {
       setSaving(false);
@@ -63,7 +64,7 @@ export function PayQrModal({
           >
             <XIcon size={22} className="text-foreground" />
           </Pressable>
-          <Text className="flex-1 text-center text-muted-foreground text-[15px] font-semibold" numberOfLines={1}>
+          <Text className="flex-1 text-center text-muted-foreground text-body font-semibold" numberOfLines={1}>
             {title}
           </Text>
           <View className="w-11" />
@@ -76,14 +77,14 @@ export function PayQrModal({
             radius={method.qr?.url ? 26 : 20}
             label="No QR saved"
           />
-          <Text className="text-muted-foreground text-[14px] font-bold mt-4">{payMethodName(method)}</Text>
+          <Text className="text-muted-foreground text-meta font-bold mt-4">{payMethodName(method)}</Text>
           {method.accountName ? (
-            <Text className="text-foreground text-[22px] font-bold mt-1 text-center">{method.accountName}</Text>
+            <Text className="text-foreground text-title font-bold mt-1 text-center">{method.accountName}</Text>
           ) : null}
           {method.accountNumber ? (
             <Text
               selectable
-              className="text-foreground text-[20px] font-semibold mt-0.5 text-center"
+              className="text-foreground text-title font-semibold mt-0.5 text-center"
               style={{ fontVariant: ['tabular-nums'], letterSpacing: 0.8 }}
             >
               {method.accountNumber}
@@ -92,13 +93,13 @@ export function PayQrModal({
           {method.accountName ? (
             <View className="flex-row gap-2 mt-3 px-2">
               <ShieldCheckIcon size={15} className="text-muted-foreground mt-0.5" />
-              <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
+              <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">
                 Before you send, check that your app shows the name {method.accountName}.
               </Text>
             </View>
           ) : null}
           {method.qr?.url ? (
-            <Text className="text-muted-foreground text-[13px] leading-[18px] text-center mt-3 px-4">
+            <Text className="text-muted-foreground text-meta leading-[18px] text-center mt-3 px-4">
               Paying from this phone? Save the QR, then in GCash, Maya or your bank app tap Scan and choose it.
             </Text>
           ) : null}
@@ -125,12 +126,12 @@ function ModalButton({ icon: Icon, label, onPress }: { icon: typeof CopyIcon; la
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className="w-[104px] items-center gap-1.5 active:opacity-70"
+      className="w-[104px] items-center gap-1.5 active:opacity-60"
     >
       <View className="w-14 h-14 rounded-[18px] bg-secondary items-center justify-center">
         <Icon size={22} className="text-foreground" />
       </View>
-      <Text className="text-muted-foreground text-[12px] font-medium text-center">{label}</Text>
+      <Text className="text-muted-foreground text-meta font-medium text-center">{label}</Text>
     </Pressable>
   );
 }

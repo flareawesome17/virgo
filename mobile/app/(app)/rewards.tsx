@@ -5,6 +5,7 @@ import {
   Modal,
   Pressable,
   RefreshControl,
+  Share,
   Text,
   TextInput,
   View,
@@ -32,10 +33,16 @@ import {
   usePromoOffers,
   useRedeemReferral,
   useReferralCode,
+  useTheme,
 } from '@/src/hooks';
 import { KeyboardFrame, KeyboardScroll, useKeyboardReveal } from '@/components/KeyboardForm';
+import { EmptyState } from '@/components/EmptyState';
+import { usePlaceholderColor } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { alertError } from '@/src/lib/toast';
+import { SITE } from '@/src/lib/profile-media';
+import { PALETTES } from '@/theme';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
 cssInterop(CheckIcon, interop);
@@ -53,6 +60,8 @@ function OfferCard({
   onClaimed: (result: ClaimedPromo) => void;
 }) {
   const claim = useClaimPromo();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const expiry = expiryLabel(offer.expiresAt);
 
   const take = () => {
@@ -60,7 +69,7 @@ function OfferCard({
       onSuccess: onClaimed,
       onError: () => {
         Alert.alert(
-          'Could not claim that',
+          'Couldn’t claim that',
           'It may have expired. Pull down to refresh and try again.',
         );
       },
@@ -75,21 +84,21 @@ function OfferCard({
         </View>
 
         <View className="flex-1">
-          <Text className="text-[16px] font-bold text-foreground">
+          <Text className="text-control font-bold text-foreground">
             {offer.name}
           </Text>
-          <Text className="mt-1 text-[14px] font-semibold text-primary">
+          <Text className="mt-1 text-body font-semibold text-primary">
             {rewardLabel(offer)}
           </Text>
 
           {!!offer.description && (
-            <Text className="mt-2 text-[13px] leading-5 text-muted-foreground">
+            <Text className="mt-2 text-meta leading-5 text-muted-foreground">
               {offer.description}
             </Text>
           )}
 
           {!!offer.referredName && (
-            <Text className="mt-2 text-[13px] leading-5 text-muted-foreground">
+            <Text className="mt-2 text-meta leading-5 text-muted-foreground">
               You earned this when {offer.referredName} joined with your code.
             </Text>
           )}
@@ -98,17 +107,18 @@ function OfferCard({
             <Pressable
               onPress={take}
               disabled={claim.isPending}
-              className="rounded-xl px-5 py-2.5"
-              style={{ backgroundColor: '#B66A40', opacity: claim.isPending ? 0.6 : 1 }}
+              accessibilityRole="button"
+              className="min-h-11 justify-center rounded-xl bg-action px-5"
+              style={{ opacity: claim.isPending ? 0.6 : 1 }}
             >
               {claim.isPending ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color={palette.actionForeground} />
               ) : (
-                <Text className="text-[14px] font-bold text-white">Claim</Text>
+                <Text className="text-body font-bold text-action-foreground">Claim</Text>
               )}
             </Pressable>
             {!!expiry && (
-              <Text className="text-[12px] text-muted-foreground">{expiry}</Text>
+              <Text className="text-meta text-muted-foreground">{expiry}</Text>
             )}
           </View>
         </View>
@@ -160,26 +170,26 @@ function ClaimedModal({
             <View className="size-16 items-center justify-center rounded-2xl bg-primary/10">
               <PartyPopperIcon size={32} className="text-primary" />
             </View>
-            <Text className="mt-4 text-[20px] font-extrabold text-foreground">
+            <Text className="mt-4 text-title font-extrabold text-foreground">
               You got it!
             </Text>
-            <Text className="mt-2 text-center text-[13px] leading-5 text-muted-foreground">
+            <Text className="mt-2 text-center text-meta leading-5 text-muted-foreground">
               {result?.reward} has been added to your account.
             </Text>
           </View>
 
           {totals.length > 0 && (
             <View className="mt-5 rounded-2xl border border-border bg-muted/40 p-4">
-              <Text className="text-[11px] font-bold uppercase tracking-[1.5px] text-muted-foreground">
+              <Text className="text-eyebrow font-bold uppercase tracking-[1.5px] text-muted-foreground">
                 Your account now has
               </Text>
               <View className="mt-3 flex-row">
                 {totals.map((t) => (
                   <View key={t.label} className="flex-1">
-                    <Text className="text-[17px] font-extrabold text-foreground">
+                    <Text className="text-heading font-extrabold text-foreground">
                       {t.value}
                     </Text>
-                    <Text className="text-[11px] text-muted-foreground">
+                    <Text className="text-meta text-muted-foreground">
                       {t.label}
                     </Text>
                   </View>
@@ -190,10 +200,10 @@ function ClaimedModal({
 
           <Pressable
             onPress={onClose}
-            className="mt-5 items-center rounded-xl py-3"
-            style={{ backgroundColor: '#B66A40' }}
+            accessibilityRole="button"
+            className="mt-5 min-h-12 items-center justify-center rounded-xl bg-action"
           >
-            <Text className="text-[15px] font-bold text-white">Nice</Text>
+            <Text className="text-body font-bold text-action-foreground">Nice</Text>
           </Pressable>
         </View>
       </View>
@@ -214,8 +224,12 @@ function ClaimedModal({
 function RedeemCard() {
   const [code, setCode] = useState('');
   const reveal = useKeyboardReveal();
+  const placeholder = usePlaceholderColor();
   const [done, setDone] = useState(false);
   const redeem = useRedeemReferral();
+  // Gone for good once used (board 281), not only until the screen closed:
+  // it came back, and trying again could only say no.
+  const { usedInvite } = useReferralCode();
 
   const submit = () => {
     redeem.mutate(code.trim(), {
@@ -229,15 +243,14 @@ function RedeemCard() {
         );
       },
       onError: (err) => {
-        Alert.alert(
-          'Could not use that code',
-          err instanceof Error ? err.message : 'Check the code and try again.',
-        );
+        // Used before, from another device or at sign-up: nothing to try.
+        if (/already used an invite code/i.test((err as { message?: string })?.message ?? '')) setDone(true);
+        alertError('Couldn’t use that code', err);
       },
     });
   };
 
-  if (done) return null;
+  if (done || usedInvite) return null;
 
   return (
     <View className="mb-3 rounded-2xl border border-border bg-card p-5">
@@ -247,10 +260,10 @@ function RedeemCard() {
         </View>
 
         <View className="flex-1">
-          <Text className="text-[16px] font-bold text-foreground">
+          <Text className="text-control font-bold text-foreground">
             Have an invite code?
           </Text>
-          <Text className="mt-1 text-[13px] leading-5 text-muted-foreground">
+          <Text className="mt-1 text-meta leading-5 text-muted-foreground">
             Enter the code somebody shared with you and you both get the reward.
             One code per account.
           </Text>
@@ -261,16 +274,18 @@ function RedeemCard() {
               onChangeText={(v) => setCode(v.toUpperCase())}
               onFocus={reveal.onFocus}
               placeholder="ABC1234"
-              placeholderTextColor="#A89489"
+              placeholderTextColor={placeholder}
               autoCapitalize="characters"
               autoCorrect={false}
               maxLength={32}
-              className="flex-1 rounded-xl border border-border bg-muted px-4 py-2.5 text-[15px] font-bold tracking-[2px] text-foreground"
+              accessibilityLabel="Invite code"
+              className="flex-1 min-w-0 min-h-11 rounded-xl border border-input bg-muted px-4 text-body font-bold tracking-[2px] text-foreground"
             />
             <Pressable
               onPress={submit}
               disabled={code.trim().length < 4 || redeem.isPending}
-              className="rounded-xl border border-border px-4 py-2.5"
+              accessibilityRole="button"
+              className="min-h-11 justify-center rounded-xl border border-border px-4"
               style={{
                 opacity: code.trim().length < 4 || redeem.isPending ? 0.5 : 1,
               }}
@@ -278,7 +293,7 @@ function RedeemCard() {
               {redeem.isPending ? (
                 <ActivityIndicator size="small" />
               ) : (
-                <Text className="text-[13px] font-semibold text-foreground">
+                <Text className="text-meta font-semibold text-foreground">
                   Use code
                 </Text>
               )}
@@ -308,6 +323,15 @@ function ReferralCard() {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  // The share sheet, with the code in words a friend can act on (board 281).
+  // The card's share icon only ever copied it.
+  const share = () => {
+    if (!code) return;
+    void Share.share({
+      message: `Join me on Virgo. Use my invite code ${code} when you sign up: ${SITE}/download`,
+    }).catch(() => undefined);
+  };
+
   return (
     <View className="rounded-2xl border border-border bg-card p-5">
       <View className="flex-row items-start gap-4">
@@ -316,24 +340,26 @@ function ReferralCard() {
         </View>
 
         <View className="flex-1">
-          <Text className="text-[16px] font-bold text-foreground">
+          <Text className="text-control font-bold text-foreground">
             Invite other creatives
           </Text>
-          <Text className="mt-1 text-[13px] leading-5 text-muted-foreground">
+          <Text className="mt-1 text-meta leading-5 text-muted-foreground">
             Share your code. When someone joins with it and confirms their email
             address, you both get whatever reward we are running.
           </Text>
 
-          <View className="mt-4 flex-row items-center gap-3">
+          <View className="mt-4 flex-row flex-wrap items-center gap-3">
             <View className="rounded-xl border border-border bg-muted px-4 py-2.5">
-              <Text className="text-[18px] font-bold tracking-[4px] text-foreground">
+              <Text className="text-heading font-bold tracking-[4px] text-foreground">
                 {isLoading ? '······' : (code ?? '—')}
               </Text>
             </View>
             <Pressable
               onPress={() => void copy()}
               disabled={!code}
-              className="flex-row items-center gap-2 rounded-xl border border-border px-4 py-2.5"
+              accessibilityRole="button"
+              accessibilityLabel={copied ? 'Copied' : 'Copy your code'}
+              className="min-h-11 flex-row items-center gap-2 rounded-xl border border-border px-4"
               style={{ opacity: code ? 1 : 0.5 }}
             >
               {copied ? (
@@ -341,9 +367,20 @@ function ReferralCard() {
               ) : (
                 <CopyIcon size={16} className="text-foreground" />
               )}
-              <Text className="text-[13px] font-semibold text-foreground">
+              <Text className="text-meta font-semibold text-foreground">
                 {copied ? 'Copied' : 'Copy'}
               </Text>
+            </Pressable>
+            <Pressable
+              onPress={share}
+              disabled={!code}
+              accessibilityRole="button"
+              accessibilityLabel="Share your code"
+              className="min-h-11 flex-row items-center gap-2 rounded-xl bg-action px-4"
+              style={{ opacity: code ? 1 : 0.5 }}
+            >
+              <Share2Icon size={16} className="text-action-foreground" />
+              <Text className="text-meta font-semibold text-action-foreground">Share</Text>
             </Pressable>
           </View>
         </View>
@@ -363,6 +400,8 @@ export default function RewardsScreen() {
   const { offers, isLoading, loadFailed, refetch, isRefetching } =
     usePromoOffers();
   const [claimed, setClaimed] = useState<ClaimedPromo | null>(null);
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
@@ -370,7 +409,7 @@ export default function RewardsScreen() {
 
       {isLoading ? (
         <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#B66A40" />
+          <ActivityIndicator color={palette.primary} />
         </View>
       ) : loadFailed ? (
         <LoadFailed what="your rewards" onRetry={() => void refetch()} />
@@ -386,19 +425,17 @@ export default function RewardsScreen() {
             <RefreshControl
               refreshing={isRefetching}
               onRefresh={() => void refetch()}
+              tintColor={palette.primary}
             />
           }
         >
           {offers.length === 0 ? (
-            <View className="mb-3 items-center rounded-2xl border border-dashed border-border py-12">
-              <GiftIcon size={24} className="text-muted-foreground" />
-              <Text className="mt-3 text-[14px] font-semibold text-foreground">
-                Nothing waiting right now
-              </Text>
-              <Text className="mt-1 px-8 text-center text-[12px] leading-5 text-muted-foreground">
-                Rewards show up here when we send one your way, or when someone
-                joins with your code below.
-              </Text>
+            <View className="mb-3 rounded-2xl border border-dashed border-border">
+              <EmptyState
+                icon={GiftIcon}
+                title="Nothing waiting right now"
+                body="Rewards show up here when we send one your way, or when someone joins with your code below."
+              />
             </View>
           ) : (
             offers.map((offer) => (

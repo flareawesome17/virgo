@@ -19,6 +19,8 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useConversations, useTheme } from '@/src/hooks';
+import { EmptyState } from '@/components/EmptyState';
+import { usePlaceholderColor } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
 import { CardListSkeleton } from '@/components/Skeleton';
 import { useTabBottomInset } from '@/components/TabScreen';
@@ -44,6 +46,7 @@ export default function ChatScreen({ embedded = false }: { embedded?: boolean } 
   const bottomInset = useTabBottomInset();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
@@ -104,8 +107,8 @@ export default function ChatScreen({ embedded = false }: { embedded?: boolean } 
     <SafeAreaView edges={embedded ? [] : ['top']} className="flex-1 bg-background">
       {!embedded && <View className="px-5 pt-4 pb-2 flex-row items-center justify-between">
         <View>
-          <Text className="text-foreground text-[28px] font-bold tracking-tight">Chat</Text>
-          <Text className="text-muted-foreground text-sm mt-1">
+          <Text className="text-foreground text-display font-bold tracking-tight">Chat</Text>
+          <Text className="text-muted-foreground text-meta mt-1">
             {searching
               ? `${conversations.length} result${conversations.length === 1 ? '' : 's'}`
               : `${conversations.length}${hasNextPage ? '+' : ''} conversation${conversations.length === 1 && !hasNextPage ? '' : 's'}`}
@@ -130,8 +133,8 @@ export default function ChatScreen({ embedded = false }: { embedded?: boolean } 
             value={search}
             onChangeText={setSearch}
             placeholder="Search names and messages"
-            placeholderTextColor={palette.mutedForeground}
-            className="text-foreground text-[15px] flex-1"
+            placeholderTextColor={placeholder}
+            className="text-foreground text-body flex-1"
             returnKeyType="search"
             autoCorrect={false}
           />
@@ -156,7 +159,7 @@ export default function ChatScreen({ embedded = false }: { embedded?: boolean } 
           accessibilityLabel="Start a new chat"
           // A pen, and quiet: the + in the bar above makes things, and two
           // terracotta pluses a thumb apart read as the same button twice.
-          className="w-11 h-11 rounded-[14px] bg-muted items-center justify-center active:scale-[0.96]"
+          className="w-11 h-11 rounded-[14px] bg-muted items-center justify-center active:scale-[0.97]"
         >
           <SquarePenIcon size={19} className="text-foreground" />
         </Pressable>
@@ -172,13 +175,13 @@ export default function ChatScreen({ embedded = false }: { embedded?: boolean } 
               onPress={() => router.push('/chat/archived')}
               accessibilityRole="button"
               accessibilityLabel={`Archived, ${archivedCount} chat${archivedCount === 1 ? '' : 's'}`}
-              className="h-[52px] px-5 flex-row items-center gap-3 active:bg-muted/40"
+              className="h-[52px] px-5 flex-row items-center gap-3 active:opacity-60"
             >
               <View className="w-12 items-center">
                 <ArchiveIcon size={20} className="text-secondary-foreground" />
               </View>
-              <Text className="flex-1 text-foreground text-[15px] font-semibold">Archived</Text>
-              <Text className="text-muted-foreground text-[13px]">{archivedCount}</Text>
+              <Text className="flex-1 text-foreground text-body font-semibold">Archived</Text>
+              <Text className="text-muted-foreground text-meta">{archivedCount}</Text>
             </Pressable>
           ) : null
         }
@@ -217,28 +220,20 @@ export default function ChatScreen({ embedded = false }: { embedded?: boolean } 
             </View>
           ) : searching ? (
             <View className="items-center px-10 mt-20">
-              <Text className="text-foreground text-base font-bold">No matches</Text>
-              <Text className="text-muted-foreground text-sm text-center mt-2">
+              <Text className="text-foreground text-control font-bold">No matches</Text>
+              <Text className="text-muted-foreground text-meta text-center mt-2">
                 Nothing found for “{term}”. Search a name, a group, or something
                 that was said.
               </Text>
             </View>
           ) : (
-            <View className="items-center px-10 mt-24">
-              <View className="w-20 h-20 rounded-full bg-primary/10 items-center justify-center mb-5">
-                <MessageCircleIcon size={32} className="text-primary" />
-              </View>
-              <Text className="text-foreground text-lg font-bold">No conversations</Text>
-              <Text className="text-muted-foreground text-sm text-center mt-2">
-                Start a chat with a connection, or create a group for a shoot.
-              </Text>
-              <Pressable
-                onPress={() => router.push('/chat/new')}
-                accessibilityRole="button"
-                className="mt-7 min-h-11 bg-action rounded-[14px] px-7 py-3 items-center justify-center active:scale-[0.98]"
-              >
-                <Text className="text-action-foreground text-sm font-bold">New chat</Text>
-              </Pressable>
+            <View className="mt-12">
+              <EmptyState
+                icon={MessageCircleIcon}
+                title="No conversations"
+                body="Start a chat with a connection, or create a group for a shoot."
+                action={{ label: 'New chat', onPress: () => router.push('/chat/new') }}
+              />
             </View>
           )
         }

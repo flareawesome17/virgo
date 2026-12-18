@@ -1,17 +1,17 @@
-import { View, Text, Pressable, Alert } from 'react-native';
+import { View, Text, Pressable, type TextInput } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { InsetFrame } from '@/components/InsetFrame';
 import { RetentionPicker, retentionReady } from '@/components/RetentionPicker';
 import { useAuth, useCreateAlbum, useWorkspaces, usePlanLimits } from '@/src/hooks';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
-import { ApiError, retentionInput, type Retention } from '@/src/api';
+import { retentionInput, type Retention } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { FormHeader } from '@/components/FormHeader';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FolderIcon } from 'lucide-react-native';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
-import { FormCard, FormField, FormFooter, FormInput, FormNotice, FormRow, FormSection } from '@/components/Form';
+import { FormCard, FormField, FormFooter, FormInput, FormNotice, FormRow, FormSection, FormSaveError } from '@/components/Form';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
 
 export default function CreateAlbumScreen() {
@@ -22,6 +22,8 @@ export default function CreateAlbumScreen() {
   const { user } = useAuth();
 
   const [name, setName] = useState('');
+  // Why the last save failed, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
   const [description, setDescription] = useState('');
   const [retention, setRetention] = useState<Retention>({ mode: 'forever' });
   const { allowLeave } = useDiscardGuard({ name, description, retention });
@@ -42,6 +44,20 @@ export default function CreateAlbumScreen() {
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaceId || '');
   const [showWorkspacePicker, setShowWorkspacePicker] = useState(false);
+
+  // Back from making a workspace for this album (board 272): that one is
+  // chosen. The param arrives on the screen already open, after its state.
+  // Opened from a workspace, the param is there from the start and nothing
+  // changes; only a new one, from the round trip, moves the cursor.
+  const nameRef = useRef<TextInput>(null);
+  const firstWorkspaceId = useRef(workspaceId);
+  useEffect(() => {
+    if (!workspaceId || workspaceId === firstWorkspaceId.current) return;
+    setSelectedWorkspaceId(workspaceId);
+    // And the name next, which is what is left to do.
+    const t = setTimeout(() => nameRef.current?.focus(), 450);
+    return () => clearTimeout(t);
+  }, [workspaceId]);
 
   // Auto-select first workspace if none provided
   if (!selectedWorkspaceId && workspaces.length > 0 && !showWorkspacePicker) {
@@ -80,14 +96,8 @@ export default function CreateAlbumScreen() {
           router.replace(`/albums/${album.id}`);
         },
         // The server's own words when it refused (a full workspace, a name too
-        // long); a generic line only when it could not be reached.
-        onError: (error) =>
-          Alert.alert(
-            'Could not create the album',
-            error instanceof ApiError && error.status > 0 && error.status < 500
-              ? error.message
-              : 'Check your connection and try again.',
-          ),
+        // long); a generic line only when it couldn’t be reached.
+        onError: (error) => setSaveError(error),
       },
     );
   };
@@ -112,19 +122,19 @@ export default function CreateAlbumScreen() {
       <InsetFrame>
         <FormHeader title="New album" />
         <View className="flex-1 items-center justify-center px-8">
-          <Text className="text-foreground text-[17px] font-bold text-center">
+          <Text className="text-foreground text-heading font-bold text-center">
             Make a workspace first
           </Text>
-          <Text className="text-muted-foreground text-[14px] leading-[21px] text-center mt-2">
+          <Text className="text-muted-foreground text-meta leading-[21px] text-center mt-2">
             Albums live in workspaces — one for a client, a brand, or a season of work. Albums
             shared with you stay in the workspace of whoever shared them.
           </Text>
           <Pressable
-            onPress={() => router.push('/workspaces/create')}
+            onPress={() => router.push({ pathname: '/workspaces/create', params: { then: 'album' } })}
             accessibilityRole="button"
-            className="mt-6 min-h-12 px-6 rounded-xl bg-action items-center justify-center active:opacity-90"
+            className="mt-6 min-h-12 px-6 rounded-xl bg-action items-center justify-center active:opacity-60"
           >
-            <Text className="text-action-foreground text-[15px] font-bold">Create a workspace</Text>
+            <Text className="text-action-foreground text-body font-bold">Create a workspace</Text>
           </Pressable>
         </View>
       </InsetFrame>
@@ -158,6 +168,7 @@ export default function CreateAlbumScreen() {
               whenever the form is opened from one. */}
           <FormField label="Name">
             <FormInput
+              {...({ ref: nameRef } as object)}
               value={name}
               onChangeText={setName}
               placeholder="Ceremony"
@@ -197,7 +208,11 @@ export default function CreateAlbumScreen() {
             already did the same thing. */}
         <FormFooter
           label="Create album"
-          onPress={handleCreate}
+          onPress={() => {
+            setSaveError(null);
+            handleCreate();
+          }}
+          notice={saveError ? <FormSaveError error={saveError} title={'Couldn’t create the album'} /> : undefined}
           disabled={!canCreate}
           busy={createAlbum.isPending}
         />

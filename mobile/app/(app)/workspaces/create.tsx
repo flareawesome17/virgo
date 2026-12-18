@@ -1,33 +1,34 @@
-import { View, Pressable, Alert } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { InsetFrame } from '@/components/InsetFrame';
 import { useCreateWorkspace, usePlanLimits } from '@/src/hooks';
-import { router } from 'expo-router';
-import { ApiError } from '@/src/api';
+import { router, useLocalSearchParams } from 'expo-router';
+import { ImageIcon } from 'lucide-react-native';
+import { toast } from '@/src/lib/toast';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormHeader } from '@/components/FormHeader';
 import { useState } from 'react';
-import { FormField, FormFooter, FormInput, FormNotice } from '@/components/Form';
+import { FormField, FormFooter, FormInput, FormNotice, FormSaveError } from '@/components/Form';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
-
-const ACCENT_COLORS = [
-  { name: 'Copper', hex: '#B66A40' },
-  { name: 'Bronze', hex: '#C17745' },
-  { name: 'Espresso', hex: '#8B5E3C' },
-  { name: 'Terracotta', hex: '#C76B4A' },
-  { name: 'Sage', hex: '#7A8B6E' },
-  { name: 'Slate Blue', hex: '#5B7B9A' },
-  { name: 'Plum', hex: '#8B5B7A' },
-  { name: 'Charcoal', hex: '#54433C' },
-];
+// The colours a workspace can wear: data people choose, kept with the rest
+// of the workspace code rather than typed out again here.
+import { ACCENT_COLORS } from '@/src/lib/workspaces';
 
 export default function CreateWorkspaceScreen() {
   // Plans only where one can be bought: see useShowsPlans.
   const showsPlans = useShowsPlans();
+  // `then=album`: sent here from New album, which had no workspace to put it
+  // in (boards 271, 272). Made, it goes straight back there with this one
+  // chosen; it used to land in the new workspace, and the album was started
+  // all over again from the + button.
+  const { then } = useLocalSearchParams<{ then?: string }>();
+  const forAlbum = then === 'album';
   const { atWorkspaceLimit, workspaceLimit, plan } = usePlanLimits();
   const [name, setName] = useState('');
+  // Why the last save failed, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
   const [description, setDescription] = useState('');
-  const [accentColor, setAccentColor] = useState('#B66A40');
+  const [accentColor, setAccentColor] = useState(ACCENT_COLORS[0].hex);
   const { allowLeave } = useDiscardGuard({ name, description, accentColor });
 
   // The API owns id generation and the created_at / updated_at timestamps, so
@@ -44,21 +45,17 @@ export default function CreateWorkspaceScreen() {
       {
         onSuccess: (workspace) => {
           allowLeave();
+          if (forAlbum) {
+            router.dismissTo({ pathname: '/albums/create', params: { workspaceId: workspace.id } });
+            toast(`${workspace.name} is ready`);
+            return;
+          }
           router.replace(`/workspaces/${workspace.id}`);
         },
-        // A 403 here is the workspace limit (the count on this screen was
-        // stale), and its message is written for people, so it is shown as
-        // is. Anything else gets the generic line: a 400's wording comes from
-        // the validator and is not meant to be read.
-        onError: (err) => {
-          Alert.alert(
-            'Could not create workspace',
-            err instanceof ApiError && err.status === 403
-              ? err.message
-              : 'Please try again.',
-          );
-          console.error(err);
-        },
+        // Said above the button. A 403 here is the workspace limit (the count
+        // on this screen was stale), and its message is written for people, so
+        // it is shown as is; a validator's wording is replaced (say-error.ts).
+        onError: (err) => setSaveError(err),
       },
     );
   };
@@ -80,6 +77,14 @@ export default function CreateWorkspaceScreen() {
           contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 24 }}
           keyboardShouldPersistTaps="handled"
         >
+          {forAlbum && !atWorkspaceLimit ? (
+            <FormNotice
+              icon={ImageIcon}
+              title="For your new album"
+              body="Make the workspace, and you’ll go straight back to the album with it chosen."
+            />
+          ) : null}
+
           {/* Explains the disabled Create button. Without this the form simply
               refuses to submit with no stated reason. */}
           {atWorkspaceLimit && (
@@ -124,7 +129,7 @@ export default function CreateWorkspaceScreen() {
                     accessibilityState={{ checked: on }}
                     accessibilityLabel={c.name}
                     hitSlop={4}
-                    className={`w-11 h-11 rounded-full items-center justify-center border-2 active:opacity-80 ${
+                    className={`w-11 h-11 rounded-full items-center justify-center border-2 active:opacity-60 ${
                       on ? 'border-foreground' : 'border-transparent'
                     }`}
                   >
@@ -137,8 +142,12 @@ export default function CreateWorkspaceScreen() {
         </KeyboardScroll>
 
         <FormFooter
-          label="Create workspace"
-          onPress={handleCreate}
+          label={forAlbum ? 'Create and go back to the album' : 'Create workspace'}
+          onPress={() => {
+            setSaveError(null);
+            handleCreate();
+          }}
+          notice={saveError ? <FormSaveError error={saveError} title={'Couldn’t create the workspace'} /> : undefined}
           disabled={!canSave}
           busy={createWorkspace.isPending}
         />

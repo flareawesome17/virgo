@@ -14,8 +14,8 @@ import { useMemo, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
 import {
-  ArrowLeftIcon,
   SearchIcon,
+  SearchXIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   MailIcon,
@@ -25,9 +25,14 @@ import { cssInterop } from 'nativewind';
 import { useAuth, useTheme, useUsage } from '@/src/hooks';
 import { API_BASE_URL } from '@/src/api';
 import { isRemotePushAvailable } from '@/src/lib/notifications';
+import { toast } from '@/src/lib/toast';
+import { usePlaceholderColor } from '@/components/Form';
+import { EmptyState } from '@/components/EmptyState';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [
-  ArrowLeftIcon, SearchIcon, ChevronDownIcon, ChevronRightIcon, MailIcon, CopyIcon,
+  SearchIcon, ChevronDownIcon, ChevronRightIcon, MailIcon, CopyIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
@@ -157,6 +162,8 @@ const SECTIONS: { title: string; articles: Article[] }[] = [
  */
 export default function HelpScreen() {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const { user } = useAuth();
   const { usage } = useUsage();
   const [search, setSearch] = useState('');
@@ -208,7 +215,7 @@ export default function HelpScreen() {
     }
   };
 
-  const border = isDark ? '#2A2522' : '#F0E8E2';
+  const border = palette.muted;
   const cardShadow = {
     shadowColor: '#000',
     shadowOpacity: 0.04,
@@ -225,23 +232,7 @@ export default function HelpScreen() {
         contentContainerStyle={{ paddingBottom: 60 }}
         keyboardShouldPersistTaps="handled"
       >
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={cardShadow}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-foreground text-[22px] font-bold tracking-tight">
-              Help center
-            </Text>
-            <Text className="text-muted-foreground text-sm mt-0.5">
-              How Virgo works, and how to reach us
-            </Text>
-          </View>
-        </View>
+        <ScreenHeader title="Help center" subtitle="How Virgo works, and how to reach us" />
 
         <View className="px-5 pt-3">
           <View
@@ -253,26 +244,23 @@ export default function HelpScreen() {
               value={search}
               onChangeText={setSearch}
               placeholder="Search help"
-              placeholderTextColor="#A89489"
-              className="text-foreground text-sm flex-1"
+              placeholderTextColor={placeholder}
+              className="text-foreground text-body flex-1"
               autoCorrect={false}
             />
           </View>
         </View>
 
         {sections.length === 0 ? (
-          <View className="px-10 pt-16 items-center">
-            <Text className="text-foreground text-base font-bold text-center">
-              Nothing found
-            </Text>
-            <Text className="text-muted-foreground text-sm text-center mt-2">
-              Try a different word, or email us and we will answer directly.
-            </Text>
-          </View>
+          <EmptyState
+            icon={SearchXIcon}
+            title="Nothing found"
+            body="Try a different word, or email us and we will answer directly."
+          />
         ) : (
           sections.map((section) => (
             <View key={section.title} className="px-5 mt-5">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
                 {section.title}
               </Text>
               <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
@@ -285,9 +273,11 @@ export default function HelpScreen() {
                     >
                       <Pressable
                         onPress={() => setOpen(expanded ? null : article.q)}
-                        className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded }}
+                        className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
                       >
-                        <Text className="text-foreground text-sm font-semibold flex-1">
+                        <Text className="text-foreground text-body font-semibold flex-1">
                           {article.q}
                         </Text>
                         {expanded ? (
@@ -298,15 +288,16 @@ export default function HelpScreen() {
                       </Pressable>
                       {expanded && (
                         <View className="px-4 pb-4 -mt-1">
-                          <Text className="text-muted-foreground text-sm leading-6">
+                          <Text className="text-muted-foreground text-meta leading-6">
                             {article.a}
                           </Text>
                           {article.route && (
                             <Pressable
                               onPress={() => router.push(article.route!)}
-                              className="mt-3 self-start bg-primary/10 rounded-xl px-3.5 py-2 active:scale-[0.96]"
+                              accessibilityRole="button"
+                              className="mt-3 self-start bg-primary/10 rounded-xl px-3.5 py-2 active:scale-[0.97]"
                             >
-                              <Text className="text-primary text-xs font-bold">
+                              <Text className="text-primary text-meta font-bold">
                                 {article.routeLabel ?? 'Open'}
                               </Text>
                             </Pressable>
@@ -323,21 +314,22 @@ export default function HelpScreen() {
 
         {/* Contact */}
         <View className="px-5 mt-6">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Still stuck
           </Text>
           <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
             <Pressable
               onPress={() => void contact()}
-              className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+              accessibilityRole="link"
+              className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
               style={{ borderBottomWidth: 1, borderBottomColor: border }}
             >
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#B66A4014', alignItems: 'center', justifyContent: 'center' }}>
-                <MailIcon size={15} color="#B66A40" />
+              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.primary}14`, alignItems: 'center', justifyContent: 'center' }}>
+                <MailIcon size={15} color={palette.primary} />
               </View>
               <View className="flex-1">
-                <Text className="text-foreground text-sm font-semibold">Email support</Text>
-                <Text className="text-muted-foreground text-xs mt-0.5">
+                <Text className="text-foreground text-body font-semibold">Email support</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5">
                   {SUPPORT_EMAIL} — your device details are attached
                 </Text>
               </View>
@@ -347,18 +339,19 @@ export default function HelpScreen() {
             <Pressable
               onPress={async () => {
                 await Clipboard.setStringAsync(diagnostics);
-                Alert.alert('Copied', 'Device details are on your clipboard.');
+                toast('Device details copied');
               }}
-              className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+              accessibilityRole="button"
+              className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
             >
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#5B7B9A14', alignItems: 'center', justifyContent: 'center' }}>
-                <CopyIcon size={15} color="#5B7B9A" />
+              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.info}14`, alignItems: 'center', justifyContent: 'center' }}>
+                <CopyIcon size={15} color={palette.info} />
               </View>
               <View className="flex-1">
-                <Text className="text-foreground text-sm font-semibold">
+                <Text className="text-foreground text-body font-semibold">
                   Copy device details
                 </Text>
-                <Text className="text-muted-foreground text-xs mt-0.5">
+                <Text className="text-muted-foreground text-meta mt-0.5">
                   Version {version} · {Platform.OS}
                 </Text>
               </View>

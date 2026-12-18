@@ -16,6 +16,7 @@ import {
   PlusIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { RemoteImage, stableCacheKey } from '@/components/RemoteImage';
@@ -167,7 +168,7 @@ export function ProfileWorkTaste({
                 onPress={() => setOpenWork(showcase.id)}
                 accessibilityRole="button"
                 accessibilityLabel={showcase.title ?? 'Open this showcase'}
-                className="active:opacity-80"
+                className="active:opacity-60"
                 style={{ width: cardWidth }}
               >
                 <View
@@ -181,19 +182,19 @@ export function ProfileWorkTaste({
                       className="absolute right-2 top-2 rounded-full px-2 py-0.5"
                       style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
                     >
-                      <Text className="text-[11px] font-bold" style={{ color: '#FFFFFF' }}>
+                      <Text className="text-eyebrow font-bold" style={{ color: '#FFFFFF' }}>
                         {showcase.pieces.length}
                       </Text>
                     </View>
                   )}
                 </View>
                 {showcase.title ? (
-                  <Text className="text-foreground text-[14px] leading-5 font-semibold mt-2" numberOfLines={1}>
+                  <Text className="text-foreground text-body leading-5 font-semibold mt-2" numberOfLines={1}>
                     {showcase.title}
                   </Text>
                 ) : null}
                 <Text
-                  className={`text-muted-foreground text-[12px] leading-4 ${showcase.title ? '' : 'mt-2'}`}
+                  className={`text-muted-foreground text-meta leading-4 ${showcase.title ? '' : 'mt-2'}`}
                   numberOfLines={1}
                 >
                   {[showcase.category, showcase.keptCount > 0 ? `${showcase.keptCount} kept` : null]
@@ -208,12 +209,12 @@ export function ProfileWorkTaste({
                 onPress={() => void visitorWork.fetchNextPage()}
                 disabled={visitorWork.isFetchingNextPage}
                 accessibilityRole="button"
-                className="w-full min-h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-80"
+                className="w-full min-h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
               >
                 {visitorWork.isFetchingNextPage ? (
                   <ActivityIndicator color={palette.primary} />
                 ) : (
-                  <Text className="text-secondary-foreground text-[13px] font-bold">Show more</Text>
+                  <Text className="text-secondary-foreground text-meta font-bold">Show more</Text>
                 )}
               </Pressable>
             ) : null}
@@ -243,7 +244,7 @@ export function ProfileWorkTaste({
               onPress={() => router.push('/shelf/all')}
               accessibilityRole="button"
               accessibilityLabel={`All kept, ${allKept.total} ${allKept.total === 1 ? 'piece' : 'pieces'}, only you see this list`}
-              className="flex-row items-center gap-3.5 p-3 rounded-[20px] border border-border/40 bg-card active:opacity-80"
+              className="flex-row items-center gap-3.5 p-3 rounded-[20px] border border-border/40 bg-card active:opacity-60"
             >
               <ShelfMosaic
                 urls={allKept.entries.slice(0, 4).map((entry) => entry.url)}
@@ -251,12 +252,12 @@ export function ProfileWorkTaste({
                 radius={14}
               />
               <View className="flex-1 gap-0.5">
-                <Text className="text-foreground text-[17px] leading-6 font-bold tracking-[-0.2px]">
+                <Text className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]">
                   All kept
                 </Text>
                 <View className="flex-row items-center gap-[5px]">
                   <LockIcon size={13} className="text-muted-foreground" />
-                  <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
+                  <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">
                     {allKept.total} {allKept.total === 1 ? 'piece' : 'pieces'} · only you see this
                     list
                   </Text>
@@ -269,11 +270,11 @@ export function ProfileWorkTaste({
           <View className={`flex-row items-baseline justify-between ${showAllKept ? 'mt-2' : ''}`}>
             <Text
               accessibilityRole="header"
-              className="text-foreground text-[17px] leading-6 font-bold tracking-[-0.2px]"
+              className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]"
             >
               Shelves
             </Text>
-            <Text className="text-muted-foreground text-[13px] leading-[18px]">
+            <Text className="text-muted-foreground text-meta leading-[18px]">
               {taste.shelves.length} {taste.shelves.length === 1 ? 'shelf' : 'shelves'}
             </Text>
           </View>
@@ -307,7 +308,7 @@ export function ProfileWorkTaste({
                 onPress={() => setAddingShelf(true)}
                 accessibilityRole="button"
                 accessibilityLabel="New shelf"
-                className="rounded-[20px] border-border items-center justify-center gap-2 active:opacity-70"
+                className="rounded-[20px] border-border items-center justify-center gap-2 active:opacity-60"
                 style={{
                   width: shelfSize,
                   height: shelfSize,
@@ -318,7 +319,7 @@ export function ProfileWorkTaste({
                 <View className="w-10 h-10 rounded-xl bg-muted items-center justify-center">
                   <PlusIcon size={20} className="text-foreground" />
                 </View>
-                <Text className="text-foreground text-[15px] leading-5 font-semibold">
+                <Text className="text-foreground text-body leading-5 font-semibold">
                   New shelf
                 </Text>
               </Pressable>
@@ -356,14 +357,14 @@ function CollectionCard({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${count} kept${isPrivate ? ', private' : ''}`}
-      className="active:opacity-80"
+      className="active:opacity-60"
       style={{ width: size }}
     >
       <ShelfMosaic urls={urls} size={size} />
-      <Text className="text-foreground text-[15px] leading-5 font-semibold mt-2" numberOfLines={1}>
+      <Text className="text-foreground text-body leading-5 font-semibold mt-2" numberOfLines={1}>
         {name}
       </Text>
-      <Text className="text-muted-foreground text-[13px] leading-[18px]">
+      <Text className="text-muted-foreground text-meta leading-[18px]">
         {count} kept{isPrivate ? ' · Private' : ''}
       </Text>
     </Pressable>
@@ -389,24 +390,13 @@ function Empty({
   body: string;
   action?: { label: string; to: string };
 }) {
-  const Icon = icon === 'work' ? ImageIcon : BookmarkIcon;
   return (
-    <View className="items-center px-8 py-10">
-      <View className="w-16 h-16 rounded-full bg-primary/10 items-center justify-center mb-4">
-        <Icon size={24} className="text-primary" />
-      </View>
-      <Text className="text-foreground text-[15px] font-bold text-center">{title}</Text>
-      <Text className="text-muted-foreground text-[13px] text-center mt-2 leading-5">{body}</Text>
-      {action && (
-        <Pressable
-          onPress={() => router.push(action.to)}
-          accessibilityRole="button"
-          className="mt-5 min-h-11 bg-action rounded-xl px-6 items-center justify-center active:scale-[0.98]"
-        >
-          <Text className="text-action-foreground text-[13px] font-bold">{action.label}</Text>
-        </Pressable>
-      )}
-    </View>
+    <EmptyState
+      icon={icon === 'work' ? ImageIcon : BookmarkIcon}
+      title={title}
+      body={body}
+      action={action ? { label: action.label, onPress: () => router.push(action.to) } : undefined}
+    />
   );
 }
 
@@ -418,10 +408,10 @@ function StatusBadge({ status }: { status: ShowcaseStatus }) {
   const label = status === 'removed' ? 'Removed by Virgo' : 'Private';
   return (
     <View
-      className={`absolute left-2 top-2 rounded-full px-2 py-0.5 ${status === 'removed' ? 'bg-destructive' : 'bg-foreground/70'}`}
+      className={`absolute left-2 top-2 rounded-full px-2 py-0.5 ${status === 'removed' ? 'bg-destructive-solid' : 'bg-foreground/70'}`}
     >
       <Text
-        className={`text-[11px] font-bold ${status === 'removed' ? 'text-destructive-foreground' : 'text-background'}`}
+        className={`text-eyebrow font-bold ${status === 'removed' ? 'text-destructive-foreground' : 'text-background'}`}
       >
         {label}
       </Text>

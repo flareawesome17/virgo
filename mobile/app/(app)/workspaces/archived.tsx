@@ -1,17 +1,14 @@
-import { View, Text, FlatList, Pressable, RefreshControl } from 'react-native';
+import { FlatList, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ArchiveIcon, ArrowLeftIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { ArchiveIcon } from 'lucide-react-native';
 import { useTheme, useWorkspaces } from '@/src/hooks';
 import type { Workspace } from '@/src/api';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { WorkspaceCard } from '@/components/WorkspaceCard';
 import { PALETTES } from '@/theme';
-
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ArchiveIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * Workspaces put away when their job was done. Each still opens as it was —
@@ -42,17 +39,7 @@ export default function ArchivedWorkspacesScreen() {
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <View className="px-3 pt-2 pb-1 flex-row items-center gap-1">
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <ArrowLeftIcon size={20} className="text-foreground" />
-        </Pressable>
-        <Text className="text-foreground text-[17px] font-semibold">Archived</Text>
-      </View>
+      <ScreenHeader title="Archived" onBack={() => goBackOr('/(app)/(tabs)/workspaces')} />
       <FlatList
         data={workspaces}
         keyExtractor={(item) => item.id}
@@ -65,13 +52,11 @@ export default function ArchivedWorkspacesScreen() {
           isLoading ? null : loadFailed ? (
             <LoadFailed what="your archived workspaces" onRetry={() => refetch()} compact />
           ) : (
-            <View className="px-8 pt-12 items-center gap-2">
-              <ArchiveIcon size={26} className="text-muted-foreground" />
-              <Text className="text-foreground text-base font-bold">Nothing archived</Text>
-              <Text className="text-muted-foreground text-sm text-center">
-                Archive a workspace from its settings when the job is done.
-              </Text>
-            </View>
+            <EmptyState
+              icon={ArchiveIcon}
+              title="Nothing archived"
+              body="Archive a workspace from its settings when the job is done."
+            />
           )
         }
       />

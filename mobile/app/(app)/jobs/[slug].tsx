@@ -1,3 +1,4 @@
+import { goBackOr } from '@/components/ScreenHeader';
 import {
   View, Text, Pressable, Alert, Share,
   ActivityIndicator, } from 'react-native';
@@ -6,7 +7,7 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { useApplyToJob, useJob, useReportJob, useWithdrawApplication } from '@/src/hooks';
+import { useApplyToJob, useJob, useReportJob, useTheme, useWithdrawApplication } from '@/src/hooks';
 import { useStartCrewChat } from '@/src/hooks/useChatCrew';
 import { goToTab } from '@/src/lib/navigation';
 import {
@@ -32,6 +33,8 @@ import { ActionSheet } from '@/components/WorkspaceBits';
 import { ReportSheet } from '@/components/ReportSheet';
 import { firstName, safetyError, usePersonSafety } from '@/components/PersonSafetySheet';
 import { groupError } from '@/components/chat/chat-words';
+import { alertError, toast } from '@/src/lib/toast';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [
   ArrowLeftIcon, BriefcaseIcon, CheckIcon, MapPinIcon,
@@ -42,7 +45,7 @@ for (const Icon of [
 
 /** The one card, as on the Dashboard. */
 const CARD = 'bg-card rounded-[20px] border border-border/40 overflow-hidden';
-const TITLE = 'text-foreground text-[17px] leading-6 font-bold tracking-tight';
+const TITLE = 'text-foreground text-heading leading-6 font-bold tracking-tight';
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
@@ -87,6 +90,8 @@ function postReportFailure(err: unknown): string {
 /** One job, and the form to apply to it. */
 export default function JobDetailScreen() {
   const insets = useSafeAreaInsets();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const footerInset = useFooterInset();
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const job = useJob(slug);
@@ -152,7 +157,7 @@ export default function JobDetailScreen() {
       { slug: slug as string, role: choosing ? role : (left[0] ?? null) },
       {
         onSuccess: () => setRole(null),
-        onError: (error: Error) => Alert.alert("Couldn't apply", error.message),
+        onError: (error: Error) => alertError("Couldn't apply", error),
       },
     );
   };
@@ -171,7 +176,7 @@ export default function JobDetailScreen() {
           text: 'Withdraw',
           style: 'destructive',
           onPress: () =>
-            withdraw.mutateAsync(id).catch((e: Error) => Alert.alert("Couldn't withdraw it", e.message)),
+            withdraw.mutateAsync(id).catch((e: Error) => alertError("Couldn't withdraw it", e)),
         },
       ],
     );
@@ -187,7 +192,7 @@ export default function JobDetailScreen() {
         onSuccess: () => {
           // Shown once the sheet has gone: iOS drops an alert raised while a
           // modal is still on its way out.
-          afterPostReport.current = () => Alert.alert('Thanks', 'We will take a look at it.');
+          afterPostReport.current = () => toast('Thanks — we’ll take a look at it');
           setPostReportOpen(false);
         },
         onError: (err) => setPostReportError(postReportFailure(err)),
@@ -221,14 +226,14 @@ export default function JobDetailScreen() {
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       {/* No title in the bar: the job's own name is the first thing under it,
           and "Job" above that said nothing. */}
-      <View className="h-12 flex-row items-center px-1">
+      <View className="pt-3 pb-2 flex-row items-center px-5">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => router.back()}
-          className="w-11 h-11 items-center justify-center active:opacity-60"
+          accessibilityLabel="Go back"
+          onPress={() => goBackOr()}
+          className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:opacity-60"
         >
-          <ArrowLeftIcon size={22} className="text-foreground" />
+          <ArrowLeftIcon size={18} className="text-foreground" />
         </Pressable>
         <View className="flex-1" />
         <Pressable
@@ -259,7 +264,7 @@ export default function JobDetailScreen() {
           <View className="gap-3">
             {!isOpen && (
               <View className="rounded-[14px] px-3.5 py-3 bg-warning/10">
-                <Text className="text-warning text-[14px] font-semibold">
+                <Text className="text-warning text-body font-semibold">
                   {post.status === 'filled'
                     ? 'This job has been filled.'
                     : post.status === 'expired'
@@ -268,7 +273,7 @@ export default function JobDetailScreen() {
                 </Text>
               </View>
             )}
-            <Text accessibilityRole="header" className="text-foreground text-[24px] leading-[30px] font-bold tracking-tight">
+            <Text accessibilityRole="header" className="text-foreground text-title leading-[30px] font-bold tracking-tight">
               {post.title}
             </Text>
             <View className="flex-row items-center gap-2.5">
@@ -277,10 +282,10 @@ export default function JobDetailScreen() {
                 style={{ width: 36, height: 36, borderRadius: 18 }}
               />
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+                <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                   {post.postedBy.displayName}
                 </Text>
-                <Text className="text-muted-foreground text-[13px] leading-[18px]">
+                <Text className="text-muted-foreground text-meta leading-[18px]">
                   Posted {postedAgo(post.createdAt)}
                   {post.applicantCount > 0 ? ` · ${post.applicantCount} applied` : ''}
                 </Text>
@@ -295,17 +300,17 @@ export default function JobDetailScreen() {
             <View className="flex-row items-center gap-3.5 p-4">
               {when ? (
                 <View className="w-14 rounded-[14px] bg-muted items-center py-2">
-                  <Text allowFontScaling={false} className="text-muted-foreground text-[11px] leading-[14px] font-bold tracking-wider">
+                  <Text maxFontSizeMultiplier={1.3} className="text-muted-foreground text-eyebrow font-bold tracking-wider">
                     {when.month}
                   </Text>
-                  <Text allowFontScaling={false} className="text-foreground text-[24px] leading-7 font-bold tracking-tight">
+                  <Text maxFontSizeMultiplier={1.3} className="text-foreground text-title leading-7 font-bold tracking-tight">
                     {when.day}
                   </Text>
                 </View>
               ) : null}
               <View className="flex-1 min-w-0">
                 <Text
-                  className="text-foreground text-[22px] leading-7 font-bold tracking-tight"
+                  className="text-foreground text-title leading-7 font-bold tracking-tight"
                   style={{ fontVariant: ['tabular-nums'] }}
                   numberOfLines={1}
                   adjustsFontSizeToFit
@@ -313,14 +318,14 @@ export default function JobDetailScreen() {
                 >
                   {budget ?? 'Open to offers'}
                 </Text>
-                <Text className="text-muted-foreground text-[13px] leading-[18px]">
+                <Text className="text-muted-foreground text-meta leading-[18px]">
                   {post.eventDate ? jobDate(post.eventDate) : 'Flexible date'}
                 </Text>
               </View>
             </View>
             <View className="min-h-[52px] flex-row items-center gap-3 px-4 border-t border-border/30">
               <MapPinIcon size={18} className="text-secondary-foreground" />
-              <Text className="flex-1 text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+              <Text className="flex-1 text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
                 {post.location ?? 'Place not specified'}
               </Text>
             </View>
@@ -348,7 +353,7 @@ export default function JobDetailScreen() {
                       className={`min-h-[52px] flex-row items-center gap-3 px-4 ${i > 0 ? 'border-t border-border/30' : ''}`}
                     >
                       <Text
-                        className={`flex-1 text-[15px] leading-5 ${
+                        className={`flex-1 text-body leading-5 ${
                           filled ? 'text-muted-foreground font-medium line-through' : 'text-foreground font-semibold'
                         }`}
                         numberOfLines={1}
@@ -357,13 +362,13 @@ export default function JobDetailScreen() {
                       </Text>
                       {mine ? (
                         <Text
-                          className={`text-[13px] font-semibold ${mine.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
+                          className={`text-meta font-semibold ${mine.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
                         >
                           {APPLICATION_LABEL[mine.status]}
                         </Text>
                       ) : null}
                       <Text
-                        className={`text-[14px] ${filled ? 'text-muted-foreground font-semibold' : 'text-foreground font-semibold'}`}
+                        className={`text-meta ${filled ? 'text-muted-foreground font-semibold' : 'text-foreground font-semibold'}`}
                         style={{ fontVariant: ['tabular-nums'] }}
                       >
                         {filled ? 'Filled' : (roleBudgetLabel(post.roleBudgets, r) ?? 'Rate not stated')}
@@ -375,7 +380,7 @@ export default function JobDetailScreen() {
               {/* Said once, under the rows: "every one of these is gone" is not
                   a thing anybody should work out by reading five badges. */}
               {openRoles.length === 0 && (
-                <Text className="text-muted-foreground text-[13px] leading-[18px] mt-2 mx-1">
+                <Text className="text-muted-foreground text-meta leading-[18px] mt-2 mx-1">
                   All roles on this job are now closed.
                 </Text>
               )}
@@ -384,7 +389,7 @@ export default function JobDetailScreen() {
 
           <View>
             <Text accessibilityRole="header" className={TITLE}>About the job</Text>
-            <Text className="text-foreground text-[15px] leading-[22px] mt-2">
+            <Text className="text-foreground text-body leading-[22px] mt-2">
               {post.description}
             </Text>
           </View>
@@ -396,10 +401,10 @@ export default function JobDetailScreen() {
                   <UsersIcon size={20} className="text-primary" />
                 </View>
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-[15px] leading-5 font-bold">
+                  <Text className="text-foreground text-body leading-5 font-bold">
                     Talk to {allOf(hired)} at once
                   </Text>
-                  <Text className="text-secondary-foreground text-[13px] leading-[18px] mt-0.5">
+                  <Text className="text-secondary-foreground text-meta leading-[18px] mt-0.5">
                     A group with you and everyone you hired. The job card goes first, and anyone you hire
                     later joins it.
                   </Text>
@@ -410,20 +415,20 @@ export default function JobDetailScreen() {
                 disabled={startCrew.isPending}
                 accessibilityRole="button"
                 accessibilityState={{ busy: startCrew.isPending }}
-                className="h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-80"
+                className="h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
               >
-                {startCrew.isPending ? <ActivityIndicator size="small" color="#fff" /> : null}
-                <Text className="text-action-foreground text-[15px] font-semibold">Start crew chat</Text>
+                {startCrew.isPending ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
+                <Text className="text-action-foreground text-body font-semibold">Start crew chat</Text>
               </Pressable>
             </View>
           ) : post.crewChatId ? (
             <Pressable
               onPress={openCrewChat}
               accessibilityRole="button"
-              className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-card border border-border active:opacity-80"
+              className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-card border border-border active:opacity-60"
             >
               <UsersIcon size={17} className="text-foreground" />
-              <Text className="text-foreground text-[15px] font-semibold">Open crew chat</Text>
+              <Text className="text-foreground text-body font-semibold">Open crew chat</Text>
             </Pressable>
           ) : null}
 
@@ -432,23 +437,23 @@ export default function JobDetailScreen() {
               out to be told no. */}
           {post.isMine ? (
             <View className="gap-3">
-              <Text className="text-muted-foreground text-[14px] leading-5">
+              <Text className="text-muted-foreground text-meta leading-5">
                 This is your post. Applications arrive under Jobs › Posted.
               </Text>
               <Pressable
-                className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-foreground active:opacity-80"
+                className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-foreground active:opacity-60"
                 accessibilityRole="button"
                 onPress={() => goToTab(`/(app)/(tabs)/jobs?tab=posted&post=${post.id}`)}
               >
-                <Text className="text-background text-[15px] font-semibold">Manage post</Text>
+                <Text className="text-background text-body font-semibold">Manage post</Text>
               </Pressable>
               <Pressable
-                className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-card border border-border active:opacity-80"
+                className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-card border border-border active:opacity-60"
                 accessibilityRole="button"
                 onPress={share}
               >
                 <Share2Icon size={16} className="text-foreground" />
-                <Text className="text-foreground text-[15px] font-semibold">Share this job</Text>
+                <Text className="text-foreground text-body font-semibold">Share this job</Text>
               </Pressable>
             </View>
           ) : null}
@@ -460,7 +465,7 @@ export default function JobDetailScreen() {
               {pendingMine.map((a) => (
                 <View key={a.id} className="min-h-[52px] flex-row items-center gap-3 rounded-[14px] bg-success/10 pl-4">
                   <CheckIcon size={18} className="text-success" />
-                  <Text className="flex-1 text-foreground text-[15px] font-semibold">
+                  <Text className="flex-1 text-foreground text-body font-semibold">
                     {a.role ? `Applied as ${a.role}` : 'Applied'}
                     {a.status === 'shortlisted' ? ' · shortlisted' : ''}
                   </Text>
@@ -472,12 +477,12 @@ export default function JobDetailScreen() {
                       accessibilityLabel={`Withdraw your application${a.role ? ` as ${a.role}` : ''}`}
                       className="min-h-[44px] px-4 justify-center active:opacity-60"
                     >
-                      <Text className="text-foreground text-[14px] font-semibold">Withdraw</Text>
+                      <Text className="text-foreground text-body font-semibold">Withdraw</Text>
                     </Pressable>
                   )}
                 </View>
               ))}
-              <Text className="text-muted-foreground text-[13px] leading-[18px]">
+              <Text className="text-muted-foreground text-meta leading-[18px]">
                 {post.postedBy.displayName} sees your profile, your roles and your portfolio. You
                 will hear when they answer, and a chat opens if they take you on.
               </Text>
@@ -503,7 +508,7 @@ export default function JobDetailScreen() {
                     accessibilityRole="radio"
                     accessibilityState={{ selected: role === r, checked: role === r }}
                     accessibilityLabel={`${r}, ${roleBudgetLabel(post.roleBudgets, r) ?? 'rate not stated'}`}
-                    className={`min-h-[52px] flex-row items-center gap-3 px-4 active:bg-muted/40 ${i > 0 ? 'border-t border-border/30' : ''}`}
+                    className={`min-h-[52px] flex-row items-center gap-3 px-4 active:opacity-60 ${i > 0 ? 'border-t border-border/30' : ''}`}
                   >
                     <View
                       className={`w-5 h-5 rounded-full items-center justify-center border-2 ${
@@ -512,8 +517,8 @@ export default function JobDetailScreen() {
                     >
                       {role === r && <View className="w-2.5 h-2.5 rounded-full bg-foreground" />}
                     </View>
-                    <Text className="flex-1 text-foreground text-[15px] font-semibold">{r}</Text>
-                    <Text className="text-muted-foreground text-[14px]">
+                    <Text className="flex-1 text-foreground text-body font-semibold">{r}</Text>
+                    <Text className="text-muted-foreground text-meta">
                       {roleBudgetLabel(post.roleBudgets, r) ?? 'Rate not stated'}
                     </Text>
                   </Pressable>
@@ -539,9 +544,9 @@ export default function JobDetailScreen() {
               onPress={submit}
             >
               {apply.isPending
-                ? <ActivityIndicator size="small" color="#fff" />
+                ? <ActivityIndicator size="small" color={palette.actionForeground} />
                 : <SendIcon size={17} className="text-action-foreground" />}
-              <Text className="text-action-foreground text-[16px] font-semibold">
+              <Text className="text-action-foreground text-control font-semibold">
                 {choosing && !role
                   ? 'Pick a role to apply'
                   : !choosing && left[0] && post.rolesWanted.length > 1
@@ -550,7 +555,7 @@ export default function JobDetailScreen() {
               </Text>
             </Pressable>
             {pendingMine.length === 0 && (
-              <Text className="text-muted-foreground text-[12px] text-center mt-2">
+              <Text className="text-muted-foreground text-meta text-center mt-2">
                 They see your profile, your roles and your portfolio.
               </Text>
             )}

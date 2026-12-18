@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import type { GoogleSignInClaim } from '@/src/api';
 import { useAuth, useTheme } from '@/src/hooks';
 import { FormNotice } from '@/components/Form';
-import { askGoogle, googleSignInAvailable } from '@/src/lib/google-sign-in';
+import { askGoogle, googleSignInAvailable, lastGoogleAnswer } from '@/src/lib/google-sign-in';
 
 /** Google's "G", in its own four colours, as its branding guidelines ask. */
 function GoogleMark({ size = 20 }: { size?: number }) {
@@ -44,12 +44,18 @@ function GoogleMark({ size = 20 }: { size?: number }) {
 export function GoogleButton() {
   const { signInWithGoogle } = useAuth();
   const { isDark } = useTheme();
-  const [available, setAvailable] = useState(false);
+  // Null while the server is asked; its room is kept meanwhile unless the
+  // last answer was no, so Sign in does not jump when it comes (board 281).
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const [guess, setGuess] = useState<boolean | null>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let alive = true;
+    void lastGoogleAnswer().then((last) => {
+      if (alive) setGuess(last);
+    });
     googleSignInAvailable().then((yes) => {
       if (alive) setAvailable(yes);
     });
@@ -58,6 +64,7 @@ export function GoogleButton() {
     };
   }, []);
 
+  if (available === null) return guess === false ? null : <View style={{ height: 52 }} />;
   if (!available) return null;
 
   const busy = asking || signInWithGoogle.isPending;
@@ -117,7 +124,7 @@ export function GoogleButton() {
         accessibilityState={{ busy, disabled: busy }}
         // Classes for the shape, as AuthButton has it: this app's Pressable
         // takes a plain style, not a function of the press.
-        className="h-[52px] w-full rounded-[14px] border flex-row items-center justify-center gap-2.5 active:opacity-80"
+        className="h-[52px] w-full rounded-[14px] border flex-row items-center justify-center gap-2.5 active:opacity-60"
         style={{
           borderColor: isDark ? '#8E918F' : '#747775',
           backgroundColor: isDark ? '#131314' : '#FFFFFF',

@@ -486,10 +486,10 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
             <Pressable
               onPress={() => notice.swap && swapTo(notice.swap.key)}
               accessibilityRole="button"
-              hitSlop={{ top: 8, bottom: 8 }}
+              hitSlop={{ top: 12, bottom: 12 }}
               className="self-start mt-1 active:opacity-60"
             >
-              <Text className="text-foreground text-[14px] leading-5 font-semibold underline">
+              <Text className="text-foreground text-body leading-5 font-semibold underline">
                 {notice.swap.label}
               </Text>
             </Pressable>
@@ -513,9 +513,10 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
             <Pressable
               onPress={() => toggle(faulty.key)}
               accessibilityRole="button"
-              className="h-9 px-3 rounded-[10px] bg-destructive items-center justify-center active:opacity-80"
+              hitSlop={4}
+              className="h-9 px-3 rounded-[10px] bg-destructive-solid items-center justify-center active:opacity-60"
             >
-              <Text className="text-[13px] font-semibold" style={{ color: '#FFFFFF' }}>Take it out</Text>
+              <Text className="text-destructive-foreground text-meta font-semibold">Take it out</Text>
             </Pressable>
           }
         >
@@ -600,7 +601,7 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
                   ) : null}
                 </View>
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-[15px] leading-5 font-semibold">
+                  <Text className="text-foreground text-body leading-5 font-semibold">
                     {filmAlone
                       ? 'One film'
                       : hasFilm
@@ -610,7 +611,7 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
                           : `${picked.length} photographs`}
                   </Text>
                   {filmAlone ? null : (
-                    <Text className="text-muted-foreground text-[13px] leading-[18px]">
+                    <Text className="text-muted-foreground text-meta leading-[18px]">
                       The cover is number 1
                     </Text>
                   )}
@@ -619,10 +620,10 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
                   onPress={() => setStep(1)}
                   accessibilityRole="button"
                   accessibilityLabel="Change the work"
-                  hitSlop={10}
+                  hitSlop={12}
                   className="px-2 active:opacity-60"
                 >
-                  <Text className="text-primary text-[15px] font-semibold">Change</Text>
+                  <Text className="text-primary text-body font-semibold">Change</Text>
                 </Pressable>
               </View>
 

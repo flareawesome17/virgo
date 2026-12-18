@@ -10,7 +10,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { StarIcon, Trash2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { ApiError, PAY_METHOD_KINDS, type DeleteProof, type PayMethodKind } from '@/src/api';
+import { PAY_METHOD_KINDS, type DeleteProof, type PayMethodKind } from '@/src/api';
 import {
   useCreateMoneyPayMethod,
   useDeleteMoneyPayMethod,
@@ -19,12 +19,14 @@ import {
   useUpdateMoneyPayMethod,
 } from '@/src/hooks';
 import { DeleteConfirmSheet } from '@/components/DeleteConfirmSheet';
+import { usePlaceholderColor } from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
 import { CARD_SHADOW, Choice, Label, FormSaveBar } from '@/components/money/FormBits';
 import { ReceiptField, draftOf, receiptBusy, type ReceiptDraft } from '@/components/money/ReceiptField';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { useKeyboardAwareScroll } from '@/src/lib/keyboard';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [StarIcon, Trash2Icon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -50,6 +52,7 @@ export default function PayMethodForm() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const isEdit = Boolean(id);
   const keyboard = useKeyboardAwareScroll();
+  const placeholder = usePlaceholderColor();
   const { payMethods } = useMoneyPayMethods();
   const existing = isEdit ? payMethods.find((m) => m.id === id) : undefined;
   const isMain = isEdit && payMethods[0]?.id === id;
@@ -152,10 +155,7 @@ export default function PayMethodForm() {
     id &&
     makeMain.mutate(id, {
       onError: (err) =>
-        Alert.alert(
-          "Couldn't change it",
-          err instanceof ApiError && err.status !== 0 ? err.message : 'Check your connection and try again.',
-        ),
+        alertError("Couldn't change it", err),
     });
 
   return (
@@ -192,9 +192,9 @@ export default function PayMethodForm() {
                 value={label}
                 onChangeText={setLabel}
                 placeholder={kind === 'bank' ? 'e.g. BPI, BDO, UnionBank' : 'e.g. PayPal'}
-                placeholderTextColor="#A89489"
+                placeholderTextColor={placeholder}
                 maxLength={60}
-                className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+                className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
                 style={CARD_SHADOW}
               />
             </View>
@@ -207,9 +207,9 @@ export default function PayMethodForm() {
               value={accountName}
               onChangeText={setAccountName}
               placeholder="The name the client will see when they pay"
-              placeholderTextColor="#A89489"
+              placeholderTextColor={placeholder}
               maxLength={120}
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
               style={CARD_SHADOW}
             />
           </View>
@@ -221,10 +221,10 @@ export default function PayMethodForm() {
               value={accountNumber}
               onChangeText={setAccountNumber}
               placeholder={NUMBER_HINT[kind]}
-              placeholderTextColor="#A89489"
+              placeholderTextColor={placeholder}
               keyboardType={kind === 'other' ? 'default' : 'number-pad'}
               maxLength={60}
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
               style={CARD_SHADOW}
             />
           </View>
@@ -245,8 +245,8 @@ export default function PayMethodForm() {
             <View className="px-5 mt-5">
               {isMain ? (
                 <View className="flex-row items-center gap-2 px-1">
-                  <StarIcon size={15} className="text-action" />
-                  <Text className="text-muted-foreground text-[13px]">
+                  <StarIcon size={15} className="text-primary" />
+                  <Text className="text-muted-foreground text-meta">
                     Your main way to pay: first on Show QR and on statements.
                   </Text>
                 </View>
@@ -255,11 +255,11 @@ export default function PayMethodForm() {
                   onPress={setAsMain}
                   disabled={makeMain.isPending || makeMain.isSuccess}
                   accessibilityRole="button"
-                  className="min-h-12 flex-row items-center gap-3 rounded-2xl bg-card px-4 active:opacity-70"
+                  className="min-h-12 flex-row items-center gap-3 rounded-2xl bg-card px-4 active:opacity-60"
                   style={CARD_SHADOW}
                 >
-                  <StarIcon size={17} className="text-action" />
-                  <Text className="flex-1 text-foreground text-[15px] font-semibold">
+                  <StarIcon size={17} className="text-primary" />
+                  <Text className="flex-1 text-foreground text-body font-semibold">
                     {makeMain.isSuccess ? 'This is now your main way to pay' : 'Make this my main way to pay'}
                   </Text>
                 </Pressable>
@@ -267,7 +267,7 @@ export default function PayMethodForm() {
             </View>
           ) : null}
 
-          <Text className="text-muted-foreground text-[12px] leading-[17px] px-6 mt-5">
+          <Text className="text-muted-foreground text-meta leading-[17px] px-6 mt-5">
             Saving asks for your password, and we email you when these details change. Virgo never takes or
             holds a payment.
           </Text>
@@ -278,10 +278,10 @@ export default function PayMethodForm() {
                 onPress={() => setConfirm('remove')}
                 disabled={remove.isPending}
                 accessibilityRole="button"
-                className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl active:bg-destructive/10"
+                className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-60"
               >
                 <Trash2Icon size={16} className="text-destructive" />
-                <Text className="text-destructive text-[15px] font-semibold">Remove</Text>
+                <Text className="text-destructive text-body font-semibold">Delete</Text>
               </Pressable>
             </View>
           ) : null}
@@ -311,9 +311,9 @@ export default function PayMethodForm() {
       <DeleteConfirmSheet
         visible={confirm === 'remove'}
         purpose="pay_details"
-        title="Remove this way to pay?"
-        message="Statements stop showing it, including ones already shared. Enter your password to remove it."
-        confirmLabel="Remove"
+        title="Delete this way to pay?"
+        message="Statements stop showing it, including ones already shared. Enter your password to delete it."
+        confirmLabel="Delete"
         onCancel={() => setConfirm(null)}
         onConfirm={performRemove}
         onDone={() => {

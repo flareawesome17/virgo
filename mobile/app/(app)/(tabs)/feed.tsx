@@ -188,13 +188,13 @@ function FeedList({
           // A failed page looked like the end of the feed, with nothing to
           // try again with.
           <View className="py-5 items-center">
-            <Text className="text-muted-foreground text-[13px] leading-[18px]">{"Couldn't load more."}</Text>
+            <Text className="text-muted-foreground text-meta leading-[18px]">{"Couldn't load more."}</Text>
             <Pressable
               onPress={() => void fetchNextPage()}
               accessibilityRole="button"
-              className="mt-2 h-11 px-5 rounded-[14px] bg-secondary items-center justify-center active:opacity-80"
+              className="mt-2 h-11 px-5 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
             >
-              <Text className="text-foreground text-[15px] font-semibold">Try again</Text>
+              <Text className="text-foreground text-body font-semibold">Try again</Text>
             </Pressable>
           </View>
         ) : items.length > 0 && !hasNextPage ? (
@@ -235,21 +235,21 @@ function PostPrompt({ name, avatarUrl }: { name: string | null; avatarUrl: strin
       onPress={() => router.push('/showcase/new')}
       accessibilityRole="button"
       accessibilityLabel="Post a showcase"
-      className="mx-5 mt-2 mb-3 h-[52px] rounded-2xl border border-border/40 bg-card flex-row items-center gap-3 pl-2.5 pr-2 active:opacity-80"
+      className="mx-5 mt-2 mb-3 h-[52px] rounded-2xl border border-border/40 bg-card flex-row items-center gap-3 pl-2.5 pr-2 active:opacity-60"
     >
       <View className="w-8 h-8 rounded-full overflow-hidden bg-muted items-center justify-center">
         {avatarUrl ? (
           <RemoteImage source={{ uri: avatarUrl }} style={{ width: 32, height: 32 }} />
         ) : (
-          <Text className="text-foreground text-[13px] font-bold">{(name ?? '').charAt(0).toUpperCase()}</Text>
+          <Text className="text-foreground text-meta font-bold">{(name ?? '').charAt(0).toUpperCase()}</Text>
         )}
       </View>
-      <Text className="flex-1 text-muted-foreground text-[15px]" numberOfLines={1}>
+      <Text className="flex-1 text-muted-foreground text-body" numberOfLines={1}>
         Show a piece of your work
       </Text>
       <View className="h-9 px-3.5 rounded-xl bg-muted flex-row items-center gap-1.5">
         <ImageIcon size={16} className="text-foreground" />
-        <Text className="text-foreground text-[14px] font-semibold">Post</Text>
+        <Text className="text-foreground text-body font-semibold">Post</Text>
       </View>
     </Pressable>
   );
@@ -262,26 +262,26 @@ function FeedEnd({ onTop }: { onTop: () => void }) {
       <View className="w-12 h-12 rounded-2xl bg-muted items-center justify-center mb-3">
         <CheckIcon size={22} className="text-secondary-foreground" strokeWidth={2.4} />
       </View>
-      <Text className="text-foreground text-[17px] leading-6 font-bold text-center" accessibilityRole="header">
+      <Text className="text-foreground text-heading leading-6 font-bold text-center" accessibilityRole="header">
         You have seen it all
       </Text>
-      <Text className="text-muted-foreground text-[15px] leading-[22px] text-center mt-1.5">
+      <Text className="text-muted-foreground text-body leading-[22px] text-center mt-1.5">
         That is every piece of work on the feed. Add yours, and say how you made it.
       </Text>
       <View className="flex-row gap-2 self-stretch mt-4">
         <Pressable
           onPress={() => router.push('/showcase/new')}
           accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-action items-center justify-center active:opacity-85"
+          className="flex-1 h-11 rounded-[14px] bg-action items-center justify-center active:opacity-60"
         >
-          <Text className="text-action-foreground text-[15px] font-semibold">Post your work</Text>
+          <Text className="text-action-foreground text-body font-semibold">Post your work</Text>
         </Pressable>
         <Pressable
           onPress={onTop}
           accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-80"
+          className="flex-1 h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
         >
-          <Text className="text-foreground text-[15px] font-semibold">Back to the top</Text>
+          <Text className="text-foreground text-body font-semibold">Back to the top</Text>
         </Pressable>
       </View>
     </View>

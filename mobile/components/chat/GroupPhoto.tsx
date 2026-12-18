@@ -4,7 +4,7 @@ import { useUpdateGroup } from '@/src/hooks/useChatCrew';
 import { profileActionMessage, renderAvatar } from '@/src/lib/profile-media';
 import { groupError } from './chat-words';
 
-/** Past this, a photo that could not be scaled down is refused, as for a profile photo. */
+/** Past this, a photo that couldn’t be scaled down is refused, as for a profile photo. */
 const PHOTO_FALLBACK_MAX_BYTES = 8 * 1024 * 1024;
 
 /**

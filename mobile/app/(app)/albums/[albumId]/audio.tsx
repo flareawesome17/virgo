@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { ArrowLeftIcon, MusicIcon, UploadIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { MusicIcon, UploadIcon } from 'lucide-react-native';
 import { useAlbum, useAlbumFiles, useTheme } from '@/src/hooks';
 import { useAlbumAudioControls } from '@/src/providers/AlbumAudioProvider';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { PlayAllBar, RecordingRow } from '@/components/Recordings';
 import { PALETTES } from '@/theme';
 import { type StoredFile } from '@/src/api';
-
-for (const Icon of [ArrowLeftIcon, MusicIcon, UploadIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
 
 /**
  * An album's recordings, on their own: a link to one lands here, and so does
@@ -95,25 +92,11 @@ export default function AudioScreen() {
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <View className="px-2 pt-1 pb-1 flex-row items-center gap-1">
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          className="w-10 h-10 items-center justify-center active:opacity-60"
-        >
-          <ArrowLeftIcon size={22} className="text-foreground" />
-        </Pressable>
-        <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[16px] leading-5 font-bold" numberOfLines={1} accessibilityRole="header">
-            {album?.name || 'Recordings'}
-          </Text>
-          <Text className="text-muted-foreground text-[12px] leading-4">
-            {count.toLocaleString()} {count === 1 ? 'recording' : 'recordings'}
-            {minutes > 0 ? ` · ${minutes} min` : ''}
-          </Text>
-        </View>
-      </View>
+      <ScreenHeader
+        title={album?.name || 'Recordings'}
+        subtitle={`${count.toLocaleString()} ${count === 1 ? 'recording' : 'recordings'}${minutes > 0 ? ` · ${minutes} min` : ''}`}
+        onBack={() => goBackOr(`/albums/${albumId}`)}
+      />
 
       <FlatList
         data={files}
@@ -172,23 +155,16 @@ export default function AudioScreen() {
               <LoadFailed what="these recordings" onRetry={() => void filesQuery.refetch()} />
             </View>
           ) : (
-            <View className="items-center px-4 pt-16">
-              <View className="w-16 h-16 rounded-full bg-muted items-center justify-center">
-                <MusicIcon size={26} className="text-muted-foreground" />
-              </View>
-              <Text className="text-foreground text-lg font-bold mt-4">No recordings yet</Text>
-              <Text className="text-muted-foreground text-sm text-center mt-1 leading-5">
-                Upload vows, a speech or a finished track and it plays from here.
-              </Text>
-              <Pressable
-                onPress={() => router.push(`/albums/upload?albumId=${albumId}&kind=audio`)}
-                accessibilityRole="button"
-                className="mt-6 h-11 bg-action rounded-[14px] px-6 flex-row items-center gap-2 active:opacity-85"
-              >
-                <UploadIcon size={17} className="text-action-foreground" />
-                <Text className="text-action-foreground text-[15px] font-semibold">Upload audio</Text>
-              </Pressable>
-            </View>
+            <EmptyState
+              icon={MusicIcon}
+              title="No recordings yet"
+              body="Upload vows, a speech or a finished track and it plays from here."
+              action={{
+                label: 'Upload audio',
+                onPress: () => router.push(`/albums/upload?albumId=${albumId}&kind=audio`),
+                icon: UploadIcon,
+              }}
+            />
           )
         }
       />

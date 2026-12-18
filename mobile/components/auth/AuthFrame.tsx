@@ -54,7 +54,7 @@ export function AuthFrame({
               <ArrowLeftIcon size={22} className="text-foreground" />
             </Pressable>
             {progress ? (
-              <Text className="pr-3 text-muted-foreground text-[13px] leading-[18px]">
+              <Text className="pr-3 text-muted-foreground text-meta leading-[18px]">
                 Step {progress.step} of {progress.of}
               </Text>
             ) : null}
@@ -105,11 +105,11 @@ export function AuthTitle({ title, children }: { title: string; children?: React
     <View className="gap-1.5">
       <Text
         accessibilityRole="header"
-        className="text-foreground text-[26px] leading-8 font-bold tracking-[-0.5px]"
+        className="text-foreground text-display font-bold tracking-[-0.5px]"
       >
         {title}
       </Text>
-      {children ? <Text className="text-muted-foreground text-[15px] leading-[22px]">{children}</Text> : null}
+      {children ? <Text className="text-muted-foreground text-body leading-[22px]">{children}</Text> : null}
     </View>
   );
 }
@@ -133,7 +133,7 @@ export function AuthFooter({
   const bottomInset = useFooterInset();
   return (
     <View className="px-5 pt-3 bg-background gap-3" style={{ paddingBottom: Math.max(bottomInset, 12) }}>
-      {note ? <Text className="text-muted-foreground text-[13px] leading-[18px] text-center">{note}</Text> : null}
+      {note ? <Text className="text-muted-foreground text-meta leading-[18px] text-center">{note}</Text> : null}
       {children}
     </View>
   );
@@ -154,7 +154,7 @@ export function AuthButton({
   quiet?: boolean;
 }) {
   const off = disabled || busy;
-  const fill = quiet ? 'bg-secondary active:opacity-80' : disabled ? 'bg-muted' : 'bg-action active:opacity-85';
+  const fill = quiet ? 'bg-secondary active:opacity-60' : disabled ? 'bg-muted' : 'bg-action active:opacity-60';
   const ink = quiet ? 'text-foreground' : disabled ? 'text-muted-foreground' : 'text-action-foreground';
   return (
     <Pressable
@@ -167,7 +167,7 @@ export function AuthButton({
       {busy && !quiet && !disabled ? (
         <ActivityIndicator size="small" color={PALETTES.light.actionForeground} />
       ) : null}
-      <Text className={`text-[16px] font-semibold ${ink}`}>{label}</Text>
+      <Text className={`text-control font-semibold ${ink}`}>{label}</Text>
     </Pressable>
   );
 }
@@ -190,7 +190,7 @@ export function AuthFooterLine({
       hitSlop={12}
       className="self-center active:opacity-60"
     >
-      <Text className="text-muted-foreground text-[15px] leading-5 text-center">
+      <Text className="text-muted-foreground text-body leading-5 text-center">
         {lead} <Text className="text-primary font-semibold">{action}</Text>
       </Text>
     </Pressable>

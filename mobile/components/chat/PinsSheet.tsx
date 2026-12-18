@@ -48,12 +48,12 @@ export function PinnedStrip({
       accessibilityRole="button"
       accessibilityLabel={`Pinned, ${pins.length}. ${pinLine(newest)}`}
       accessibilityHint="Shows the pinned messages"
-      className="min-h-[52px] flex-row items-center gap-3 pl-4 pr-3 py-1.5 bg-card border-b border-border/50 active:bg-muted/40"
+      className="min-h-[52px] flex-row items-center gap-3 pl-4 pr-3 py-1.5 bg-card border-b border-border/50 active:opacity-60"
     >
       <PinIcon size={18} className="text-primary" />
       <View className="flex-1 min-w-0">
-        <Text className="text-primary text-[12px] leading-4 font-bold">Pinned · {pins.length}</Text>
-        <Text className="text-foreground text-[14px] leading-5" numberOfLines={1}>
+        <Text className="text-primary text-meta leading-4 font-bold">Pinned · {pins.length}</Text>
+        <Text className="text-foreground text-body leading-5" numberOfLines={1}>
           {pinLine(newest)}
         </Text>
       </View>
@@ -95,10 +95,10 @@ export function PinsSheet({
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <View className="pt-1 pb-3" style={{ flexShrink: 1 }}>
-        <Text className="text-foreground text-[18px] leading-[26px] font-bold px-5" accessibilityRole="header">
+        <Text className="text-foreground text-heading leading-[26px] font-bold px-5" accessibilityRole="header">
           Pinned
         </Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px] px-5 mt-0.5 mb-3.5">
+        <Text className="text-muted-foreground text-meta leading-[18px] px-5 mt-0.5 mb-3.5">
           {pins.length > 0 ? 'Tap one to jump to it in the chat' : 'Nothing is pinned in this chat yet'}
         </Text>
 
@@ -126,10 +126,10 @@ export function PinsSheet({
                     accessibilityHint="Jumps to it in the chat"
                     className="flex-1 min-w-0 gap-0.5 active:opacity-60"
                   >
-                    <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+                    <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
                       {pinLine(m)}
                     </Text>
-                    <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                    <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                       {pinByline(m, myId)}
                     </Text>
                   </Pressable>
@@ -153,7 +153,7 @@ export function PinsSheet({
           </ScrollView>
         ) : null}
 
-        <Text className="text-muted-foreground text-[13px] leading-[18px] px-5 pt-3.5">
+        <Text className="text-muted-foreground text-meta leading-[18px] px-5 pt-3.5">
           Anyone here can pin, three at most. Pinning a fourth asks which one to take down. Everyone
           sees the same pins.
         </Text>
@@ -185,10 +185,10 @@ export function PinReplaceSheet({
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <View className="px-5 pt-1 pb-3">
-        <Text className="text-foreground text-[18px] leading-[26px] font-bold" accessibilityRole="header">
+        <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
           Which one should come down?
         </Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5 mb-3.5">
+        <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5 mb-3.5">
           This chat has three pinned, the most it can hold. The one you tap comes down for everyone, and
           yours goes up.
         </Text>
@@ -200,16 +200,16 @@ export function PinReplaceSheet({
               disabled={replacing !== null}
               accessibilityRole="button"
               accessibilityLabel={`Take down ${pinLine(m)}, ${pinByline(m, myId)}`}
-              className={`flex-row items-center gap-3 px-3.5 py-3 min-h-[60px] active:bg-muted/40 ${
+              className={`flex-row items-center gap-3 px-3.5 py-3 min-h-[60px] active:opacity-60 ${
                 i > 0 ? 'border-t border-border/30' : ''
               }`}
             >
               <PinTile message={m} />
               <View className="flex-1 min-w-0 gap-0.5">
-                <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+                <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
                   {pinLine(m)}
                 </Text>
-                <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                   {pinByline(m, myId)}
                 </Text>
               </View>
@@ -224,9 +224,9 @@ export function PinReplaceSheet({
         <Pressable
           onPress={onClose}
           accessibilityRole="button"
-          className="mt-3 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-70"
+          className="mt-3 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
         >
-          <Text className="text-foreground text-[15px] font-semibold">Cancel</Text>
+          <Text className="text-foreground text-body font-semibold">Cancel</Text>
         </Pressable>
       </View>
     </BottomSheet>

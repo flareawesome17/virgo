@@ -100,8 +100,19 @@ export default function PhoneLoupe() {
   const data = useMemo(() => list, [list]);
   if (!asset) {
     return (
-      <View style={{ flex: 1, backgroundColor: EDITOR.background, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: EDITOR.muted }}>This photo isn’t here any more.</Text>
+      // With a way back (board 281): it was a dead end with no button at all.
+      <View style={{ flex: 1, backgroundColor: EDITOR.background, paddingTop: insets.top }}>
+        <Pressable
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/(tabs)/photo-editor'))}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={{ width: 44, height: 44, marginLeft: 4, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <ChevronLeftIcon size={26} color={EDITOR.text} />
+        </Pressable>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
+          <Text style={{ color: EDITOR.muted, textAlign: 'center' }}>This photo isn’t here any more.</Text>
+        </View>
       </View>
     );
   }

@@ -1,9 +1,9 @@
-import { View, Text, Pressable, ActivityIndicator } from 'react-native';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { View, Text, Pressable, ActivityIndicator, type TextInput } from 'react-native';
 import { useAuth, useRoles, useTheme } from '@/src/hooks';
 import { Redirect, router, useNavigation } from 'expo-router';
 import { usePreventRemove } from '@react-navigation/native';
-import { useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
+import { holdSignupCredentials } from '@/src/lib/signup-credentials';
 import { CheckIcon } from 'lucide-react-native';
 import { PALETTES } from '@/theme';
 import { LoadFailed } from '@/components/LoadFailed';
@@ -80,16 +80,33 @@ export default function SignUpScreen() {
   const [customDraft, setCustomDraft] = useState('');
   const [customError, setCustomError] = useState('');
 
-  // Step 3
-  const [line1, setLine1] = useState('');
+  // Step 3. No street, postal code or country (sign-up option B, board 274):
+  // nothing reads the street, and asking for it before somebody had seen a
+  // single screen lost people at the door. Settings › Profile keeps a place
+  // for all three, and the country is PH until changed there.
   const [city, setCity] = useState('');
   const [cityFocused, setCityFocused] = useState(false);
   const [province, setProvince] = useState('');
-  const [postal, setPostal] = useState('');
-  const [country, setCountry] = useState('PH');
   const [studioName, setStudioName] = useState('');
   const [socialHandle, setSocialHandle] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+
+  // Return moves on to the next field, as a form on paper reads. It used to
+  // close the keyboard, leaving the next field to be found and tapped.
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const inviteRef = useRef<TextInput>(null);
+  const provinceRef = useRef<TextInput>(null);
+  const studioRef = useRef<TextInput>(null);
+  const socialRef = useRef<TextInput>(null);
+  // The kit's FormInput hands its props to the TextInput, and React 19 passes
+  // a ref along as one; its props do not name `ref`, hence the plain object.
+  const refTo = (r: RefObject<TextInput | null>): object => ({ ref: r });
+  const next = (r: RefObject<TextInput | null>) => ({
+    returnKeyType: 'next' as const,
+    submitBehavior: 'submit' as const,
+    onSubmitEditing: () => r.current?.focus(),
+  });
 
   /**
    * The roles come from the server, not a copy in this file — the same list
@@ -99,7 +116,7 @@ export default function SignUpScreen() {
   const rolesQuery = useRoles();
   const roleList = rolesQuery.data;
   // Failed or paused (offline): either way there are no chips to pick, and
-  // this step used to be a blank that could not be finished or retried.
+  // this step used to be a blank that couldn’t be finished or retried.
   const rolesFailed = !roleList && rolesQuery.loadFailed;
 
   // <Redirect> rather than router.replace(): navigating during render mutates
@@ -128,10 +145,8 @@ export default function SignUpScreen() {
     // said what they do.
     [chosenCount === 0 && 'at least one role'].filter(Boolean) as string[],
     [
-      !line1.trim() && 'a street address',
-      !city.trim() && 'a city or municipality',
-      !province.trim() && 'a province or region',
-      country.trim().length !== 2 && 'a two-letter country code',
+      !city.trim() && 'a city or town',
+      !province.trim() && 'a province',
       !acceptedTerms && 'the Terms and Privacy Policy',
     ].filter(Boolean) as string[],
   ];
@@ -191,11 +206,9 @@ export default function SignUpScreen() {
         displayName: name.trim(),
         roles,
         customRoles,
-        addressLine1: line1.trim(),
         addressCity: city.trim(),
         addressProvince: province.trim(),
-        addressPostal: postal.trim() || undefined,
-        addressCountry: country.trim().toUpperCase(),
+        addressCountry: 'PH',
         studioName: studioName.trim() || undefined,
         socialHandle: socialHandle.trim() || undefined,
         referralCode: referralCode.trim() || undefined,
@@ -203,8 +216,12 @@ export default function SignUpScreen() {
       {
         // With the address: there is no session after signing up, so the
         // next screen has nothing to name unless it is passed one.
-        onSuccess: () =>
-          router.push(`/check-inbox?email=${encodeURIComponent(email.trim())}`),
+        // The password is held in memory for "I have confirmed, sign me in"
+        // on the next screen (signup-credentials.ts): never stored.
+        onSuccess: () => {
+          holdSignupCredentials(email.trim(), password);
+          router.push(`/check-inbox?email=${encodeURIComponent(email.trim())}`);
+        },
         onError: (err: any) => {
           const message = err?.reason || err?.message || 'Sign up failed. Please try again.';
           setErrorMsg(message);
@@ -257,6 +274,7 @@ export default function SignUpScreen() {
               autoCapitalize="words"
               textContentType="name"
               autoComplete="name"
+              {...next(emailRef)}
             />
           </FormField>
 
@@ -271,6 +289,8 @@ export default function SignUpScreen() {
               autoCorrect={false}
               textContentType="username"
               autoComplete="email"
+              {...refTo(emailRef)}
+              {...next(passwordRef)}
             />
           </FormField>
 
@@ -283,6 +303,8 @@ export default function SignUpScreen() {
             wrong={!!passwordError}
           >
             <PasswordInput
+              inputRef={passwordRef}
+              {...next(inviteRef)}
               value={password}
               onChangeText={setPassword}
               placeholder="At least 8 characters"
@@ -305,6 +327,10 @@ export default function SignUpScreen() {
               autoCapitalize="characters"
               autoCorrect={false}
               maxLength={32}
+              {...refTo(inviteRef)}
+              returnKeyType="next"
+              submitBehavior="blurAndSubmit"
+              onSubmitEditing={advance}
             />
           </FormField>
         </>
@@ -374,10 +400,10 @@ export default function SignUpScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Add this role"
                 accessibilityState={{ disabled: !customDraft.trim() }}
-                className="h-[52px] px-[18px] rounded-[14px] bg-secondary items-center justify-center active:opacity-80"
+                className="h-[52px] px-[18px] rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
               >
                 <Text
-                  className={`text-[15px] font-semibold ${customDraft.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
+                  className={`text-body font-semibold ${customDraft.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
                 >
                   Add
                 </Text>
@@ -389,7 +415,7 @@ export default function SignUpScreen() {
           </View>
 
           {chosenCount > 0 ? (
-            <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">
+            <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">
               {chosenCount} chosen. You can change these later in Settings.
             </Text>
           ) : null}
@@ -399,7 +425,7 @@ export default function SignUpScreen() {
       {step === 2 && (
         <>
           <AuthTitle title="Where do you work?">
-            Your town puts nearby jobs and people first. Your street is never shown.
+            Your town and province show on your profile, so jobs and people nearby come first.
           </AuthTitle>
 
           {/* Full width, with the suggestions under it: the city is
@@ -413,6 +439,7 @@ export default function SignUpScreen() {
                 onChangeText={setCity}
                 placeholder="Cebu City"
                 maxLength={120}
+                {...next(provinceRef)}
                 onFocus={() => setCityFocused(true)}
                 // A beat late, so a tap on a suggestion lands first.
                 onBlur={() => setTimeout(() => setCityFocused(false), 200)}
@@ -428,54 +455,26 @@ export default function SignUpScreen() {
             </View>
           </FormField>
 
-          <View className="flex-row gap-3">
-            <View style={{ flex: 1.4 }}>
-              <FormField label="Province">
-                <FormInput value={province} onChangeText={setProvince} placeholder="Cebu" maxLength={120} />
-              </FormField>
-            </View>
-            {/* Optional on purpose. Plenty of Philippine addresses have
-                no ZIP, and refusing somebody for that is refusing them
-                for where they live. Said in the field: the label has no
-                room for the word at this width. */}
-            <View className="flex-1">
-              <FormField label="Postal code">
-                <FormInput
-                  value={postal}
-                  onChangeText={setPostal}
-                  placeholder="Optional"
-                  keyboardType="number-pad"
-                  inputAccessoryViewID={KEYBOARD_DONE}
-                  maxLength={20}
-                />
-              </FormField>
-            </View>
-          </View>
-
-          <FormField
-            label="Street"
-            hint="Private. Only your city and province show on your profile, and you can hide from Nearby in Privacy."
-          >
+          <FormField label="Province">
             <FormInput
-              value={line1}
-              onChangeText={setLine1}
-              placeholder="123 Rizal Street, Barangay San Roque"
-              maxLength={200}
-            />
-          </FormField>
-
-          <FormField label="Country" hint="Two letters. PH is the Philippines.">
-            <FormInput
-              value={country}
-              onChangeText={(v) => setCountry(v.toUpperCase())}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              maxLength={2}
+              value={province}
+              onChangeText={setProvince}
+              placeholder="Cebu"
+              maxLength={120}
+              {...refTo(provinceRef)}
+              {...next(studioRef)}
             />
           </FormField>
 
           <FormField label="Studio name" optional hint="If you trade under one.">
-            <FormInput value={studioName} onChangeText={setStudioName} placeholder="Northlight Studio" maxLength={120} />
+            <FormInput
+              value={studioName}
+              onChangeText={setStudioName}
+              placeholder="Northlight Studio"
+              maxLength={120}
+              {...refTo(studioRef)}
+              {...next(socialRef)}
+            />
           </FormField>
 
           <FormField label="Social" optional hint="An @handle, a page, or a link.">
@@ -486,6 +485,8 @@ export default function SignUpScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={200}
+              {...refTo(socialRef)}
+              returnKeyType="done"
             />
           </FormField>
 
@@ -495,7 +496,7 @@ export default function SignUpScreen() {
             onPress={() => setAcceptedTerms((v) => !v)}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: acceptedTerms }}
-            className="flex-row items-start gap-3 rounded-2xl border border-border/40 bg-card px-4 py-3.5 active:opacity-80"
+            className="flex-row items-start gap-3 rounded-2xl border border-border/40 bg-card px-4 py-3.5 active:opacity-60"
           >
             <View
               className={`w-[22px] h-[22px] items-center justify-center rounded-[7px] mt-px ${
@@ -504,7 +505,7 @@ export default function SignUpScreen() {
             >
               {acceptedTerms ? <CheckIcon size={14} strokeWidth={3} color={palette.actionForeground} /> : null}
             </View>
-            <Text className="flex-1 text-secondary-foreground text-[15px] leading-[22px]">
+            <Text className="flex-1 text-secondary-foreground text-body leading-[22px]">
               I agree to the{' '}
               <Text className="text-primary font-semibold" onPress={() => router.push('/legal')}>
                 Terms

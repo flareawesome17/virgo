@@ -156,20 +156,20 @@ export function HoldMenu({ entries, width = 244 }: { entries: readonly HoldMenuE
           onPress={entry.onPress}
           accessibilityRole="menuitem"
           accessibilityLabel={entry.hint ? `${entry.label}, ${entry.hint}` : entry.label}
-          className={`px-4 flex-row items-center justify-between gap-3 active:bg-muted/60 ${
+          className={`px-4 flex-row items-center justify-between gap-3 active:opacity-60 ${
             i === 0 ? '' : entry.destructive ? 'border-t-[6px] border-muted' : 'border-t border-muted'
           }`}
           style={{ minHeight: entry.hint ? MENU_ROW_TALL : MENU_ROW }}
         >
           <View className="flex-1 min-w-0">
             <Text
-              className={`text-[16px] leading-[21px] ${entry.destructive ? 'text-destructive' : 'text-foreground'}`}
+              className={`text-control leading-[21px] ${entry.destructive ? 'text-destructive' : 'text-foreground'}`}
               numberOfLines={1}
             >
               {entry.label}
             </Text>
             {entry.hint ? (
-              <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+              <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
                 {entry.hint}
               </Text>
             ) : null}

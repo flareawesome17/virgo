@@ -68,14 +68,14 @@ export const ReactionPills = memo(function ReactionPills({
               { name: 'longpress', label: 'See who reacted' },
             ]}
             onAccessibilityAction={onAction}
-            className={`h-6 px-2 rounded-full bg-card flex-row items-center gap-1 active:opacity-70 ${
+            className={`h-6 px-2 rounded-full bg-card flex-row items-center gap-1 active:opacity-60 ${
               g.mine ? 'border-[1.5px] border-primary' : 'border border-border/60'
             }`}
           >
-            <Text allowFontScaling={false} style={{ fontSize: 13, lineHeight: 16 }}>
+            <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 13, lineHeight: 16 }}>
               {REACTION_EMOJI[g.reaction]}
             </Text>
-            <Text allowFontScaling={false} className="text-secondary-foreground text-[12px] font-semibold">
+            <Text maxFontSizeMultiplier={1.3} className="text-secondary-foreground text-meta font-semibold">
               {g.count}
             </Text>
           </Pressable>

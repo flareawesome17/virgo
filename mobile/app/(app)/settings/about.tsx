@@ -1,13 +1,13 @@
-import { View, Text, ScrollView, Pressable } from 'react-native';
+import { View, Text, ScrollView } from 'react-native';
 import { useServerVersion, useTheme } from '@/src/hooks';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import Constants from 'expo-constants';
-import { ArrowLeftIcon, InfoIcon, GlobeIcon, LayersIcon, TagIcon } from 'lucide-react-native';
+import { InfoIcon, GlobeIcon, LayersIcon, TagIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { API_BASE_URL } from '@/src/api';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(InfoIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(GlobeIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(LayersIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -22,6 +22,7 @@ cssInterop(TagIcon, { className: { target: 'style', nativeStyleToProp: { color: 
  */
 export default function AboutScreen() {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   // Two different numbers, deliberately shown as two rows.
   //
   // "App version" is this binary, from app.json — what is actually installed
@@ -38,45 +39,36 @@ export default function AboutScreen() {
       icon: InfoIcon,
       label: 'App version',
       value: Constants.expoConfig?.version ?? '—',
-      color: '#8B5E3C',
+      color: palette.warning,
     },
     {
       icon: TagIcon,
       label: 'Release',
       value: release ?? '—',
-      color: '#6B8E4E',
+      color: palette.success,
     },
     {
       icon: LayersIcon,
       label: 'Environment',
       value: process.env.EXPO_PUBLIC_ENV ?? 'development',
-      color: '#C17745',
+      color: palette.accent,
     },
     {
       icon: GlobeIcon,
       label: 'API',
       value: API_BASE_URL.replace(/^https?:\/\//, '') || 'not configured',
-      color: '#B66A40',
+      color: palette.primary,
     },
   ];
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <Text className="text-foreground text-[22px] font-bold tracking-tight">About</Text>
-        </View>
+        <ScreenHeader title="About" />
 
         <View className="px-5 mt-8 items-center">
-          <Text className="text-foreground text-3xl font-extrabold tracking-tight">Virgo</Text>
-          <Text className="text-muted-foreground text-sm mt-1">Studio workspace for photographers</Text>
+          <Text className="text-foreground text-display font-extrabold tracking-tight">Virgo</Text>
+          <Text className="text-muted-foreground text-meta mt-1">Studio workspace for photographers</Text>
         </View>
 
         <View className="px-5 mt-8">
@@ -90,7 +82,7 @@ export default function AboutScreen() {
                 <View
                   key={row.label}
                   className="flex-row items-center gap-3 px-4 py-3.5"
-                  style={i < rows.length - 1 ? { borderBottomWidth: 1, borderBottomColor: isDark ? '#2A2522' : '#F0E8E2' } : undefined}
+                  style={i < rows.length - 1 ? { borderBottomWidth: 1, borderBottomColor: palette.muted } : undefined}
                 >
                   <View
                     style={{
@@ -101,8 +93,8 @@ export default function AboutScreen() {
                   >
                     <Icon size={15} color={row.color} />
                   </View>
-                  <Text className="text-foreground text-sm font-semibold flex-1">{row.label}</Text>
-                  <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+                  <Text className="text-foreground text-body font-semibold flex-1">{row.label}</Text>
+                  <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                     {row.value}
                   </Text>
                 </View>

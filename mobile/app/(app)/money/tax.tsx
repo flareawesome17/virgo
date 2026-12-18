@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -25,6 +25,7 @@ import { useMark2307, useMoneyTax, useTheme } from '@/src/hooks';
 import { CardListSkeleton, ScreenHeader } from '@/components';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [
   CalendarClockIcon, ChevronLeftIcon, ChevronRightIcon, CircleCheckIcon, CircleIcon, InfoIcon, LandmarkIcon,
@@ -57,7 +58,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     <View className="mt-6">
       <Text
         accessibilityRole="header"
-        className="px-1 text-muted-foreground text-[12px] font-bold uppercase tracking-[1.5px] mb-2"
+        className="px-1 text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mb-2"
       >
         {title}
       </Text>
@@ -70,12 +71,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Line({ label, minor, strong, minus }: { label: string; minor: number; strong?: boolean; minus?: boolean }) {
   return (
     <View className="flex-row justify-between gap-3">
-      <Text className={`flex-1 text-[13px] ${strong ? 'text-foreground font-bold' : 'text-muted-foreground'}`}>
+      <Text className={`flex-1 text-meta ${strong ? 'text-foreground font-bold' : 'text-muted-foreground'}`}>
         {label}
       </Text>
       <Text
         numberOfLines={1}
-        className={`text-[13px] text-foreground ${strong ? 'font-bold' : 'font-semibold'}`}
+        className={`text-meta text-foreground ${strong ? 'font-bold' : 'font-semibold'}`}
         style={{ fontVariant: ['tabular-nums'] }}
       >
         {minus ? '−' : ''}
@@ -101,15 +102,15 @@ function OptionCard({
   return (
     <View className={`bg-card rounded-2xl p-4 ${lowest ? 'border border-primary' : 'border border-border/40'}`}>
       <View className="flex-row items-center justify-between gap-2">
-        <Text className="text-foreground text-[15px] font-bold flex-1">{title}</Text>
+        <Text className="text-foreground text-body font-bold flex-1">{title}</Text>
         {lowest ? (
           <View className="rounded-full bg-primary/15 px-2.5 py-1">
-            <Text className="text-primary text-[11px] font-bold">Lowest on these numbers</Text>
+            <Text className="text-primary text-eyebrow font-bold">Lowest on these numbers</Text>
           </View>
         ) : null}
       </View>
       <Text
-        className="text-foreground text-[24px] font-bold tracking-tight mt-2"
+        className="text-foreground text-title font-bold tracking-tight mt-2"
         style={{ fontVariant: ['tabular-nums'] }}
       >
         {formatMoney(option.totalMinor)}
@@ -122,12 +123,12 @@ function OptionCard({
         ) : null}
         <Line label="Still to pay" minor={option.stillToPayMinor} strong />
         {option.excessCreditMinor > 0 ? (
-          <Text className="text-muted-foreground text-[12px] mt-1 leading-[17px]">
+          <Text className="text-muted-foreground text-meta mt-1 leading-[17px]">
             {formatMoney(option.excessCreditMinor)} more was withheld than this income tax — a credit to ask your accountant about.
           </Text>
         ) : null}
       </View>
-      <Text className="text-muted-foreground text-[12px] mt-3 leading-[17px]">{note}</Text>
+      <Text className="text-muted-foreground text-meta mt-3 leading-[17px]">{note}</Text>
     </View>
   );
 }
@@ -138,15 +139,15 @@ function Meter({ tax }: { tax: MoneyTax }) {
   const { status } = tax.threshold;
   return (
     <View className="bg-card rounded-3xl border border-border/40 p-5">
-      <Text className="text-muted-foreground text-[13px] font-semibold">Gross receipts</Text>
+      <Text className="text-muted-foreground text-meta font-semibold">Gross receipts</Text>
       <Text
-        className="text-foreground text-[28px] font-bold tracking-tight mt-1"
+        className="text-foreground text-display font-bold tracking-tight mt-1"
         style={{ fontVariant: ['tabular-nums'] }}
         numberOfLines={1}
       >
         {formatMoney(tax.grossMinor)}
       </Text>
-      <Text className="text-muted-foreground text-[12px]">of the {formatMoney(tax.threshold.limitMinor)} line</Text>
+      <Text className="text-muted-foreground text-meta">of the {formatMoney(tax.threshold.limitMinor)} line</Text>
       <View className="h-2.5 rounded-full bg-muted mt-3 overflow-hidden">
         <View
           className={`h-full rounded-full ${status === 'under' ? 'bg-success' : status === 'near' ? 'bg-warning' : 'bg-destructive'}`}
@@ -154,7 +155,7 @@ function Meter({ tax }: { tax: MoneyTax }) {
         />
       </View>
       <Text
-        className={`text-[13px] mt-3 leading-[18px] ${status === 'under' ? 'text-muted-foreground' : status === 'near' ? 'text-warning font-semibold' : 'text-destructive font-semibold'}`}
+        className={`text-meta mt-3 leading-[18px] ${status === 'under' ? 'text-muted-foreground' : status === 'near' ? 'text-warning font-semibold' : 'text-destructive font-semibold'}`}
       >
         {status === 'under'
           ? 'Under ₱3M, so the 8% rate is open to you.'
@@ -198,10 +199,7 @@ export default function MoneyTaxScreen() {
       { entryIds, received },
       {
         onError: (err) =>
-          Alert.alert(
-            "Couldn't save that",
-            err instanceof ApiError && err.status !== 0 ? err.message : 'Check your connection and try again.',
-          ),
+          alertError("Couldn't save that", err),
       },
     );
 
@@ -219,7 +217,7 @@ export default function MoneyTaxScreen() {
         {/* Said before any number. */}
         <View className="mt-1 flex-row gap-3 rounded-2xl bg-secondary p-4">
           <InfoIcon size={18} className="text-foreground mt-0.5" />
-          <Text className="flex-1 text-foreground text-[13px] leading-[19px]">
+          <Text className="flex-1 text-foreground text-meta leading-[19px]">
             These are estimates from what you&apos;ve recorded, to plan with. They are not tax advice — have your
             accountant check them before you file. Virgo doesn&apos;t file returns.
           </Text>
@@ -231,11 +229,11 @@ export default function MoneyTaxScreen() {
             disabled={year <= FIRST_YEAR}
             accessibilityRole="button"
             accessibilityLabel="Previous year"
-            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-70"
+            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-60"
           >
             <ChevronLeftIcon size={18} className="text-foreground" />
           </Pressable>
-          <Text className="flex-1 text-center text-foreground text-[17px] font-bold" accessibilityRole="header">
+          <Text className="flex-1 text-center text-foreground text-heading font-bold" accessibilityRole="header">
             {year}
           </Text>
           <Pressable
@@ -243,7 +241,7 @@ export default function MoneyTaxScreen() {
             disabled={year >= thisYear}
             accessibilityRole="button"
             accessibilityLabel="Next year"
-            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-70"
+            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-60"
             style={{ opacity: year >= thisYear ? 0.4 : 1 }}
           >
             <ChevronRightIcon size={18} className="text-foreground" />
@@ -269,7 +267,7 @@ export default function MoneyTaxScreen() {
             <Section title={year === thisYear ? `Estimates on ${year} so far` : `Estimates for ${year}`}>
               {tax.estimates ? (
                 <View className="gap-3">
-                  <Text className="text-muted-foreground text-[12px] px-1 leading-[17px]">
+                  <Text className="text-muted-foreground text-meta px-1 leading-[17px]">
                     On {formatMoney(tax.grossMinor)} gross and {formatMoney(tax.expenseMinor)} of expenses
                     {year === thisYear ? ' recorded so far. If more comes in, these go up.' : ` in ${year}.`}
                   </Text>
@@ -285,7 +283,7 @@ export default function MoneyTaxScreen() {
                   ))}
                 </View>
               ) : (
-                <Text className="text-muted-foreground text-[13px] px-1 leading-[19px]">
+                <Text className="text-muted-foreground text-meta px-1 leading-[19px]">
                   Above ₱3M none of these apply. Your accountant can work out VAT and income tax with you.
                 </Text>
               )}
@@ -294,19 +292,19 @@ export default function MoneyTaxScreen() {
             <Section title="By quarter">
               <View className="bg-card rounded-2xl px-4 py-2">
                 <View className="flex-row py-2 border-b border-border">
-                  <Text className="w-10 text-muted-foreground text-[11px] font-bold"> </Text>
-                  <Text className="flex-1 text-right text-muted-foreground text-[11px] font-bold">Gross</Text>
-                  <Text className="flex-1 text-right text-muted-foreground text-[11px] font-bold">Expenses</Text>
-                  <Text className="flex-1 text-right text-muted-foreground text-[11px] font-bold">Withheld</Text>
+                  <Text className="w-10 text-muted-foreground text-eyebrow font-bold"> </Text>
+                  <Text className="flex-1 text-right text-muted-foreground text-eyebrow font-bold">Gross</Text>
+                  <Text className="flex-1 text-right text-muted-foreground text-eyebrow font-bold">Expenses</Text>
+                  <Text className="flex-1 text-right text-muted-foreground text-eyebrow font-bold">Withheld</Text>
                 </View>
                 {tax.quarters.map((q) => (
                   <View key={q.quarter} className="flex-row py-2.5">
-                    <Text className="w-10 text-foreground text-[13px] font-bold">Q{q.quarter}</Text>
+                    <Text className="w-10 text-foreground text-meta font-bold">Q{q.quarter}</Text>
                     {[q.grossMinor, q.expenseMinor, q.withheldMinor].map((v, i) => (
                       <Text
                         key={i}
                         numberOfLines={1}
-                        className="flex-1 text-right text-foreground text-[13px]"
+                        className="flex-1 text-right text-foreground text-meta"
                         style={{ fontVariant: ['tabular-nums'] }}
                       >
                         {formatMoney(v)}
@@ -318,12 +316,12 @@ export default function MoneyTaxScreen() {
             </Section>
 
             <Section title={missing > 0 ? `Forms 2307 · ${missing} to collect` : 'Forms 2307'}>
-              <Text className="text-muted-foreground text-[12px] px-1 mb-2 leading-[17px]">
+              <Text className="text-muted-foreground text-meta px-1 mb-2 leading-[17px]">
                 A company client who keeps tax from your fee owes you a BIR Form 2307 for each quarter. It is how
                 you claim that tax. Tick each one when you have it.
               </Text>
               {tax.form2307.length === 0 ? (
-                <Text className="text-muted-foreground text-[13px] px-1 leading-[19px]">
+                <Text className="text-muted-foreground text-meta px-1 leading-[19px]">
                   No tax withheld in {year}. When a client keeps part of a fee, enter it as Tax withheld on the income.
                 </Text>
               ) : (
@@ -340,7 +338,7 @@ export default function MoneyTaxScreen() {
                         accessibilityState={{ checked: g.received }}
                         aria-checked={g.received}
                         accessibilityLabel={`${g.client ?? 'No client named'}, Q${g.quarter}: ${formatMoney(g.withheldMinor)} withheld`}
-                        className={`bg-card flex-row items-center gap-3 px-4 py-3 min-h-[60px] active:opacity-70 ${
+                        className={`bg-card flex-row items-center gap-3 px-4 py-3 min-h-[60px] active:opacity-60 ${
                           i === 0 ? 'rounded-t-2xl' : ''
                         } ${last ? 'rounded-b-2xl' : 'border-b border-border'}`}
                       >
@@ -350,15 +348,15 @@ export default function MoneyTaxScreen() {
                           <CircleIcon size={22} className="text-muted-foreground" />
                         )}
                         <View className="flex-1 min-w-0">
-                          <Text className="text-foreground text-[15px] font-semibold" numberOfLines={1}>
+                          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                             {g.client ?? 'No client named'} · Q{g.quarter}
                           </Text>
-                          <Text className="text-muted-foreground text-[12px] mt-0.5" numberOfLines={1}>
+                          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                             {formatMoney(g.withheldMinor)} withheld on {formatMoney(g.grossMinor)}
                             {g.entries.length > 1 ? ` · ${g.entries.length} payments` : ''}
                           </Text>
                         </View>
-                        <Text className={`text-[12px] font-bold ${g.received ? 'text-success' : 'text-warning'}`}>
+                        <Text className={`text-meta font-bold ${g.received ? 'text-success' : 'text-warning'}`}>
                           {g.received ? 'Have it' : 'Missing'}
                         </Text>
                       </Pressable>
@@ -387,16 +385,16 @@ export default function MoneyTaxScreen() {
                         <CalendarClockIcon size={18} className={isNext ? 'text-primary' : 'text-muted-foreground'} />
                       )}
                       <View className="flex-1 min-w-0">
-                        <Text className="text-foreground text-[14px] font-semibold" numberOfLines={1}>
+                        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                           {TAX_FORM_LABELS[d.form]} ({d.form}) · {d.period}
                         </Text>
-                        <Text className="text-muted-foreground text-[12px] mt-0.5" numberOfLines={1}>
+                        <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                           {d.who === 'graduated' ? 'Only on the graduated rates' : 'Everyone'}
                         </Text>
                       </View>
                       <View className="items-end">
-                        {isNext ? <Text className="text-primary text-[11px] font-bold">Next</Text> : null}
-                        <Text className={`text-[13px] ${isNext ? 'text-foreground font-bold' : 'text-muted-foreground'}`}>
+                        {isNext ? <Text className="text-primary text-eyebrow font-bold">Next</Text> : null}
+                        <Text className={`text-meta ${isNext ? 'text-foreground font-bold' : 'text-muted-foreground'}`}>
                           {dayLabel(d.dueOn)}
                         </Text>
                       </View>
@@ -404,7 +402,7 @@ export default function MoneyTaxScreen() {
                   );
                 })}
               </View>
-              <Text className="text-muted-foreground text-[12px] px-1 mt-2 leading-[17px]">
+              <Text className="text-muted-foreground text-meta px-1 mt-2 leading-[17px]">
                 A deadline on a weekend moves to the Monday. Holidays can move them too — check the BIR&apos;s
                 announcements.
               </Text>
@@ -417,10 +415,10 @@ export default function MoneyTaxScreen() {
           accessibilityRole="button"
           className="mt-8 self-center min-h-10 justify-center active:opacity-60"
         >
-          <Text className="text-primary text-[13px] font-bold">See {year} in Insights</Text>
+          <Text className="text-primary text-meta font-bold">See {year} in Insights</Text>
         </Pressable>
 
-        <Text className="mt-4 text-muted-foreground text-[12px] leading-[17px] text-center">
+        <Text className="mt-4 text-muted-foreground text-meta leading-[17px] text-center">
           A summary for you and your accountant, counted on the day each payment moved. Virgo doesn&apos;t file or
           certify returns, and this isn&apos;t a book of accounts.
         </Text>

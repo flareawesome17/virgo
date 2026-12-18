@@ -26,6 +26,7 @@ import {
   savePayQr,
   useScreenAwake,
 } from '@/src/lib/pay-method-actions';
+import { toast } from '@/src/lib/toast';
 
 for (const Icon of [
   CheckIcon,
@@ -100,7 +101,7 @@ export default function ShowPayMethodScreen() {
     if (!method || busy) return;
     setBusy('save');
     try {
-      if (await savePayQr(method)) Alert.alert('Saved', 'The QR code is in your photos.');
+      if (await savePayQr(method)) toast('QR code saved to Photos');
     } finally {
       setBusy(null);
     }
@@ -141,7 +142,7 @@ export default function ShowPayMethodScreen() {
         >
           <XIcon size={22} className="text-foreground" />
         </Pressable>
-        <Text className="flex-1 text-center text-muted-foreground text-[15px] font-semibold" numberOfLines={1}>
+        <Text className="flex-1 text-center text-muted-foreground text-body font-semibold" numberOfLines={1}>
           {params.package && pkg ? pkg.title : 'Show a QR'}
         </Text>
         {method ? (
@@ -189,7 +190,7 @@ export default function ShowPayMethodScreen() {
                     accessibilityState={{ selected: on }}
                     className={`h-10 px-4 rounded-full items-center justify-center ${on ? 'bg-foreground' : 'bg-secondary'}`}
                   >
-                    <Text className={`text-[14px] font-semibold ${on ? 'text-background' : 'text-foreground'}`}>
+                    <Text className={`text-body font-semibold ${on ? 'text-background' : 'text-foreground'}`}>
                       {payMethodName(m)}
                     </Text>
                   </Pressable>
@@ -201,8 +202,8 @@ export default function ShowPayMethodScreen() {
           <ScrollView className="flex-1" contentContainerClassName="items-center px-6 pt-4 pb-4">
             {fromPackage ? (
               <View className="items-center mb-3">
-                <Text className="text-muted-foreground text-[13px] font-semibold">{dueLabel}</Text>
-                <Text className="text-foreground text-[34px] font-extrabold" style={{ fontVariant: ['tabular-nums'] }}>
+                <Text className="text-muted-foreground text-meta font-semibold">{dueLabel}</Text>
+                <Text className="text-foreground text-display font-extrabold" style={{ fontVariant: ['tabular-nums'] }}>
                   {formatMoney(dueMinor)}
                 </Text>
               </View>
@@ -222,15 +223,15 @@ export default function ShowPayMethodScreen() {
               ) : (
                 <WalletIcon size={15} className="text-muted-foreground" />
               )}
-              <Text className="text-muted-foreground text-[14px] font-bold">{payMethodName(method)}</Text>
+              <Text className="text-muted-foreground text-meta font-bold">{payMethodName(method)}</Text>
             </View>
             {method.accountName ? (
-              <Text className="text-foreground text-[22px] font-bold mt-1 text-center">{method.accountName}</Text>
+              <Text className="text-foreground text-title font-bold mt-1 text-center">{method.accountName}</Text>
             ) : null}
             {method.accountNumber ? (
               <Text
                 selectable
-                className="text-foreground text-[20px] font-semibold mt-0.5 text-center"
+                className="text-foreground text-title font-semibold mt-0.5 text-center"
                 style={{ fontVariant: ['tabular-nums'], letterSpacing: 0.8 }}
               >
                 {method.accountNumber}
@@ -239,7 +240,7 @@ export default function ShowPayMethodScreen() {
             {method.accountName ? (
               <View className="flex-row gap-2 mt-3 px-2">
                 <ShieldCheckIcon size={15} className="text-muted-foreground mt-0.5" />
-                <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
+                <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">
                   Before they send, ask them to check that their app shows the name {method.accountName}.
                 </Text>
               </View>
@@ -268,27 +269,27 @@ export default function ShowPayMethodScreen() {
                 onPress={markPaid}
                 disabled={update.isPending}
                 accessibilityRole="button"
-                className="h-[52px] rounded-[14px] bg-success flex-row items-center justify-center gap-2 active:opacity-85"
+                className="h-[52px] rounded-[14px] bg-success flex-row items-center justify-center gap-2 active:opacity-60"
                 style={{ opacity: update.isPending ? 0.6 : 1 }}
               >
-                <CheckIcon size={18} className="text-white" />
-                <Text className="text-white text-[16px] font-semibold">
+                <CheckIcon size={18} className="text-background" />
+                <Text className="text-background text-control font-semibold">
                   {nextDue ? `They've paid: record ${formatMoney(dueMinor)}` : "They've paid: record it"}
                 </Text>
               </Pressable>
-              <Text className="text-muted-foreground text-[12px] text-center">
+              <Text className="text-muted-foreground text-meta text-center">
                 Check it arrived in your {payMethodName(method)} first.
               </Text>
             </View>
           ) : (
             <View className="flex-row items-center justify-center gap-1 px-6 pb-1">
-              <Text className="text-muted-foreground text-[12px]">The screen stays on while this is open ·</Text>
+              <Text className="text-muted-foreground text-meta">The screen stays on while this is open ·</Text>
               <Pressable
                 onPress={() => router.push('/money/pay-methods')}
                 accessibilityRole="button"
                 className="min-h-9 justify-center active:opacity-60"
               >
-                <Text className="text-action text-[12px] font-semibold">All ways to pay</Text>
+                <Text className="text-action text-meta font-semibold">All ways to pay</Text>
               </Pressable>
             </View>
           )}
@@ -318,12 +319,12 @@ function ActionButton({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className="w-[104px] items-center gap-1.5 active:opacity-70"
+      className="w-[104px] items-center gap-1.5 active:opacity-60"
     >
       <View className="w-14 h-14 rounded-[18px] bg-secondary items-center justify-center">
         <Icon size={22} className="text-foreground" />
       </View>
-      <Text className="text-muted-foreground text-[12px] font-medium text-center">{label}</Text>
+      <Text className="text-muted-foreground text-meta font-medium text-center">{label}</Text>
     </Pressable>
   );
 }

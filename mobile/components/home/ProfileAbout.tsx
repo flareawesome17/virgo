@@ -37,7 +37,7 @@ for (const Icon of [
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
-const TITLE = 'text-foreground text-[17px] leading-6 font-bold tracking-tight';
+const TITLE = 'text-foreground text-heading leading-6 font-bold tracking-tight';
 const AVATAR = 72;
 
 /**
@@ -121,7 +121,7 @@ export function ProfileAbout() {
           className="flex-row items-center gap-1.5 min-h-11 pl-2 active:opacity-60"
         >
           <CopyIcon size={14} className="text-primary" />
-          <Text className="text-primary text-[14px] font-semibold">
+          <Text className="text-primary text-body font-semibold">
             {copied ? 'Copied' : 'Copy'}
           </Text>
         </Pressable>
@@ -133,7 +133,7 @@ export function ProfileAbout() {
           hitSlop={8}
           className="min-h-11 justify-center pl-2 active:opacity-60"
         >
-          <Text className="text-primary text-[14px] font-semibold">Publish</Text>
+          <Text className="text-primary text-body font-semibold">Publish</Text>
         </Pressable>
       ),
     });
@@ -175,13 +175,13 @@ export function ProfileAbout() {
             />
             <Text
               accessibilityRole="header"
-              className="text-foreground text-[20px] leading-[26px] font-bold tracking-tight mt-2.5"
+              className="text-foreground text-title leading-[26px] font-bold tracking-tight mt-2.5"
               numberOfLines={2}
             >
               {name}
             </Text>
             {title ? (
-              <Text className="text-muted-foreground text-[14px] leading-5" numberOfLines={1}>
+              <Text className="text-muted-foreground text-meta leading-5" numberOfLines={1}>
                 {title}
               </Text>
             ) : null}
@@ -209,19 +209,19 @@ export function ProfileAbout() {
           <Pressable
             onPress={() => router.push('/settings/profile')}
             accessibilityRole="button"
-            className="flex-1 min-h-12 rounded-[14px] flex-row items-center justify-center gap-2 bg-foreground active:opacity-80"
+            className="flex-1 min-h-12 rounded-[14px] flex-row items-center justify-center gap-2 bg-foreground active:opacity-60"
           >
             <PencilIcon size={16} className="text-background" />
-            <Text className="text-background text-[15px] font-semibold">Edit profile</Text>
+            <Text className="text-background text-body font-semibold">Edit profile</Text>
           </Pressable>
           {published && handle && (
             <Pressable
               onPress={() => Share.share({ message: `${name} on Virgo — ${profileUrl(handle, SITE)}` })}
               accessibilityRole="button"
-              className="flex-1 min-h-12 rounded-[14px] flex-row items-center justify-center gap-2 bg-card border border-border active:opacity-80"
+              className="flex-1 min-h-12 rounded-[14px] flex-row items-center justify-center gap-2 bg-card border border-border active:opacity-60"
             >
               <Share2Icon size={16} className="text-foreground" />
-              <Text className="text-foreground text-[15px] font-semibold">Share profile</Text>
+              <Text className="text-foreground text-body font-semibold">Share profile</Text>
             </Pressable>
           )}
         </View>
@@ -230,18 +230,18 @@ export function ProfileAbout() {
           <View className="bg-card rounded-[20px] border border-border/40 p-4">
             <View className="flex-row items-center gap-2">
               <GlobeIcon size={18} className="text-primary" />
-              <Text className="text-foreground text-[15px] font-semibold">Publish your profile</Text>
+              <Text className="text-foreground text-body font-semibold">Publish your profile</Text>
             </View>
-            <Text className="text-muted-foreground text-[14px] leading-5 mt-2">
+            <Text className="text-muted-foreground text-meta leading-5 mt-2">
               {settings.handle
                 ? `Only you can see this page. Publish it so people looking to hire can find you at ${SITE_HOST}/@${settings.handle}.`
                 : 'Only you can see this page. Choose a handle and publish it so people looking to hire can find you.'}
             </Text>
             {settings.blockers.length > 0 && (
               <View className="mt-2">
-                <Text className="text-foreground text-[13px] font-semibold">Still to do</Text>
+                <Text className="text-foreground text-meta font-semibold">Still to do</Text>
                 {settings.blockers.map((blocker) => (
-                  <Text key={blocker} className="text-muted-foreground text-[13px] leading-5 mt-0.5">
+                  <Text key={blocker} className="text-muted-foreground text-meta leading-5 mt-0.5">
                     · {blocker}
                   </Text>
                 ))}
@@ -250,9 +250,9 @@ export function ProfileAbout() {
             <Pressable
               onPress={() => router.push('/settings/public-profile')}
               accessibilityRole="button"
-              className="bg-action rounded-[14px] min-h-11 mt-3 items-center justify-center active:opacity-90"
+              className="bg-action rounded-[14px] min-h-11 mt-3 items-center justify-center active:opacity-60"
             >
-              <Text className="text-action-foreground text-[15px] font-semibold">Set up public profile</Text>
+              <Text className="text-action-foreground text-body font-semibold">Set up public profile</Text>
             </Pressable>
           </View>
         )}
@@ -263,10 +263,10 @@ export function ProfileAbout() {
           Bio
         </Text>
         {bio ? (
-          <Text className="text-foreground text-[15px] leading-[22px] mt-2">{bio}</Text>
+          <Text className="text-foreground text-body leading-[22px] mt-2">{bio}</Text>
         ) : (
           <View className="mt-2">
-            <Text className="text-muted-foreground text-[15px] leading-[22px]">
+            <Text className="text-muted-foreground text-body leading-[22px]">
               Add a short bio so people know what you do.
             </Text>
             <Pressable
@@ -275,7 +275,7 @@ export function ProfileAbout() {
               hitSlop={10}
               className="mt-1.5 self-start active:opacity-60"
             >
-              <Text className="text-primary text-[15px] font-semibold">Add bio</Text>
+              <Text className="text-primary text-body font-semibold">Add bio</Text>
             </Pressable>
           </View>
         )}
@@ -329,17 +329,17 @@ function Count({
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : 'text'}
       accessibilityLabel={value === undefined ? label : `${value} ${label.toLowerCase()}`}
-      className={`flex-1 min-h-[60px] items-center justify-center active:bg-muted/40 ${
+      className={`flex-1 min-h-[60px] items-center justify-center active:opacity-60 ${
         divided ? 'border-l border-border/30' : ''
       }`}
     >
       <Text
-        className="text-foreground text-[17px] leading-[22px] font-bold"
+        className="text-foreground text-heading leading-[22px] font-bold"
         style={{ fontVariant: ['tabular-nums'] }}
       >
         {value === undefined ? '—' : value > 999 ? '999+' : value}
       </Text>
-      <Text className="text-muted-foreground text-[12px] leading-4">{label}</Text>
+      <Text className="text-muted-foreground text-meta leading-4">{label}</Text>
     </Pressable>
   );
 }

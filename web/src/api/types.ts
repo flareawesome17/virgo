@@ -381,11 +381,13 @@ export interface UpdateProfileInput {
 
   /**
    * The address. Not nullable, for the same reason roles are not: signup
-   * requires these four, so letting the edit screen clear them would be a way
-   * around that. Omit the keys to leave the address alone — which is also how
-   * an account that predates the address saves the rest of its profile.
+   * requires the city, province and country, so letting the edit screen clear
+   * them would be a way around that. The street alone takes null, to empty it:
+   * signup no longer asks for it. Omit the keys to leave the address alone —
+   * which is also how an account that predates the address saves the rest of
+   * its profile.
    */
-  addressLine1?: string;
+  addressLine1?: string | null;
   addressCity?: string;
   addressProvince?: string;
   addressCountry?: string;

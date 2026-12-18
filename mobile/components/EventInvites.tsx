@@ -33,6 +33,8 @@ import {
 } from '@/src/lib/calendar';
 import type { AttendeeStatus } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
+import { alertError } from '@/src/lib/toast';
+import { PALETTES, type Palette } from '@/theme';
 
 cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(UserPlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -57,10 +59,10 @@ const STATUS_LABEL: Record<AttendeeStatus, string> = {
   declined: 'Not going',
 };
 
-const STATUS_COLOR: Record<AttendeeStatus, string> = {
-  pending: '#A89489',
-  accepted: '#6B8E4E',
-  declined: '#C4776A',
+const STATUS_TONE: Record<AttendeeStatus, keyof Palette> = {
+  pending: 'mutedForeground',
+  accepted: 'success',
+  declined: 'destructive',
 };
 
 function initials(name: string): string {
@@ -87,16 +89,16 @@ function PersonAvatar({
   }
   return (
     <View
+      className="bg-primary/10"
       style={{
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: '#B66A4022',
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <Text style={{ color: '#B66A40', fontSize: size * 0.35, fontWeight: '700' }}>
+      <Text className="text-primary font-bold" style={{ fontSize: size * 0.35 }}>
         {initials(name)}
       </Text>
     </View>
@@ -120,6 +122,8 @@ export function InvitePeoplePicker({
   onChange: (ids: string[]) => void;
   disabledIds?: string[];
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { friends, isLoading, loadFailed, refetch } = useFriends({
     status: 'accepted',
     limit: 100,
@@ -127,7 +131,7 @@ export function InvitePeoplePicker({
   const invitable = friends.filter((f) => f.friend_user_id);
 
   if (isLoading) {
-    return <Text className="text-muted-foreground text-sm">Loading…</Text>;
+    return <Text className="text-muted-foreground text-meta">Loading…</Text>;
   }
 
   if (loadFailed) {
@@ -142,7 +146,7 @@ export function InvitePeoplePicker({
       // push a second set of tabs over the form, and named a "Network tab"
       // that no longer exists.
       <View className="bg-card rounded-2xl px-4 py-4">
-        <Text className="text-muted-foreground text-sm">
+        <Text className="text-muted-foreground text-meta">
           Invite people you are connected with. Connect with people from Connect › People, then come back.
         </Text>
       </View>
@@ -175,11 +179,13 @@ export function InvitePeoplePicker({
             key={friend.id}
             disabled={already}
             onPress={() => toggle(id)}
-            className="flex-row items-center gap-3 px-4 py-3 active:bg-muted/30"
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: isSelected, disabled: already }}
+            className="flex-row items-center gap-3 px-4 py-3 active:opacity-60"
             style={{
               opacity: already ? 0.45 : 1,
               ...(i < invitable.length - 1
-                ? { borderBottomWidth: 1, borderBottomColor: '#F0E8E2' }
+                ? { borderBottomWidth: 1, borderBottomColor: palette.muted }
                 : {}),
             }}
           >
@@ -187,11 +193,11 @@ export function InvitePeoplePicker({
               name={friend.friend_name}
               avatarUrl={friend.friend_avatar_url}
             />
-            <Text className="text-foreground text-sm font-semibold flex-1" numberOfLines={1}>
+            <Text className="text-foreground text-body font-semibold flex-1" numberOfLines={1}>
               {friend.friend_name}
             </Text>
             {already ? (
-              <Text className="text-muted-foreground text-xs">Invited</Text>
+              <Text className="text-muted-foreground text-meta">Invited</Text>
             ) : (
               <View
                 style={{
@@ -199,15 +205,15 @@ export function InvitePeoplePicker({
                   height: 20,
                   borderRadius: 10,
                   borderWidth: 1.5,
-                  borderColor: isSelected ? '#B66A40' : '#D9C9BF',
-                  backgroundColor: isSelected ? '#B66A40' : 'transparent',
+                  borderColor: isSelected ? palette.action : palette.input,
+                  backgroundColor: isSelected ? palette.action : 'transparent',
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
                 {/* className, not style={{color}}: cssInterop routes it to the
                     icon's color prop, and the style form does not typecheck. */}
-                {isSelected && <CheckIcon size={12} className="text-white" />}
+                {isSelected && <CheckIcon size={12} className="text-action-foreground" />}
               </View>
             )}
           </Pressable>
@@ -234,6 +240,7 @@ export function EventAttendeesSection({
   organiser?: { name: string; avatarUrl: string | null } | null;
 }) {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { attendees } = useEventAttendees(eventId);
   const invite = useInviteToEvent();
   const uninvite = useUninviteFromEvent();
@@ -250,10 +257,7 @@ export function EventAttendeesSection({
           setPicking(false);
         },
         onError: (err: any) =>
-          Alert.alert(
-            'Could not send the invitations',
-            err?.message || 'Please try again.',
-          ),
+          alertError('Couldn’t send the invitations', err),
       },
     );
   };
@@ -269,7 +273,7 @@ export function EventAttendeesSection({
             { eventId, userId },
             {
               onError: (err: Error) =>
-                Alert.alert("Couldn't remove them", err?.message || 'Please try again.'),
+                alertError("Couldn't remove them", err),
             },
           ),
       },
@@ -278,7 +282,7 @@ export function EventAttendeesSection({
   return (
     <View className="px-5 mt-5">
       <View className="flex-row items-center justify-between mb-3">
-        <Text accessibilityRole="header" className="text-foreground text-base font-bold tracking-tight">
+        <Text accessibilityRole="header" className="text-foreground text-control font-bold tracking-tight">
           Who’s coming
         </Text>
         {!readOnly && (
@@ -288,7 +292,7 @@ export function EventAttendeesSection({
             className="flex-row items-center gap-1 min-h-[44px] px-2 -mr-2 active:opacity-60"
           >
             <UserPlusIcon size={14} className="text-primary" />
-            <Text className="text-primary text-sm font-semibold">
+            <Text className="text-primary text-body font-semibold">
               {picking ? 'Close' : 'Invite'}
             </Text>
           </Pressable>
@@ -299,10 +303,10 @@ export function EventAttendeesSection({
         <View className="bg-card rounded-2xl flex-row items-center gap-3 px-4 py-3 mb-2">
           <PersonAvatar name={organiser.name} avatarUrl={organiser.avatarUrl} />
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+            <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
               {organiser.name}
             </Text>
-            <Text className="text-muted-foreground text-[12px] mt-0.5">Organiser</Text>
+            <Text className="text-muted-foreground text-meta mt-0.5">Organiser</Text>
           </View>
         </View>
       )}
@@ -310,7 +314,7 @@ export function EventAttendeesSection({
       {attendees.length === 0 && !picking && readOnly ? null : attendees.length === 0 && !picking ? (
         <View className="bg-card rounded-2xl p-6 items-center gap-2">
           <UsersIcon size={18} className="text-muted-foreground" />
-          <Text className="text-muted-foreground text-sm">Nobody invited yet</Text>
+          <Text className="text-muted-foreground text-meta">Nobody invited yet</Text>
         </View>
       ) : attendees.length > 0 ? (
         <View
@@ -331,17 +335,17 @@ export function EventAttendeesSection({
                 i < attendees.length - 1
                   ? {
                       borderBottomWidth: 1,
-                      borderBottomColor: isDark ? '#2A2522' : '#F0E8E2',
+                      borderBottomColor: palette.muted,
                     }
                   : undefined
               }
             >
               <PersonAvatar name={person.name} avatarUrl={person.avatar_url} />
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+                <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                   {person.name}
                 </Text>
-                <Text style={{ color: STATUS_COLOR[person.status], fontSize: 11, fontWeight: '600', marginTop: 1 }}>
+                <Text style={{ color: palette[STATUS_TONE[person.status]], fontSize: 13, fontWeight: '600', marginTop: 1 }}>
                   {STATUS_LABEL[person.status]}
                 </Text>
               </View>
@@ -368,13 +372,14 @@ export function EventAttendeesSection({
           <Pressable
             onPress={send}
             disabled={picked.length === 0 || invite.isPending}
+            accessibilityRole="button"
             className={`mt-3 rounded-2xl py-3 items-center active:scale-[0.97] ${
               picked.length > 0 ? 'bg-action' : 'bg-muted'
             }`}
           >
             <Text
-              className={`text-sm font-bold ${
-                picked.length > 0 ? 'text-white' : 'text-muted-foreground'
+              className={`text-meta font-bold ${
+                picked.length > 0 ? 'text-action-foreground' : 'text-muted-foreground'
               }`}
             >
               {invite.isPending
@@ -409,7 +414,7 @@ export function AttendeeSummary({ eventId }: { eventId: string }) {
           <PersonAvatar name={person.name} avatarUrl={person.avatar_url} size={16} />
         </View>
       ))}
-      <Text className="text-muted-foreground text-[11px]" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta" numberOfLines={1}>
         {going.length === 0
           ? `${waiting} awaiting a reply`
           : going.length === 1
@@ -433,6 +438,7 @@ export function AttendeeSummary({ eventId }: { eventId: string }) {
  */
 export function EventInvitationsCard() {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { invitations, loadFailed, refetch } = useEventInvitations();
   const respond = useRespondToEventInvitation();
   /** Which one is mid-flight, so only its buttons go quiet. */
@@ -446,10 +452,10 @@ export function EventInvitationsCard() {
       <Pressable
         onPress={() => void refetch()}
         accessibilityRole="button"
-        className="mx-5 mt-4 rounded-2xl bg-card px-4 py-3 active:opacity-70"
+        className="mx-5 mt-4 rounded-2xl bg-card px-4 py-3 active:opacity-60"
       >
-        <Text className="text-muted-foreground text-xs">
-          Could not check for event invitations. <Text className="text-primary font-bold">Retry</Text>
+        <Text className="text-muted-foreground text-meta">
+          Couldn’t check for event invitations. <Text className="text-primary font-bold">Retry</Text>
         </Text>
       </Pressable>
     );
@@ -462,10 +468,7 @@ export function EventInvitationsCard() {
       { eventId, accept },
       {
         onError: (err: any) =>
-          Alert.alert(
-            'Could not send your answer',
-            err?.message || 'Please try again.',
-          ),
+          alertError('Couldn’t send your answer', err),
         onSettled: () => setAnswering(null),
       },
     );
@@ -475,11 +478,11 @@ export function EventInvitationsCard() {
     <View className="px-5 mt-6">
       <View className="flex-row items-center gap-2 mb-3">
         <MailIcon size={15} className="text-primary" />
-        <Text className="text-foreground text-base font-bold tracking-tight">
+        <Text className="text-foreground text-control font-bold tracking-tight">
           Invitations
         </Text>
         <View className="bg-action rounded-full px-2 py-0.5 min-w-[20px] items-center">
-          <Text className="text-white text-[10px] font-bold">
+          <Text className="text-action-foreground text-eyebrow font-bold">
             {invitations.length}
           </Text>
         </View>
@@ -525,12 +528,12 @@ export function EventInvitationsCard() {
 
                     <View className="flex-1 min-w-0">
                       <Text
-                        className="text-foreground text-[15px] font-bold"
+                        className="text-foreground text-body font-bold"
                         numberOfLines={1}
                       >
                         {invitation.title}
                       </Text>
-                      <Text className="text-muted-foreground text-xs mt-1">
+                      <Text className="text-muted-foreground text-meta mt-1">
                         {labelForDateKey(invitation.event_date)}
                         {invitation.event_time
                           ? ` · ${formatTime(invitation.event_time)}`
@@ -550,7 +553,7 @@ export function EventInvitationsCard() {
                       <Text
                         style={{
                           color,
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: '700',
                           textTransform: invitation.event_type_other
                             ? 'none'
@@ -565,7 +568,7 @@ export function EventInvitationsCard() {
 
                   {invitation.description ? (
                     <Text
-                      className="text-muted-foreground text-xs mt-2.5 leading-5"
+                      className="text-muted-foreground text-meta mt-2.5 leading-5"
                       numberOfLines={2}
                     >
                       {invitation.description}
@@ -576,12 +579,12 @@ export function EventInvitationsCard() {
                     className="flex-row items-center gap-2 mt-3 pt-3"
                     style={{
                       borderTopWidth: 1,
-                      borderTopColor: isDark ? '#2A2522' : '#F0E8E2',
+                      borderTopColor: palette.muted,
                     }}
                   >
                     <PersonAvatar name={invitation.inviter_name} size={22} />
                     <Text
-                      className="text-muted-foreground text-xs flex-1"
+                      className="text-muted-foreground text-meta flex-1"
                       numberOfLines={1}
                     >
                       {invitation.inviter_name} invited you
@@ -592,25 +595,29 @@ export function EventInvitationsCard() {
                     <Pressable
                       onPress={() => answer(invitation.event_id, false)}
                       disabled={busy}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Decline ${invitation.title}`}
                       className="flex-1 rounded-xl py-3 items-center justify-center active:scale-[0.97]"
                       style={{
                         borderWidth: 1,
-                        borderColor: isDark ? '#3A322D' : '#E8DAD1',
+                        borderColor: palette.border,
                         opacity: busy ? 0.5 : 1,
                       }}
                     >
-                      <Text className="text-foreground text-[13px] font-bold">
+                      <Text className="text-foreground text-meta font-bold">
                         Decline
                       </Text>
                     </Pressable>
                     <Pressable
                       onPress={() => answer(invitation.event_id, true)}
                       disabled={busy}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Accept ${invitation.title}`}
                       className="flex-[1.4] bg-action rounded-xl py-3 flex-row items-center justify-center gap-1.5 active:scale-[0.97]"
                       style={{ opacity: busy ? 0.5 : 1 }}
                     >
-                      <CheckIcon size={14} className="text-white" />
-                      <Text className="text-white text-[13px] font-bold">
+                      <CheckIcon size={14} className="text-action-foreground" />
+                      <Text className="text-action-foreground text-meta font-bold">
                         {busy ? 'Sending…' : 'Accept'}
                       </Text>
                     </Pressable>

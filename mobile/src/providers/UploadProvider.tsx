@@ -228,6 +228,15 @@ async function loadPersisted(userId: string): Promise<UploadTask[]> {
 const WAITING_FOR_CONNECTION = 'Waiting for a connection';
 
 /**
+ * A file put back in the queue because the network failed it, not yet tried
+ * again. It counts as on its way, but nothing is moving, and the bar, the
+ * ring and the list have to say so rather than spin.
+ */
+export function isWaitingForConnection(task: Pick<UploadTask, 'status' | 'error'>): boolean {
+  return task.status === 'queued' && task.error === WAITING_FOR_CONNECTION;
+}
+
+/**
  * How long a handed-over file the system has lost track of may go on being
  * 'waiting' on the server before it is sent again.
  *

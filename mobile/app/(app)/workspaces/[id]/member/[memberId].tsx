@@ -1,8 +1,9 @@
+import { PressableScale } from '@/components/PressableScale';
 import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useState } from 'react';
-import { ArrowLeftIcon, ChevronDownIcon, Trash2Icon } from 'lucide-react-native';
+import { ChevronDownIcon, Trash2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   useCollaboratorAlbums,
@@ -24,10 +25,11 @@ import {
   firstName,
 } from '@/src/lib/workspaces';
 import { LoadFailed } from '@/components/LoadFailed';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { ChoiceSheet, PersonAvatar } from '@/components/WorkspaceBits';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ChevronDownIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(Trash2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -92,7 +94,7 @@ export default function MemberAccessScreen() {
   if (!member && membersFailed && members.length === 0) {
     return (
       <SafeAreaView edges={['top']} className="flex-1 bg-background">
-        <Header />
+        <Header workspaceId={id} />
         <LoadFailed what="this member" onRetry={() => void refetchMembers()} />
       </SafeAreaView>
     );
@@ -101,10 +103,10 @@ export default function MemberAccessScreen() {
   if (!member) {
     return (
       <SafeAreaView edges={['top']} className="flex-1 bg-background">
-        <Header />
+        <Header workspaceId={id} />
         <View className="flex-1 items-center justify-center px-10 gap-2 pb-24">
-          <Text className="text-foreground text-lg font-bold text-center">Not in this workspace any more</Text>
-          <Text className="text-muted-foreground text-sm text-center">
+          <Text className="text-foreground text-heading font-bold text-center">Not in this workspace any more</Text>
+          <Text className="text-muted-foreground text-meta text-center">
             They may have left, or been removed.
           </Text>
         </View>
@@ -136,7 +138,7 @@ export default function MemberAccessScreen() {
       }
       router.back();
     } catch (err) {
-      Alert.alert('Could not save', err instanceof Error ? err.message : 'Please try again.');
+      alertError('Couldn’t save', err);
     }
   };
 
@@ -152,7 +154,7 @@ export default function MemberAccessScreen() {
           onPress: () =>
             remove.mutate(member.id!, {
               onSuccess: () => router.back(),
-              onError: (err: Error) => Alert.alert('Could not remove', err.message),
+              onError: (err: Error) => alertError('Couldn’t remove', err),
             }),
         },
       ],
@@ -174,7 +176,7 @@ export default function MemberAccessScreen() {
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <Header />
+      <Header workspaceId={id} />
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 32, gap: 16 }}
@@ -183,10 +185,10 @@ export default function MemberAccessScreen() {
         <View className="flex-row items-center gap-3 px-1">
           <PersonAvatar name={member.name} url={member.avatar_url} size={52} />
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-[22px] font-bold" numberOfLines={1}>
+            <Text className="text-foreground text-title font-bold" numberOfLines={1}>
               {member.name}
             </Text>
-            <Text className="text-muted-foreground text-[13px] mt-0.5" numberOfLines={2}>
+            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={2}>
               {invited
                 ? "Invited, hasn't joined yet. What you choose here is theirs when they accept."
                 : `${workspace ? `In ${workspace.name}` : 'In this workspace'}${since ? ` since ${since}` : ''}`}
@@ -195,7 +197,7 @@ export default function MemberAccessScreen() {
         </View>
 
         <View className="gap-2">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[1.5px] mx-1">Role</Text>
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mx-1">Role</Text>
           <View className="flex-row flex-wrap gap-2">
             {INVITE_ROLES.map((r) => {
               const on = r === roleNow;
@@ -207,20 +209,20 @@ export default function MemberAccessScreen() {
                   accessibilityState={{ checked: on }}
                   className={`h-9 px-3.5 rounded-full justify-center ${on ? 'bg-foreground' : 'bg-card border border-border'}`}
                 >
-                  <Text className={`text-[13px] ${on ? 'text-background font-bold' : 'text-foreground font-medium'}`}>
+                  <Text className={`text-meta ${on ? 'text-background font-bold' : 'text-foreground font-medium'}`}>
                     {ROLE_LABEL[r]}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
-          <Text className="text-muted-foreground text-xs mx-1">
+          <Text className="text-muted-foreground text-meta mx-1">
             A role is a label. What {name} can do is set album by album below.
           </Text>
         </View>
 
         <View className="gap-2">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[1.5px] mx-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mx-1">
             What {name} can do in each album
           </Text>
           <View className="bg-card rounded-2xl border border-border/40 overflow-hidden">
@@ -229,7 +231,7 @@ export default function MemberAccessScreen() {
             ) : albumsQuery.loadFailed && !albumsQuery.isSuccess ? (
               <LoadFailed what="the albums" onRetry={() => albumsQuery.refetch()} compact />
             ) : albums.length === 0 ? (
-              <Text className="text-muted-foreground text-sm p-4">
+              <Text className="text-muted-foreground text-meta p-4">
                 No albums yet. Choose below what {name} gets when you add one.
               </Text>
             ) : (
@@ -241,16 +243,16 @@ export default function MemberAccessScreen() {
                     onPress={() => setChoosing({ albumId: album.id })}
                     accessibilityRole="button"
                     accessibilityLabel={`${album.name}: ${value === 'none' ? 'can’t see' : ACCESS_LABEL[value]}`}
-                    className="flex-row items-center gap-2.5 px-3.5 py-3 active:opacity-70"
+                    className="flex-row items-center gap-2.5 px-3.5 py-3 active:opacity-60"
                     style={i > 0 ? { borderTopWidth: 1, borderTopColor: palette.border } : undefined}
                   >
                     <View className="flex-1 min-w-0">
-                      <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+                      <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                         {album.name}
                       </Text>
-                      <Text className="text-muted-foreground text-xs mt-0.5">{albumContents(album)}</Text>
+                      <Text className="text-muted-foreground text-meta mt-0.5">{albumContents(album)}</Text>
                     </View>
-                    <Text className={`text-[13px] font-semibold ${value === 'none' ? 'text-muted-foreground' : 'text-foreground'}`}>
+                    <Text className={`text-meta font-semibold ${value === 'none' ? 'text-muted-foreground' : 'text-foreground'}`}>
                       {value === 'none' ? 'Can’t see' : ACCESS_LABEL[value]}
                     </Text>
                     <ChevronDownIcon size={16} className="text-muted-foreground" />
@@ -264,15 +266,15 @@ export default function MemberAccessScreen() {
         <Pressable
           onPress={() => setChoosing({ albumId: null })}
           accessibilityRole="button"
-          className="flex-row items-center gap-2.5 px-3.5 py-3 rounded-2xl bg-secondary active:opacity-80"
+          className="flex-row items-center gap-2.5 px-3.5 py-3 rounded-2xl bg-secondary active:opacity-60"
         >
           <View className="flex-1">
-            <Text className="text-foreground text-[13px] font-semibold">Albums you add later</Text>
-            <Text className="text-muted-foreground text-xs mt-0.5">
+            <Text className="text-foreground text-meta font-semibold">Albums you add later</Text>
+            <Text className="text-muted-foreground text-meta mt-0.5">
               {laterNow === 'none' ? `Stay private until you share them with ${name}` : `Shared with ${name} straight away`}
             </Text>
           </View>
-          <Text className="text-foreground text-[13px] font-semibold">
+          <Text className="text-foreground text-meta font-semibold">
             {laterNow === 'none' ? 'Don’t share' : ACCESS_LABEL[laterNow]}
           </Text>
           <ChevronDownIcon size={16} className="text-muted-foreground" />
@@ -285,21 +287,21 @@ export default function MemberAccessScreen() {
           accessibilityState={{ disabled: !ready }}
           className={`h-[50px] rounded-2xl items-center justify-center flex-row gap-2 ${ready ? 'bg-action' : 'bg-muted'}`}
         >
-          {saving && <ActivityIndicator size="small" color="#FFFFFF" />}
-          <Text className={`text-base font-bold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
+          {saving && <ActivityIndicator size="small" color={palette.actionForeground} />}
+          <Text className={`text-control font-bold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
             {saving ? 'Saving…' : 'Save'}
           </Text>
         </Pressable>
 
-        <Pressable
+        <PressableScale
           onPress={confirmRemove}
           disabled={remove.isPending}
           accessibilityRole="button"
-          className="h-[46px] rounded-2xl bg-destructive/10 flex-row items-center justify-center gap-2 active:scale-[0.98]"
+          className="h-[46px] rounded-2xl bg-destructive/10 flex-row items-center justify-center gap-2"
         >
           <Trash2Icon size={16} className="text-destructive" />
-          <Text className="text-destructive text-sm font-bold">Remove from workspace</Text>
-        </Pressable>
+          <Text className="text-destructive text-body font-bold">Remove from workspace</Text>
+        </PressableScale>
       </ScrollView>
 
       <ChoiceSheet<Level>
@@ -322,17 +324,7 @@ export default function MemberAccessScreen() {
   );
 }
 
-function Header() {
-  return (
-    <View className="px-2 pt-1">
-      <Pressable
-        onPress={() => router.back()}
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-        className="w-11 h-11 items-center justify-center active:opacity-60"
-      >
-        <ArrowLeftIcon size={20} className="text-foreground" />
-      </Pressable>
-    </View>
-  );
+/** The person's name leads the screen under it, so the bar only says what this is. */
+function Header({ workspaceId }: { workspaceId: string }) {
+  return <ScreenHeader title="Member" onBack={() => goBackOr(`/workspaces/${workspaceId}`)} />;
 }

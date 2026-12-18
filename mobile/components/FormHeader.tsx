@@ -47,12 +47,12 @@ export function FormHeader({
         <Text
           accessibilityRole="header"
           numberOfLines={1}
-          className="text-foreground text-[16px] font-bold"
+          className="text-foreground text-control font-bold"
         >
           {title}
         </Text>
         {subtitle ? (
-          <Text numberOfLines={1} className="text-muted-foreground text-[12px]">
+          <Text numberOfLines={1} className="text-muted-foreground text-meta">
             {subtitle}
           </Text>
         ) : null}
@@ -67,7 +67,7 @@ export function FormHeader({
           className="min-h-11 min-w-11 px-3 items-center justify-center"
           style={{ opacity: action.disabled || action.busy ? 0.4 : 1 }}
         >
-          <Text className="text-primary text-[15px] font-bold">{action.label}</Text>
+          <Text className="text-primary text-body font-bold">{action.label}</Text>
         </Pressable>
       ) : (
         // Keeps the title centred when there is nothing on the right.

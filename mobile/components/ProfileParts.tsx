@@ -70,10 +70,10 @@ export function ProfileCover({
           accessibilityState={{ busy: edit.busy, disabled: edit.busy }}
           // The chip is about 32pt tall; the slop takes its target to 44.
           hitSlop={6}
-          className="absolute right-3 bottom-3 rounded-full bg-background/90 px-3 py-2 flex-row items-center gap-1.5 active:opacity-80"
+          className="absolute right-3 bottom-3 rounded-full bg-background/90 px-3 py-2 flex-row items-center gap-1.5 active:opacity-60"
         >
           <CameraIcon size={14} className="text-foreground" />
-          <Text className="text-foreground text-xs font-bold">
+          <Text className="text-foreground text-meta font-bold">
             {edit.busy ? 'Uploading…' : edit.label}
           </Text>
         </Pressable>
@@ -138,7 +138,7 @@ export function ProfileAvatar({
           accessibilityLabel="Change profile photo"
           accessibilityState={{ busy, disabled: busy }}
           hitSlop={6}
-          className="absolute bottom-0 right-0 rounded-full bg-action items-center justify-center active:opacity-80"
+          className="absolute bottom-0 right-0 rounded-full bg-action items-center justify-center active:opacity-60"
           style={{ width: 36, height: 36, borderWidth: 3, borderColor: palette.background }}
         >
           {busy ? (
@@ -173,11 +173,11 @@ export function ProfileStatsLine({
   const mutualLine = mutualConnectionsLine(mutual);
   return (
     <View className={`gap-1 ${className}`}>
-      <Text className="text-foreground text-[13px] font-semibold">{profileStatsLine(stats)}</Text>
+      <Text className="text-foreground text-meta font-semibold">{profileStatsLine(stats)}</Text>
       {mutualLine && (
         <View className="flex-row items-center gap-1.5">
           <UsersIcon size={13} className="text-muted-foreground" />
-          <Text className="text-muted-foreground text-[13px]">{mutualLine}</Text>
+          <Text className="text-muted-foreground text-meta">{mutualLine}</Text>
         </View>
       )}
     </View>
@@ -229,7 +229,7 @@ export function ProfileDetails({ rows, plain = false }: { rows: ProfileDetailRow
             <Icon size={plain ? 16 : 18} className={TONE_ICON[tone]} />
             <View className="flex-1 min-w-0">
               <Text
-                className={`${TONE_TEXT[tone]} ${plain ? 'text-[14px] leading-5' : 'text-[15px] leading-5'} ${
+                className={`${TONE_TEXT[tone]} ${plain ? 'text-body leading-5' : 'text-body leading-5'} ${
                   tone === 'success' ? 'font-semibold' : ''
                 }`}
                 numberOfLines={1}
@@ -237,7 +237,7 @@ export function ProfileDetails({ rows, plain = false }: { rows: ProfileDetailRow
                 {row.text}
               </Text>
               {row.sub ? (
-                <Text className="text-muted-foreground text-[13px] leading-[18px]">{row.sub}</Text>
+                <Text className="text-muted-foreground text-meta leading-[18px]">{row.sub}</Text>
               ) : null}
             </View>
           </>
@@ -255,7 +255,7 @@ export function ProfileDetails({ rows, plain = false }: { rows: ProfileDetailRow
                 onPress={row.onPress}
                 accessibilityRole="link"
                 accessibilityLabel={row.accessibilityLabel ?? row.text}
-                className="flex-1 min-w-0 flex-row items-center gap-3 active:opacity-70"
+                className="flex-1 min-w-0 flex-row items-center gap-3 active:opacity-60"
               >
                 {body}
               </Pressable>

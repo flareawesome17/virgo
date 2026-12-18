@@ -24,6 +24,7 @@ import { UploadProvider } from "@/src/providers/UploadProvider";
 import { KeyboardDoneBar } from '@/components/KeyboardDoneBar';
 import { guardDoublePush } from '@/src/lib/navigation';
 import { CrashScreen } from "@/components/CrashScreen";
+import { ToastHost } from "@/components/ToastHost";
 
 /**
  * `index` resolves the session and redirects, so it must be the first route.
@@ -149,6 +150,8 @@ export default function RootLayout() {
                 upload started on one screen is not owned by it. */}
             <UploadProvider>
               <RootLayoutNav />
+              {/* Over every screen: "Saved", "Copied", "Couldn't set the cover". */}
+              <ToastHost />
             </UploadProvider>
           </QueryProvider>
         </ThemeProvider>

@@ -1,8 +1,8 @@
-import { View, Text, SectionList, Pressable, RefreshControl, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, SectionList, Pressable, RefreshControl, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ArrowLeftIcon, ImagesIcon, Trash2Icon } from 'lucide-react-native';
+import { ImagesIcon, Trash2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   useDeletedAlbums,
@@ -13,13 +13,14 @@ import {
 } from '@/src/hooks';
 import type { DeletedAlbum, DeletedWorkspace } from '@/src/api';
 import { TRASH_EXPLAINER, albumTrashLine, trashLine } from '@/src/lib/workspaces';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { RemoteImage } from '@/components/RemoteImage';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ImagesIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(Trash2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 type Row =
   | { kind: 'album'; id: string; item: DeletedAlbum }
@@ -53,7 +54,7 @@ export default function RecentlyDeletedScreen() {
 
   // At the plan's limit, or without room for its files, the message says
   // what to do about it.
-  const refused = useCallback((err: Error) => Alert.alert('Could not restore it', err.message), []);
+  const refused = useCallback((err: Error) => alertError('Couldn’t restore it', err), []);
 
   const restoreOne = useCallback(
     (row: Row) =>
@@ -105,10 +106,10 @@ export default function RecentlyDeletedScreen() {
           </View>
         )}
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[15px] font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {row.item.name}
           </Text>
-          <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={2}>
+          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={2}>
             {row.kind === 'album' ? albumTrashLine(row.item) : trashLine(row.item)}
           </Text>
         </View>
@@ -117,19 +118,20 @@ export default function RecentlyDeletedScreen() {
           disabled={restoring !== null}
           accessibilityRole="button"
           accessibilityLabel={`Restore ${row.item.name}`}
+          hitSlop={4}
           className={`h-9 px-4 rounded-xl items-center justify-center bg-action ${
             restoring !== null ? 'opacity-60' : 'active:scale-[0.97]'
           }`}
         >
           {restoring === row.id ? (
-            <ActivityIndicator color="white" />
+            <ActivityIndicator color={palette.actionForeground} />
           ) : (
-            <Text className="text-action-foreground text-sm font-bold">Restore</Text>
+            <Text className="text-action-foreground text-body font-bold">Restore</Text>
           )}
         </Pressable>
       </View>
     ),
-    [restoreOne, restoring],
+    [restoreOne, restoring, palette.actionForeground],
   );
 
   const isLoading = deletedWorkspaces.isLoading || deletedAlbums.isLoading;
@@ -137,23 +139,13 @@ export default function RecentlyDeletedScreen() {
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <View className="px-3 pt-2 pb-1 flex-row items-center gap-1">
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <ArrowLeftIcon size={20} className="text-foreground" />
-        </Pressable>
-        <Text className="text-foreground text-[17px] font-semibold">Recently deleted</Text>
-      </View>
+      <ScreenHeader title="Recently deleted" onBack={() => goBackOr('/(app)/(tabs)/workspaces')} />
       <SectionList
         sections={sections}
         keyExtractor={(row) => `${row.kind}:${row.id}`}
         renderItem={renderItem}
         renderSectionHeader={({ section }) => (
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[1.2px] mx-6 mt-2 mb-2">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.2px] mx-6 mt-2 mb-2">
             {section.title}
           </Text>
         )}
@@ -164,18 +156,14 @@ export default function RecentlyDeletedScreen() {
         }
         ListHeaderComponent={
           sections.length > 0 ? (
-            <Text className="text-muted-foreground text-xs leading-[17px] mx-6 mb-3">{TRASH_EXPLAINER}</Text>
+            <Text className="text-muted-foreground text-meta leading-[17px] mx-6 mb-3">{TRASH_EXPLAINER}</Text>
           ) : null
         }
         ListEmptyComponent={
           isLoading ? null : loadFailed ? (
             <LoadFailed what="Recently deleted" onRetry={onRefresh} compact />
           ) : (
-            <View className="px-8 pt-12 items-center gap-2">
-              <Trash2Icon size={26} className="text-muted-foreground" />
-              <Text className="text-foreground text-base font-bold">Nothing deleted</Text>
-              <Text className="text-muted-foreground text-sm text-center">{TRASH_EXPLAINER}</Text>
-            </View>
+            <EmptyState icon={Trash2Icon} title="Nothing deleted" body={TRASH_EXPLAINER} />
           )
         }
       />

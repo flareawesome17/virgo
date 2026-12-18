@@ -8,6 +8,7 @@ import { cssInterop } from 'nativewind';
 import { useTheme } from '@/src/hooks';
 import { BottomSheet } from '@/components/BottomSheet';
 import { FormRow } from '@/components/Form';
+import { PALETTES } from '@/theme';
 
 cssInterop(CalendarDaysIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ClockIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -71,6 +72,7 @@ export function DateTimeField({
   // picker must follow the same source of truth: pinned to "light" it rendered
   // near-black text on the dark card, which is unreadable in dark mode.
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const Icon = mode === 'date' ? CalendarDaysIcon : ClockIcon;
 
   const display =
@@ -124,20 +126,22 @@ export function DateTimeField({
         />
       ) : (
         <>
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             {label}
           </Text>
 
           <Pressable
             onPress={() => setOpen(true)}
-            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-2 active:scale-[0.98]"
+            accessibilityRole="button"
+            accessibilityLabel={`${label}, ${display}`}
+            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-2 active:scale-[0.97]"
             style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
           >
             <Icon size={15} className="text-muted-foreground" />
             {/* A colour either way: with none set, the chosen value fell back to
                 the platform default, black, and vanished on the dark card. */}
             <Text
-              className={`text-sm flex-1 ${value === null ? 'text-muted-foreground' : 'text-foreground'}`}
+              className={`text-meta flex-1 ${value === null ? 'text-muted-foreground' : 'text-foreground'}`}
             >
               {display}
             </Text>
@@ -162,7 +166,7 @@ export function DateTimeField({
         <BottomSheet visible={open} onClose={() => setOpen(false)}>
           <View className="px-4 pb-3">
             <View className="flex-row items-center justify-between px-1 pb-1">
-              <Text className="text-muted-foreground text-sm">{label}</Text>
+              <Text className="text-muted-foreground text-meta">{label}</Text>
               {/* Done means the date on the wheel. The wheel only reports a
                   change once it moves, so on an empty field Done kept nothing
                   and the date you were looking at was never set. */}
@@ -174,7 +178,7 @@ export function DateTimeField({
                 accessibilityRole="button"
                 className="px-3 min-h-[44px] justify-center active:opacity-60"
               >
-                <Text className="text-primary text-base font-bold">Done</Text>
+                <Text className="text-primary text-control font-bold">Done</Text>
               </Pressable>
             </View>
             <DateTimePicker
@@ -187,8 +191,8 @@ export function DateTimeField({
               // Explicit rather than inherited: themeVariant sets the picker's
               // own chrome, but the wheel text still needs to match the card it
               // sits on, and the accent has to be Virgo's, not iOS blue.
-              textColor={isDark ? '#F2EDE8' : '#1E1B18'}
-              accentColor={isDark ? '#C17745' : '#B66A40'}
+              textColor={palette.foreground}
+              accentColor={palette.primary}
             />
           </View>
         </BottomSheet>

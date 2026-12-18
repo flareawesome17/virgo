@@ -50,13 +50,13 @@ export function CrashScreen({
             style={{ marginTop: 20, borderRadius: 12, backgroundColor: palette.card, padding: 16 }}
           >
             <Text
-              style={{ color: palette.primary, fontSize: 10, fontWeight: '700', letterSpacing: 1.5 }}
+              style={{ color: palette.primary, fontSize: 11, fontWeight: '700', letterSpacing: 1.5 }}
             >
               WHAT WENT WRONG
             </Text>
             <Text
               selectable
-              style={{ color: palette.mutedForeground, fontSize: 12, lineHeight: 18, marginTop: 8 }}
+              style={{ color: palette.mutedForeground, fontSize: 13, lineHeight: 19, marginTop: 8 }}
             >
               {error?.message || 'No message'}
             </Text>

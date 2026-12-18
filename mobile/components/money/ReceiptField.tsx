@@ -195,12 +195,12 @@ export function ReceiptField({
         accessibilityRole="button"
         accessibilityLabel={`${label}. ${hint}`}
         style={{ opacity: disabled ? 0.5 : 1 }}
-        className="min-h-14 flex-row items-center gap-3 rounded-2xl border border-dashed border-border px-4 py-3 active:opacity-70"
+        className="min-h-14 flex-row items-center gap-3 rounded-2xl border border-dashed border-border px-4 py-3 active:opacity-60"
       >
         <ReceiptIcon size={18} className="text-muted-foreground" />
         <View className="flex-1">
-          <Text className="text-foreground text-sm font-semibold">{label}</Text>
-          <Text className="text-muted-foreground text-xs mt-0.5">{hint}</Text>
+          <Text className="text-foreground text-body font-semibold">{label}</Text>
+          <Text className="text-muted-foreground text-meta mt-0.5">{hint}</Text>
         </View>
       </Pressable>
     );
@@ -225,7 +225,7 @@ export function ReceiptField({
         disabled={!value.id}
         accessibilityRole="button"
         accessibilityLabel={`Open ${value.name}`}
-        className="flex-1 flex-row items-center gap-3 active:opacity-70"
+        className="flex-1 flex-row items-center gap-3 active:opacity-60"
       >
         {isImage && value.previewUri && !value.error ? (
           <Image
@@ -239,12 +239,12 @@ export function ReceiptField({
           </View>
         )}
         <View className="flex-1 min-w-0">
-          <Text numberOfLines={1} className="text-foreground text-sm font-semibold">
+          <Text numberOfLines={1} className="text-foreground text-body font-semibold">
             {value.name}
           </Text>
           <Text
             numberOfLines={2}
-            className={`text-xs mt-0.5 ${value.error ? 'text-destructive' : 'text-muted-foreground'}`}
+            className={`text-meta mt-0.5 ${value.error ? 'text-destructive' : 'text-muted-foreground'}`}
           >
             {value.error ??
               (uploading
@@ -262,7 +262,7 @@ export function ReceiptField({
         accessibilityRole="button"
         accessibilityLabel={`Remove ${value.name}`}
         hitSlop={8}
-        className="h-9 w-9 items-center justify-center rounded-full active:bg-muted"
+        className="h-9 w-9 items-center justify-center rounded-full active:opacity-60"
       >
         <XIcon size={16} className="text-muted-foreground" />
       </Pressable>

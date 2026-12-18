@@ -27,9 +27,11 @@ import { ApiError, rateLabel, type Booking } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { DateTimeField } from '@/components/DateTimeField';
+import { usePlaceholderColor } from '@/components/Form';
 import { dateToKey, parseDateKey } from '@/src/lib/calendar';
 import { BookingMoney } from '@/components/money/BookingMoney';
 import { BookingPayCard } from '@/components/money/BookingPayCard';
+import { alertError } from '@/src/lib/toast';
 
 /**
  * One booking, and the two things you can do to it.
@@ -60,7 +62,7 @@ export default function BookingScreen() {
         {isLoading ? (
           <ActivityIndicator color={palette.primary} className="mt-10" />
         ) : missing ? (
-          <Text className="text-muted-foreground mt-10 px-8 text-center text-[13px] leading-5">
+          <Text className="text-muted-foreground mt-10 px-8 text-center text-meta leading-5">
             That booking is not available. It may have been removed along with its job post.
           </Text>
         ) : loadFailed || !booking ? (
@@ -127,10 +129,10 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
   return (
     <KeyboardScroll keyboardDismissMode="on-drag" contentContainerClassName="p-5 pb-14 gap-4" keyboardShouldPersistTaps="handled">
       <View>
-        <Text className="text-foreground text-[18px] font-bold">
+        <Text className="text-foreground text-heading font-bold">
           {booking.postTitle}
         </Text>
-        <Text className="text-muted-foreground mt-1 text-[12px]">
+        <Text className="text-muted-foreground mt-1 text-meta">
           With {booking.otherParty.displayName} ·{' '}
           {booking.yourSide === 'poster' ? 'you posted this' : 'you were hired'}
         </Text>
@@ -165,7 +167,7 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
         Telling somebody who has no Edit button that changing things clears the
         confirmations describes a control they cannot see.
       */}
-      <Text className="text-muted-foreground text-[12px] leading-5">
+      <Text className="text-muted-foreground text-meta leading-5">
         {state.detail}
         {!done &&
           (canEdit
@@ -187,7 +189,7 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
               with your own offer is a step with no decision in it. */}
           {!canEdit && !booking.confirmed && (
             <Pressable
-              className="items-center justify-center rounded-2xl min-h-[52px] bg-action active:opacity-85"
+              className="items-center justify-center rounded-2xl min-h-[52px] bg-action active:opacity-60"
               style={{ opacity: confirm.isPending ? 0.5 : 1 }}
               disabled={confirm.isPending}
               accessibilityRole="button"
@@ -196,11 +198,11 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
                 // The terms this screen is showing, so ones changed since
                 // are refused rather than agreed to unseen.
                 confirm.mutate(booking.updatedAt, {
-                  onError: (e: Error) => Alert.alert("Couldn't confirm them", e.message),
+                  onError: (e: Error) => alertError("Couldn't confirm them", e),
                 })
               }
             >
-              <Text className="text-action-foreground text-[15px] font-bold">
+              <Text className="text-action-foreground text-body font-bold">
                 Confirm these terms
               </Text>
             </Pressable>
@@ -208,11 +210,11 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
 
           {canEdit && (
             <Pressable
-              className="items-center justify-center rounded-2xl min-h-[52px] border border-primary active:opacity-80"
+              className="items-center justify-center rounded-2xl min-h-[52px] border border-primary active:opacity-60"
               accessibilityRole="button"
               onPress={onEdit}
             >
-              <Text className="text-primary text-[15px] font-bold">
+              <Text className="text-primary text-body font-bold">
                 {booking.confirmed ? 'Change the terms' : 'Edit terms'}
               </Text>
             </Pressable>
@@ -220,11 +222,11 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
 
           {booking.conversationId && (
             <Pressable
-              className="border-border items-center justify-center rounded-2xl border min-h-[52px] active:opacity-80"
+              className="border-border items-center justify-center rounded-2xl border min-h-[52px] active:opacity-60"
               accessibilityRole="button"
               onPress={() => router.push(`/chat/${booking.conversationId}`)}
             >
-              <Text className="text-foreground text-[15px] font-bold">Open chat</Text>
+              <Text className="text-foreground text-body font-bold">Open chat</Text>
             </Pressable>
           )}
 
@@ -240,7 +242,7 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
             {cancel.isPending ? (
               <ActivityIndicator size="small" />
             ) : (
-              <Text className="text-destructive text-[14px] font-semibold">Cancel booking</Text>
+              <Text className="text-destructive text-body font-semibold">Cancel booking</Text>
             )}
           </Pressable>
         </View>
@@ -255,12 +257,12 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
         onCancel={(reason) => {
           setCancelling(false);
           cancel.mutate(reason || undefined, {
-            onError: (e: Error) => Alert.alert("Couldn't cancel it", e.message),
+            onError: (e: Error) => alertError("Couldn't cancel it", e),
           });
         }}
       />
 
-      <Text className="text-muted-foreground text-[11px] leading-5">
+      <Text className="text-muted-foreground text-meta leading-5">
         A record of what you agreed, not a legal contract. It is here so neither
         of you has to rely on memory or scroll back through a chat.
       </Text>
@@ -279,14 +281,14 @@ function Row({
 }) {
   return (
     <View className="flex-row items-baseline justify-between gap-4">
-      <Text className="text-muted-foreground text-[13px]">{label}</Text>
+      <Text className="text-muted-foreground text-meta">{label}</Text>
       <Text
         className={
           value
             ? strong
-              ? 'text-foreground flex-1 text-right text-[13px] font-bold'
-              : 'text-foreground flex-1 text-right text-[13px]'
-            : 'text-muted-foreground flex-1 text-right text-[13px]'
+              ? 'text-foreground flex-1 text-right text-meta font-bold'
+              : 'text-foreground flex-1 text-right text-meta'
+            : 'text-muted-foreground flex-1 text-right text-meta'
         }
       >
         {value || 'Not set'}
@@ -298,10 +300,10 @@ function Row({
 function Confirmed({ who, at }: { who: string; at: string | null }) {
   return (
     <View className="flex-row items-center justify-between gap-4">
-      <Text className="text-muted-foreground text-[13px]">{who}</Text>
+      <Text className="text-muted-foreground text-meta">{who}</Text>
       {/* "Not yet" had no colour of its own and fell back to black — invisible
           on the dark card. */}
-      <Text className={`text-[13px] font-semibold ${at ? 'text-success' : 'text-muted-foreground'}`}>
+      <Text className={`text-meta font-semibold ${at ? 'text-success' : 'text-muted-foreground'}`}>
         {at ? `Confirmed ${new Date(at).toLocaleDateString()}` : 'Not yet'}
       </Text>
     </View>
@@ -362,15 +364,15 @@ function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void })
     }
     update.mutate(changed, {
       onSuccess: onDone,
-      onError: (e: Error) => Alert.alert("Couldn't save the terms", e.message),
+      onError: (e: Error) => alertError("Couldn't save the terms", e),
     });
   };
 
   return (
     <KeyboardScroll keyboardDismissMode="on-drag" contentContainerClassName="p-5 pb-14 gap-4" keyboardShouldPersistTaps="handled">
       <View>
-        <Text className="text-foreground text-[17px] font-bold">Edit the terms</Text>
-        <Text className="text-muted-foreground mt-1 text-[12px] leading-5">
+        <Text className="text-foreground text-heading font-bold">Edit the terms</Text>
+        <Text className="text-muted-foreground mt-1 text-meta leading-5">
           {booking.confirmed
             ? 'They have agreed to these. Changing anything asks them to agree again.'
             : 'Yours to set — they confirm it.'}
@@ -400,14 +402,14 @@ function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void })
       <Field label="What is included" value={notes} onChange={setNotes} multiline />
 
       <Pressable
-        className="items-center justify-center rounded-2xl min-h-[52px] bg-action active:opacity-85"
+        className="items-center justify-center rounded-2xl min-h-[52px] bg-action active:opacity-60"
         style={{ opacity: update.isPending || rateProblem ? 0.5 : 1 }}
         disabled={update.isPending || !!rateProblem}
         accessibilityRole="button"
         accessibilityState={{ disabled: update.isPending || !!rateProblem, busy: update.isPending }}
         onPress={save}
       >
-        <Text className="text-action-foreground text-[15px] font-bold">
+        <Text className="text-action-foreground text-body font-bold">
           {update.isPending ? 'Saving…' : 'Save terms'}
         </Text>
       </Pressable>
@@ -416,7 +418,7 @@ function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void })
         accessibilityRole="button"
         onPress={onDone}
       >
-        <Text className="text-muted-foreground text-[14px]">Cancel</Text>
+        <Text className="text-muted-foreground text-meta">Cancel</Text>
       </Pressable>
     </KeyboardScroll>
   );
@@ -440,7 +442,7 @@ function Field({
 }) {
   return (
     <View className="gap-1.5">
-      <Text className="text-muted-foreground text-[12px] font-semibold">{label}</Text>
+      <Text className="text-muted-foreground text-meta font-semibold">{label}</Text>
       <TextInput
         value={value}
         onChangeText={onChange}
@@ -448,10 +450,10 @@ function Field({
         keyboardType={keyboardType}
         inputAccessoryViewID={keyboardType ? KEYBOARD_DONE : undefined}
         accessibilityLabel={label}
-        className={`text-foreground rounded-lg border px-3 py-3 text-[15px] ${error ? 'border-destructive' : 'border-border'}`}
+        className={`text-foreground rounded-lg border px-3 py-3 text-body ${error ? 'border-destructive' : 'border-input'}`}
         style={multiline ? { minHeight: 90, textAlignVertical: 'top' } : undefined}
       />
-      {error ? <Text className="text-destructive text-[12px]">{error}</Text> : null}
+      {error ? <Text className="text-destructive text-meta">{error}</Text> : null}
     </View>
   );
 }
@@ -481,6 +483,7 @@ function CancelSheet({
   const [reason, setReason] = useState('');
   const insets = useWindowInsets();
   const shade = useShade();
+  const placeholder = usePlaceholderColor();
 
   return (
     <Modal
@@ -496,14 +499,15 @@ function CancelSheet({
           className="absolute inset-0"
           style={{ backgroundColor: shade }}
           onPress={onKeep}
+          accessibilityRole="button"
           accessibilityLabel="Keep the booking"
         />
         <View pointerEvents="box-none" className="px-4" style={{ paddingTop: insets.top + 24 }}>
           <View className="bg-card rounded-3xl px-5 pt-5 pb-4">
-            <Text className="text-foreground text-lg font-bold" accessibilityRole="header">
+            <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
               Cancel this booking?
             </Text>
-            <Text className="text-muted-foreground text-[13px] leading-5 mt-1.5 mb-4">
+            <Text className="text-muted-foreground text-meta leading-5 mt-1.5 mb-4">
               {who} will be told, with your reason if you give one.
               {poster && role ? ` ${role} opens again on the post, so you can hire someone else.` : ''}
             </Text>
@@ -514,24 +518,25 @@ function CancelSheet({
               multiline
               maxLength={500}
               placeholder="Why, in a line (optional)"
+              placeholderTextColor={placeholder}
               accessibilityLabel="Reason for cancelling"
-              className="rounded-2xl border border-input bg-background px-4 py-3 text-foreground text-base"
+              className="rounded-2xl border border-input bg-background px-4 py-3 text-foreground text-control"
               style={{ minHeight: 76, textAlignVertical: 'top' }}
             />
             <View className="flex-row gap-3 mt-5">
               <Pressable
                 onPress={onKeep}
                 accessibilityRole="button"
-                className="flex-1 bg-muted rounded-2xl min-h-[48px] items-center justify-center active:opacity-70"
+                className="flex-1 bg-muted rounded-2xl min-h-[48px] items-center justify-center active:opacity-60"
               >
-                <Text className="text-foreground text-base font-semibold">Keep it</Text>
+                <Text className="text-foreground text-control font-semibold">Keep it</Text>
               </Pressable>
               <Pressable
                 onPress={() => onCancel(reason.trim())}
                 accessibilityRole="button"
-                className="flex-[2] bg-destructive rounded-2xl min-h-[48px] items-center justify-center active:opacity-85"
+                className="flex-[2] bg-destructive-solid rounded-2xl min-h-[48px] items-center justify-center active:opacity-60"
               >
-                <Text className="text-destructive-foreground text-base font-bold">Cancel booking</Text>
+                <Text className="text-destructive-foreground text-control font-bold">Cancel booking</Text>
               </Pressable>
             </View>
           </View>

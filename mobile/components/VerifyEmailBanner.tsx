@@ -1,4 +1,4 @@
-import { View, Text, Pressable, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, Pressable, ActivityIndicator } from 'react-native';
 import {
   SafeAreaInsetsContext,
   useSafeAreaInsets,
@@ -9,8 +9,10 @@ import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { useMutation } from '@tanstack/react-query';
 import { MailWarningIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useAuth } from '@/src/hooks';
+import { useAuth, useTheme } from '@/src/hooks';
 import { authApi } from '@/src/api';
+import { alertError, toast } from '@/src/lib/toast';
+import { PALETTES } from '@/theme';
 
 cssInterop(MailWarningIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(XIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -31,14 +33,16 @@ cssInterop(XIcon, { className: { target: 'style', nativeStyleToProp: { color: tr
 export function VerifyEmailBanner({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [dismissed, setDismissed] = useState(false);
 
   const resend = useMutation({
     mutationFn: () => authApi.resendVerification(),
     onSuccess: () =>
-      Alert.alert('Link sent', 'Check your inbox, and your spam folder.'),
+      toast('Link sent. Check your inbox, and your spam folder.'),
     onError: (err: Error) =>
-      Alert.alert('Could not send the link', err.message),
+      alertError('Couldn’t send the link', err),
   });
 
   // `emailVerified` is absent on responses from an older API; treating that as
@@ -61,16 +65,18 @@ export function VerifyEmailBanner({ children }: { children: ReactNode }) {
           className="flex-row items-center gap-2.5 pl-4 pr-1 pb-1.5 bg-warning/10"
           style={{ paddingTop: insets.top + 6 }}
         >
-          <MailWarningIcon size={16} color="#f59e0b" />
+          <MailWarningIcon size={16} className="text-warning" />
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-[12px] font-bold">
+            <Text className="text-foreground text-meta font-bold">
               Confirm your email to finish setting up
             </Text>
-            <Text className="text-muted-foreground text-[11px] mt-0.5">
+            <Text className="text-muted-foreground text-meta mt-0.5">
               We sent a link to {profile.email}.
             </Text>
           </View>
-          {/* The warning token, not amber: white on #f59e0b was about 2:1. */}
+          {/* The warning token, not amber: white on amber was about 2:1. The ink
+              is the background's, because the dark theme's warning is a light
+              tone that white does not read on. */}
           <Pressable
             className="rounded-lg px-3 min-h-[36px] justify-center bg-warning"
             style={{ opacity: resend.isPending ? 0.6 : 1 }}
@@ -80,9 +86,9 @@ export function VerifyEmailBanner({ children }: { children: ReactNode }) {
             onPress={() => resend.mutate()}
           >
             {resend.isPending ? (
-              <ActivityIndicator size="small" color="#fff" />
+              <ActivityIndicator size="small" color={palette.background} />
             ) : (
-              <Text className="text-white text-[12px] font-bold">Resend</Text>
+              <Text className="text-background text-meta font-bold">Resend</Text>
             )}
           </Pressable>
           <Pressable

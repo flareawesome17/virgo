@@ -18,7 +18,7 @@ import {
   useWithdrawApplication,
 } from '@/src/hooks';
 import Animated from 'react-native-reanimated';
-import { useChromeScroll } from '@/src/providers/ChromeProvider';
+import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import {
   ApiError,
   budgetLabel,
@@ -149,6 +149,8 @@ export function JobsTabs({
 
 function Posted({ bottom, focusPostId }: { bottom: number; focusPostId?: string }) {
   const onScroll = useChromeScroll();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { jobs, isLoading, loadFailed, refetch } = useMyJobs();
@@ -175,6 +177,7 @@ function Posted({ bottom, focusPostId }: { bottom: number; focusPostId?: string 
 
   return (
     <Animated.ScrollView
+      ref={topRef}
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={{ padding: 20, paddingBottom: bottom, gap: 10 }}
@@ -202,11 +205,11 @@ function BookingLink({ applicationId }: { applicationId: string }) {
 
   return (
     <Pressable
-      className="rounded-xl px-3.5 min-h-[44px] justify-center border border-primary active:opacity-80"
+      className="rounded-xl px-3.5 min-h-[44px] justify-center border border-primary active:opacity-60"
       onPress={() => router.push(`/bookings/${booking.id}`)}
       accessibilityRole="button"
     >
-      <Text className="text-primary text-[13px] font-bold">
+      <Text className="text-primary text-meta font-bold">
         Booking · {booking.cancelledAt
           ? 'cancelled'
           : booking.confirmed
@@ -220,6 +223,8 @@ function BookingLink({ applicationId }: { applicationId: string }) {
 }
 
 function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [open, setOpen] = useState(startOpen && job.applicantCount > 0);
   const [menuOpen, setMenuOpen] = useState(false);
   /** Asking the server how many people an action would answer, before asking you. */
@@ -358,15 +363,15 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
           onPress={() => router.push(`/jobs/${job.slug}`)}
           accessibilityRole="button"
           accessibilityLabel={`${job.title}. Open the post.`}
-          className="flex-1 min-w-0 active:opacity-70"
+          className="flex-1 min-w-0 active:opacity-60"
         >
-          <Text className="text-foreground text-[15px] font-bold leading-snug">{job.title}</Text>
-          <Text className="text-muted-foreground text-[12px] mt-0.5">
+          <Text className="text-foreground text-body font-bold leading-snug">{job.title}</Text>
+          <Text className="text-muted-foreground text-meta mt-0.5">
             {[job.location, budget, `${job.applicantCount} applied`].filter(Boolean).join(' · ')}
           </Text>
         </Pressable>
         <View className={`rounded-full px-2.5 py-1 ${live ? 'bg-primary/10' : 'bg-muted'}`}>
-          <Text className={`text-[11px] font-bold ${live ? 'text-primary' : 'text-muted-foreground'}`}>
+          <Text className={`text-eyebrow font-bold ${live ? 'text-primary' : 'text-muted-foreground'}`}>
             {STATUS_LABEL[job.status]}
           </Text>
         </View>
@@ -382,7 +387,7 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
                 key={r}
                 className={`rounded-full px-2.5 py-0.5 border ${filled ? 'border-border' : 'border-primary/40'}`}
               >
-                <Text className={`text-[11px] font-bold ${filled ? 'text-muted-foreground' : 'text-primary'}`}>
+                <Text className={`text-eyebrow font-bold ${filled ? 'text-muted-foreground' : 'text-primary'}`}>
                   {r} · {filled ? 'filled' : 'open'}
                 </Text>
               </View>
@@ -410,7 +415,7 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
             className="text-primary"
             style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}
           />
-          <Text className="text-primary text-[13px] font-semibold">
+          <Text className="text-primary text-meta font-semibold">
             {job.applicantCount === 0
               ? 'No applicants yet'
               : `${job.applicantCount} applicant${job.applicantCount === 1 ? '' : 's'}`}
@@ -418,7 +423,7 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
           {/* Only on a post still open: an ended one has nobody left to answer. */}
           {live && job.newApplicantCount > 0 && (
             <View className="rounded-full px-2 py-0.5 bg-action">
-              <Text className="text-action-foreground text-[11px] font-bold">
+              <Text className="text-action-foreground text-eyebrow font-bold">
                 {job.newApplicantCount} new
               </Text>
             </View>
@@ -434,7 +439,7 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
           className="ml-auto w-11 h-11 items-center justify-center rounded-full active:opacity-60"
         >
           {checking ? (
-            <ActivityIndicator size="small" color="#A85D35" />
+            <ActivityIndicator size="small" color={palette.primary} />
           ) : (
             <EllipsisIcon size={18} className="text-muted-foreground" />
           )}
@@ -569,7 +574,7 @@ function Applicants({ job }: { job: JobPost }) {
                 disabled={!app.personHandle}
                 accessibilityRole={app.personHandle ? 'button' : undefined}
                 accessibilityLabel={app.personHandle ? `${app.personName}'s profile` : app.personName}
-                className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-2.5 active:opacity-70"
+                className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-2.5 active:opacity-60"
               >
                 <RemoteImage
                   source={{ uri: app.personAvatarUrl ?? PLACEHOLDER_IMAGE }}
@@ -577,12 +582,12 @@ function Applicants({ job }: { job: JobPost }) {
                 />
                 <View className="flex-1 min-w-0">
                   <Text
-                    className={`text-[14px] font-semibold ${app.personHandle ? 'text-primary' : 'text-foreground'}`}
+                    className={`text-body font-semibold ${app.personHandle ? 'text-primary' : 'text-foreground'}`}
                     numberOfLines={1}
                   >
                     {app.personName}
                   </Text>
-                  <Text className="text-muted-foreground text-[12px]" numberOfLines={1}>
+                  <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                     {app.personRoles.join(', ') || 'No roles listed'}
                   </Text>
                 </View>
@@ -591,12 +596,12 @@ function Applicants({ job }: { job: JobPost }) {
                   the first thing you need. */}
               {app.role && (
                 <View className="rounded-full px-2 py-0.5 border border-border">
-                  <Text className="text-muted-foreground text-[11px] font-bold">{app.role}</Text>
+                  <Text className="text-muted-foreground text-eyebrow font-bold">{app.role}</Text>
                 </View>
               )}
               {app.status !== 'new' && (
                 <Text
-                  className={`text-[11px] font-bold uppercase ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
+                  className={`text-eyebrow font-bold uppercase ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
                 >
                   {APPLICATION_LABEL[app.status] ?? app.status}
                 </Text>
@@ -616,24 +621,24 @@ function Applicants({ job }: { job: JobPost }) {
             {/* Older applications carry a message; newer ones lean on the
                 portfolio, which says more than the paragraph did. */}
             {app.message ? (
-              <Text className="text-muted-foreground text-[13px] leading-5">{app.message}</Text>
+              <Text className="text-muted-foreground text-meta leading-5">{app.message}</Text>
             ) : app.personHandle ? (
               <Pressable
                 onPress={() => router.push(`/u/${app.personHandle}`)}
                 accessibilityRole="button"
                 className="self-start min-h-[44px] justify-center active:opacity-60"
               >
-                <Text className="text-primary text-[13px] font-semibold">See their work</Text>
+                <Text className="text-primary text-meta font-semibold">See their work</Text>
               </Pressable>
             ) : (
-              <Text className="text-muted-foreground text-[13px] leading-5">
+              <Text className="text-muted-foreground text-meta leading-5">
                 They have not published a profile yet.
               </Text>
             )}
 
             {waitingOnYou && beingDeclined ? (
               <View className="flex-row items-center gap-2 rounded-lg bg-muted pl-3">
-                <Text className="flex-1 text-foreground text-[13px]">
+                <Text className="flex-1 text-foreground text-meta">
                   Declined. They will be told in a moment.
                 </Text>
                 <Pressable
@@ -642,7 +647,7 @@ function Applicants({ job }: { job: JobPost }) {
                   accessibilityLabel={`Undo declining ${app.personName}`}
                   className="min-h-[44px] px-4 justify-center active:opacity-60"
                 >
-                  <Text className="text-primary text-[13px] font-bold">Undo</Text>
+                  <Text className="text-primary text-meta font-bold">Undo</Text>
                 </Pressable>
               </View>
             ) : waitingOnYou ? (
@@ -651,20 +656,20 @@ function Applicants({ job }: { job: JobPost }) {
                     answers them. Nor a role somebody already holds. */}
                 {live && !roleTaken && (
                   <Pressable
-                    className="rounded-lg px-3.5 min-h-11 flex-row items-center gap-1.5 bg-action active:opacity-90"
+                    className="rounded-lg px-3.5 min-h-11 flex-row items-center gap-1.5 bg-action active:opacity-60"
                     disabled={respond.isPending}
                     accessibilityRole="button"
                     accessibilityLabel={`Hire ${app.personName}`}
                     onPress={() => accept(app)}
                   >
                     {acting === app.id
-                      ? <ActivityIndicator size="small" color="#fff" />
+                      ? <ActivityIndicator size="small" color={palette.actionForeground} />
                       : <CheckIcon size={14} className="text-action-foreground" />}
-                    <Text className="text-action-foreground text-[13px] font-bold">Accept</Text>
+                    <Text className="text-action-foreground text-meta font-bold">Accept</Text>
                   </Pressable>
                 )}
                 {live && roleTaken && (
-                  <Text className="text-muted-foreground text-[12px]">
+                  <Text className="text-muted-foreground text-meta">
                     {app.role} is booked. Cancel that booking to hire someone else.
                   </Text>
                 )}
@@ -676,7 +681,7 @@ function Applicants({ job }: { job: JobPost }) {
                     onPress={() => send(app.id, 'shortlisted')}
                   >
                     <StarIcon size={14} className="text-muted-foreground" />
-                    <Text className="text-foreground text-[13px] font-semibold">Shortlist</Text>
+                    <Text className="text-foreground text-meta font-semibold">Shortlist</Text>
                   </Pressable>
                 )}
                 <Pressable
@@ -687,7 +692,7 @@ function Applicants({ job }: { job: JobPost }) {
                   onPress={() => decline(app.id)}
                 >
                   <XIcon size={14} className="text-muted-foreground" />
-                  <Text className="text-foreground text-[13px]">Decline</Text>
+                  <Text className="text-foreground text-meta">Decline</Text>
                 </Pressable>
               </View>
             ) : null}
@@ -720,13 +725,15 @@ function OpenChat({ conversationId }: { conversationId: string }) {
       accessibilityRole="button"
     >
       <MessageCircleIcon size={15} className="text-primary" />
-      <Text className="text-primary text-[13px] font-semibold">Open chat</Text>
+      <Text className="text-primary text-meta font-semibold">Open chat</Text>
     </Pressable>
   );
 }
 
 function MyApplications({ bottom, onBrowse }: { bottom: number; onBrowse: () => void }) {
   const onScroll = useChromeScroll();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { applications, isLoading, loadFailed, refetch } = useMyApplications();
@@ -776,6 +783,7 @@ function MyApplications({ bottom, onBrowse }: { bottom: number; onBrowse: () => 
 
   return (
     <Animated.ScrollView
+      ref={topRef}
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={{ padding: 20, paddingBottom: bottom, gap: 10 }}
@@ -800,37 +808,37 @@ function MyApplications({ bottom, onBrowse }: { bottom: number; onBrowse: () => 
           <View key={app.id} className="bg-card rounded-2xl p-4 gap-2">
             <View className="flex-row items-start gap-3">
               <Pressable
-                className="flex-1 min-w-0 active:opacity-70"
+                className="flex-1 min-w-0 active:opacity-60"
                 disabled={!opens}
                 accessibilityRole={opens ? 'button' : undefined}
                 onPress={() => router.push(`/jobs/${app.postSlug}`)}
               >
-                <Text className="text-foreground text-[15px] font-bold leading-snug">{app.postTitle}</Text>
-                <Text className="text-muted-foreground text-[12px] mt-0.5">
+                <Text className="text-foreground text-body font-bold leading-snug">{app.postTitle}</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5">
                   {[app.role, `Applied ${new Date(app.createdAt).toLocaleDateString()}`]
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>
               </Pressable>
               <Text
-                className={`text-[11px] font-bold uppercase ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
+                className={`text-eyebrow font-bold uppercase ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
               >
                 {label}
               </Text>
             </View>
 
             {app.message && (
-              <Text className="text-muted-foreground text-[13px] leading-5">{app.message}</Text>
+              <Text className="text-muted-foreground text-meta leading-5">{app.message}</Text>
             )}
 
             {unanswered && !postGone && (
               <Pressable
-                className="self-start min-h-[44px] px-4 rounded-xl border border-border justify-center active:opacity-70"
+                className="self-start min-h-[44px] px-4 rounded-xl border border-border justify-center active:opacity-60"
                 accessibilityRole="button"
                 disabled={withdraw.isPending && withdraw.variables === app.id}
                 onPress={() => confirmWithdraw(app)}
               >
-                <Text className="text-foreground text-[13px] font-semibold">
+                <Text className="text-foreground text-meta font-semibold">
                   {withdraw.isPending && withdraw.variables === app.id ? 'Withdrawing…' : 'Withdraw'}
                 </Text>
               </Pressable>

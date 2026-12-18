@@ -105,22 +105,22 @@ function RecurringRow({
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`${title}, ${signedAmount(item.kind, item.amountMinor)}, ${detail}`}
-        className="flex-row items-center gap-3 pl-4 pr-3 py-3 min-h-[60px] active:opacity-70"
+        className="flex-row items-center gap-3 pl-4 pr-3 py-3 min-h-[60px] active:opacity-60"
         style={{ opacity: item.stopped ? 0.55 : 1 }}
       >
         <View className={`w-9 h-9 rounded-xl items-center justify-center ${income ? 'bg-success/15' : 'bg-primary/10'}`}>
           <Icon size={16} className={income ? 'text-success' : 'text-primary'} />
         </View>
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[15px] font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {title}
           </Text>
-          <Text className="text-muted-foreground text-[13px] mt-0.5" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
             {detail}
           </Text>
         </View>
         <Text
-          className={`text-[15px] font-bold ${income ? 'text-success' : 'text-foreground'}`}
+          className={`text-body font-bold ${income ? 'text-success' : 'text-foreground'}`}
           style={{ fontVariant: ['tabular-nums'] }}
         >
           {signedAmount(item.kind, item.amountMinor)}
@@ -130,7 +130,7 @@ function RecurringRow({
         <View className="px-4 pb-4 gap-3">
           <View className="flex-row items-center gap-2">
             <View className="flex-1 min-w-0 bg-background rounded-xl px-3 flex-row items-center gap-1.5">
-              <Text className="text-muted-foreground text-base font-semibold">₱</Text>
+              <Text className="text-muted-foreground text-control font-semibold">₱</Text>
               <TextInput
                 value={amount}
                 onChangeText={setAmount}
@@ -138,20 +138,20 @@ function RecurringRow({
                 keyboardType="decimal-pad"
                 inputAccessoryViewID={KEYBOARD_DONE}
                 accessibilityLabel="Amount each month, in pesos"
-                className="flex-1 min-w-0 text-foreground text-base py-2.5"
+                className="flex-1 min-w-0 text-foreground text-control py-2.5"
               />
             </View>
             <Pressable
               onPress={saveAmount}
               disabled={update.isPending}
               accessibilityRole="button"
-              className="min-h-11 px-4 rounded-xl bg-action items-center justify-center active:opacity-80"
+              className="min-h-11 px-4 rounded-xl bg-action items-center justify-center active:opacity-60"
               style={{ opacity: update.isPending ? 0.6 : 1 }}
             >
-              <Text className="text-white text-[14px] font-bold">{update.isPending ? 'Saving…' : 'Save'}</Text>
+              <Text className="text-white text-body font-bold">{update.isPending ? 'Saving…' : 'Save'}</Text>
             </Pressable>
           </View>
-          <Text className="text-muted-foreground text-[12px] leading-[17px]">
+          <Text className="text-muted-foreground text-meta leading-[17px]">
             A new amount applies from the next one. Entries already made stay as they are — edit those in Money.
           </Text>
           <Pressable
@@ -160,7 +160,7 @@ function RecurringRow({
             accessibilityRole="button"
             className="self-start min-h-10 justify-center active:opacity-60"
           >
-            <Text className="text-destructive text-[14px] font-semibold">
+            <Text className="text-destructive text-body font-semibold">
               {stop.isPending ? 'Stopping…' : 'Stop repeating'}
             </Text>
           </Pressable>
@@ -242,7 +242,7 @@ export default function MoneyRecurringScreen() {
               ) : null}
               {stopped.length > 0 ? (
                 <View className="mt-6">
-                  <Text className="px-1 text-muted-foreground text-[12px] font-bold uppercase tracking-[1.5px] mb-2">
+                  <Text className="px-1 text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mb-2">
                     Stopped
                   </Text>
                   {stopped.map((item, i) => (
@@ -257,7 +257,7 @@ export default function MoneyRecurringScreen() {
                   ))}
                 </View>
               ) : null}
-              <Text className="mt-6 text-muted-foreground text-[12px] leading-[17px] px-1">
+              <Text className="mt-6 text-muted-foreground text-meta leading-[17px] px-1">
                 Expenses are added as paid on their day; income is added as due, for you to mark received when it
                 lands.
               </Text>

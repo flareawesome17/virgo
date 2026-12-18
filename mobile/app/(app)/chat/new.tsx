@@ -1,3 +1,4 @@
+import { PressableScale } from '@/components/PressableScale';
 import {
   View,
   Text,
@@ -11,7 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { goToTab } from '@/src/lib/navigation';
 import { useMemo, useState } from 'react';
-import { ArrowLeftIcon, CheckIcon, UsersIcon, UserIcon, SearchIcon } from 'lucide-react-native';
+import { CheckIcon, UsersIcon, UserIcon, SearchIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   useCreateGroupChat,
@@ -20,9 +21,12 @@ import {
 } from '@/src/hooks';
 import { useAllConnections } from '@/src/hooks/useFriends';
 import { LoadFailed } from '@/components/LoadFailed';
+import { usePlaceholderColor } from '@/components/Form';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
+import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(UsersIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(UserIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -41,6 +45,7 @@ export default function NewChatScreen() {
   const { isDark } = useTheme();
   const footerInset = useFooterInset();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const [mode, setMode] = useState<'direct' | 'group'>('direct');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -91,7 +96,7 @@ export default function NewChatScreen() {
       openDirect.mutate(selected[0], {
         onSuccess: ({ id }) => router.replace(`/chat/${id}`),
         onError: (err: any) =>
-          Alert.alert('Could not open chat', err?.message || 'Please try again.'),
+          alertError('Couldn’t open chat', err),
       });
       return;
     }
@@ -105,7 +110,7 @@ export default function NewChatScreen() {
       {
         onSuccess: ({ id }) => router.replace(`/chat/${id}`),
         onError: (err: any) =>
-          Alert.alert('Could not create group', err?.message || 'Please try again.'),
+          alertError('Couldn’t create group', err),
       },
     );
   };
@@ -121,62 +126,39 @@ export default function NewChatScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-            <Pressable accessibilityRole="button" accessibilityLabel="Back"
-              onPress={() => router.back()}
-              className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            >
-              <ArrowLeftIcon size={18} className="text-foreground" />
-            </Pressable>
-            <Text className="text-foreground text-[22px] font-bold tracking-tight">
-              New chat
-            </Text>
-          </View>
+          <ScreenHeader title="New chat" onBack={() => goBackOr('/(app)/(tabs)/chat')} />
 
           {/* Mode */}
           <View className="px-5 mt-4">
-            <View className="flex-row bg-muted rounded-2xl p-1">
-              {(['direct', 'group'] as const).map((m) => {
-                const on = mode === m;
-                const Icon = m === 'direct' ? UserIcon : UsersIcon;
-                return (
-                  <Pressable
-                    key={m}
-                    onPress={() => switchMode(m)}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                    className={`flex-1 flex-row items-center justify-center gap-2 py-2.5 rounded-xl active:scale-[0.96] ${on ? 'bg-card' : ''}`}
-                    style={on ? { shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 2 } : undefined}
-                  >
-                    <Icon size={14} className={on ? 'text-primary' : 'text-muted-foreground'} />
-                    <Text className={`text-sm font-semibold ${on ? 'text-foreground' : 'text-muted-foreground'}`}>
-                      {m === 'direct' ? 'One person' : 'Group'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SegmentedTabs<'direct' | 'group'>
+              segments={[
+                { key: 'direct', label: 'One person', icon: UserIcon },
+                { key: 'group', label: 'Group', icon: UsersIcon },
+              ]}
+              value={mode}
+              onChange={switchMode}
+            />
           </View>
 
           {mode === 'group' && (
             <View className="px-5 mt-4">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
                 Group name
               </Text>
               <TextInput
                 value={title}
                 onChangeText={setTitle}
                 placeholder="e.g. Reyes Wedding Team"
-                placeholderTextColor={palette.mutedForeground}
+                placeholderTextColor={placeholder}
                 accessibilityLabel="Group name"
-                className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+                className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
                 style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
               />
             </View>
           )}
 
           <View className="px-5 mt-5">
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
               {mode === 'direct' ? 'Choose a connection' : `People (${selected.length})`}
             </Text>
 
@@ -187,10 +169,10 @@ export default function NewChatScreen() {
                   value={search}
                   onChangeText={setSearch}
                   placeholder="Search your connections"
-                  placeholderTextColor={palette.mutedForeground}
+                  placeholderTextColor={placeholder}
                   accessibilityLabel="Search your connections"
                   autoCorrect={false}
-                  className="text-foreground text-sm flex-1"
+                  className="text-foreground text-body flex-1"
                 />
               </View>
             )}
@@ -204,18 +186,19 @@ export default function NewChatScreen() {
             ) : loadFailed && chattable.length === 0 ? (
               <LoadFailed what="your connections" onRetry={() => refetch()} compact />
             ) : chattable.length === 0 ? (
-              <Pressable
+              <PressableScale
                 onPress={() => goToTab('/(app)/(tabs)/connect?view=people')}
-                className="bg-card rounded-2xl px-4 py-6 items-center active:scale-[0.98]"
+                accessibilityRole="button"
+                className="bg-card rounded-2xl px-4 py-6 items-center"
               >
-                <Text className="text-foreground text-sm font-semibold">No connections yet</Text>
-                <Text className="text-muted-foreground text-xs mt-1 text-center">
+                <Text className="text-foreground text-body font-semibold">No connections yet</Text>
+                <Text className="text-muted-foreground text-meta mt-1 text-center">
                   You can only chat with people you're connected with.
                 </Text>
-                <Text className="text-primary text-xs font-bold mt-3">Find people</Text>
-              </Pressable>
+                <Text className="text-primary text-meta font-bold mt-3">Find people</Text>
+              </PressableScale>
             ) : shown.length === 0 ? (
-              <Text className="text-muted-foreground text-sm text-center py-6">
+              <Text className="text-muted-foreground text-meta text-center py-6">
                 No connections match “{search.trim()}”.
               </Text>
             ) : (
@@ -232,27 +215,27 @@ export default function NewChatScreen() {
                       accessibilityRole={mode === 'direct' ? 'radio' : 'checkbox'}
                       accessibilityState={{ checked: on }}
                       accessibilityLabel={f.friend_name}
-                      className="px-4 py-3 min-h-[56px] flex-row items-center gap-3 active:bg-muted/30"
-                      style={i < shown.length - 1 ? { borderBottomWidth: 1, borderBottomColor: isDark ? '#2A2522' : '#F0E8E2' } : undefined}
+                      className="px-4 py-3 min-h-[56px] flex-row items-center gap-3 active:opacity-60"
+                      style={i < shown.length - 1 ? { borderBottomWidth: 1, borderBottomColor: palette.muted } : undefined}
                     >
-                      <View className="w-10 h-10 rounded-full items-center justify-center" style={{ backgroundColor: '#B66A4018' }}>
-                        <Text style={{ color: '#B66A40', fontWeight: '700' }}>
+                      <View className="w-10 h-10 rounded-full items-center justify-center" style={{ backgroundColor: palette.primary + '18' }}>
+                        <Text style={{ color: palette.primary, fontWeight: '700' }}>
                           {f.friend_name.charAt(0).toUpperCase()}
                         </Text>
                       </View>
                       <View className="flex-1 min-w-0">
-                        <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+                        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                           {f.friend_name}
                         </Text>
                         {f.friend_email ? (
-                          <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+                          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                             {f.friend_email}
                           </Text>
                         ) : null}
                       </View>
                       {on && (
                         <View className="w-6 h-6 rounded-full bg-action items-center justify-center">
-                          <CheckIcon size={14} className="text-white" />
+                          <CheckIcon size={14} color={palette.actionForeground} />
                         </View>
                       )}
                     </Pressable>
@@ -274,8 +257,8 @@ export default function NewChatScreen() {
                 selected.length > 0 ? 'bg-action' : 'bg-muted'
               }`}
             >
-              {busy && <ActivityIndicator size="small" color="#FFFFFF" />}
-              <Text className={`text-base font-bold ${selected.length > 0 ? 'text-white' : 'text-muted-foreground'}`}>
+              {busy && <ActivityIndicator size="small" color={palette.actionForeground} />}
+              <Text className={`text-control font-bold ${selected.length > 0 ? 'text-action-foreground' : 'text-muted-foreground'}`}>
                 {busy
                   ? 'Starting…'
                   : mode === 'direct'

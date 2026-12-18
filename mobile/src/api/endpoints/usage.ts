@@ -109,7 +109,26 @@ export const usageApi = {
   plans(): Promise<{ data: PlanInfo[]; total: number }> {
     return api.get('/plans');
   },
+
+  /**
+   * What the Home screen's "Get started" card ticks: each step's name once
+   * done, else null. A server older than the card answers 404, and the card
+   * then stays away.
+   */
+  firstSteps(): Promise<FirstSteps> {
+    return api.get<FirstSteps>('/me/first-steps');
+  },
 };
+
+/** GET /me/first-steps. */
+export interface FirstSteps {
+  /** The first workspace's name. */
+  workspace: string | null;
+  /** The newest album: where "Send the link" goes. */
+  album: { id: string; name: string } | null;
+  /** The album the first client link was made for. */
+  clientLink: string | null;
+}
 
 /** `1.4 GB`, `860 MB`, `12 KB`. */
 export function formatBytes(bytes: number): string {

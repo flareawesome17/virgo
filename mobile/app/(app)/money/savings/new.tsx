@@ -32,6 +32,7 @@ import { InsetFrame } from '@/components/InsetFrame';
 import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
 import { SAVING_STARTS, savingGlyph } from '@/components/money/SavingBits';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
+import { errorLine } from '@/src/lib/say-error';
 
 cssInterop(Trash2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 for (const icon of SAVING_ICONS) {
@@ -56,10 +57,10 @@ function dateOf(day: string): Date {
 }
 
 function problem(error: unknown): string {
-  return error instanceof ApiError && error.status !== 0 ? error.message : 'Check your connection and try again.';
+  return errorLine(error);
 }
 
-const Peso = () => <Text className="text-muted-foreground text-[16px] font-semibold">₱</Text>;
+const Peso = () => <Text className="text-muted-foreground text-control font-semibold">₱</Text>;
 
 /**
  * A new saving, or one being changed (`?edit=<id>`).
@@ -207,7 +208,7 @@ export default function SavingFormScreen() {
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on }}
                     accessibilityLabel={ICON_NAMES[value]}
-                    className={`w-11 h-11 rounded-xl items-center justify-center active:opacity-70 ${
+                    className={`w-11 h-11 rounded-xl items-center justify-center active:opacity-60 ${
                       on ? 'bg-foreground' : 'bg-muted'
                     }`}
                   >
@@ -277,10 +278,10 @@ export default function SavingFormScreen() {
               onPress={confirmDelete}
               disabled={remove.isPending}
               accessibilityRole="button"
-              className="min-h-12 flex-row items-center justify-center gap-2 rounded-[14px] active:bg-destructive/10"
+              className="min-h-12 flex-row items-center justify-center gap-2 rounded-[14px] active:opacity-60"
             >
               <Trash2Icon size={16} className="text-destructive" />
-              <Text className="text-destructive text-[15px] font-semibold">
+              <Text className="text-destructive text-body font-semibold">
                 {remove.isPending ? 'Deleting…' : 'Delete saving'}
               </Text>
             </Pressable>

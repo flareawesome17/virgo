@@ -331,6 +331,18 @@ export class UsersRepository {
     ]);
   }
 
+  /**
+   * Moves an unconfirmed account to another address. Only while unconfirmed:
+   * a confirmed address changes through the email-change link instead, which
+   * proves the new mailbox before it takes over the account.
+   */
+  async setUnconfirmedEmail(id: string, email: string): Promise<UserRow | null> {
+    return this.db.queryOne<UserRow>(
+      'update users set email = $2 where id = $1 and email_verified_at is null returning *',
+      [id, email],
+    );
+  }
+
   async findById(id: string): Promise<UserRow | null> {
     return this.db.queryOne<UserRow>('select * from users where id = $1', [id]);
   }

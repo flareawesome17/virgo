@@ -33,6 +33,7 @@ export function TabScreen({
   title,
   create,
   leading,
+  back,
   children,
 }: {
   /** The screen's name, in the bar. Without one the bar shows the mark. */
@@ -41,6 +42,8 @@ export function TabScreen({
   create?: CreateKind;
   /** In place of the mark, when there is no title. */
   leading?: ReactNode;
+  /** A way back before the title: see AppTopBar. */
+  back?: { label: string; onPress: () => void };
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
@@ -72,7 +75,7 @@ export function TabScreen({
         ]}
       >
         <Animated.View onLayout={onBarLayout} style={fade}>
-          <AppTopBar title={title} create={create} leading={leading} />
+          <AppTopBar title={title} create={create} leading={leading} back={back} />
         </Animated.View>
         {/* Under the bar, not in it: the bar is a fixed set of destinations,
             and this is news. It stays when the bar goes — it slides up into

@@ -66,7 +66,7 @@ export function PayChatCard({
           if (e.nativeEvent.actionName === 'longpress') onLongPress();
         }}
         accessibilityLabel={`${title}${card ? `: ${payMethodName(card)}, ${card.accountName ?? ''} ${card.accountNumber ?? ''}` : ''}, ${time}`}
-        className="bg-card border-[1.5px] border-action overflow-hidden active:opacity-90"
+        className="bg-card border-[1.5px] border-action overflow-hidden active:opacity-60"
         style={{
           width: 272,
           borderRadius: 20,
@@ -76,7 +76,7 @@ export function PayChatCard({
       >
         <View className="flex-row items-center gap-2 px-3.5 pt-3">
           <WalletIcon size={16} className="text-action" />
-          <Text className="text-action text-[13px] font-bold">{title}</Text>
+          <Text className="text-action text-meta font-bold">{title}</Text>
         </View>
 
         {method && card ? (
@@ -84,16 +84,16 @@ export function PayChatCard({
             <View className="flex-row items-center gap-3 px-3.5 pt-2.5">
               <PayQr method={method} size={88} radius={12} />
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-[14px] font-bold">{payMethodName(card)}</Text>
+                <Text className="text-foreground text-body font-bold">{payMethodName(card)}</Text>
                 {card.accountName ? (
-                  <Text className="text-muted-foreground text-[14px]" numberOfLines={1}>
+                  <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                     {card.accountName}
                   </Text>
                 ) : null}
                 {card.accountNumber ? (
                   <Text
                     selectable
-                    className="text-foreground text-[14px] font-bold"
+                    className="text-foreground text-body font-bold"
                     style={{ fontVariant: ['tabular-nums'] }}
                   >
                     {card.accountNumber}
@@ -103,16 +103,16 @@ export function PayChatCard({
             </View>
             {pkg && pkg.balanceMinor > 0 ? (
               <View className="flex-row justify-between mx-3.5 mt-3 pt-2.5 border-t border-border/60">
-                <Text className="flex-1 text-muted-foreground text-[14px]" numberOfLines={1}>
+                <Text className="flex-1 text-muted-foreground text-meta" numberOfLines={1}>
                   {pkg.title}, balance
                 </Text>
-                <Text className="text-foreground text-[14px] font-bold">{formatMoney(pkg.balanceMinor)}</Text>
+                <Text className="text-foreground text-body font-bold">{formatMoney(pkg.balanceMinor)}</Text>
               </View>
             ) : null}
             {!mine && payDetailsAreNew(card.detailsChangedAt) ? (
               <View className="flex-row gap-2 mx-3.5 mt-3 rounded-xl bg-destructive/10 px-2.5 py-2">
                 <TriangleAlertIcon size={14} className="text-destructive mt-0.5" />
-                <Text className="flex-1 text-destructive text-[12px] leading-4">
+                <Text className="flex-1 text-destructive text-meta leading-4">
                   {who} changed these details today. If you have paid {who} before at another number, check with
                   them first.
                 </Text>
@@ -124,14 +124,14 @@ export function PayChatCard({
                 onLongPress={onLongPress}
                 delayLongPress={300}
                 accessibilityRole="button"
-                className="h-10 rounded-xl bg-secondary items-center justify-center active:opacity-70"
+                className="h-10 rounded-xl bg-secondary items-center justify-center active:opacity-60"
               >
-                <Text className="text-foreground text-[14px] font-semibold">Show QR full size</Text>
+                <Text className="text-foreground text-body font-semibold">Show QR full size</Text>
               </Pressable>
             </View>
           </>
         ) : (
-          <Text className="text-muted-foreground text-[14px] px-3.5 pt-2 pb-3.5">
+          <Text className="text-muted-foreground text-meta px-3.5 pt-2 pb-3.5">
             {card === null
               ? `${who} removed this way to pay.`
               : message.body}
@@ -139,7 +139,7 @@ export function PayChatCard({
         )}
       </Pressable>
       {pills}
-      <Text className="text-muted-foreground text-[11px] mt-1 mx-1">{time}</Text>
+      <Text className="text-muted-foreground text-meta mt-1 mx-1">{time}</Text>
       <PayQrModal visible={open} method={method} title={title} onClose={() => setOpen(false)} />
     </View>
   );

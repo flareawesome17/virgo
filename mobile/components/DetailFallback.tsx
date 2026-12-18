@@ -3,6 +3,8 @@ import { InsetFrame } from '@/components/InsetFrame';
 import { ApiError } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { useTheme } from '@/src/hooks';
+import { PALETTES } from '@/theme';
 
 /**
  * What a detail screen shows before it has its record: loading, gone, or out
@@ -32,6 +34,8 @@ export function DetailFallback({
   failed: boolean;
   onRetry: () => void;
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   // The API answers "not yours" and "not there" alike, deliberately, so ids
   // cannot be probed; to the reader both mean the same thing.
   const missing =
@@ -42,10 +46,10 @@ export function DetailFallback({
       <ScreenHeader title={title} />
       {missing ? (
         <View className="flex-1 items-center justify-center px-10">
-          <Text className="text-foreground text-[15px] font-bold text-center">
+          <Text className="text-foreground text-body font-bold text-center">
             This is no longer available
           </Text>
-          <Text className="text-muted-foreground text-[13px] text-center mt-1.5 leading-5">
+          <Text className="text-muted-foreground text-meta text-center mt-1.5 leading-5">
             {gone}
           </Text>
         </View>
@@ -53,7 +57,7 @@ export function DetailFallback({
         <LoadFailed what={what} onRetry={onRetry} />
       ) : (
         <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#B66A40" />
+          <ActivityIndicator color={palette.primary} />
         </View>
       )}
     </InsetFrame>
