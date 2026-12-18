@@ -37,7 +37,12 @@ export function useReferralCode(enabled = true) {
     // It never changes once allocated, so refetching it is pure noise.
     staleTime: Infinity,
   });
-  return { ...query, code: query.data?.code ?? null };
+  return {
+    ...query,
+    code: query.data?.code ?? null,
+    /** Used somebody else's code already; undefined from a server too old to say. */
+    usedInvite: query.data?.usedInvite,
+  };
 }
 
 /**

@@ -18,6 +18,7 @@ import { mattesFor, type MatteSet } from '../skia-masks';
 import { matteFor } from '../use-photo-mattes';
 import { decodePhoto, drawSavedJpeg, uprightSize } from './draw-save';
 import { loadEditorCopy } from './editor-source';
+import { serverWords } from '@/src/lib/say-error';
 
 /**
  * Saves asked for with no connection (board 219: "Waits for a connection,
@@ -174,7 +175,7 @@ function run(enqueue: ReturnType<typeof useUploadActions>['enqueue']): Promise<v
         publish(items.filter((item) => item.id !== save.id));
         Alert.alert(
           'Couldn’t save an edited photo',
-          `${save.file.originalName}: ${error instanceof Error && error.message ? error.message : 'Something went wrong.'} Your edit is kept: open the photo and save it again.`,
+          `${save.file.originalName}: ${serverWords(error) ?? 'It didn’t reach Virgo.'} Your edit is kept: open the photo and save it again.`,
         );
       }
     }

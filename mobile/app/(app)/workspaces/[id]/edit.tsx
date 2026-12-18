@@ -19,6 +19,8 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
+import { FormSaveError } from '@/components/Form';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ArchiveIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -54,6 +56,8 @@ export default function EditWorkspaceScreen() {
   const [cover, setCover] = useState<string | null>(null);
   const [choosingCover, setChoosingCover] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Why the last Save failed, said above the button (boards 262, 263).
+  const [saveError, setSaveError] = useState<unknown>(null);
 
   // With a header and a way back in every state: "isn't available" used to
   // sit alone on the screen, and offline read as the workspace being gone.
@@ -87,7 +91,8 @@ export default function EditWorkspaceScreen() {
   const ready = dirty && nameNow.trim().length > 0 && !update.isPending;
   const archived = !!workspace.archived_at;
 
-  const save = () =>
+  const save = () => {
+    setSaveError(null);
     update.mutate(
       {
         id: workspace.id,
@@ -98,9 +103,10 @@ export default function EditWorkspaceScreen() {
       },
       {
         onSuccess: () => router.back(),
-        onError: (err: Error) => Alert.alert('Could not save', err.message),
+        onError: (err: Error) => setSaveError(err),
       },
     );
+  };
 
   const toggleArchive = () =>
     update.mutate(
@@ -115,7 +121,7 @@ export default function EditWorkspaceScreen() {
             router.dismissTo('/(app)/(tabs)/workspaces');
           }
         },
-        onError: (err: Error) => Alert.alert('Could not change that', err.message),
+        onError: (err: Error) => alertError('Could not change that', err),
       },
     );
 
@@ -219,6 +225,18 @@ export default function EditWorkspaceScreen() {
               <ChevronDownIcon size={16} className="text-muted-foreground" />
             </Pressable>
           </View>
+
+          {saveError ? (
+            <FormSaveError
+              error={saveError}
+              title="Couldn’t save"
+              thing="workspace"
+              onReload={() => {
+                setSaveError(null);
+                void refetch();
+              }}
+            />
+          ) : null}
 
           <Pressable
             onPress={save}

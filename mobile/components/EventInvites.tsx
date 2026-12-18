@@ -33,6 +33,7 @@ import {
 } from '@/src/lib/calendar';
 import type { AttendeeStatus } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(UserPlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -250,10 +251,7 @@ export function EventAttendeesSection({
           setPicking(false);
         },
         onError: (err: any) =>
-          Alert.alert(
-            'Could not send the invitations',
-            err?.message || 'Please try again.',
-          ),
+          alertError('Could not send the invitations', err),
       },
     );
   };
@@ -269,7 +267,7 @@ export function EventAttendeesSection({
             { eventId, userId },
             {
               onError: (err: Error) =>
-                Alert.alert("Couldn't remove them", err?.message || 'Please try again.'),
+                alertError("Couldn't remove them", err),
             },
           ),
       },
@@ -462,10 +460,7 @@ export function EventInvitationsCard() {
       { eventId, accept },
       {
         onError: (err: any) =>
-          Alert.alert(
-            'Could not send your answer',
-            err?.message || 'Please try again.',
-          ),
+          alertError('Could not send your answer', err),
         onSettled: () => setAnswering(null),
       },
     );

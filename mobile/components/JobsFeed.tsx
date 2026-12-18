@@ -6,7 +6,7 @@ import { BriefcaseIcon, ChevronDownIcon, MapPinIcon } from 'lucide-react-native'
 import { cssInterop } from 'nativewind';
 import { useAuth, useJobs, useRoles, useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
-import { useChromeScroll } from '@/src/providers/ChromeProvider';
+import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import type { JobPost } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { FilterChip } from '@/components/FilterChip';
@@ -61,6 +61,8 @@ function bestFor(jobs: JobPost[], myRoles: string[]): JobPost | null {
 export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
   const obstruction = useTabObstruction();
   const onScroll = useChromeScroll();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { roles: allRoles } = useRoles();
@@ -221,6 +223,7 @@ export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
           data={rest}
           keyExtractor={(job) => job.id}
           renderItem={renderJob}
+          ref={topRef}
           onScroll={onScroll}
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"

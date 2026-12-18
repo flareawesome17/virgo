@@ -55,7 +55,13 @@ export class PromosController {
    */
   @Get('referral-code')
   async referralCode(@CurrentUser('id') userId: string) {
-    return { code: await this.promos.referralCode(userId) };
+    // With whether this account has used somebody else's code: Rewards stops
+    // offering "Have an invite code?" for good once it has (board 281).
+    const [code, usedInvite] = await Promise.all([
+      this.promos.referralCode(userId),
+      this.promos.hasUsedInvite(userId),
+    ]);
+    return { code, usedInvite };
   }
 
   /**

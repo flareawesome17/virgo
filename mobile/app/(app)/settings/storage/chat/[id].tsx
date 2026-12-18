@@ -278,7 +278,7 @@ export default function WhatYouSentScreen() {
               accessibilityRole="button"
               accessibilityLabel={`Delete for everyone, ${count} picked, ${size}`}
               accessibilityState={{ busy: unsend.isPending }}
-              className="min-h-12 flex-row items-center justify-center gap-2 rounded-xl bg-destructive active:opacity-90"
+              className="min-h-12 flex-row items-center justify-center gap-2 rounded-xl bg-destructive-solid active:opacity-90"
             >
               <Trash2Icon size={16} className="text-destructive-foreground" />
               <Text className="text-destructive-foreground text-[14px] font-bold">
@@ -312,7 +312,7 @@ export default function WhatYouSentScreen() {
               accessibilityRole="button"
               accessibilityState={{ busy: unsend.isPending }}
               accessibilityLabel="Delete them for everyone"
-              className="flex-1 min-h-12 rounded-xl bg-destructive flex-row items-center justify-center gap-2 active:opacity-90"
+              className="flex-1 min-h-12 rounded-xl bg-destructive-solid flex-row items-center justify-center gap-2 active:opacity-90"
             >
               {unsend.isPending ? (
                 <ActivityIndicator size="small" color={palette.destructiveForeground} />

@@ -1,7 +1,7 @@
-import { View, Text, RefreshControl, Pressable, Alert } from 'react-native';
+import { View, Text, RefreshControl, Pressable } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useAuth, useReminders, useScheduleEventRange, useTheme, useUpdateReminder } from '@/src/hooks';
-import { useChromeScroll } from '@/src/providers/ChromeProvider';
+import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import { useState, useMemo } from 'react';
 import { router } from 'expo-router';
 import {
@@ -29,6 +29,7 @@ import {
   parseDateKey,
   todayKey, isEventUpcoming, eventTypeLabel, dateToKey } from '@/src/lib/calendar';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [
   CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, BellIcon, BellOffIcon, CheckCircleIcon, CircleIcon,
@@ -46,6 +47,8 @@ const LINK = 'text-primary text-[14px] font-semibold';
 
 export default function ScheduleScreen() {
   const onScroll = useChromeScroll();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const bottomInset = useTabBottomInset();
   const { user } = useAuth();
   const { isDark } = useTheme();
@@ -95,7 +98,7 @@ export default function ScheduleScreen() {
       { id, is_completed },
       {
         onError: (error) =>
-          Alert.alert("Couldn't update it", error instanceof Error ? error.message : 'Please try again.'),
+          alertError("Couldn't update it", error),
       },
     );
 
@@ -144,6 +147,7 @@ export default function ScheduleScreen() {
   return (
     <TabScreen title="Schedule" create="event">
       <Animated.ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}
+        ref={topRef}
         onScroll={onScroll}
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingBottom: bottomInset }}

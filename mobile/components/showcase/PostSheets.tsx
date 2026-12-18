@@ -101,7 +101,7 @@ function FootButton({
       onPress={onPress}
       accessibilityRole="button"
       className={`h-[52px] rounded-[14px] items-center justify-center active:opacity-80 ${
-        destructive ? 'bg-destructive' : 'bg-action'
+        destructive ? 'bg-destructive-solid' : 'bg-action'
       }`}
     >
       <Text

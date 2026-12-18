@@ -32,6 +32,7 @@ import { InsetFrame } from '@/components/InsetFrame';
 import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
 import { SAVING_STARTS, savingGlyph } from '@/components/money/SavingBits';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
+import { errorLine } from '@/src/lib/say-error';
 
 cssInterop(Trash2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 for (const icon of SAVING_ICONS) {
@@ -56,7 +57,7 @@ function dateOf(day: string): Date {
 }
 
 function problem(error: unknown): string {
-  return error instanceof ApiError && error.status !== 0 ? error.message : 'Check your connection and try again.';
+  return errorLine(error);
 }
 
 const Peso = () => <Text className="text-muted-foreground text-[16px] font-semibold">₱</Text>;

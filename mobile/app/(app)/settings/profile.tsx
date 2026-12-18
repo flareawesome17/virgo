@@ -182,8 +182,10 @@ export default function ProfileSettingsScreen() {
    * without being made to invent one. Touched, it has to be complete: half an
    * address is worse than none, because it looks filled in.
    */
+  // The street may be left empty (sign-up option B): null clears it.
+  const street = line1.trim();
   const address = {
-    addressLine1: line1.trim(),
+    addressLine1: street || null,
     addressCity: city.trim(),
     addressProvince: province.trim(),
     addressCountry: country.trim().toUpperCase(),
@@ -192,7 +194,7 @@ export default function ProfileSettingsScreen() {
   // field has been emptied: it cannot be removed (the API keeps one, as
   // signup asks for it), and emptying it was left out of the save while the
   // screen said Saved. Now it says what is missing instead.
-  const hadAddress = Boolean(profile?.addressLine1);
+  const hadAddress = Boolean(profile?.addressLine1 || profile?.addressCity);
   const addressStarted =
     hadAddress || Object.values(address).some(Boolean) || !!postal.trim();
   const addressMissing = !addressStarted
@@ -200,7 +202,7 @@ export default function ProfileSettingsScreen() {
     : ([
         // The server's own minimums, so Save is refused here with the reason
         // rather than by the API with nothing better than "try again".
-        address.addressLine1.length < 4 && 'a street address',
+        street.length > 0 && street.length < 4 && 'a street of at least 4 characters, or none',
         address.addressCity.length < 2 && 'a city or municipality',
         address.addressProvince.length < 2 && 'a province or region',
         address.addressCountry.length !== 2 && 'a two-letter country code',
@@ -532,7 +534,7 @@ export default function ProfileSettingsScreen() {
             </Text>
           </View>
 
-          <FieldRow icon={MapPinIcon} label="Street address" value={line1} onChange={setLine1} color="#C17745" maxLength={200} />
+          <FieldRow icon={MapPinIcon} label="Street (optional)" value={line1} onChange={setLine1} color="#C17745" maxLength={200} />
           {/* Suggestions so the city is spelt the way Nearby knows it, but
               still free text: a municipality the list lacks is placed by
               its province instead. */}

@@ -129,7 +129,7 @@ export function GroupMemberSheet({
           <Pressable
             onPress={() => pick('remove')}
             accessibilityRole="button"
-            className="mt-4 h-11 rounded-[14px] bg-destructive items-center justify-center active:opacity-80"
+            className="mt-4 h-11 rounded-[14px] bg-destructive-solid items-center justify-center active:opacity-80"
           >
             <Text className="text-destructive-foreground text-[15px] font-semibold">Remove {first}</Text>
           </Pressable>

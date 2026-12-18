@@ -6,6 +6,7 @@ import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { FormField, FormHint, FormInput } from '@/components/Form';
 import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { clock, CodeBoxes, useCountdown } from '@/components/auth/AuthFields';
+import { errorLine } from '@/src/lib/say-error';
 
 /** How long before another code can be asked for. One was sent on the way here. */
 const RESEND_WAIT = 30;
@@ -13,7 +14,7 @@ const RESEND_WAIT = 30;
 function messageOf(error: unknown): string {
   if (error && typeof error === 'object') {
     const value = error as { reason?: string; message?: string };
-    return value.reason || value.message || 'That code could not be verified.';
+    return value.reason || errorLine(error);
   }
   return 'That code could not be verified.';
 }

@@ -21,6 +21,7 @@ export interface Palette {
   accent: string;
   accentForeground: string;
   destructive: string;
+  destructiveSolid: string;
   destructiveForeground: string;
   success: string;
   warning: string;
@@ -49,6 +50,7 @@ export const PALETTES: { light: Palette; dark: Palette } = {
     accent: '#C17745',
     accentForeground: '#FFFFFF',
     destructive: '#B44632',
+    destructiveSolid: '#B44632',
     destructiveForeground: '#FFFFFF',
     success: '#4A6B3A',
     warning: '#9A5424',
@@ -74,7 +76,8 @@ export const PALETTES: { light: Palette; dark: Palette } = {
     mutedForeground: '#A08E84',
     accent: '#B66A40',
     accentForeground: '#FFFFFF',
-    destructive: '#C8503C',
+    destructive: '#E0705C',
+    destructiveSolid: '#C8503C',
     destructiveForeground: '#FFFFFF',
     success: '#7DA55C',
     warning: '#D9986A',

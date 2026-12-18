@@ -115,6 +115,8 @@ import { UploadSourceSheet } from '@/components/upload/UploadSourceSheet';
 import { useUploadPicker } from '@/components/upload/useUploadPicker';
 import { KeepOfflineSheet } from '@/components/photo-edit/offline-sheet';
 import { keepAlbum, keptCopy, keptThumb, releaseAlbum, setKeptWifiOnly, useKeptAlbum } from '@/src/lib/photo-edit/offline/kept-albums';
+import { errorLine } from '@/src/lib/say-error';
+import { toast, toastError } from '@/src/lib/toast';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
 cssInterop(ArrowLeftIcon, interop);
@@ -178,7 +180,7 @@ const LINK_SCOPE_ROWS: {
 
 /** A server sentence when there is one; never a stack trace or a status code. */
 function problem(error: unknown): string {
-  return error instanceof ApiError && error.message ? error.message : 'Please try again.';
+  return errorLine(error);
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -196,7 +198,9 @@ function plural(count: number, one: string, many: string): string {
  * sections as the chips across the top.
  */
 export default function AlbumScreen() {
-  const params = useLocalSearchParams<{ albumId: string; picked?: string }>();
+  // `link`: from Home's "Send the link" (board 269), which opens the client
+  // link sheet straight away.
+  const params = useLocalSearchParams<{ albumId: string; picked?: string; link?: string }>();
   const { albumId } = params;
   const { width } = useWindowDimensions();
   const { isDark } = useTheme();
@@ -607,6 +611,10 @@ export default function AlbumScreen() {
       skipped > 0
         ? ` ${plural(skipped, 'file was', 'files were')} left out — Photos only holds photos and videos.`
         : '';
+    if (saved === targets.length && skipped === 0) {
+      toast(`${plural(saved, 'file', 'files')} saved to Photos`);
+      return;
+    }
     Alert.alert(
       saved === targets.length ? 'Saved' : 'Saved some',
       (saved === targets.length
@@ -626,7 +634,8 @@ export default function AlbumScreen() {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           leaveSelection();
         },
-        onError: (error) => Alert.alert('Could not set the cover', problem(error)),
+        // One tap, nothing to fill in: say it in a toast, with the same tap again.
+        onError: (error) => toastError('Couldn’t set the cover', error, setCover),
       },
     );
   };
@@ -750,6 +759,18 @@ export default function AlbumScreen() {
     }
     setLinkOpen(true);
   };
+
+  // From Home's "Send the link": open the sheet once the album says it may
+  // be shared, and once only, so Back to the album does not open it again.
+  const linkAsked = params.link === '1';
+  const [linkShown, setLinkShown] = useState(false);
+  useEffect(() => {
+    if (!linkAsked || linkShown || !canShare) return;
+    setLinkShown(true);
+    void openLinkSheet();
+    // openLinkSheet is re-made each render and reads only albumId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkAsked, linkShown, canShare]);
 
   const copyLink = async (url: string) => {
     await Clipboard.setStringAsync(url);

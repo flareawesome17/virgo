@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useIsFocused } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import {
   Easing,
   makeMutable,
+  useAnimatedRef,
   useAnimatedScrollHandler,
   useSharedValue,
   withTiming,
@@ -193,4 +194,39 @@ export function useChromeScroll() {
       hidden.value = withTiming(next ? 1 : 0, MOTION);
     },
   });
+}
+
+type Scrollable = {
+  scrollTo?: (options: { x?: number; y?: number; animated?: boolean }) => void;
+  scrollToOffset?: (options: { offset: number; animated?: boolean }) => void;
+};
+
+/**
+ * Tapping the tab you are already on goes back to the top, and brings the
+ * bars back (board 281). Only the Feed did it; the other tabs ignored the tap.
+ *
+ * Give the returned ref to the tab's scroller (an Animated.ScrollView or
+ * Animated.FlatList), or pass the ref it already has. Off the tabs it does
+ * nothing: no tab press ever reaches a stack screen.
+ */
+export function useTabTop<T extends object>(existing?: { current: T | null }) {
+  const own = useAnimatedRef<never>();
+  const target = (existing ?? own) as unknown as { current: Scrollable | null };
+  const navigation = useNavigation();
+  const focused = useIsFocused();
+  const { reveal } = useChrome();
+  useEffect(() => {
+    const nav = navigation as unknown as {
+      addListener?: (event: 'tabPress', cb: () => void) => () => void;
+    };
+    if (!nav.addListener) return;
+    return nav.addListener('tabPress', () => {
+      if (!focused) return;
+      const list = target.current;
+      if (list?.scrollToOffset) list.scrollToOffset({ offset: 0, animated: true });
+      else list?.scrollTo?.({ y: 0, animated: true });
+      reveal();
+    });
+  }, [navigation, focused, reveal, target]);
+  return (existing ?? own) as never;
 }

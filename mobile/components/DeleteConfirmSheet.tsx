@@ -185,7 +185,7 @@ export function DeleteConfirmSheet({
                 disabled={!ready}
                 accessibilityRole="button"
                 className={`flex-[2] rounded-2xl py-3.5 items-center justify-center ${
-                  ready ? `${tone === 'action' ? 'bg-action' : 'bg-destructive'} active:opacity-85` : 'bg-muted'
+                  ready ? `${tone === 'action' ? 'bg-action' : 'bg-destructive-solid'} active:opacity-85` : 'bg-muted'
                 }`}
               >
                 {form.busy ? (

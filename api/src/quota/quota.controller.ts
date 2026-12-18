@@ -33,6 +33,12 @@ export class QuotaController {
     ]);
     return { ...summary, downloads };
   }
+
+  /** What the Home screen's "Get started" card ticks (board 268). */
+  @Get('first-steps')
+  firstSteps(@CurrentUser('id') userId: string) {
+    return this.quota.firstSteps(userId);
+  }
 }
 
 /**

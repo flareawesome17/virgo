@@ -28,6 +28,7 @@ import {
   parseDateKey,
 } from '@/src/lib/calendar';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [
   ArrowLeftIcon, ClockIcon, MapPinIcon, BellIcon, BellOffIcon, FolderIcon,
@@ -122,10 +123,7 @@ export default function EventDetailScreen() {
             deleteEventMutation.mutate(eventId, {
               onSuccess: () => goBackOr(),
               onError: (err: Error) =>
-                Alert.alert(
-                  'Could not delete the event',
-                  err.message || 'Please try again.',
-                ),
+                alertError('Could not delete the event', err),
             }),
         },
       ],
@@ -170,7 +168,7 @@ export default function EventDetailScreen() {
             {
               onSuccess: () => goBackOr('/(app)/(tabs)/schedule'),
               onError: (err: any) =>
-                Alert.alert('Could not change that', err?.message || 'Please try again.'),
+                alertError('Could not change that', err),
             },
           ),
       },

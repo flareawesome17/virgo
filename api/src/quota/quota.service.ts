@@ -75,6 +75,13 @@ export interface StoredFilePage {
   counts: Record<StoredMediaKind, number>;
 }
 
+/** GET /me/first-steps: each step's name once done, else null. */
+export interface FirstSteps {
+  workspace: string | null;
+  album: { id: string; name: string } | null;
+  clientLink: string | null;
+}
+
 export interface UsageSummary {
   plan: string;
   storage: { usedBytes: number; limitBytes: number | null; fileCount: number };
@@ -318,6 +325,45 @@ export class QuotaService {
       [userId],
     );
     return Number(row?.count ?? 0);
+  }
+
+  /**
+   * The Home screen's "Get started" card (board 268): the first workspace, the
+   * newest album and the album of the first client link, by name, or null for
+   * a step not done yet. Live ones only for the first two, so emptying
+   * Recently deleted does not tick them; any link ever made for the third,
+   * turned off or not: they sent one. The album's id is where "Send the link"
+   * goes.
+   */
+  async firstSteps(userId: string): Promise<FirstSteps> {
+    const row = await this.db.queryOne<{
+      workspace: string | null;
+      album_id: string | null;
+      album: string | null;
+      client_link: string | null;
+    }>(
+      `select (select w.name from workspaces w
+                where w.user_id = $1 and w.deleted_at is null
+                order by w.created_at limit 1) as workspace,
+              newest.id as album_id,
+              newest.name as album,
+              (select la.name from album_share_links l
+                 join albums la on la.id = l.album_id
+                where l.user_id = $1
+                order by l.created_at limit 1) as client_link
+         from (select 1) one
+         left join lateral (
+           select a.id, a.name from albums a
+            where a.user_id = $1 and ${LIVE_ALBUM('a')}
+            order by a.created_at desc limit 1
+         ) newest on true`,
+      [userId],
+    );
+    return {
+      workspace: row?.workspace ?? null,
+      album: row?.album_id ? { id: row.album_id, name: row.album ?? '' } : null,
+      clientLink: row?.client_link ?? null,
+    };
   }
 
   async summary(userId: string): Promise<UsageSummary> {

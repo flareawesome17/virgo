@@ -44,12 +44,14 @@ import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { categoryIcon } from '@/components/money/icons';
 import { Choice, Label, FormSaveBar } from '@/components/money/FormBits';
 import { ReceiptField, draftOf, receiptBusy, type ReceiptDraft } from '@/components/money/ReceiptField';
-import { FormCard, FormInput, usePlaceholderColor } from '@/components/Form';
+import { FormCard, FormHint, FormInput, usePlaceholderColor } from '@/components/Form';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { useKeyboardAwareScroll } from '@/src/lib/keyboard';
 import { queueMoneyEntry } from '@/src/lib/money-outbox';
 import { setAsidePrompt } from '@/src/lib/set-aside-prompt';
 import { newClientId } from '@/src/lib/outbox';
+import { alertError } from '@/src/lib/toast';
+import { serverWords } from '@/src/lib/say-error';
 
 for (const Icon of [ChevronRightIcon, RepeatIcon, ToggleLeftIcon, ToggleRightIcon, Trash2Icon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -66,6 +68,9 @@ for (const Icon of [ChevronRightIcon, RepeatIcon, ToggleLeftIcon, ToggleRightIco
  * kept on the phone and sent when there is one (money-outbox), under the id
  * made for it here, so it can never be saved twice.
  */
+/** The fields Save can find wrong. */
+type WrongField = 'amount' | 'category' | 'withheld';
+
 export default function MoneyEntryScreen() {
   const {
     kind: kindParam,
@@ -102,6 +107,10 @@ export default function MoneyEntryScreen() {
   const [note, setNote] = useState('');
   const [receipt, setReceipt] = useState<ReceiptDraft | null>(null);
   const savedReceiptId = useRef<string | null>(null);
+  // What Save found wrong, said under its field rather than in an alert that
+  // left the form looking fine (board 265).
+  const [wrong, setWrong] = useState<{ field: WrongField; text: string } | null>(null);
+  const fieldY = useRef<Partial<Record<WrongField, number>>>({});
   // Repeat every month: made into a repeating entry once this one is saved.
   const [repeat, setRepeat] = useState(false);
 
@@ -193,26 +202,39 @@ export default function MoneyEntryScreen() {
     router.back();
   };
 
+  /** Marks a field, scrolls to it; FormHint reads it out. */
+  const markWrong = (field: WrongField, text: string) => {
+    setWrong({ field, text });
+    const y = fieldY.current[field];
+    if (y !== undefined) {
+      (keyboard.scrollRef as { current: ScrollView | null }).current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+    }
+  };
+  const fixed = (field: WrongField) => {
+    if (wrong?.field === field) setWrong(null);
+  };
+
   const save = () => {
     if (saving) return;
+    setWrong(null);
     const amountMinor = pesosToMinor(amount);
     if (!amountMinor) {
-      Alert.alert('Enter an amount', 'Type it in pesos, like 1500 or 350.50.');
+      markWrong('amount', 'Type it in pesos, like 1500 or 350.50.');
       return;
     }
     if (!category) {
-      Alert.alert('Pick a category', 'It is what the totals and the export are sorted by.');
+      markWrong('category', 'Pick a category, so it lands in the right total.');
       return;
     }
     let withheldMinor = 0;
     if (kind === 'income' && withheld.trim()) {
       const parsed = pesosToMinor(withheld);
       if (!parsed) {
-        Alert.alert('Check the tax withheld', 'Type it in pesos, or leave it empty if the client kept nothing back.');
+        markWrong('withheld', 'Type it in pesos, or leave it empty if the client kept nothing back.');
         return;
       }
       if (parsed > amountMinor) {
-        Alert.alert('Check the tax withheld', "It can't be more than the amount.");
+        markWrong('withheld', "It can't be more than the amount.");
         return;
       }
       withheldMinor = parsed;
@@ -250,10 +272,7 @@ export default function MoneyEntryScreen() {
       note: note.trim() || null,
     };
     const failed = (error: unknown) =>
-      Alert.alert(
-        "Couldn't save it",
-        error instanceof ApiError && error.status !== 0 ? error.message : 'Something went wrong. Please try again.',
-      );
+      alertError("Couldn't save it", error);
     if (repeat && !onlineManager.isOnline()) {
       Alert.alert(
         "You're offline",
@@ -277,9 +296,7 @@ export default function MoneyEntryScreen() {
           leave();
           Alert.alert(
             "Saved, but it won't repeat yet",
-            error instanceof ApiError && error.status !== 0
-              ? error.message
-              : 'Open the entry again and turn on Repeat when you have a connection.',
+            serverWords(error) ?? 'Open the entry again and turn on Repeat when you have a connection.',
           );
         },
       });
@@ -335,9 +352,7 @@ export default function MoneyEntryScreen() {
             (error: unknown) =>
               Alert.alert(
                 "Saved, but it won't repeat yet",
-                error instanceof ApiError && error.status !== 0
-                  ? error.message
-                  : 'Open the entry again and turn on Repeat when you have a connection.',
+                serverWords(error) ?? 'Open the entry again and turn on Repeat when you have a connection.',
               ),
           ),
         )
@@ -381,10 +396,7 @@ export default function MoneyEntryScreen() {
           remove.mutate(id, {
             onSuccess: leave,
             onError: (error) =>
-              Alert.alert(
-                "Couldn't delete it",
-                error instanceof ApiError && error.status !== 0 ? error.message : 'Please try again.',
-              ),
+              alertError("Couldn't delete it", error),
           }),
       },
     ]);
@@ -458,16 +470,21 @@ export default function MoneyEntryScreen() {
           </View>
 
           {/* The amount, large: the one thing every entry needs. */}
-          <View className="px-5 mt-5">
+          <View className="px-5 mt-5" onLayout={(e) => (fieldY.current.amount = e.nativeEvent.layout.y)}>
             <Label>Amount</Label>
             <View
-              className="bg-card rounded-[20px] px-4 py-2 flex-row items-center gap-2 border border-border/40"
+              className={`bg-card rounded-[20px] px-4 py-2 flex-row items-center gap-2 ${
+                wrong?.field === 'amount' ? 'border-[1.5px] border-destructive' : 'border border-border/40'
+              }`}
             >
               <Text className={`text-[28px] font-bold ${income ? 'text-success' : 'text-foreground'}`}>₱</Text>
               <TextInput
                 onFocus={keyboard.onFocus}
                 value={amount}
-                onChangeText={setAmount}
+                onChangeText={(next) => {
+                  setAmount(next);
+                  fixed('amount');
+                }}
                 placeholder="0"
                 placeholderTextColor={placeholder}
                 keyboardType="decimal-pad"
@@ -477,9 +494,16 @@ export default function MoneyEntryScreen() {
                 className="flex-1 min-w-0 text-foreground text-[30px] font-bold py-2"
               />
             </View>
+            {wrong?.field === 'amount' ? (
+              <View className="mt-2">
+                <FormHint wrong field="Amount">
+                  {wrong.text}
+                </FormHint>
+              </View>
+            ) : null}
           </View>
 
-          <View className="px-5 mt-5">
+          <View className="px-5 mt-5" onLayout={(e) => (fieldY.current.category = e.nativeEvent.layout.y)}>
             <Label>Category</Label>
             <View className="flex-row flex-wrap gap-2">
               {MONEY_CATEGORIES[kind].map((c) => (
@@ -488,10 +512,20 @@ export default function MoneyEntryScreen() {
                   label={c.label}
                   icon={categoryIcon(kind, c.slug)}
                   on={category === c.slug}
-                  onPress={() => setCategory(c.slug)}
+                  onPress={() => {
+                    setCategory(c.slug);
+                    fixed('category');
+                  }}
                 />
               ))}
             </View>
+            {wrong?.field === 'category' ? (
+              <View className="mt-2">
+                <FormHint wrong field="Category">
+                  {wrong.text}
+                </FormHint>
+              </View>
+            ) : null}
           </View>
 
           <View className="px-5 mt-6">
@@ -593,14 +627,21 @@ export default function MoneyEntryScreen() {
           </View>
 
           {income ? (
-            <View className="px-5 mt-5">
+            <View className="px-5 mt-5" onLayout={(e) => (fieldY.current.withheld = e.nativeEvent.layout.y)}>
               <Label optional>Tax withheld</Label>
-              <View className="bg-card rounded-[14px] px-4 min-h-[52px] flex-row items-center gap-2 border border-border">
+              <View
+                className={`bg-card rounded-[14px] px-4 min-h-[52px] flex-row items-center gap-2 ${
+                  wrong?.field === 'withheld' ? 'border-[1.5px] border-destructive' : 'border border-border'
+                }`}
+              >
                 <Text className="text-muted-foreground text-base font-semibold">₱</Text>
                 <TextInput
                   onFocus={keyboard.onFocus}
                   value={withheld}
-                  onChangeText={setWithheld}
+                  onChangeText={(next) => {
+                    setWithheld(next);
+                    fixed('withheld');
+                  }}
                   placeholder="0"
                   placeholderTextColor={placeholder}
                   keyboardType="decimal-pad"
@@ -609,6 +650,13 @@ export default function MoneyEntryScreen() {
                   className="flex-1 min-w-0 text-foreground text-[16px] py-3"
                 />
               </View>
+              {wrong?.field === 'withheld' ? (
+                <View className="mt-2">
+                  <FormHint wrong field="Tax withheld">
+                    {wrong.text}
+                  </FormHint>
+                </View>
+              ) : null}
               <Text className="text-muted-foreground text-xs mt-2 ml-1 leading-[17px]">
                 When a company client keeps part of your fee as tax and gives you a BIR Form 2307.
                 Enter the full fee above, and what they kept here.
