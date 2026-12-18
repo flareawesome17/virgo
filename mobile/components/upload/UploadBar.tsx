@@ -98,9 +98,10 @@ export function UploadBar({
   const totalBytes = mine.reduce((sum, task) => sum + task.sizeBytes, 0);
   const sentBytes = mine.reduce((sum, task) => sum + task.sizeBytes * (task.status === 'done' ? 1 : task.progress), 0);
   const fraction = totalBytes > 0 ? Math.min(sentBytes / totalBytes, 1) : 0;
-  // On the dark card of the light theme the terracotta is too dark to read;
-  // on the cream card of the dark theme it is right.
-  const accent = isDark ? palette.primary : '#E79A6F';
+  // On the dark card of the light theme the light theme's terracotta is too
+  // dark to read, so it borrows the dark theme's; on the cream card of the
+  // dark theme its own is right.
+  const accent = isDark ? palette.primary : PALETTES.dark.primary;
   const ink = palette.background;
 
   const title =
@@ -129,7 +130,7 @@ export function UploadBar({
         accessibilityRole="button"
         accessibilityLabel={`${title}. Open the uploads`}
         accessibilityLiveRegion="polite"
-        className="min-h-[60px] rounded-[20px] bg-foreground overflow-hidden flex-row items-center gap-3 pl-3.5 pr-1.5 active:opacity-90"
+        className="min-h-[60px] rounded-[20px] bg-foreground overflow-hidden flex-row items-center gap-3 pl-3.5 pr-1.5 active:opacity-60"
         style={{
           shadowColor: '#000',
           shadowOpacity: isDark ? 0.5 : 0.25,
@@ -142,7 +143,7 @@ export function UploadBar({
           <ActivityIndicator size="small" color={accent} />
         ) : phase === 'failed' ? (
           <View className="w-[30px] h-[30px] rounded-full bg-destructive-solid items-center justify-center">
-            <Text className="text-white text-[16px] font-extrabold">!</Text>
+            <Text className="text-white text-control font-extrabold">!</Text>
           </View>
         ) : (
           <View className="w-[30px] h-[30px] rounded-full bg-success items-center justify-center">
@@ -150,11 +151,11 @@ export function UploadBar({
           </View>
         )}
         <View className="flex-1 min-w-0 py-2.5">
-          <Text className="text-background text-[15px] leading-5 font-semibold" numberOfLines={1}>
+          <Text className="text-background text-body leading-5 font-semibold" numberOfLines={1}>
             {title}
           </Text>
           {detail ? (
-            <Text className="text-background/65 text-[12px] leading-4" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
+            <Text className="text-background/65 text-meta leading-4" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
               {detail}
             </Text>
           ) : null}
@@ -165,14 +166,15 @@ export function UploadBar({
               onPress={() => failed.forEach((task) => retry(task.id))}
               accessibilityRole="button"
               accessibilityLabel={failedCount === 1 ? 'Try it again' : 'Try them again'}
-              className="h-10 px-3.5 rounded-full bg-background/15 items-center justify-center active:opacity-70"
+              className="h-10 px-3.5 rounded-full bg-background/15 items-center justify-center active:opacity-60"
             >
-              <Text className="text-background text-[14px] font-semibold">Retry</Text>
+              <Text className="text-background text-body font-semibold">Retry</Text>
             </Pressable>
             <Pressable
               onPress={() => setDismissedAt(failedCount)}
               accessibilityRole="button"
               accessibilityLabel="Put this away"
+              hitSlop={2}
               className="w-10 h-10 items-center justify-center active:opacity-60"
             >
               <XIcon size={18} color={ink} />
@@ -218,10 +220,10 @@ export function PendingUploads({ albumId, tile }: { albumId: string; tile: numbe
   return (
     <View>
       <View className="px-5 pt-4 pb-2.5 flex-row items-baseline gap-2">
-        <Text className="text-foreground text-[15px] leading-5 font-bold" accessibilityRole="header">
+        <Text className="text-foreground text-body leading-5 font-bold" accessibilityRole="header">
           {running.length > 0 ? 'Uploading now' : 'Didn’t upload'}
         </Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">
+        <Text className="text-muted-foreground text-meta leading-[18px]">
           {running.length > 0 ? `${done} of ${mine.length}` : `${failed.length}`}
         </Text>
       </View>
@@ -241,7 +243,7 @@ export function PendingUploads({ albumId, tile }: { albumId: string; tile: numbe
                     : 'waiting'
               }`}
               style={{ width: tile, height: tile }}
-              className="bg-muted overflow-hidden active:opacity-80"
+              className="bg-muted overflow-hidden active:opacity-60"
             >
               <UploadThumb task={task} />
               {task.status === 'uploading' ? (
@@ -255,7 +257,7 @@ export function PendingUploads({ albumId, tile }: { albumId: string; tile: numbe
                 <>
                   <View className="absolute inset-0 bg-destructive/30" />
                   <View className="absolute right-1.5 top-1.5 w-[22px] h-[22px] rounded-full bg-destructive-solid border-2 border-background items-center justify-center">
-                    <Text className="text-white text-[12px] font-extrabold">!</Text>
+                    <Text className="text-white text-meta font-extrabold">!</Text>
                   </View>
                 </>
               ) : (
@@ -263,7 +265,7 @@ export function PendingUploads({ albumId, tile }: { albumId: string; tile: numbe
               )}
               {last ? (
                 <View className="absolute inset-0 bg-foreground/60 items-center justify-center">
-                  <Text className="text-background text-[17px] font-bold">+{more}</Text>
+                  <Text className="text-background text-heading font-bold">+{more}</Text>
                 </View>
               ) : null}
             </Pressable>

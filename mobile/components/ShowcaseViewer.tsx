@@ -297,7 +297,7 @@ export function ShowcaseViewer({
             style={{ top: insets.top + 4 }}
             pointerEvents="none"
           >
-            <Text className="text-[15px] leading-5 font-semibold" style={{ color: '#FFFFFF' }}>
+            <Text className="text-body leading-5 font-semibold" style={{ color: '#FFFFFF' }}>
               {index + 1} of {pieces.length}
             </Text>
           </View>
@@ -309,7 +309,7 @@ export function ShowcaseViewer({
           accessibilityLabel="Close"
           // A 40 pt disc in a 44 pt target.
           hitSlop={4}
-          className="absolute w-10 h-10 rounded-full items-center justify-center active:opacity-70"
+          className="absolute w-10 h-10 rounded-full items-center justify-center active:opacity-60"
           style={{ top: insets.top + 4, left: 12, backgroundColor: 'rgba(20,16,13,0.55)' }}
         >
           <XIcon size={20} color="#FFFFFF" />
@@ -339,7 +339,7 @@ export function ShowcaseViewer({
               <View>
                 {title ? (
                   <Text
-                    className="text-[15px] leading-5 font-semibold"
+                    className="text-body leading-5 font-semibold"
                     style={{ color: '#FFFFFF' }}
                     numberOfLines={2}
                   >
@@ -348,7 +348,7 @@ export function ShowcaseViewer({
                 ) : null}
                 {credit ? (
                   <Text
-                    className="text-[13px] leading-[18px]"
+                    className="text-meta leading-[18px]"
                     style={{ color: 'rgba(255,255,255,0.7)' }}
                     numberOfLines={1}
                   >

@@ -13,7 +13,6 @@ import { openHref } from '@/src/lib/navigation';
 import {
   ArrowRightIcon,
   CalendarIcon,
-  ChevronLeftIcon,
   MailIcon,
   MapPinIcon,
   Trash2Icon,
@@ -31,6 +30,7 @@ import {
 } from '@/src/hooks';
 import { LoadFailed } from '@/components/LoadFailed';
 import { NotificationIcon } from '@/components/NotificationIcon';
+import { ScreenHeader } from '@/components/ScreenHeader';
 import { CATEGORY_OF_TOPIC, rateLabel, type AppNotification } from '@/src/api';
 import {
   CATEGORY_LABELS,
@@ -47,7 +47,7 @@ function Fact({ icon: Icon, text, palette }: { icon: Icon; text: string | null; 
   return (
     <View className="flex-row items-center gap-2.5">
       <Icon size={16} color={palette.mutedForeground} />
-      <Text className="text-secondary-foreground flex-1 text-[14px] leading-5">{text}</Text>
+      <Text className="text-secondary-foreground flex-1 text-body leading-5">{text}</Text>
     </View>
   );
 }
@@ -70,10 +70,10 @@ function ContextCard({
       style={{ backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border, gap: 12 }}
     >
       <View className="flex-row items-start justify-between gap-3">
-        <Text className="text-foreground flex-1 text-[15px] font-semibold leading-5">{title}</Text>
+        <Text className="text-foreground flex-1 text-body font-semibold leading-5">{title}</Text>
         {status && (
           <View className="rounded-full px-2.5 py-1" style={{ backgroundColor: `${status.color}1F` }}>
-            <Text className="text-[12px] font-semibold" style={{ color: status.color }}>
+            <Text className="text-meta font-semibold" style={{ color: status.color }}>
               {status.label}
             </Text>
           </View>
@@ -196,26 +196,16 @@ export default function NotificationDetailScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
-      <View className="flex-row items-center justify-between px-2 pt-1">
-        <Pressable
-          onPress={back}
-          accessibilityLabel="Back to notifications"
-          hitSlop={8}
-          className="h-11 w-11 items-center justify-center"
-        >
-          <ChevronLeftIcon size={24} color={palette.secondaryForeground} />
-        </Pressable>
-        <Text className="text-foreground text-[16px] font-semibold">Notification</Text>
-        <View className="h-11 w-11" />
-      </View>
+      {/* Back to the list even when this was opened straight from a push. */}
+      <ScreenHeader title="Notification" onBack={back} />
 
       {!n ? (
         isLoading ? (
           <ActivityIndicator color={palette.primary} className="mt-10" />
         ) : notFound ? (
           <View className="mt-16 items-center px-10">
-            <Text className="text-foreground text-[15px] font-semibold">This notification is gone</Text>
-            <Text className="text-muted-foreground mt-1 text-center text-[12px] leading-5">
+            <Text className="text-foreground text-body font-semibold">This notification is gone</Text>
+            <Text className="text-muted-foreground mt-1 text-center text-meta leading-5">
               It was deleted, or it is older than 90 days.
             </Text>
           </View>
@@ -230,22 +220,22 @@ export default function NotificationDetailScreen() {
               style={{ backgroundColor: palette.muted }}
             >
               <NotificationIcon topic={n.topic} palette={palette} size={24} />
-              <Text className="text-foreground text-[12px] font-semibold">
+              <Text className="text-foreground text-meta font-semibold">
                 {category ? CATEGORY_LABELS[category] : ''}
               </Text>
             </View>
-            <Text className="text-muted-foreground flex-1 text-[13px]">{fullTimestamp(n.createdAt)}</Text>
+            <Text className="text-muted-foreground flex-1 text-meta">{fullTimestamp(n.createdAt)}</Text>
           </View>
 
           <View style={{ gap: 10 }}>
             <Text
-              className="text-foreground text-[26px] font-bold leading-8"
+              className="text-foreground text-display font-bold"
               style={{ letterSpacing: -0.4 }}
               accessibilityRole="header"
             >
               {n.title}
             </Text>
-            <Text className="text-foreground/85 text-[16px] leading-6">{n.body}</Text>
+            <Text className="text-foreground/85 text-control leading-6">{n.body}</Text>
           </View>
 
           <Context n={n} palette={palette} />
@@ -254,9 +244,10 @@ export default function NotificationDetailScreen() {
             {href && (
               <Pressable
                 onPress={() => follow(n)}
-                className="h-[52px] flex-row items-center justify-center gap-2 rounded-2xl bg-action active:opacity-85"
+                accessibilityRole={/^https:\/\//.test(href) ? 'link' : 'button'}
+                className="h-[52px] flex-row items-center justify-center gap-2 rounded-2xl bg-action active:opacity-60"
               >
-                <Text className="text-action-foreground text-[16px] font-semibold">{actionLabel(n)}</Text>
+                <Text className="text-action-foreground text-control font-semibold">{actionLabel(n)}</Text>
                 <ArrowRightIcon size={18} color={palette.actionForeground} />
               </Pressable>
             )}
@@ -265,11 +256,12 @@ export default function NotificationDetailScreen() {
                 <Pressable
                   onPress={() => markUnread.mutate([n.id])}
                   disabled={markUnread.isPending}
-                  className="h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-70"
+                  accessibilityRole="button"
+                  className="h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-60"
                   style={{ backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border }}
                 >
                   <MailIcon size={17} color={palette.foreground} />
-                  <Text className="text-foreground text-[14px] font-semibold">Mark as unread</Text>
+                  <Text className="text-foreground text-body font-semibold">Mark as unread</Text>
                 </Pressable>
               )}
               <Pressable
@@ -277,11 +269,12 @@ export default function NotificationDetailScreen() {
                   remove.mutate([n.id]);
                   back();
                 }}
-                className="h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-70"
+                accessibilityRole="button"
+                className="h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-60"
                 style={{ backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border }}
               >
                 <Trash2Icon size={17} color={palette.destructive} />
-                <Text className="text-[14px] font-semibold" style={{ color: palette.destructive }}>
+                <Text className="text-body font-semibold" style={{ color: palette.destructive }}>
                   Delete
                 </Text>
               </Pressable>
@@ -291,11 +284,11 @@ export default function NotificationDetailScreen() {
           <View className="flex-1" />
 
           {category === 'support' ? (
-            <Text className="text-muted-foreground text-center text-[13px] leading-5">
+            <Text className="text-muted-foreground text-center text-meta leading-5">
               Replies from support always reach you.
             </Text>
           ) : (
-            <Text className="text-muted-foreground text-center text-[13px] leading-5">
+            <Text className="text-muted-foreground text-center text-meta leading-5">
               This is one of your {category ? CATEGORY_LABELS[category].toLowerCase() : ''} notifications.{' '}
               <Text
                 onPress={() => router.push('/settings/notifications' as never)}

@@ -5,20 +5,23 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { useAnswerEnquiry, useHireEnquiries } from '@/src/hooks';
+import { useAnswerEnquiry, useHireEnquiries, useTheme } from '@/src/hooks';
 import type { HireEnquiry } from '@/src/api';
 import {
-  ArrowLeftIcon, BriefcaseIcon, CalendarIcon, CheckIcon,
+  BriefcaseIcon, CalendarIcon, CheckIcon,
   EllipsisIcon, MessageCircleIcon, BanknoteIcon, XIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { PLACEHOLDER_IMAGE } from '@/src/lib/placeholder';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PersonSafetySheet } from '@/components/PersonSafetySheet';
 import { profileActionMessage } from '@/src/lib/profile-media';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [
-  ArrowLeftIcon, BriefcaseIcon, CalendarIcon, CheckIcon,
+  BriefcaseIcon, CalendarIcon, CheckIcon,
   EllipsisIcon, MessageCircleIcon, BanknoteIcon, XIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -43,6 +46,8 @@ function readableDate(value: string): string {
  */
 export default function EnquiriesScreen() {
   const insets = useSafeAreaInsets();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { received, sent, isLoading, loadFailed, refetch } = useHireEnquiries();
   const [refreshing, setRefreshing] = useState(false);
   /** The received enquiry whose More menu is open. */
@@ -56,52 +61,36 @@ export default function EnquiriesScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-      <View className="flex-row items-center gap-1 px-2 py-1">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => router.back()}
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <ArrowLeftIcon size={20} className="text-foreground" />
-        </Pressable>
-        <Text accessibilityRole="header" className="text-foreground text-lg font-bold">
-          Hire enquiries
-        </Text>
-      </View>
+      <ScreenHeader title="Hire enquiries" />
 
       {isLoading && received.length === 0 && sent.length === 0 ? (
         <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#B66A40" />
+          <ActivityIndicator color={palette.primary} />
         </View>
       ) : loadFailed && received.length === 0 && sent.length === 0 ? (
         <LoadFailed what="your enquiries" onRetry={() => refetch()} />
       ) : received.length === 0 && sent.length === 0 ? (
-        <View className="flex-1 items-center justify-center px-10">
-          <BriefcaseIcon size={30} className="text-muted-foreground" />
-          <Text className="text-foreground text-[15px] font-bold mt-3">No enquiries yet</Text>
-          <Text className="text-muted-foreground text-[13px] text-center mt-1.5 leading-5">
-            Publish your profile so people who find you on virgo.ph can send you
-            work. Enquiries you send land here too.
-          </Text>
-          <Pressable
-            className="mt-5 rounded-xl px-5 py-3"
-            style={{ backgroundColor: '#B66A40' }}
-            onPress={() => router.push('/settings/public-profile')}
-          >
-            <Text className="text-white text-[13px] font-bold">Set up my public profile</Text>
-          </Pressable>
+        <View className="flex-1 justify-center">
+          <EmptyState
+            icon={BriefcaseIcon}
+            title="No enquiries yet"
+            body="Publish your profile so people who find you on virgo.ph can send you work. Enquiries you send land here too."
+            action={{
+              label: 'Set up my public profile',
+              onPress: () => router.push('/settings/public-profile'),
+            }}
+          />
         </View>
       ) : (
         <ScrollView
           contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 40, gap: 20 }}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#B66A40" />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
           }
         >
           {received.length > 0 && (
             <View className="gap-2.5">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px]">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px]">
                 Sent to you
               </Text>
               {received.map((enquiry) => (
@@ -116,7 +105,7 @@ export default function EnquiriesScreen() {
 
           {sent.length > 0 && (
             <View className="gap-2.5">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px]">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px]">
                 You sent
               </Text>
               {sent.map((enquiry) => (
@@ -149,6 +138,8 @@ function EnquiryCard({
   onMore?: () => void;
 }) {
   const answer = useAnswerEnquiry();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [acting, setActing] = useState<'accept' | 'decline' | null>(null);
 
   const isIncoming = enquiry.direction === 'received';
@@ -177,9 +168,9 @@ function EnquiryCard({
   };
 
   const statusColor =
-    enquiry.status === 'accepted' ? '#10b981'
-      : enquiry.status === 'declined' ? '#9ca3af'
-        : '#B66A40';
+    enquiry.status === 'accepted' ? palette.success
+      : enquiry.status === 'declined' ? palette.mutedForeground
+        : palette.primary;
 
   return (
     <View className="bg-card rounded-2xl p-4 gap-3">
@@ -189,7 +180,7 @@ function EnquiryCard({
           style={{ width: 40, height: 40, borderRadius: 20 }}
         />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[14px] font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {enquiry.personName}
             <Text className="text-muted-foreground font-normal">
               {isIncoming ? ' wants to hire you' : ' — your enquiry'}
@@ -199,13 +190,13 @@ function EnquiryCard({
             {enquiry.roleWanted && (
               <View className="flex-row items-center gap-1">
                 <BriefcaseIcon size={11} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-[11px]">{enquiry.roleWanted}</Text>
+                <Text className="text-muted-foreground text-meta">{enquiry.roleWanted}</Text>
               </View>
             )}
             {enquiry.eventDate && (
               <View className="flex-row items-center gap-1">
                 <CalendarIcon size={11} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-[11px]">
+                <Text className="text-muted-foreground text-meta">
                   {readableDate(enquiry.eventDate)}
                 </Text>
               </View>
@@ -213,13 +204,13 @@ function EnquiryCard({
             {enquiry.budget && (
               <View className="flex-row items-center gap-1">
                 <BanknoteIcon size={11} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-[11px]">{enquiry.budget}</Text>
+                <Text className="text-muted-foreground text-meta">{enquiry.budget}</Text>
               </View>
             )}
           </View>
         </View>
         <View className="rounded-full px-2.5 py-1" style={{ backgroundColor: `${statusColor}20` }}>
-          <Text className="text-[10px] font-bold" style={{ color: statusColor }}>
+          <Text className="text-eyebrow font-bold" style={{ color: statusColor }}>
             {enquiry.status === 'new' ? 'Waiting'
               : enquiry.status === 'accepted' ? 'Accepted' : 'Declined'}
           </Text>
@@ -239,7 +230,7 @@ function EnquiryCard({
       </View>
 
       <View className="bg-background rounded-xl p-3">
-        <Text className="text-foreground text-[13px] leading-5">{enquiry.message}</Text>
+        <Text className="text-foreground text-meta leading-5">{enquiry.message}</Text>
       </View>
 
       {isIncoming && waiting && (
@@ -253,9 +244,9 @@ function EnquiryCard({
             accessibilityLabel={`Accept ${enquiry.personName}'s enquiry`}
           >
             {acting === 'accept'
-              ? <ActivityIndicator size="small" color="#fff" />
-              : <CheckIcon size={14} color="#fff" />}
-            <Text className="text-white text-[13px] font-bold">Accept</Text>
+              ? <ActivityIndicator size="small" color={palette.actionForeground} />
+              : <CheckIcon size={14} color={palette.actionForeground} />}
+            <Text className="text-action-foreground text-meta font-bold">Accept</Text>
           </Pressable>
           <Pressable
             className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-muted"
@@ -265,9 +256,9 @@ function EnquiryCard({
             accessibilityLabel={`Decline ${enquiry.personName}'s enquiry`}
           >
             {acting === 'decline'
-              ? <ActivityIndicator size="small" color="#9ca3af" />
+              ? <ActivityIndicator size="small" color={palette.mutedForeground} />
               : <XIcon size={14} className="text-muted-foreground" />}
-            <Text className="text-foreground text-[13px] font-bold">Decline</Text>
+            <Text className="text-foreground text-meta font-bold">Decline</Text>
           </Pressable>
         </View>
       )}
@@ -280,14 +271,14 @@ function EnquiryCard({
           accessibilityLabel={`Open the chat with ${enquiry.personName}`}
         >
           <MessageCircleIcon size={15} className="text-primary" />
-          <Text className="text-primary text-[13px] font-bold">Open chat</Text>
+          <Text className="text-primary text-meta font-bold">Open chat</Text>
         </Pressable>
       )}
 
       {/* Declining is silent to the sender, so their own list is the only place
           it is ever reported. */}
       {!isIncoming && waiting && (
-        <Text className="text-muted-foreground text-[11px]">
+        <Text className="text-muted-foreground text-meta">
           Waiting for {enquiry.personName.split(' ')[0]} to answer.
         </Text>
       )}

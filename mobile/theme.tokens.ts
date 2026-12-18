@@ -28,6 +28,7 @@ export interface Palette {
   info: string;
   border: string;
   input: string;
+  placeholder: string;
   ring: string;
 }
 
@@ -56,7 +57,8 @@ export const PALETTES: { light: Palette; dark: Palette } = {
     warning: '#9A5424',
     info: '#4A6A88',
     border: '#D9C2B7',
-    input: '#D9C2B7',
+    input: '#A08D82',
+    placeholder: '#A08D82',
     ring: '#B66A40',
   },
   dark: {
@@ -83,7 +85,8 @@ export const PALETTES: { light: Palette; dark: Palette } = {
     warning: '#D9986A',
     info: '#6D90B1',
     border: '#362F2B',
-    input: '#362F2B',
+    input: '#7A6A60',
+    placeholder: '#8A7A70',
     ring: '#C17745',
   },
 };

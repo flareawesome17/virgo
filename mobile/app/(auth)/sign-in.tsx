@@ -141,7 +141,7 @@ export default function SignInScreen() {
             hitSlop={12}
             className="active:opacity-60"
           >
-            <Text className="text-primary text-[15px] leading-5 font-semibold">Forgot it?</Text>
+            <Text className="text-primary text-body leading-5 font-semibold">Forgot it?</Text>
           </Pressable>
         </View>
         <PasswordInput

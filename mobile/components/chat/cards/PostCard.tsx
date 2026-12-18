@@ -107,15 +107,15 @@ export function PostCard({
           ) : null}
         </View>
         <View className="flex-1 min-w-0 gap-0.5">
-          <Text className="text-muted-foreground text-[12px] leading-4 font-bold">Post</Text>
-          <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+          <Text className="text-muted-foreground text-meta leading-4 font-bold">Post</Text>
+          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
             {title}
           </Text>
-          <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
             {byLine}
           </Text>
           {waiting ? (
-            <Text className="text-primary text-[13px] leading-[18px] font-semibold mt-0.5">Tap to load</Text>
+            <Text className="text-primary text-meta leading-[18px] font-semibold mt-0.5">Tap to load</Text>
           ) : null}
         </View>
       </View>

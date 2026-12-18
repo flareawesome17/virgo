@@ -12,7 +12,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
-  ArrowLeftIcon,
   GlobeIcon,
   KeyRoundIcon,
   LaptopIcon,
@@ -23,18 +22,14 @@ import {
 import { cssInterop } from 'nativewind';
 import { useSessions, useSignOutOtherSessions, useSignOutSession, useTheme } from '@/src/hooks';
 import { type DeviceSession } from '@/src/api';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
+import { ScreenHeader } from '@/components/ScreenHeader';
 import { PALETTES } from '@/theme';
 import { errorLine } from '@/src/lib/say-error';
 
-for (const Icon of [
-  ArrowLeftIcon,
-  GlobeIcon,
-  KeyRoundIcon,
-  LaptopIcon,
-  MonitorSmartphoneIcon,
-  SmartphoneIcon,
-]) {
+// MonitorSmartphoneIcon goes to EmptyState, which registers its own icons.
+for (const Icon of [GlobeIcon, KeyRoundIcon, LaptopIcon, SmartphoneIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -110,7 +105,7 @@ export default function DevicesScreen() {
             onPress: () => {
               setEnding(session.id);
               signOut.mutate(session.id, {
-                onError: (err) => Alert.alert('Could not sign it out', problem(err)),
+                onError: (err) => Alert.alert('Couldn’t sign it out', problem(err)),
                 onSettled: () => setEnding(null),
               });
             },
@@ -132,7 +127,7 @@ export default function DevicesScreen() {
             style: 'destructive',
             onPress: () =>
               signOutOthers.mutate(undefined, {
-                onError: (err) => Alert.alert('Could not sign them out', problem(err)),
+                onError: (err) => Alert.alert('Couldn’t sign them out', problem(err)),
               }),
           },
         ],
@@ -152,19 +147,19 @@ export default function DevicesScreen() {
           </View>
           <View className="flex-1 min-w-0">
             <View className="flex-row items-center gap-2">
-              <Text className="text-foreground text-sm font-semibold shrink" numberOfLines={1}>
+              <Text className="text-foreground text-body font-semibold shrink" numberOfLines={1}>
                 {item.device}
               </Text>
               {item.current ? (
                 <View className="bg-primary/10 rounded-full px-2 py-0.5">
-                  <Text className="text-primary text-[10px] font-bold uppercase">This device</Text>
+                  <Text className="text-primary text-eyebrow font-bold uppercase">This device</Text>
                 </View>
               ) : null}
             </View>
-            <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
               {item.app}
             </Text>
-            <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
               {item.current
                 ? `Signed in ${signedInOn(item.signedInAt)}`
                 : `${lastActive(item.lastActiveAt)} · Signed in ${signedInOn(item.signedInAt)}`}
@@ -176,12 +171,13 @@ export default function DevicesScreen() {
               accessibilityLabel={`Sign out ${item.device}, ${item.app}`}
               onPress={() => confirmSignOut(item)}
               disabled={ending !== null || signOutOthers.isPending}
-              className="bg-muted rounded-xl px-3 py-2 flex-row items-center gap-1.5 active:opacity-70"
+              hitSlop={6}
+              className="bg-muted rounded-xl px-3 py-2 flex-row items-center gap-1.5 active:opacity-60"
             >
               {ending === item.id ? (
                 <ActivityIndicator size="small" color={palette.foreground} />
               ) : null}
-              <Text className="text-foreground text-xs font-bold">Sign out</Text>
+              <Text className="text-foreground text-meta font-bold">Sign out</Text>
             </Pressable>
           )}
         </View>
@@ -191,7 +187,7 @@ export default function DevicesScreen() {
   );
 
   const intro = (
-    <Text className="text-muted-foreground text-sm leading-5 mb-4">
+    <Text className="text-muted-foreground text-meta leading-5 mb-4">
       {"Everywhere your account is signed in. We email you whenever a new device signs in. If you don't recognise one, sign it out and change your password."}
     </Text>
   );
@@ -203,21 +199,21 @@ export default function DevicesScreen() {
           accessibilityRole="button"
           onPress={confirmSignOutOthers}
           disabled={signOutOthers.isPending}
-          className="bg-card rounded-2xl border border-border/30 px-4 py-3.5 flex-row items-center justify-center gap-2 active:opacity-70"
+          className="bg-card rounded-2xl border border-border/30 px-4 py-3.5 flex-row items-center justify-center gap-2 active:opacity-60"
         >
           {signOutOthers.isPending ? (
             <ActivityIndicator size="small" color={palette.destructive} />
           ) : null}
-          <Text className="text-destructive text-sm font-bold">Sign out all other devices</Text>
+          <Text className="text-destructive text-body font-bold">Sign out all other devices</Text>
         </Pressable>
       ) : null}
       <Pressable
         accessibilityRole="button"
         onPress={() => router.push('/settings/password')}
-        className="flex-row items-center gap-3 px-1 py-2 active:opacity-70"
+        className="flex-row items-center gap-3 px-1 py-2 active:opacity-60"
       >
         <KeyRoundIcon size={16} className="text-muted-foreground" />
-        <Text className="text-muted-foreground text-xs leading-5 flex-1">
+        <Text className="text-muted-foreground text-meta leading-5 flex-1">
           Changing your password signs out every device, this one included, and is the way to
           lock out someone who knows it.
         </Text>
@@ -227,17 +223,7 @@ export default function DevicesScreen() {
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          className="w-11 h-11 rounded-2xl bg-card border border-border/30 items-center justify-center active:scale-[0.94]"
-        >
-          <ArrowLeftIcon size={18} className="text-foreground" />
-        </Pressable>
-        <Text className="text-foreground text-[22px] font-bold tracking-tight flex-1">Devices</Text>
-      </View>
+      <ScreenHeader title="Devices" />
 
       {isLoading && sessions.length === 0 ? (
         <View className="flex-1 items-center justify-center">
@@ -258,17 +244,11 @@ export default function DevicesScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
           }
           ListEmptyComponent={
-            <View className="items-center px-6 pt-10">
-              <View className="w-16 h-16 rounded-full bg-muted items-center justify-center mb-4">
-                <MonitorSmartphoneIcon size={26} className="text-muted-foreground" />
-              </View>
-              <Text className="text-foreground text-base font-bold text-center">
-                Nothing to show yet
-              </Text>
-              <Text className="text-muted-foreground text-sm text-center mt-2 leading-5">
-                Pull down in a minute to see the devices signed in to your account.
-              </Text>
-            </View>
+            <EmptyState
+              icon={MonitorSmartphoneIcon}
+              title="Nothing to show yet"
+              body="Pull down in a minute to see the devices signed in to your account."
+            />
           }
         />
       )}

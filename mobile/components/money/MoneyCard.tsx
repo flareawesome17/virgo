@@ -28,8 +28,8 @@ export function MoneyCard({ month, summary }: { month: string; summary: MoneySum
           <WalletIcon size={20} className="text-success" />
         </View>
         <View className="flex-1">
-          <Text className="text-foreground text-base font-semibold">Track your money</Text>
-          <Text className="text-muted-foreground text-sm mt-0.5">
+          <Text className="text-foreground text-control font-semibold">Track your money</Text>
+          <Text className="text-muted-foreground text-meta mt-0.5">
             What each shoot earned, what it cost, who still owes
           </Text>
         </View>
@@ -48,7 +48,7 @@ export function MoneyCard({ month, summary }: { month: string; summary: MoneySum
       className="bg-card rounded-3xl border border-border/40 p-5"
     >
       <View className="flex-row items-center justify-between">
-        <Text className="text-muted-foreground text-[13px] font-semibold">Money · {monthLabel(month)}</Text>
+        <Text className="text-muted-foreground text-meta font-semibold">Money · {monthLabel(month)}</Text>
         <ChevronRightIcon size={17} className="text-muted-foreground" />
       </View>
       {/* A row each: three amounts with centavos don't fit side by side. */}
@@ -59,10 +59,10 @@ export function MoneyCard({ month, summary }: { month: string; summary: MoneySum
           { label: 'Kept', minor: kept, className: kept < 0 ? 'text-destructive' : 'text-foreground' },
         ].map((f) => (
           <View key={f.label} className="flex-row items-baseline justify-between gap-3">
-            <Text className="text-muted-foreground text-[13px]">{f.label}</Text>
+            <Text className="text-muted-foreground text-meta">{f.label}</Text>
             <Text
               numberOfLines={1}
-              className={`text-[16px] font-bold tracking-tight ${f.className}`}
+              className={`text-control font-bold tracking-tight ${f.className}`}
               style={{ fontVariant: ['tabular-nums'] }}
             >
               {formatMoney(f.minor)}
@@ -72,7 +72,7 @@ export function MoneyCard({ month, summary }: { month: string; summary: MoneySum
       </View>
       {summary.owedToYouMinor > 0 ? (
         <View className="mt-3 rounded-xl bg-warning/10 px-3 py-2">
-          <Text className="text-foreground text-[13px] font-semibold">
+          <Text className="text-foreground text-meta font-semibold">
             {formatMoney(summary.owedToYouMinor)} still owed to you
           </Text>
         </View>

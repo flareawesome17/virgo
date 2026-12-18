@@ -109,7 +109,7 @@ function Choice({
       accessibilityRole="radio"
       accessibilityState={{ checked, selected: checked }}
       accessibilityLabel={`${title}. ${detail}`}
-      className="flex-row items-center gap-3 px-4 py-3 min-h-[60px] active:bg-muted/40"
+      className="flex-row items-center gap-3 px-4 py-3 min-h-[60px] active:opacity-60"
     >
       <View
         className={`w-5 h-5 rounded-full border-2 items-center justify-center ${checked ? 'border-primary' : 'border-border'}`}
@@ -117,8 +117,8 @@ function Choice({
         {checked && <View className="w-2.5 h-2.5 rounded-full bg-primary" />}
       </View>
       <View className="flex-1">
-        <Text className="text-foreground text-[15px] font-semibold">{title}</Text>
-        <Text className="text-muted-foreground text-[13px] leading-5 mt-0.5">{detail}</Text>
+        <Text className="text-foreground text-body font-semibold">{title}</Text>
+        <Text className="text-muted-foreground text-meta leading-5 mt-0.5">{detail}</Text>
       </View>
     </Pressable>
   );
@@ -130,9 +130,9 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityState={{ checked: on, selected: on }}
-      className={`rounded-full px-4 min-h-[44px] justify-center border ${on ? 'bg-primary border-primary' : 'border-border bg-card'} active:opacity-80`}
+      className={`rounded-full px-4 min-h-[44px] justify-center border ${on ? 'bg-primary border-primary' : 'border-border bg-card'} active:opacity-60`}
     >
-      <Text className={`text-[14px] font-semibold ${on ? 'text-primary-foreground' : 'text-foreground'}`}>{label}</Text>
+      <Text className={`text-body font-semibold ${on ? 'text-primary-foreground' : 'text-foreground'}`}>{label}</Text>
     </Pressable>
   );
 }
@@ -180,7 +180,7 @@ function DaysField({ days, onChange }: { days: number; onChange: (days: number) 
               onPress={() => set((Number.isInteger(days) ? days : 1) - 1)}
               accessibilityRole="button"
               accessibilityLabel="One day fewer"
-              className="w-11 h-11 rounded-xl bg-muted items-center justify-center active:opacity-70"
+              className="w-11 h-11 rounded-xl bg-muted items-center justify-center active:opacity-60"
             >
               <MinusIcon size={18} className="text-foreground" />
             </Pressable>
@@ -195,18 +195,18 @@ function DaysField({ days, onChange }: { days: number; onChange: (days: number) 
               onFocus={reveal.onFocus}
               inputAccessoryViewID={KEYBOARD_DONE}
               accessibilityLabel="Days after each upload"
-              className={`flex-1 h-11 rounded-xl border px-3 text-center text-foreground text-[17px] font-semibold ${problem ? 'border-destructive' : 'border-border'}`}
+              className={`flex-1 h-11 rounded-xl border px-3 text-center text-foreground text-heading font-semibold ${problem ? 'border-destructive' : 'border-input'}`}
             />
             <Pressable
               onPress={() => set((Number.isInteger(days) ? days : 0) + 1)}
               accessibilityRole="button"
               accessibilityLabel="One day more"
-              className="w-11 h-11 rounded-xl bg-muted items-center justify-center active:opacity-70"
+              className="w-11 h-11 rounded-xl bg-muted items-center justify-center active:opacity-60"
             >
               <PlusIcon size={18} className="text-foreground" />
             </Pressable>
           </View>
-          <Text className={`text-[13px] ${problem ? 'text-destructive' : 'text-muted-foreground'}`}>
+          <Text className={`text-meta ${problem ? 'text-destructive' : 'text-muted-foreground'}`}>
             {problem ?? `Each file is removed ${retentionDaysLabel(days)} after it was uploaded.`}
           </Text>
         </View>
@@ -272,12 +272,12 @@ function DateField({
           disabled={!canBack}
           accessibilityRole="button"
           accessibilityLabel="Previous month"
-          className="w-11 h-11 items-center justify-center rounded-full active:bg-muted"
+          className="w-11 h-11 items-center justify-center rounded-full active:opacity-60"
           style={{ opacity: canBack ? 1 : 0.3 }}
         >
           <ChevronLeftIcon size={20} className="text-foreground" />
         </Pressable>
-        <Text accessibilityRole="header" className="text-foreground text-[16px] font-bold">
+        <Text accessibilityRole="header" className="text-foreground text-control font-bold">
           {MONTHS[view.month]} {view.year}
         </Text>
         <Pressable
@@ -285,7 +285,7 @@ function DateField({
           disabled={!canForward}
           accessibilityRole="button"
           accessibilityLabel="Next month"
-          className="w-11 h-11 items-center justify-center rounded-full active:bg-muted"
+          className="w-11 h-11 items-center justify-center rounded-full active:opacity-60"
           style={{ opacity: canForward ? 1 : 0.3 }}
         >
           <ChevronRightIcon size={20} className="text-foreground" />
@@ -295,7 +295,7 @@ function DateField({
       <View>
         <View className="flex-row">
           {DAYS.map((d) => (
-            <Text key={d} className="flex-1 text-center text-muted-foreground text-[12px] font-semibold pb-1">
+            <Text key={d} className="flex-1 text-center text-muted-foreground text-meta font-semibold pb-1">
               {d.slice(0, 2)}
             </Text>
           ))}
@@ -314,6 +314,7 @@ function DateField({
                   <Pressable
                     onPress={() => allowed && pick(cell.key)}
                     disabled={!allowed}
+                    hitSlop={2}
                     accessibilityRole="button"
                     accessibilityLabel={out ? undefined : retentionDateLabel(cell.key)}
                     accessibilityState={{ selected: chosen, disabled: !allowed }}
@@ -322,7 +323,7 @@ function DateField({
                     className={`self-center w-10 h-10 rounded-full items-center justify-center ${chosen ? 'bg-primary' : ''} ${cell.isToday && !chosen ? 'border border-primary' : ''}`}
                   >
                     <Text
-                      className={`text-[15px] ${
+                      className={`text-body ${
                         chosen
                           ? 'text-primary-foreground font-bold'
                           : out
@@ -344,7 +345,7 @@ function DateField({
 
       <Text
         accessibilityLiveRegion="polite"
-        className={`text-[14px] leading-5 ${date ? 'text-foreground' : 'text-muted-foreground'}`}
+        className={`text-meta leading-5 ${date ? 'text-foreground' : 'text-muted-foreground'}`}
       >
         {date
           ? `Kept for ${span} ${span === 1 ? 'day' : 'days'}, until ${retentionDateLabel(date)}. Removed in the overnight clean-up after.`

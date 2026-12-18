@@ -121,7 +121,7 @@ export function MessageHold({
                     picked ? 'bg-primary/15' : ''
                   }`}
                 >
-                  <Text allowFontScaling={false} style={{ fontSize: 26, lineHeight: 32 }}>
+                  <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 26, lineHeight: 32 }}>
                     {REACTION_EMOJI[key]}
                   </Text>
                 </Pressable>
@@ -149,7 +149,7 @@ export function MessageHold({
           ]}
         >
           {message.deleted_at ? (
-            <Text className="text-muted-foreground text-sm italic">
+            <Text className="text-muted-foreground text-meta italic">
               {mine ? 'You deleted this message' : 'This message was deleted'}
             </Text>
           ) : cardLine ? (
@@ -157,11 +157,11 @@ export function MessageHold({
               {CardIcon ? <CardIcon size={18} className="text-primary" /> : null}
               <View className="flex-1 min-w-0">
                 {cardLine.label ? (
-                  <Text className="text-muted-foreground text-[12px] leading-4 font-bold" numberOfLines={1}>
+                  <Text className="text-muted-foreground text-meta leading-4 font-bold" numberOfLines={1}>
                     {cardLine.label}
                   </Text>
                 ) : null}
-                <Text className="text-foreground text-[15px] font-semibold" numberOfLines={2}>
+                <Text className="text-foreground text-body font-semibold" numberOfLines={2}>
                   {cardLine.title}
                 </Text>
               </View>

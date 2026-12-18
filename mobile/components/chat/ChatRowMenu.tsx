@@ -116,7 +116,7 @@ export function useChatRowMenu({
           style: 'destructive',
           onPress: () =>
             remove.mutate(item.id, {
-              onError: (err) => Alert.alert('Could not delete', chatError(err)),
+              onError: (err) => Alert.alert('Couldn’t delete', chatError(err)),
             }),
         },
       ],
@@ -180,7 +180,7 @@ export function useChatRowMenu({
               closeThen(() =>
                 mute.mutate(
                   { conversationId: item.id, minutes: 0 },
-                  { onError: (err) => Alert.alert('Could not change notifications', chatError(err)) },
+                  { onError: (err) => Alert.alert('Couldn’t change notifications', chatError(err)) },
                 ),
               ),
           }
@@ -235,7 +235,7 @@ export function useChatRowMenu({
     if (!item) return;
     mute.mutate(
       { conversationId: item.id, minutes },
-      { onError: (err) => Alert.alert('Could not change notifications', chatError(err)) },
+      { onError: (err) => Alert.alert('Couldn’t change notifications', chatError(err)) },
     );
   };
 
@@ -257,14 +257,14 @@ export function useChatRowMenu({
               <RowAvatar item={held.item} />
               <View className="flex-1 min-w-0 py-2.5">
                 <Text
-                  className={`text-foreground text-[16px] leading-[22px] ${
+                  className={`text-foreground text-control leading-[22px] ${
                     looksUnread(held.item) ? 'font-bold' : 'font-medium'
                   }`}
                   numberOfLines={1}
                 >
                   {held.item.title}
                 </Text>
-                <Text className="text-muted-foreground text-[14px] leading-5" numberOfLines={1}>
+                <Text className="text-muted-foreground text-meta leading-5" numberOfLines={1}>
                   {previewLine(held.item)}
                 </Text>
               </View>
@@ -276,10 +276,10 @@ export function useChatRowMenu({
 
       <BottomSheet visible={!!muteFor} onClose={() => setMuteFor(null)}>
         <View className="px-5 pt-2 pb-5">
-          <Text className="text-foreground text-[17px] leading-6 font-bold" accessibilityRole="header">
+          <Text className="text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
             Mute for how long?
           </Text>
-          <Text className="text-muted-foreground text-[13px] leading-[18px] mt-1">
+          <Text className="text-muted-foreground text-meta leading-[18px] mt-1">
             Messages keep arriving and wait in the chat. They just will not
             sound, show a banner or add to the badge.
           </Text>
@@ -293,7 +293,7 @@ export function useChatRowMenu({
                   i < MUTE_OPTIONS.length - 1 ? 'border-b border-border/40' : ''
                 }`}
               >
-                <Text className="text-foreground text-base">{option.label}</Text>
+                <Text className="text-foreground text-control">{option.label}</Text>
               </Pressable>
             ))}
           </View>
@@ -302,7 +302,7 @@ export function useChatRowMenu({
             accessibilityRole="button"
             className="mt-4 bg-muted rounded-[14px] h-11 items-center justify-center active:scale-[0.97]"
           >
-            <Text className="text-foreground text-[15px] font-semibold">Cancel</Text>
+            <Text className="text-foreground text-body font-semibold">Cancel</Text>
           </Pressable>
         </View>
       </BottomSheet>

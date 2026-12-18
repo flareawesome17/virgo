@@ -26,16 +26,16 @@ export function DateTile({
 }) {
   const smallLine = (
     <Text
-      allowFontScaling={false}
-      className="text-muted-foreground text-[10px] leading-[12px] font-bold tracking-wider"
+      maxFontSizeMultiplier={1.3}
+      className="text-muted-foreground text-eyebrow font-bold tracking-wider"
     >
       {small}
     </Text>
   );
   const largeLine = (
     <Text
-      allowFontScaling={false}
-      className={`text-foreground font-bold ${largeFirst ? 'text-[15px] leading-[18px]' : 'text-[17px] leading-5'}`}
+      maxFontSizeMultiplier={1.3}
+      className={`text-foreground font-bold ${largeFirst ? 'text-body leading-[18px]' : 'text-heading leading-5'}`}
       style={{ fontVariant: ['tabular-nums'] }}
     >
       {large}

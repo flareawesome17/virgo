@@ -48,7 +48,7 @@ export function ArrangeSheet({
       <View className="pt-2 pb-3">
         <Text
           accessibilityRole="header"
-          className="px-5 text-foreground text-[18px] leading-[26px] font-bold tracking-[-0.2px]"
+          className="px-5 text-foreground text-heading leading-[26px] font-bold tracking-[-0.2px]"
         >
           {index === 0 ? 'The cover' : `Number ${(index ?? 0) + 1}`}
         </Text>
@@ -64,7 +64,7 @@ export function ArrangeSheet({
             ) : null}
           </View>
           {line ? (
-            <Text numberOfLines={3} className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
+            <Text numberOfLines={3} className="flex-1 text-muted-foreground text-meta leading-[18px]">
               {line}
             </Text>
           ) : null}
@@ -90,9 +90,9 @@ export function ArrangeSheet({
           <Pressable
             onPress={onClose}
             accessibilityRole="button"
-            className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-80"
+            className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
           >
-            <Text className="text-foreground text-[15px] font-semibold">Done</Text>
+            <Text className="text-foreground text-body font-semibold">Done</Text>
           </Pressable>
         </View>
       </View>
@@ -127,11 +127,11 @@ function ArrangeRow({
       </View>
       <View className="flex-1">
         <Text
-          className={`text-[15px] leading-5 font-semibold ${destructive ? 'text-destructive' : 'text-foreground'}`}
+          className={`text-body leading-5 font-semibold ${destructive ? 'text-destructive' : 'text-foreground'}`}
         >
           {label}
         </Text>
-        {note ? <Text className="text-muted-foreground text-[13px] leading-[18px]">{note}</Text> : null}
+        {note ? <Text className="text-muted-foreground text-meta leading-[18px]">{note}</Text> : null}
       </View>
     </Pressable>
   );

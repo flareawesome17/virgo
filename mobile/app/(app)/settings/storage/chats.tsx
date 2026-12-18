@@ -34,7 +34,7 @@ export default function SentInChatsScreen() {
         <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 60 }}>
           <View className="bg-card rounded-2xl overflow-hidden">
             {(usage?.chats.length ?? 0) === 0 ? (
-              <Text className="text-muted-foreground text-sm text-center py-5 px-4">
+              <Text className="text-muted-foreground text-meta text-center py-5 px-4">
                 Nothing sent from your phone yet.
               </Text>
             ) : (

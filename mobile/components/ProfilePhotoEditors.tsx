@@ -158,12 +158,13 @@ export function CoverPositionDialog({
           className="absolute top-0 bottom-0 left-0 right-0"
           style={{ backgroundColor: shade }}
           onPress={close}
+          accessibilityRole="button"
           accessibilityLabel="Close"
         />
         <View className="bg-background rounded-3xl px-4" style={{ width: cardW }}>
           <View className="pt-5 pb-3">
-            <Text className="text-foreground text-[17px] font-bold">Position your cover</Text>
-            <Text className="text-muted-foreground text-[13px] mt-1">
+            <Text className="text-foreground text-heading font-bold">Position your cover</Text>
+            <Text className="text-muted-foreground text-meta mt-1">
               {/* A wide photo has nothing to move up or down; telling someone
                   to drag it would send them hunting for a gesture that does
                   nothing. */}
@@ -212,20 +213,20 @@ export function CoverPositionDialog({
               onPress={close}
               disabled={busy}
               accessibilityRole="button"
-              className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-80"
+              className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-60"
               style={{ opacity: busy ? 0.5 : 1 }}
             >
-              <Text className="text-foreground text-[15px] font-bold">Cancel</Text>
+              <Text className="text-foreground text-body font-bold">Cancel</Text>
             </Pressable>
             <Pressable
               onPress={() => onConfirm(coverFocusFromOffset(position.current, limit.current))}
               disabled={busy || !source}
               accessibilityRole="button"
               accessibilityState={{ busy, disabled: busy || !source }}
-              className="flex-1 bg-action rounded-2xl py-3.5 flex-row items-center justify-center gap-2 active:opacity-90"
+              className="flex-1 bg-action rounded-2xl py-3.5 flex-row items-center justify-center gap-2 active:opacity-60"
             >
               {busy && <ActivityIndicator size="small" color={palette.actionForeground} />}
-              <Text className="text-action-foreground text-[15px] font-bold">
+              <Text className="text-action-foreground text-body font-bold">
                 {busy ? 'Uploading…' : 'Use photo'}
               </Text>
             </Pressable>
@@ -346,7 +347,7 @@ export function useCoverEditor() {
   return { choose, confirmRemove, busy, dialog };
 }
 
-/** Profile pictures past this are refused if they could not be scaled down. */
+/** Profile pictures past this are refused if they couldn’t be scaled down. */
 const AVATAR_FALLBACK_MAX_BYTES = 8 * 1024 * 1024;
 
 /**

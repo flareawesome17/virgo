@@ -123,7 +123,7 @@ export function SegmentedTabs<K extends string>({
               (segment.accessibilityLabel ?? segment.label) +
               (badge > 0 ? `, ${badge} waiting` : segment.dot ? ', something waiting' : '')
             }
-            className={`flex-1 ${height} flex-row items-center justify-center gap-1.5 px-2 active:opacity-70`}
+            className={`flex-1 ${height} flex-row items-center justify-center gap-1.5 px-2 active:opacity-60`}
           >
             {Icon ? (
               <Icon size={16} className={on ? 'text-primary' : 'text-muted-foreground'} />
@@ -131,7 +131,7 @@ export function SegmentedTabs<K extends string>({
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.3}
-              className={`${size === 'sm' ? 'text-[12px]' : 'text-[13px]'} font-semibold ${
+              className={`${size === 'sm' ? 'text-meta' : 'text-meta'} font-semibold ${
                 on ? 'text-foreground' : 'text-muted-foreground'
               }`}
             >
@@ -139,7 +139,7 @@ export function SegmentedTabs<K extends string>({
             </Text>
             {badge > 0 ? (
               <View className="min-w-[18px] h-[18px] items-center justify-center rounded-full bg-action px-1">
-                <Text allowFontScaling={false} className="text-action-foreground text-[10px] font-bold">
+                <Text maxFontSizeMultiplier={1.3} className="text-action-foreground text-eyebrow font-bold">
                   {badge > 99 ? '99+' : badge}
                 </Text>
               </View>

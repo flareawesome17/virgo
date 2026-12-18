@@ -116,7 +116,7 @@ export default function SignUpScreen() {
   const rolesQuery = useRoles();
   const roleList = rolesQuery.data;
   // Failed or paused (offline): either way there are no chips to pick, and
-  // this step used to be a blank that could not be finished or retried.
+  // this step used to be a blank that couldn’t be finished or retried.
   const rolesFailed = !roleList && rolesQuery.loadFailed;
 
   // <Redirect> rather than router.replace(): navigating during render mutates
@@ -400,10 +400,10 @@ export default function SignUpScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Add this role"
                 accessibilityState={{ disabled: !customDraft.trim() }}
-                className="h-[52px] px-[18px] rounded-[14px] bg-secondary items-center justify-center active:opacity-80"
+                className="h-[52px] px-[18px] rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
               >
                 <Text
-                  className={`text-[15px] font-semibold ${customDraft.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
+                  className={`text-body font-semibold ${customDraft.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
                 >
                   Add
                 </Text>
@@ -415,7 +415,7 @@ export default function SignUpScreen() {
           </View>
 
           {chosenCount > 0 ? (
-            <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">
+            <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">
               {chosenCount} chosen. You can change these later in Settings.
             </Text>
           ) : null}
@@ -496,7 +496,7 @@ export default function SignUpScreen() {
             onPress={() => setAcceptedTerms((v) => !v)}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: acceptedTerms }}
-            className="flex-row items-start gap-3 rounded-2xl border border-border/40 bg-card px-4 py-3.5 active:opacity-80"
+            className="flex-row items-start gap-3 rounded-2xl border border-border/40 bg-card px-4 py-3.5 active:opacity-60"
           >
             <View
               className={`w-[22px] h-[22px] items-center justify-center rounded-[7px] mt-px ${
@@ -505,7 +505,7 @@ export default function SignUpScreen() {
             >
               {acceptedTerms ? <CheckIcon size={14} strokeWidth={3} color={palette.actionForeground} /> : null}
             </View>
-            <Text className="flex-1 text-secondary-foreground text-[15px] leading-[22px]">
+            <Text className="flex-1 text-secondary-foreground text-body leading-[22px]">
               I agree to the{' '}
               <Text className="text-primary font-semibold" onPress={() => router.push('/legal')}>
                 Terms

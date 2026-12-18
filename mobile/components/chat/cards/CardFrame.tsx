@@ -70,7 +70,7 @@ export function CardFrame({
   return (
     <View className={centred ? 'items-stretch' : mine ? 'items-end' : 'items-start'}>
       {senderName && !centred ? (
-        <Text className="text-muted-foreground text-xs mb-0.5 ml-1" numberOfLines={1}>
+        <Text className="text-muted-foreground text-meta mb-0.5 ml-1" numberOfLines={1}>
           {senderName}
         </Text>
       ) : null}
@@ -84,7 +84,7 @@ export function CardFrame({
         accessibilityLabel={whole ? `${label ?? ''}, ${meta}` : undefined}
         accessibilityHint={whole ? hint : undefined}
         {...(whole ? holdActions(onHold) : {})}
-        className={`bg-card overflow-hidden ${whole ? 'active:opacity-90' : ''} ${
+        className={`bg-card overflow-hidden ${whole ? 'active:opacity-60' : ''} ${
           centred ? 'my-1.5 border border-border/40' : mine ? 'border-[1.5px] border-action' : 'border border-border/40'
         } ${padded ? (centred ? 'p-4' : 'px-3.5 pt-3 pb-3.5') : ''}`}
         style={
@@ -102,7 +102,7 @@ export function CardFrame({
       </Pressable>
       {pills}
       <Text
-        className={`text-muted-foreground text-[11px] mt-1 mx-1 ${centred ? 'text-center' : ''}`}
+        className={`text-muted-foreground text-meta mt-1 mx-1 ${centred ? 'text-center' : ''}`}
         importantForAccessibility="no"
         accessibilityElementsHidden
       >
@@ -127,7 +127,7 @@ export function CardKindLabel({
   return (
     <View className="flex-row items-center gap-1.5">
       <Icon size={14} className="text-muted-foreground" />
-      <Text className="flex-1 text-muted-foreground text-[12px] leading-4 font-bold" numberOfLines={1}>
+      <Text className="flex-1 text-muted-foreground text-meta leading-4 font-bold" numberOfLines={1}>
         {label}
       </Text>
       {right}
@@ -158,14 +158,14 @@ export function CardButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled }}
-      className="mt-2.5 h-10 rounded-xl bg-muted items-center justify-center active:opacity-70"
+      className="mt-2.5 h-10 rounded-xl bg-muted items-center justify-center active:opacity-60"
     >
-      <Text className="text-foreground text-[14px] font-semibold">{label}</Text>
+      <Text className="text-foreground text-body font-semibold">{label}</Text>
     </Pressable>
   );
 }
 
 /** What a card says when the thing it shows is gone, or no longer its sender's to show. */
 export function CardGone({ words }: { words: string }) {
-  return <Text className="text-muted-foreground text-[14px] leading-5 italic">{words}</Text>;
+  return <Text className="text-muted-foreground text-meta leading-5 italic">{words}</Text>;
 }

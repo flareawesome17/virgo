@@ -57,7 +57,7 @@ export function FilmMark({ durationMs }: { durationMs?: number | null }) {
     >
       <PlayIcon size={9} color="#FFFFFF" fill="#FFFFFF" />
       {durationMs ? (
-        <Text className="text-[11px] font-semibold" style={{ color: '#FFFFFF' }}>
+        <Text className="text-eyebrow font-semibold" style={{ color: '#FFFFFF' }}>
           {clock(durationMs / 1000)}
         </Text>
       ) : null}
@@ -112,5 +112,5 @@ export function PickerNotice({
 
 /** The words in a notice. */
 export function NoticeText({ children }: { children: ReactNode }) {
-  return <Text className="text-foreground text-[14px] leading-5">{children}</Text>;
+  return <Text className="text-foreground text-body leading-5">{children}</Text>;
 }

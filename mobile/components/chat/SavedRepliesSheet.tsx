@@ -11,6 +11,7 @@ import {
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { usePlaceholderColor } from '@/components/Form';
 import { MAX_SAVED_REPLIES, type SavedReply } from '@/src/api';
 import { useTheme } from '@/src/hooks';
 import { useDeleteSavedReply, useSavedReplies, useSaveReply } from '@/src/hooks/useChat';
@@ -50,6 +51,7 @@ export function SavedRepliesSheet({
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const { replies, isLoading, loadFailed, refetch } = useSavedReplies(visible);
   const save = useSaveReply();
   const remove = useDeleteSavedReply();
@@ -116,30 +118,30 @@ export function SavedRepliesSheet({
         keyboardDismissMode="none"
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 12 }}
       >
-        <Text className="text-foreground text-[17px] leading-6 font-bold pt-1" accessibilityRole="header">
+        <Text className="text-foreground text-heading leading-6 font-bold pt-1" accessibilityRole="header">
           {mode.reply ? 'Change saved reply' : 'New saved reply'}
         </Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">
+        <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
           Only you see the name. The words go into your message.
         </Text>
 
-        <Text className="text-foreground text-[13px] font-semibold mt-4 mb-1.5">Name</Text>
+        <Text className="text-foreground text-meta font-semibold mt-4 mb-1.5">Name</Text>
         <TextInput
           value={title}
           onChangeText={setTitle}
           autoFocus={!mode.reply}
           maxLength={TITLE_MAX}
           placeholder="Wedding rates 2027"
-          placeholderTextColor={palette.mutedForeground}
+          placeholderTextColor={placeholder}
           returnKeyType="next"
           accessibilityLabel="Name"
-          className="rounded-[14px] border border-input bg-background px-4 h-12 text-foreground text-[15px]"
+          className="rounded-[14px] border border-input bg-background px-4 h-12 text-foreground text-body"
         />
 
         <View className="flex-row items-baseline justify-between mt-4 mb-1.5">
-          <Text className="text-foreground text-[13px] font-semibold">Words</Text>
+          <Text className="text-foreground text-meta font-semibold">Words</Text>
           {body.length > BODY_MAX - 200 ? (
-            <Text className="text-muted-foreground text-[12px]">
+            <Text className="text-muted-foreground text-meta">
               {body.length} / {BODY_MAX}
             </Text>
           ) : null}
@@ -150,10 +152,10 @@ export function SavedRepliesSheet({
           multiline
           maxLength={BODY_MAX}
           placeholder="Photo only ₱45,000 · Photo and video ₱75,000…"
-          placeholderTextColor={palette.mutedForeground}
+          placeholderTextColor={placeholder}
           accessibilityLabel="Words"
           textAlignVertical="top"
-          className="rounded-[14px] border border-input bg-background px-4 pt-3 pb-3 text-foreground text-[15px] leading-5"
+          className="rounded-[14px] border border-input bg-background px-4 pt-3 pb-3 text-foreground text-body leading-5"
           style={{ minHeight: 112, maxHeight: 180 }}
         />
 
@@ -162,23 +164,23 @@ export function SavedRepliesSheet({
             onPress={() => setMode({ kind: mode.from })}
             disabled={save.isPending}
             accessibilityRole="button"
-            className="flex-1 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-70"
+            className="flex-1 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
           >
-            <Text className="text-foreground text-[15px] font-semibold">Cancel</Text>
+            <Text className="text-foreground text-body font-semibold">Cancel</Text>
           </Pressable>
           <Pressable
             onPress={submit}
             disabled={!ready || save.isPending}
             accessibilityRole="button"
             accessibilityState={{ disabled: !ready, busy: save.isPending }}
-            className={`flex-[2] h-11 rounded-[14px] items-center justify-center active:opacity-85 ${
+            className={`flex-[2] h-11 rounded-[14px] items-center justify-center active:opacity-60 ${
               ready ? 'bg-action' : 'bg-muted'
             }`}
           >
             {save.isPending ? (
               <ActivityIndicator size="small" color={palette.actionForeground} />
             ) : (
-              <Text className={`text-[15px] font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
+              <Text className={`text-body font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
                 Save
               </Text>
             )}
@@ -190,7 +192,7 @@ export function SavedRepliesSheet({
     content = (
       <View style={{ flexShrink: 1 }}>
         <View className="flex-row items-center justify-between pl-5 pr-2">
-          <Text className="text-foreground text-[17px] leading-6 font-bold" accessibilityRole="header">
+          <Text className="text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
             Saved replies
           </Text>
           {replies.length > 0 ? (
@@ -200,13 +202,13 @@ export function SavedRepliesSheet({
               accessibilityLabel={managing ? 'Done' : 'Edit saved replies'}
               className="h-11 px-3 items-center justify-center active:opacity-60"
             >
-              <Text className="text-primary text-[15px] font-semibold">{managing ? 'Done' : 'Edit'}</Text>
+              <Text className="text-primary text-body font-semibold">{managing ? 'Done' : 'Edit'}</Text>
             </Pressable>
           ) : (
             <View className="h-11" />
           )}
         </View>
-        <Text className="px-5 pb-2.5 text-muted-foreground text-[13px] leading-[18px]">
+        <Text className="px-5 pb-2.5 text-muted-foreground text-meta leading-[18px]">
           {managing
             ? 'Change or delete any of them.'
             : 'Tap one to put it in your message. Change anything before you send.'}
@@ -219,14 +221,14 @@ export function SavedRepliesSheet({
             </View>
           ) : loadFailed && replies.length === 0 ? (
             <Pressable onPress={() => refetch()} accessibilityRole="button" className="px-5 py-6 active:opacity-60">
-              <Text className="text-muted-foreground text-[15px] text-center">
+              <Text className="text-muted-foreground text-body text-center">
                 {"Couldn't load your saved replies. Tap to try again."}
               </Text>
             </Pressable>
           ) : replies.length === 0 ? (
             <View className="mx-5 px-4 py-5 rounded-[20px] bg-background">
-              <Text className="text-foreground text-[15px] leading-5 font-semibold">No saved replies yet</Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">
+              <Text className="text-foreground text-body leading-5 font-semibold">No saved replies yet</Text>
+              <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
                 Save the answers you give often, like your rates or what a package includes.
               </Text>
             </View>
@@ -242,12 +244,12 @@ export function SavedRepliesSheet({
                     accessibilityRole="button"
                     accessibilityLabel={managing ? `Change ${reply.title}` : reply.title}
                     accessibilityHint={managing ? undefined : 'Puts it in your message'}
-                    className="flex-1 min-w-0 px-3.5 py-3 active:bg-muted/40"
+                    className="flex-1 min-w-0 px-3.5 py-3 active:opacity-60"
                   >
-                    <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+                    <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                       {reply.title}
                     </Text>
-                    <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={2}>
+                    <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={2}>
                       {reply.body}
                     </Text>
                   </Pressable>
@@ -288,14 +290,14 @@ export function SavedRepliesSheet({
             disabled={atLimit || isLoading}
             accessibilityRole="button"
             accessibilityState={{ disabled: atLimit }}
-            className={`h-11 rounded-[14px] bg-muted flex-row items-center justify-center gap-2 active:opacity-70 ${
+            className={`h-11 rounded-[14px] bg-muted flex-row items-center justify-center gap-2 active:opacity-60 ${
               atLimit ? 'opacity-50' : ''
             }`}
           >
             <PlusIcon size={18} className="text-foreground" />
-            <Text className="text-foreground text-[15px] font-semibold">New saved reply</Text>
+            <Text className="text-foreground text-body font-semibold">New saved reply</Text>
           </Pressable>
-          <Text className="pt-2.5 text-muted-foreground text-[12px] leading-4 text-center">
+          <Text className="pt-2.5 text-muted-foreground text-meta leading-4 text-center">
             {atLimit
               ? `That's ${MAX_SAVED_REPLIES}, the most you can keep. Delete one to make room.`
               : `Up to ${MAX_SAVED_REPLIES}. They follow you to the web and the desktop app.`}

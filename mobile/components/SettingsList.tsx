@@ -119,7 +119,7 @@ export function SettingsList() {
       }
       Alert.alert('Rate Virgo', 'Store ratings are available in the installed iOS or Android app.');
     } catch {
-      Alert.alert('Could not open the store', 'Please try again from the installed app.');
+      Alert.alert('Couldn’t open the store', 'Please try again from the installed app.');
     }
   };
 
@@ -296,7 +296,7 @@ export function SettingsList() {
         className="min-h-12 flex-row items-center justify-center gap-2 active:opacity-60"
       >
         <LogOutIcon size={17} className="text-destructive" />
-        <Text className="text-destructive text-[15px] font-semibold">
+        <Text className="text-destructive text-body font-semibold">
           {signOut.isPending ? 'Signing out…' : 'Sign out'}
         </Text>
       </Pressable>
@@ -329,7 +329,7 @@ function Section({
     <View>
       <Text
         accessibilityRole="header"
-        className="text-muted-foreground text-[13px] leading-[18px] font-semibold mb-2 px-1"
+        className="text-muted-foreground text-meta leading-[18px] font-semibold mb-2 px-1"
       >
         {title}
       </Text>
@@ -355,22 +355,22 @@ function Section({
                   .join(', ')
               }
               accessibilityHint={row.detail}
-              className={`min-h-[52px] flex-row items-center gap-3 pl-4 pr-3 active:bg-muted/40 ${
+              className={`min-h-[52px] flex-row items-center gap-3 pl-4 pr-3 active:opacity-60 ${
                 i > 0 ? 'border-t border-border/30' : ''
               }`}
             >
               <IconComp size={20} className="text-secondary-foreground" />
-              <Text className="flex-1 text-foreground text-[15px] leading-5 font-medium" numberOfLines={1}>
+              <Text className="flex-1 text-foreground text-body leading-5 font-medium" numberOfLines={1}>
                 {row.label}
               </Text>
               {row.value ? (
-                <Text className="text-muted-foreground text-[14px]" numberOfLines={1}>
+                <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                   {row.value}
                 </Text>
               ) : null}
               {row.badge ? (
                 <View className="min-w-[20px] h-5 rounded-full items-center justify-center px-1.5 bg-action">
-                  <Text allowFontScaling={false} className="text-action-foreground text-[12px] font-bold">
+                  <Text maxFontSizeMultiplier={1.3} className="text-action-foreground text-meta font-bold">
                     {row.badge > 99 ? '99+' : row.badge}
                   </Text>
                 </View>

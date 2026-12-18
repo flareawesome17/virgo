@@ -39,16 +39,16 @@ export const SuggestionRow = memo(function SuggestionRow({
           <Icon size={18} className="text-foreground" />
         </View>
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[15px] font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {income ? `From ${suggestion.counterparty}` : `To ${suggestion.counterparty}`}
           </Text>
-          <Text className="text-muted-foreground text-[13px] mt-0.5" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
             {bookingLabel(suggestion)} · {when}
           </Text>
         </View>
         {suggestion.amountMinor !== null ? (
           <Text
-            className={`text-[15px] font-semibold ${income ? 'text-success' : 'text-foreground'}`}
+            className={`text-body font-semibold ${income ? 'text-success' : 'text-foreground'}`}
             style={{ fontVariant: ['tabular-nums'] }}
           >
             {signedAmount(suggestion.kind, suggestion.amountMinor)}
@@ -60,17 +60,17 @@ export const SuggestionRow = memo(function SuggestionRow({
           onPress={onRecord}
           accessibilityRole="button"
           accessibilityLabel={`Record ${income ? 'income from' : 'expense to'} ${suggestion.counterparty}`}
-          className="min-h-9 px-4 items-center justify-center rounded-full bg-secondary active:opacity-70"
+          className="min-h-9 px-4 items-center justify-center rounded-full bg-secondary active:opacity-60"
         >
-          <Text className="text-foreground text-[13px] font-semibold">Record</Text>
+          <Text className="text-foreground text-meta font-semibold">Record</Text>
         </Pressable>
         <Pressable
           onPress={onDismiss}
           accessibilityRole="button"
           accessibilityLabel={`Not this — don't offer ${suggestion.postTitle} again`}
-          className="min-h-9 px-3 items-center justify-center rounded-full active:bg-muted"
+          className="min-h-9 px-3 items-center justify-center rounded-full active:opacity-60"
         >
-          <Text className="text-muted-foreground text-[13px] font-semibold">Not this</Text>
+          <Text className="text-muted-foreground text-meta font-semibold">Not this</Text>
         </Pressable>
       </View>
     </View>

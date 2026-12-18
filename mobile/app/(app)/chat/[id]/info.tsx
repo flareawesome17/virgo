@@ -1,3 +1,4 @@
+import { PressableScale } from '@/components/PressableScale';
 import {
   View,
   Text,
@@ -15,7 +16,6 @@ import { goToTab } from '@/src/lib/navigation';
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeftIcon,
   BellIcon,
   BellOffIcon,
   PencilIcon,
@@ -55,6 +55,8 @@ import { useAllConnections } from '@/src/hooks/useFriends';
 import { reportableMessageIds } from '@/src/hooks/useChat';
 import { usePins, useRemoveMember, useSetAdmin, useUpdateGroup } from '@/src/hooks/useChatCrew';
 import { LoadFailed } from '@/components/LoadFailed';
+import { usePlaceholderColor } from '@/components/Form';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { PersonSafetySheet, firstName, usePersonSafety } from '@/components/PersonSafetySheet';
 import { ActionSheet, ChoiceSheet } from '@/components/WorkspaceBits';
 import { PALETTES } from '@/theme';
@@ -72,7 +74,7 @@ import {
 } from '@/components/chat/chat-words';
 
 for (const Icon of [
-  ArrowLeftIcon, BellIcon, BellOffIcon, PencilIcon, UserPlusIcon,
+  BellIcon, BellOffIcon, PencilIcon, UserPlusIcon,
   LogOutIcon, Trash2Icon, MailIcon, FlagIcon, BanIcon,
   SearchIcon, UserIcon, CameraIcon, PinIcon, PlusIcon, ChevronRightIcon,
 ]) {
@@ -100,6 +102,7 @@ export default function ConversationInfoScreen() {
   const insets = useSafeAreaInsets();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const toast = useChatToast(insets.bottom + 16);
@@ -217,7 +220,7 @@ export default function ConversationInfoScreen() {
   const applyMute = (minutes: number) => {
     setMuteOpen(false);
     mute.mutate(minutes, {
-      onError: (err) => Alert.alert('Could not change notifications', chatError(err)),
+      onError: (err) => Alert.alert('Couldn’t change notifications', chatError(err)),
     });
   };
 
@@ -265,7 +268,7 @@ export default function ConversationInfoScreen() {
   const confirmLeave = () => {
     // Said plainly: leaving takes the group and its history out of your app.
     // The row used to promise the history would stay, and then the thread
-    // could not be opened at all.
+    // couldn’t be opened at all.
     Alert.alert(
       'Leave group?',
       "You'll stop getting its messages, and the group and its history will be removed from your chats. It carries on for everyone else.",
@@ -279,7 +282,7 @@ export default function ConversationInfoScreen() {
               // Back twice: past the thread as well, which no longer exists
               // for this account.
               onSuccess: () => router.dismissTo('/(app)/(tabs)/connect?view=messages'),
-              onError: (err) => Alert.alert('Could not leave', groupError(err)),
+              onError: (err) => Alert.alert('Couldn’t leave', groupError(err)),
             }),
         },
       ],
@@ -300,14 +303,14 @@ export default function ConversationInfoScreen() {
           onPress: () =>
             remove.mutate(id, {
               onSuccess: () => router.dismissTo('/(app)/(tabs)/connect?view=messages'),
-              onError: (err) => Alert.alert('Could not delete', chatError(err)),
+              onError: (err) => Alert.alert('Couldn’t delete', chatError(err)),
             }),
         },
       ],
     );
   };
 
-  const border = isDark ? '#2A2522' : '#F0E8E2';
+  const border = palette.muted;
   const cardShadow = {
     shadowColor: '#000',
     shadowOpacity: 0.04,
@@ -322,10 +325,10 @@ export default function ConversationInfoScreen() {
         value={titleDraft}
         onChangeText={setTitleDraft}
         placeholder="Group name"
-        placeholderTextColor={palette.mutedForeground}
+        placeholderTextColor={placeholder}
         accessibilityLabel="Group name"
         autoFocus
-        className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base text-center"
+        className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control text-center"
         style={cardShadow}
       />
       <View className="flex-row gap-3 mt-3">
@@ -334,17 +337,17 @@ export default function ConversationInfoScreen() {
           accessibilityRole="button"
           className="flex-1 bg-muted rounded-2xl py-3 items-center active:scale-[0.97]"
         >
-          <Text className="text-foreground text-sm font-semibold">Cancel</Text>
+          <Text className="text-foreground text-body font-semibold">Cancel</Text>
         </Pressable>
-        <Pressable
+        <PressableScale
           onPress={submitRename}
           disabled={updateGroup.isPending || !titleDraft.trim()}
           accessibilityRole="button"
-          className="flex-[2] bg-action rounded-2xl py-3 items-center flex-row justify-center gap-2 active:scale-[0.97]"
+          className="flex-[2] bg-action rounded-2xl py-3 items-center flex-row justify-center gap-2"
         >
-          {updateGroup.isPending && <ActivityIndicator size="small" color="#FFFFFF" />}
-          <Text className="text-action-foreground text-sm font-bold">Save name</Text>
-        </Pressable>
+          {updateGroup.isPending && <ActivityIndicator size="small" color={palette.actionForeground} />}
+          <Text className="text-action-foreground text-body font-bold">Save name</Text>
+        </PressableScale>
       </View>
     </View>
   );
@@ -362,10 +365,10 @@ export default function ConversationInfoScreen() {
       disabled={busy}
       accessibilityRole="button"
       accessibilityLabel={a11y ?? label}
-      className="flex-1 h-[68px] rounded-2xl bg-card border border-border/40 items-center justify-center gap-1 active:bg-muted/40"
+      className="flex-1 h-[68px] rounded-2xl bg-card border border-border/40 items-center justify-center gap-1 active:opacity-60"
     >
       {busy ? <ActivityIndicator size="small" /> : <Icon size={20} className="text-foreground" />}
-      <Text className="text-foreground text-[13px] font-semibold" numberOfLines={1}>
+      <Text className="text-foreground text-meta font-semibold" numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -379,18 +382,10 @@ export default function ConversationInfoScreen() {
         contentContainerStyle={{ paddingBottom: 60 }}
         keyboardShouldPersistTaps="handled"
       >
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={cardShadow}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <Text className="text-foreground text-[22px] font-bold tracking-tight">
-            {isGroup ? 'Group info' : 'Contact info'}
-          </Text>
-        </View>
+        <ScreenHeader
+          title={isGroup ? 'Group info' : 'Contact info'}
+          onBack={() => goBackOr(`/chat/${id}`)}
+        />
 
         {isGroup ? (
           <>
@@ -413,7 +408,8 @@ export default function ConversationInfoScreen() {
                     disabled={photo.busy}
                     accessibilityRole="button"
                     accessibilityLabel="Change the group photo"
-                    className="absolute -right-1 -bottom-1 w-9 h-9 rounded-full bg-card border border-border/40 items-center justify-center active:opacity-70"
+                    hitSlop={4}
+                    className="absolute -right-1 -bottom-1 w-9 h-9 rounded-full bg-card border border-border/40 items-center justify-center active:opacity-60"
                   >
                     <CameraIcon size={17} className="text-foreground" />
                   </Pressable>
@@ -431,10 +427,10 @@ export default function ConversationInfoScreen() {
                   disabled={!canRename}
                   accessibilityRole={canRename ? 'button' : 'header'}
                   accessibilityLabel={canRename ? `${title}. Rename the group` : title}
-                  className="mt-3.5 flex-row items-center justify-center gap-1.5 max-w-full active:opacity-70"
+                  className="mt-3.5 flex-row items-center justify-center gap-1.5 max-w-full active:opacity-60"
                 >
                   <Text
-                    className="text-foreground text-[24px] leading-[30px] font-bold tracking-tight text-center"
+                    className="text-foreground text-title leading-[30px] font-bold tracking-tight text-center"
                     numberOfLines={2}
                     style={{ flexShrink: 1 }}
                   >
@@ -444,7 +440,7 @@ export default function ConversationInfoScreen() {
                 </Pressable>
               )}
               {subtitle ? (
-                <Text className="text-muted-foreground text-[13px] leading-[18px] mt-1 text-center">
+                <Text className="text-muted-foreground text-meta leading-[18px] mt-1 text-center">
                   {subtitle}
                 </Text>
               ) : null}
@@ -454,38 +450,38 @@ export default function ConversationInfoScreen() {
               {/* About: the one line everyone sees at the top of info. */}
               {aboutEditing ? (
                 <View className={`${CARD} p-3.5`}>
-                  <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">About</Text>
+                  <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">About</Text>
                   <TextInput
                     value={aboutDraft}
                     onChangeText={setAboutDraft}
                     placeholder="The date, the place, where call sheets go"
-                    placeholderTextColor={palette.mutedForeground}
+                    placeholderTextColor={placeholder}
                     accessibilityLabel="About this group"
                     maxLength={GROUP_ABOUT_MAX}
                     multiline
                     autoFocus
                     textAlignVertical="top"
-                    className="text-foreground text-[15px] leading-[21px] mt-1 min-h-[64px]"
+                    className="text-foreground text-body leading-[21px] mt-1 min-h-[64px]"
                   />
-                  <Text className="text-muted-foreground text-[12px] text-right" style={{ fontVariant: ['tabular-nums'] }}>
+                  <Text className="text-muted-foreground text-meta text-right" style={{ fontVariant: ['tabular-nums'] }}>
                     {aboutDraft.length}/{GROUP_ABOUT_MAX}
                   </Text>
                   <View className="flex-row gap-3 mt-2">
                     <Pressable
                       onPress={() => setAboutEditing(false)}
                       accessibilityRole="button"
-                      className="flex-1 h-11 bg-muted rounded-[14px] items-center justify-center active:opacity-70"
+                      className="flex-1 h-11 bg-muted rounded-[14px] items-center justify-center active:opacity-60"
                     >
-                      <Text className="text-foreground text-[15px] font-semibold">Cancel</Text>
+                      <Text className="text-foreground text-body font-semibold">Cancel</Text>
                     </Pressable>
                     <Pressable
                       onPress={submitAbout}
                       disabled={updateGroup.isPending}
                       accessibilityRole="button"
-                      className="flex-1 h-11 bg-action rounded-[14px] flex-row gap-2 items-center justify-center active:opacity-80"
+                      className="flex-1 h-11 bg-action rounded-[14px] flex-row gap-2 items-center justify-center active:opacity-60"
                     >
-                      {updateGroup.isPending ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
-                      <Text className="text-action-foreground text-[15px] font-semibold">Save</Text>
+                      {updateGroup.isPending ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
+                      <Text className="text-action-foreground text-body font-semibold">Save</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -499,12 +495,12 @@ export default function ConversationInfoScreen() {
                   accessibilityRole={isAdmin ? 'button' : 'text'}
                   accessibilityLabel={`About. ${about ?? 'Nothing yet'}`}
                   accessibilityHint={isAdmin ? 'Changes what everyone here sees' : undefined}
-                  className={`${CARD} p-3.5 flex-row items-start gap-3 active:bg-muted/40`}
+                  className={`${CARD} p-3.5 flex-row items-start gap-3 active:opacity-60`}
                 >
                   <View className="flex-1 min-w-0 gap-0.5">
-                    <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">About</Text>
+                    <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">About</Text>
                     <Text
-                      className={`text-[15px] leading-[21px] ${about ? 'text-foreground' : 'text-muted-foreground'}`}
+                      className={`text-body leading-[21px] ${about ? 'text-foreground' : 'text-muted-foreground'}`}
                     >
                       {about ?? 'Add a line everyone here sees: the date, the place, where call sheets go.'}
                     </Text>
@@ -533,7 +529,7 @@ export default function ConversationInfoScreen() {
 
             {/* People, admins first. */}
             <View className="px-5 mt-6">
-              <Text accessibilityRole="header" className="text-foreground text-[17px] leading-6 font-bold mb-3">
+              <Text accessibilityRole="header" className="text-foreground text-heading leading-6 font-bold mb-3">
                 {participants.length > 0
                   ? `${participants.length} ${participants.length === 1 ? 'person' : 'people'}`
                   : 'People'}
@@ -546,12 +542,12 @@ export default function ConversationInfoScreen() {
                       setAddOpen(true);
                     }}
                     accessibilityRole="button"
-                    className="min-h-[56px] px-3.5 flex-row items-center gap-3 active:bg-muted/40"
+                    className="min-h-[56px] px-3.5 flex-row items-center gap-3 active:opacity-60"
                   >
                     <View className="w-10 h-10 rounded-full bg-primary/10 items-center justify-center">
                       <PlusIcon size={18} className="text-primary" />
                     </View>
-                    <Text className="text-primary text-[15px] font-semibold">Add people</Text>
+                    <Text className="text-primary text-body font-semibold">Add people</Text>
                   </Pressable>
                 ) : null}
                 {isLoading && participants.length === 0 ? (
@@ -582,29 +578,29 @@ export default function ConversationInfoScreen() {
                           .filter(Boolean)
                           .join(', ')}
                         accessibilityHint={me ? undefined : 'Shows what you can do'}
-                        className={`min-h-[56px] px-3.5 py-2 flex-row items-center gap-3 active:bg-muted/40 ${
+                        className={`min-h-[56px] px-3.5 py-2 flex-row items-center gap-3 active:opacity-60 ${
                           i > 0 || canAdd ? 'border-t border-border/30' : ''
                         }`}
                       >
                         <ChatAvatar name={p.name} url={p.avatar_url} size={40} />
                         <View className="flex-1 min-w-0">
-                          <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+                          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                             {me ? 'You' : p.name}
                           </Text>
                           {roles ? (
-                            <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                            <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                               {roles}
                             </Text>
                           ) : null}
                         </View>
                         {p.blocked_by_me ? (
                           <View className="rounded-full px-2 py-0.5 bg-destructive/10">
-                            <Text className="text-destructive text-[11px] font-bold">Blocked</Text>
+                            <Text className="text-destructive text-eyebrow font-bold">Blocked</Text>
                           </View>
                         ) : null}
                         {p.is_admin ? (
                           <View className="rounded-full px-2.5 py-[3px] bg-muted">
-                            <Text className="text-secondary-foreground text-[12px] font-bold">Admin</Text>
+                            <Text className="text-secondary-foreground text-meta font-bold">Admin</Text>
                           </View>
                         ) : null}
                       </Pressable>
@@ -625,10 +621,10 @@ export default function ConversationInfoScreen() {
                     accessibilityLabel={`Who can add people: ${
                       (conversation?.addPolicy ?? 'everyone') === 'admins' ? 'Admins' : 'Everyone'
                     }`}
-                    className="min-h-[52px] px-3.5 flex-row items-center gap-3 border-b border-border/30 active:bg-muted/40"
+                    className="min-h-[52px] px-3.5 flex-row items-center gap-3 border-b border-border/30 active:opacity-60"
                   >
-                    <Text className="flex-1 text-foreground text-[15px]">Who can add people</Text>
-                    <Text className="text-secondary-foreground text-[15px] font-semibold">
+                    <Text className="flex-1 text-foreground text-body">Who can add people</Text>
+                    <Text className="text-secondary-foreground text-body font-semibold">
                       {(conversation?.addPolicy ?? 'everyone') === 'admins' ? 'Admins' : 'Everyone'}
                     </Text>
                     <ChevronRightIcon size={16} className="text-muted-foreground" />
@@ -637,12 +633,12 @@ export default function ConversationInfoScreen() {
                 <Pressable
                   onPress={confirmLeave}
                   accessibilityRole="button"
-                  className="min-h-[52px] px-3.5 py-2.5 flex-row items-center gap-3 border-b border-border/30 active:bg-muted/40"
+                  className="min-h-[52px] px-3.5 py-2.5 flex-row items-center gap-3 border-b border-border/30 active:opacity-60"
                 >
                   <LogOutIcon size={17} className="text-foreground" />
                   <View className="flex-1">
-                    <Text className="text-foreground text-[15px]">Leave group</Text>
-                    <Text className="text-muted-foreground text-xs mt-0.5">
+                    <Text className="text-foreground text-body">Leave group</Text>
+                    <Text className="text-muted-foreground text-meta mt-0.5">
                       Removes the group and its history from your chats
                     </Text>
                   </View>
@@ -650,12 +646,12 @@ export default function ConversationInfoScreen() {
                 <Pressable
                   onPress={confirmDelete}
                   accessibilityRole="button"
-                  className="min-h-[52px] px-3.5 py-2.5 flex-row items-center gap-3 active:bg-muted/40"
+                  className="min-h-[52px] px-3.5 py-2.5 flex-row items-center gap-3 active:opacity-60"
                 >
                   <Trash2Icon size={17} className="text-destructive" />
                   <View className="flex-1">
-                    <Text className="text-destructive text-[15px]">Delete conversation</Text>
-                    <Text className="text-muted-foreground text-xs mt-0.5">Clears the history and leaves</Text>
+                    <Text className="text-destructive text-body">Delete conversation</Text>
+                    <Text className="text-muted-foreground text-meta mt-0.5">Clears the history and leaves</Text>
                   </View>
                 </Pressable>
               </View>
@@ -673,20 +669,20 @@ export default function ConversationInfoScreen() {
               ) : (
                 <View
                   className="w-20 h-20 rounded-full items-center justify-center"
-                  style={{ backgroundColor: '#B66A4018' }}
+                  style={{ backgroundColor: palette.primary + '18' }}
                 >
-                  <Text style={{ color: '#B66A40', fontWeight: '700', fontSize: 30 }}>
+                  <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 30 }}>
                     {title.charAt(0).toUpperCase()}
                   </Text>
                 </View>
               )}
-              <Text className="text-foreground text-xl font-bold mt-3 text-center">{title}</Text>
-              <Text className="text-muted-foreground text-sm mt-1">{others[0]?.name ?? ''}</Text>
+              <Text className="text-foreground text-title font-bold mt-3 text-center">{title}</Text>
+              <Text className="text-muted-foreground text-meta mt-1">{others[0]?.name ?? ''}</Text>
             </View>
 
             {/* Notifications */}
             <View className="px-5 mt-7">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
                 Notifications
               </Text>
               <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
@@ -694,45 +690,45 @@ export default function ConversationInfoScreen() {
                   onPress={() => (muted ? applyMute(0) : setMuteOpen(true))}
                   disabled={mute.isPending}
                   accessibilityRole="button"
-                  className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+                  className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
                 >
                   <View
                     style={{
                       width: 32, height: 32, borderRadius: 10,
-                      backgroundColor: muted ? '#A8948920' : '#B66A4014',
+                      backgroundColor: muted ? palette.mutedForeground + '20' : palette.primary + '14',
                       alignItems: 'center', justifyContent: 'center',
                     }}
                   >
                     {muted ? (
-                      <BellOffIcon size={15} color="#8B7355" />
+                      <BellOffIcon size={15} color={palette.warning} />
                     ) : (
-                      <BellIcon size={15} color="#B66A40" />
+                      <BellIcon size={15} color={palette.primary} />
                     )}
                   </View>
                   <View className="flex-1">
-                    <Text className="text-foreground text-sm font-semibold">
+                    <Text className="text-foreground text-body font-semibold">
                       {muted ? 'Unmute' : 'Mute notifications'}
                     </Text>
-                    <Text className="text-muted-foreground text-xs mt-0.5">
+                    <Text className="text-muted-foreground text-meta mt-0.5">
                       {muted
                         ? mutedUntilLabel(conversation?.mutedUntil ?? null)
                         : 'No sounds, banners or badge from this chat'}
                     </Text>
                   </View>
-                  {mute.isPending && <ActivityIndicator size="small" color="#B66A40" />}
+                  {mute.isPending && <ActivityIndicator size="small" color={palette.primary} />}
                 </Pressable>
               </View>
             </View>
 
             {/* The contact */}
             <View className="px-5 mt-6">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
                 Contact
               </Text>
               <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
                 {isLoading && participants.length === 0 ? (
                   <View className="py-6 items-center">
-                    <ActivityIndicator size="small" color="#B66A40" />
+                    <ActivityIndicator size="small" color={palette.primary} />
                   </View>
                 ) : membersFailed && participants.length === 0 ? (
                   <LoadFailed what="the members" onRetry={() => void refetchMembers()} compact />
@@ -744,17 +740,17 @@ export default function ConversationInfoScreen() {
                       style={i < participants.length - 1 ? { borderBottomWidth: 1, borderBottomColor: border } : undefined}
                     >
                       <ChatAvatar name={p.name} url={p.avatar_url} size={40} />
-                      <Text className="text-foreground text-sm font-semibold flex-1" numberOfLines={1}>
+                      <Text className="text-foreground text-body font-semibold flex-1" numberOfLines={1}>
                         {p.name}
                       </Text>
                       {p.id === user?.id && (
                         <View className="rounded-full px-2 py-0.5 bg-muted">
-                          <Text className="text-muted-foreground text-[10px] font-bold">YOU</Text>
+                          <Text className="text-muted-foreground text-eyebrow font-bold">YOU</Text>
                         </View>
                       )}
                       {p.blocked_by_me && (
                         <View className="rounded-full px-2 py-0.5 bg-destructive/10">
-                          <Text className="text-destructive text-[10px] font-bold">Blocked</Text>
+                          <Text className="text-destructive text-eyebrow font-bold">Blocked</Text>
                         </View>
                       )}
                     </View>
@@ -766,7 +762,7 @@ export default function ConversationInfoScreen() {
             {/* Direct-chat shortcuts */}
             {others[0] && (
               <View className="px-5 mt-6">
-                <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+                <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
                   Shortcuts
                 </Text>
                 <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
@@ -777,13 +773,13 @@ export default function ConversationInfoScreen() {
                     <Pressable
                       onPress={() => router.push(`/u/${others[0].handle}`)}
                       accessibilityRole="button"
-                      className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+                      className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
                       style={{ borderBottomWidth: 1, borderBottomColor: border }}
                     >
-                      <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#B66A4014', alignItems: 'center', justifyContent: 'center' }}>
-                        <UserIcon size={15} color="#A85D35" />
+                      <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: palette.primary + '14', alignItems: 'center', justifyContent: 'center' }}>
+                        <UserIcon size={15} color={palette.primary} />
                       </View>
-                      <Text className="text-foreground text-sm font-semibold flex-1">
+                      <Text className="text-foreground text-body font-semibold flex-1">
                         View profile
                       </Text>
                     </Pressable>
@@ -791,12 +787,12 @@ export default function ConversationInfoScreen() {
                   <Pressable
                     onPress={() => goToTab('/(app)/(tabs)/connect?view=people')}
                     accessibilityRole="button"
-                    className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+                    className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
                   >
-                    <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#6B8E4E14', alignItems: 'center', justifyContent: 'center' }}>
-                      <MailIcon size={15} color="#6B8E4E" />
+                    <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: palette.success + '14', alignItems: 'center', justifyContent: 'center' }}>
+                      <MailIcon size={15} color={palette.success} />
                     </View>
-                    <Text className="text-foreground text-sm font-semibold flex-1">
+                    <Text className="text-foreground text-body font-semibold flex-1">
                       Your connections
                     </Text>
                   </Pressable>
@@ -809,23 +805,23 @@ export default function ConversationInfoScreen() {
                 it, and reporting has nothing to do with leaving. */}
             {direct && (
               <View className="px-5 mt-6">
-                <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+                <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
                   Safety
                 </Text>
                 <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
                   <Pressable
                     onPress={directSafety.openReport}
                     accessibilityRole="button"
-                    className="px-4 py-3.5 flex-row items-center gap-3 border-b border-muted active:bg-muted/30"
+                    className="px-4 py-3.5 flex-row items-center gap-3 border-b border-muted active:opacity-60"
                   >
                     <View className="w-8 h-8 rounded-[10px] bg-muted items-center justify-center">
                       <FlagIcon size={15} className="text-foreground" />
                     </View>
                     <View className="flex-1">
-                      <Text className="text-foreground text-sm font-semibold">
+                      <Text className="text-foreground text-body font-semibold">
                         Report {directFirst}
                       </Text>
-                      <Text className="text-muted-foreground text-xs mt-0.5">
+                      <Text className="text-muted-foreground text-meta mt-0.5">
                         {"Tell us something's wrong. They won't know."}
                       </Text>
                     </View>
@@ -835,16 +831,16 @@ export default function ConversationInfoScreen() {
                       onPress={directSafety.confirmUnblock}
                       disabled={directSafety.pending}
                       accessibilityRole="button"
-                      className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+                      className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
                     >
                       <View className="w-8 h-8 rounded-[10px] bg-muted items-center justify-center">
                         <BanIcon size={15} className="text-foreground" />
                       </View>
                       <View className="flex-1">
-                        <Text className="text-foreground text-sm font-semibold">
+                        <Text className="text-foreground text-body font-semibold">
                           Unblock {directFirst}
                         </Text>
-                        <Text className="text-muted-foreground text-xs mt-0.5">
+                        <Text className="text-muted-foreground text-meta mt-0.5">
                           You’ll be able to message each other in this chat again.
                         </Text>
                       </View>
@@ -855,16 +851,16 @@ export default function ConversationInfoScreen() {
                       onPress={directSafety.confirmBlock}
                       disabled={directSafety.pending}
                       accessibilityRole="button"
-                      className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+                      className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
                     >
                       <View className="w-8 h-8 rounded-[10px] bg-destructive/10 items-center justify-center">
                         <BanIcon size={15} className="text-destructive" />
                       </View>
                       <View className="flex-1">
-                        <Text className="text-destructive text-sm font-semibold">
+                        <Text className="text-destructive text-body font-semibold">
                           Block {directFirst}
                         </Text>
-                        <Text className="text-muted-foreground text-xs mt-0.5">
+                        <Text className="text-muted-foreground text-meta mt-0.5">
                           {"They can't message you or find you. They won't be told."}
                         </Text>
                       </View>
@@ -881,16 +877,16 @@ export default function ConversationInfoScreen() {
                 <Pressable
                   onPress={confirmDelete}
                   accessibilityRole="button"
-                  className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+                  className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
                 >
-                  <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#C76B4A14', alignItems: 'center', justifyContent: 'center' }}>
-                    <Trash2Icon size={15} color="#C76B4A" />
+                  <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: palette.destructive + '14', alignItems: 'center', justifyContent: 'center' }}>
+                    <Trash2Icon size={15} color={palette.destructive} />
                   </View>
                   <View className="flex-1">
-                    <Text className="text-destructive text-sm font-semibold">
+                    <Text className="text-destructive text-body font-semibold">
                       Delete conversation
                     </Text>
-                    <Text className="text-muted-foreground text-xs mt-0.5">
+                    <Text className="text-muted-foreground text-meta mt-0.5">
                       Clears the history for you only
                     </Text>
                   </View>
@@ -904,8 +900,8 @@ export default function ConversationInfoScreen() {
       {/* Mute duration */}
       <BottomSheet visible={muteOpen} onClose={() => setMuteOpen(false)}>
         <View className="px-5 pt-2 pb-5">
-          <Text className="text-foreground text-lg font-bold">Mute for how long?</Text>
-          <Text className="text-muted-foreground text-sm mt-1">
+          <Text className="text-foreground text-heading font-bold">Mute for how long?</Text>
+          <Text className="text-muted-foreground text-meta mt-1">
             Messages keep arriving and wait in the chat. They just will not
             sound, show a banner or add to the badge.
           </Text>
@@ -918,15 +914,16 @@ export default function ConversationInfoScreen() {
                 className="py-3.5 min-h-[48px] justify-center active:opacity-60"
                 style={i < MUTE_OPTIONS.length - 1 ? { borderBottomWidth: 1, borderBottomColor: border } : undefined}
               >
-                <Text className="text-foreground text-base">{option.label}</Text>
+                <Text className="text-foreground text-control">{option.label}</Text>
               </Pressable>
             ))}
           </View>
           <Pressable
             onPress={() => setMuteOpen(false)}
+            accessibilityRole="button"
             className="mt-4 bg-muted rounded-2xl py-3.5 items-center active:scale-[0.97]"
           >
-            <Text className="text-foreground text-base font-semibold">Cancel</Text>
+            <Text className="text-foreground text-control font-semibold">Cancel</Text>
           </Pressable>
         </View>
       </BottomSheet>
@@ -934,8 +931,8 @@ export default function ConversationInfoScreen() {
       {/* Add members */}
       <BottomSheet visible={addOpen} onClose={() => setAddOpen(false)}>
         <View className="px-5 pt-2 pb-5">
-          <Text className="text-foreground text-lg font-bold">Add to group</Text>
-          <Text className="text-muted-foreground text-sm mt-1">
+          <Text className="text-foreground text-heading font-bold">Add to group</Text>
+          <Text className="text-muted-foreground text-meta mt-1">
             Only people you are friends with can be added.
           </Text>
 
@@ -946,10 +943,10 @@ export default function ConversationInfoScreen() {
                 value={addSearch}
                 onChangeText={setAddSearch}
                 placeholder="Search your connections"
-                placeholderTextColor={palette.mutedForeground}
+                placeholderTextColor={placeholder}
                 accessibilityLabel="Search your connections"
                 autoCorrect={false}
-                className="text-foreground text-sm flex-1"
+                className="text-foreground text-body flex-1"
               />
             </View>
           )}
@@ -965,7 +962,7 @@ export default function ConversationInfoScreen() {
               <LoadFailed what="your connections" onRetry={() => void connections.refetch()} compact />
             </View>
           ) : addable.length === 0 ? (
-            <Text className="text-muted-foreground text-sm text-center py-8">
+            <Text className="text-muted-foreground text-meta text-center py-8">
               {addSearch.trim()
                 ? `No connections match “${addSearch.trim()}”.`
                 : 'Everyone you are connected with is already in this group.'}
@@ -980,7 +977,7 @@ export default function ConversationInfoScreen() {
                     setAdding(f.friend_user_id!);
                     addMember.mutate(f.friend_user_id!, {
                       onSuccess: () => setAddOpen(false),
-                      onError: (err) => Alert.alert('Could not add', groupError(err)),
+                      onError: (err) => Alert.alert('Couldn’t add', groupError(err)),
                       onSettled: () => setAdding(null),
                     });
                   }}
@@ -990,11 +987,11 @@ export default function ConversationInfoScreen() {
                   style={i < addable.length - 1 ? { borderBottomWidth: 1, borderBottomColor: border } : undefined}
                 >
                   <ChatAvatar name={f.friend_name} size={36} />
-                  <Text className="text-foreground text-sm font-semibold flex-1" numberOfLines={1}>
+                  <Text className="text-foreground text-body font-semibold flex-1" numberOfLines={1}>
                     {f.friend_name}
                   </Text>
                   {adding === f.friend_user_id ? (
-                    <ActivityIndicator size="small" color="#B66A40" />
+                    <ActivityIndicator size="small" color={palette.primary} />
                   ) : (
                     <UserPlusIcon size={15} className="text-primary" />
                   )}
@@ -1005,9 +1002,10 @@ export default function ConversationInfoScreen() {
 
           <Pressable
             onPress={() => setAddOpen(false)}
+            accessibilityRole="button"
             className="mt-4 bg-muted rounded-2xl py-3.5 items-center active:scale-[0.97]"
           >
-            <Text className="text-foreground text-base font-semibold">Done</Text>
+            <Text className="text-foreground text-control font-semibold">Done</Text>
           </Pressable>
         </View>
       </BottomSheet>

@@ -27,13 +27,15 @@ import {
   useTheme,
 } from '@/src/hooks';
 import {
-  ArrowLeftIcon, BriefcaseIcon, Building2Icon, CalendarIcon,
+  BriefcaseIcon, Building2Icon, CalendarIcon,
   CheckIcon, ClockIcon, EllipsisIcon, GlobeIcon, MapPinIcon, MessageCircleIcon,
   PencilIcon, Share2Icon, UserCheckIcon, UserPlusIcon, UserSearchIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { PersonSafetySheet } from '@/components/PersonSafetySheet';
 import { LoadFailed } from '@/components/LoadFailed';
+import { EmptyState } from '@/components/EmptyState';
+import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
 import {
   ProfileAvatar,
   ProfileCover,
@@ -48,9 +50,9 @@ import { PALETTES } from '@/theme';
 // Every icon drawn here, including those handed to ProfileDetails, which
 // draws them by class. One left out renders without its colour.
 for (const Icon of [
-  ArrowLeftIcon, BriefcaseIcon, Building2Icon, CalendarIcon,
-  CheckIcon, ClockIcon, EllipsisIcon, GlobeIcon, MapPinIcon, MessageCircleIcon,
-  PencilIcon, Share2Icon, UserCheckIcon, UserPlusIcon, UserSearchIcon,
+  BriefcaseIcon, Building2Icon, CalendarIcon,
+  CheckIcon, ClockIcon, GlobeIcon, MapPinIcon, MessageCircleIcon,
+  PencilIcon, UserCheckIcon, UserPlusIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
@@ -94,14 +96,7 @@ export default function ProfileScreen() {
   if (q.loadFailed) {
     return (
       <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-        <View className="flex-row items-center gap-3 px-5 py-3">
-          <Pressable onPress={back} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
-            <ArrowLeftIcon size={20} className="text-foreground" />
-          </Pressable>
-          <Text className="text-foreground text-lg font-bold flex-1" numberOfLines={1}>
-            {handle ? `@${handle}` : 'Profile'}
-          </Text>
-        </View>
+        <ScreenHeader title={handle ? `@${handle}` : 'Profile'} onBack={back} />
         <LoadFailed what="this profile" onRetry={() => q.refetch()} />
       </SafeAreaView>
     );
@@ -140,41 +135,26 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-      <View className="h-12 flex-row items-center pl-2 pr-1">
-        <Pressable
-          onPress={back}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <ArrowLeftIcon size={22} className="text-foreground" />
-        </Pressable>
-        <Text className="text-foreground text-[17px] font-semibold flex-1" numberOfLines={1}>
-          @{person.handle}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Share profile"
-          onPress={() =>
-            Share.share({
-              message: `${person.displayName} on Virgo — ${profileUrl(person.handle, SITE)}`,
-            })
-          }
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <Share2Icon size={20} className="text-foreground" />
-        </Pressable>
-        {!isSelf && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="More options"
-            onPress={() => setSafetyOpen(true)}
-            className="w-11 h-11 items-center justify-center active:opacity-60"
-          >
-            <EllipsisIcon size={20} className="text-foreground" />
-          </Pressable>
-        )}
-      </View>
+      <ScreenHeader
+        title={`@${person.handle}`}
+        onBack={back}
+        right={
+          <View className="flex-row">
+            <HeaderIconButton
+              icon={Share2Icon}
+              label="Share profile"
+              onPress={() =>
+                Share.share({
+                  message: `${person.displayName} on Virgo — ${profileUrl(person.handle, SITE)}`,
+                })
+              }
+            />
+            {!isSelf && (
+              <HeaderIconButton icon={EllipsisIcon} label="More options" onPress={() => setSafetyOpen(true)} />
+            )}
+          </View>
+        }
+      />
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
         <ProfileCover banner={profileBanner(person)} width={width} />
@@ -188,7 +168,7 @@ export default function ProfileScreen() {
             {person.availableForBookings && (
               <View className="flex-row items-center gap-1.5 rounded-full bg-success/15 px-3 py-1.5 mb-1">
                 <View className="w-[7px] h-[7px] rounded-full bg-success" />
-                <Text className="text-success text-[13px] leading-[18px] font-semibold">
+                <Text className="text-success text-meta leading-[18px] font-semibold">
                   Available for bookings
                 </Text>
               </View>
@@ -197,13 +177,13 @@ export default function ProfileScreen() {
 
           <Text
             accessibilityRole="header"
-            className="text-foreground text-[24px] leading-[30px] font-bold tracking-tight mt-3"
+            className="text-foreground text-title leading-[30px] font-bold tracking-tight mt-3"
             numberOfLines={2}
           >
             {person.displayName}
           </Text>
           {person.title ? (
-            <Text className="text-muted-foreground text-[15px] leading-[22px]">{person.title}</Text>
+            <Text className="text-muted-foreground text-body leading-[22px]">{person.title}</Text>
           ) : null}
 
           <ProfileStatsLine
@@ -215,12 +195,12 @@ export default function ProfileScreen() {
           <View className={`mt-4 gap-3 ${sideBySide ? 'flex-row' : ''}`}>
             {isSelf ? (
               <Pressable
-                className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-foreground active:opacity-80"
+                className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-foreground active:opacity-60"
                 onPress={() => router.push('/settings/profile')}
                 accessibilityRole="button"
               >
                 <PencilIcon size={16} className="text-background" />
-                <Text className="text-background text-[15px] font-semibold">Edit profile</Text>
+                <Text className="text-background text-body font-semibold">Edit profile</Text>
               </Pressable>
             ) : (
               <>
@@ -250,7 +230,7 @@ export default function ProfileScreen() {
                     outline, and only fills when it is the only one. */}
                 {showHire && (
                   <Pressable
-                    className={`rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 active:opacity-80 ${
+                    className={`rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 active:opacity-60 ${
                       sideBySide ? 'flex-1' : ''
                     } ${person.viewer ? 'bg-card border border-border' : 'bg-action'}`}
                     onPress={() => router.push(`/hire/${person.handle}`)}
@@ -263,7 +243,7 @@ export default function ProfileScreen() {
                     />
                     <Text
                       numberOfLines={1}
-                      className={`text-[15px] font-semibold ${
+                      className={`text-body font-semibold ${
                         person.viewer ? 'text-foreground' : 'text-action-foreground'
                       }`}
                     >
@@ -277,7 +257,7 @@ export default function ProfileScreen() {
 
           {/* The pitch, at reading size and full contrast: it was 13pt grey. */}
           {person.bio ? (
-            <Text className="text-foreground text-[15px] leading-[22px] mt-5">{person.bio}</Text>
+            <Text className="text-foreground text-body leading-[22px] mt-5">{person.bio}</Text>
           ) : null}
 
           {/* Plain chips: terracotta is kept for what can be pressed. */}
@@ -285,7 +265,7 @@ export default function ProfileScreen() {
             <View className="flex-row flex-wrap gap-2 mt-3">
               {shownRoles.map((role) => (
                 <View key={role} className="rounded-full px-3 py-1.5 bg-muted">
-                  <Text className="text-secondary-foreground text-[13px] leading-[18px] font-medium">
+                  <Text className="text-secondary-foreground text-meta leading-[18px] font-medium">
                     {role}
                   </Text>
                 </View>
@@ -320,15 +300,13 @@ export default function ProfileScreen() {
 
 function NotFound({ onBack }: { onBack: () => void }) {
   return (
-    <SafeAreaView className="flex-1 bg-background items-center justify-center px-10">
-      <UserSearchIcon size={30} className="text-muted-foreground" />
-      <Text className="text-foreground text-[15px] font-bold mt-3">Profile not found</Text>
-      <Text className="text-muted-foreground text-[13px] text-center mt-1.5 leading-5">
-        This profile is private, or the handle has changed.
-      </Text>
-      <Pressable className="mt-5" onPress={onBack} accessibilityRole="button">
-        <Text className="text-primary text-[13px] font-bold">Go back</Text>
-      </Pressable>
+    <SafeAreaView className="flex-1 bg-background justify-center">
+      <EmptyState
+        icon={UserSearchIcon}
+        title="Profile not found"
+        body="This profile is private, or the handle has changed."
+        secondary={{ label: 'Go back', onPress: onBack }}
+      />
     </SafeAreaView>
   );
 }
@@ -413,7 +391,7 @@ function ConnectionActions({
     );
   };
 
-  // "Requested" could not be tapped, so taking a request back meant finding
+  // "Requested" couldn’t be tapped, so taking a request back meant finding
   // it on another screen.
   const withdraw = () => {
     if (!friendId) return;
@@ -466,14 +444,14 @@ function ConnectionActions({
         accessibilityRole="button"
         accessibilityLabel={`Connect with ${first}`}
         accessibilityState={{ busy: send.isPending, disabled: send.isPending }}
-        className="rounded-[14px] min-h-[48px] bg-action flex-row items-center justify-center gap-2 active:opacity-90"
+        className="rounded-[14px] min-h-[48px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
       >
         {send.isPending ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color={palette.actionForeground} />
         ) : (
           <UserPlusIcon size={16} className="text-action-foreground" />
         )}
-        <Text className="text-action-foreground text-[15px] font-bold">Connect</Text>
+        <Text className="text-action-foreground text-body font-bold">Connect</Text>
       </Pressable>
     );
   }
@@ -487,14 +465,14 @@ function ConnectionActions({
         accessibilityLabel="Requested"
         accessibilityHint="Withdraws your request"
         accessibilityState={{ busy: remove.isPending }}
-        className="rounded-[14px] min-h-[48px] bg-muted flex-row items-center justify-center gap-2 active:opacity-80"
+        className="rounded-[14px] min-h-[48px] bg-muted flex-row items-center justify-center gap-2 active:opacity-60"
       >
         {remove.isPending ? (
           <ActivityIndicator size="small" color={palette.mutedForeground} />
         ) : (
           <ClockIcon size={16} className="text-foreground" />
         )}
-        <Text className="text-foreground text-[15px] font-bold">Requested</Text>
+        <Text className="text-foreground text-body font-bold">Requested</Text>
       </Pressable>
     );
   }
@@ -509,9 +487,9 @@ function ConnectionActions({
           disabled={respond.isPending || !friendId}
           accessibilityRole="button"
           accessibilityLabel={`Ignore ${first}'s connection request`}
-          className="flex-1 rounded-[14px] min-h-[48px] bg-muted flex-row items-center justify-center active:opacity-80"
+          className="flex-1 rounded-[14px] min-h-[48px] bg-muted flex-row items-center justify-center active:opacity-60"
         >
-          <Text className="text-foreground text-[15px] font-bold">Ignore</Text>
+          <Text className="text-foreground text-body font-bold">Ignore</Text>
         </Pressable>
         <Pressable
           onPress={() => answer(true)}
@@ -519,14 +497,14 @@ function ConnectionActions({
           accessibilityRole="button"
           accessibilityLabel={`Accept ${first}'s connection request`}
           accessibilityState={{ busy: respond.isPending, disabled: respond.isPending || !friendId }}
-          className="flex-[2] rounded-[14px] min-h-[48px] bg-action flex-row items-center justify-center gap-2 active:opacity-90"
+          className="flex-[2] rounded-[14px] min-h-[48px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
         >
           {respond.isPending ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={palette.actionForeground} />
           ) : (
             <UserCheckIcon size={16} className="text-action-foreground" />
           )}
-          <Text className="text-action-foreground text-[15px] font-bold">Accept</Text>
+          <Text className="text-action-foreground text-body font-bold">Accept</Text>
         </Pressable>
       </View>
     );
@@ -540,14 +518,14 @@ function ConnectionActions({
         accessibilityRole="button"
         accessibilityLabel={`Message ${first}`}
         accessibilityState={{ busy: opening, disabled: opening || !friendId }}
-        className="flex-[2] rounded-[14px] min-h-[48px] bg-action flex-row items-center justify-center gap-2 active:opacity-90"
+        className="flex-[2] rounded-[14px] min-h-[48px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
       >
         {opening ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color={palette.actionForeground} />
         ) : (
           <MessageCircleIcon size={16} className="text-action-foreground" />
         )}
-        <Text className="text-action-foreground text-[15px] font-bold">Message</Text>
+        <Text className="text-action-foreground text-body font-bold">Message</Text>
       </Pressable>
       <View
         className="flex-1 rounded-[14px] min-h-[48px] bg-success/15 flex-row items-center justify-center gap-1.5"
@@ -555,7 +533,7 @@ function ConnectionActions({
         accessibilityLabel={`Connected with ${first}`}
       >
         <CheckIcon size={15} className="text-success" />
-        <Text className="text-success text-[14px] font-bold">Connected</Text>
+        <Text className="text-success text-body font-bold">Connected</Text>
       </View>
     </View>
   );

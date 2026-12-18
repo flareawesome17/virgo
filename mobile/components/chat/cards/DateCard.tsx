@@ -121,20 +121,20 @@ export function DateCard({
           style={{ width: 52, height: 56 }}
         >
           <Text
-            className={`text-[11px] leading-[14px] font-bold ${mine ? 'text-primary' : 'text-muted-foreground'}`}
-            allowFontScaling={false}
+            className={`text-eyebrow font-bold ${mine ? 'text-primary' : 'text-muted-foreground'}`}
+            maxFontSizeMultiplier={1.3}
           >
             {badge?.month ?? ''}
           </Text>
-          <Text className="text-foreground text-[22px] leading-[26px] font-bold" allowFontScaling={false}>
+          <Text className="text-foreground text-title leading-[26px] font-bold" maxFontSizeMultiplier={1.3}>
             {badge?.day ?? ''}
           </Text>
         </View>
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[15px] leading-5 font-bold" numberOfLines={2}>
+          <Text className="text-foreground text-body leading-5 font-bold" numberOfLines={2}>
             {plan.title}
           </Text>
-          <Text className="text-secondary-foreground text-[13px] leading-[18px]" numberOfLines={2}>
+          <Text className="text-secondary-foreground text-meta leading-[18px]" numberOfLines={2}>
             {when}
           </Text>
         </View>
@@ -151,10 +151,10 @@ export function DateCard({
               accessibilityRole="button"
               accessibilityLabel={`Going to ${plan.title}`}
               accessibilityState={{ busy: busyGoing === true, disabled: answer.isPending }}
-              className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-85"
+              className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
             >
               {busyGoing === true ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
-              <Text className="text-action-foreground text-[15px] font-semibold">Going</Text>
+              <Text className="text-action-foreground text-body font-semibold">Going</Text>
             </Pressable>
             <Pressable
               onPress={() => reply(false)}
@@ -164,13 +164,13 @@ export function DateCard({
               accessibilityRole="button"
               accessibilityLabel={`Can't go to ${plan.title}`}
               accessibilityState={{ busy: busyGoing === false, disabled: answer.isPending }}
-              className="flex-1 h-11 rounded-[14px] bg-muted flex-row items-center justify-center gap-2 active:opacity-70"
+              className="flex-1 h-11 rounded-[14px] bg-muted flex-row items-center justify-center gap-2 active:opacity-60"
             >
               {busyGoing === false ? <ActivityIndicator size="small" color={palette.foreground} /> : null}
-              <Text className="text-foreground text-[15px] font-semibold">{"Can't go"}</Text>
+              <Text className="text-foreground text-body font-semibold">{"Can't go"}</Text>
             </Pressable>
           </View>
-          <Text className="text-muted-foreground text-[12px] leading-4">Going puts it on your Schedule</Text>
+          <Text className="text-muted-foreground text-meta leading-4">Going puts it on your Schedule</Text>
         </View>
       ) : mineAnswer === 'accepted' || mineAnswer === 'declined' ? (
         <View className="mt-2.5 pt-2.5 border-t border-border/40 flex-row items-center gap-2">
@@ -179,7 +179,7 @@ export function DateCard({
           ) : (
             <CalendarXIcon size={16} className="text-muted-foreground" />
           )}
-          <Text className="flex-1 text-foreground text-[14px] font-semibold">
+          <Text className="flex-1 text-foreground text-body font-semibold">
             {mineAnswer === 'accepted' ? "You're going" : "You can't go"}
           </Text>
           {answer.isPending ? (
@@ -194,7 +194,7 @@ export function DateCard({
               accessibilityLabel={mineAnswer === 'accepted' ? "Change to can't go" : 'Change to going'}
               className="active:opacity-60"
             >
-              <Text className="text-primary text-[13px] font-semibold">Change</Text>
+              <Text className="text-primary text-meta font-semibold">Change</Text>
             </Pressable>
           )}
         </View>
@@ -220,7 +220,7 @@ export function DateCard({
               })}
             </View>
           ) : null}
-          <Text className="flex-1 text-secondary-foreground text-[13px] leading-[18px]">
+          <Text className="flex-1 text-secondary-foreground text-meta leading-[18px]">
             {tally.going ? <Text className="text-foreground font-bold">{tally.going}</Text> : null}
             {tally.going && tally.rest ? ' · ' : null}
             {tally.rest}

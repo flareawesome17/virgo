@@ -81,24 +81,24 @@ export function PaySendSheet({
     >
       {method && step === 'how' ? (
         <View>
-          <Text className="text-foreground text-[18px] font-bold px-5" accessibilityRole="header">
+          <Text className="text-foreground text-heading font-bold px-5" accessibilityRole="header">
             Send how to pay
           </Text>
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[1px] px-5 pt-3.5 pb-2">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1px] px-5 pt-3.5 pb-2">
             What they get
           </Text>
           <View className="mx-5 rounded-[20px] border border-border p-3 flex-row items-center gap-3">
             <PayQr method={method} size={84} radius={12} />
             <View className="flex-1 min-w-0">
-              <Text className="text-foreground text-[14px] font-bold" numberOfLines={1}>
+              <Text className="text-foreground text-body font-bold" numberOfLines={1}>
                 {[payMethodName(method), method.accountName].filter(Boolean).join(' · ')}
               </Text>
               {method.accountNumber ? (
-                <Text className="text-foreground text-[14px] font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+                <Text className="text-foreground text-body font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
                   {method.accountNumber}
                 </Text>
               ) : null}
-              <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">
+              <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
                 {method.qr ? 'Scan this, or save it and upload it in your app to pay.' : 'Send to this number.'}
               </Text>
             </View>
@@ -148,18 +148,18 @@ export function PaySendSheet({
             >
               <ArrowLeftIcon size={20} className="text-foreground" />
             </Pressable>
-            <Text className="text-foreground text-[18px] font-bold" accessibilityRole="header">
+            <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
               Send to a chat
             </Text>
           </View>
-          <Text className="text-muted-foreground text-[13px] px-5 pb-2">
+          <Text className="text-muted-foreground text-meta px-5 pb-2">
             {payMethodName(method)} goes as a card. Tap a chat to send it.
           </Text>
           <ScrollView style={{ maxHeight: 420 }} contentContainerClassName="px-5 gap-1.5 pb-2">
             {isLoading ? (
               <ActivityIndicator className="py-6" />
             ) : conversations.length === 0 ? (
-              <Text className="text-muted-foreground text-[14px] py-6 text-center">
+              <Text className="text-muted-foreground text-meta py-6 text-center">
                 No chats yet. Send it on Messenger or Viber instead.
               </Text>
             ) : (
@@ -170,14 +170,14 @@ export function PaySendSheet({
                   disabled={sendCard.isPending}
                   accessibilityRole="button"
                   accessibilityLabel={`Send to ${c.title}`}
-                  className="min-h-14 flex-row items-center gap-3 rounded-2xl px-2 active:bg-secondary"
+                  className="min-h-14 flex-row items-center gap-3 rounded-2xl px-2 active:opacity-60"
                 >
                   <View className="w-10 h-10 rounded-full bg-secondary items-center justify-center">
-                    <Text className="text-foreground text-[15px] font-bold">
+                    <Text className="text-foreground text-body font-bold">
                       {(c.title.trim()[0] ?? '?').toUpperCase()}
                     </Text>
                   </View>
-                  <Text className="flex-1 text-foreground text-[15px] font-semibold" numberOfLines={1}>
+                  <Text className="flex-1 text-foreground text-body font-semibold" numberOfLines={1}>
                     {c.title}
                   </Text>
                   {sendCard.isPending && sendCard.variables?.conversationId === c.id ? (
@@ -210,7 +210,7 @@ function SendRow({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      className={`min-h-[60px] flex-row items-center gap-3 pl-3 pr-3.5 active:opacity-70 ${
+      className={`min-h-[60px] flex-row items-center gap-3 pl-3 pr-3.5 active:opacity-60 ${
         divided ? 'border-t border-border/60' : ''
       }`}
     >
@@ -218,8 +218,8 @@ function SendRow({
         <Icon size={19} className="text-foreground" />
       </View>
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-[15px] font-semibold">{title}</Text>
-        <Text className="text-muted-foreground text-[13px]" numberOfLines={1}>
+        <Text className="text-foreground text-body font-semibold">{title}</Text>
+        <Text className="text-muted-foreground text-meta" numberOfLines={1}>
           {detail}
         </Text>
       </View>

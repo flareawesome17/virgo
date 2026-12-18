@@ -117,7 +117,7 @@ export function usePersonSafety({
           );
           onBlocked?.(blocked);
         },
-        onError: (err) => Alert.alert('Could not block', safetyError(err)),
+        onError: (err) => Alert.alert('Couldn’t block', safetyError(err)),
       }),
     );
   };
@@ -127,7 +127,7 @@ export function usePersonSafety({
     askToUnblock(name, () =>
       unblock.mutate(blockId, {
         onSuccess: () => onUnblocked?.(),
-        onError: (err) => Alert.alert('Could not unblock', safetyError(err)),
+        onError: (err) => Alert.alert('Couldn’t unblock', safetyError(err)),
       }),
     );
   };

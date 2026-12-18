@@ -1,8 +1,6 @@
 import { View, Text, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import {
-  ArrowLeftIcon,
   SunIcon,
   MoonIcon,
   SmartphoneIcon,
@@ -15,9 +13,10 @@ import { cssInterop } from 'nativewind';
 import { useTheme } from '@/src/hooks';
 import { PALETTES, type Palette } from '@/theme';
 import type { ThemePreference } from '@/src/lib/themePreference';
+import { ScreenHeader } from '@/components/ScreenHeader';
 
 for (const Icon of [
-  ArrowLeftIcon, SunIcon, MoonIcon, SmartphoneIcon, CheckIcon,
+  SunIcon, MoonIcon, SmartphoneIcon, CheckIcon,
   FolderIcon, CalendarIcon, MessageCircleIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -227,23 +226,7 @@ export default function AppearanceScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 60 }}
       >
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={cardShadow}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-foreground text-[22px] font-bold tracking-tight">
-              Appearance
-            </Text>
-            <Text className="text-muted-foreground text-sm mt-0.5">
-              How Virgo looks on this device
-            </Text>
-          </View>
-        </View>
+        <ScreenHeader title="Appearance" subtitle="How Virgo looks on this device" />
 
         {/* Live preview */}
         <View className="px-5 mt-5">
@@ -260,7 +243,7 @@ export default function AppearanceScreen() {
                 key={option.key}
                 onPress={() => setPreference(option.key)}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
+                accessibilityState={{ checked: active }}
                 accessibilityLabel={option.label}
                 className={`flex-1 rounded-2xl p-3 items-center active:scale-[0.97] ${
                   active ? 'bg-primary/[0.08]' : 'bg-card'
@@ -281,7 +264,7 @@ export default function AppearanceScreen() {
                 <View className="flex-row items-center gap-1.5 mt-2.5">
                   <Icon size={12} className={active ? 'text-primary' : 'text-muted-foreground'} />
                   <Text
-                    className={`text-xs font-bold ${active ? 'text-primary' : 'text-foreground'}`}
+                    className={`text-meta font-bold ${active ? 'text-primary' : 'text-foreground'}`}
                   >
                     {option.label}
                   </Text>
@@ -291,7 +274,7 @@ export default function AppearanceScreen() {
                 <View className="h-5 justify-center">
                   {active && (
                     <View className="w-5 h-5 rounded-full bg-action items-center justify-center">
-                      <CheckIcon size={11} className="text-white" />
+                      <CheckIcon size={11} className="text-action-foreground" />
                     </View>
                   )}
                 </View>
@@ -302,14 +285,14 @@ export default function AppearanceScreen() {
 
         {/* What the choice means */}
         <View className="mx-5 mt-4 bg-card rounded-2xl px-4 py-3.5" style={cardShadow}>
-          <Text className="text-foreground text-sm font-semibold">
+          <Text className="text-foreground text-body font-semibold">
             {preference === 'system'
               ? `Following your device — ${resolved === 'dark' ? 'Dark' : 'Light'} right now`
               : preference === 'dark'
                 ? 'Always dark'
                 : 'Always light'}
           </Text>
-          <Text className="text-muted-foreground text-xs mt-1 leading-5">
+          <Text className="text-muted-foreground text-meta mt-1 leading-5">
             {preference === 'system'
               ? 'Switches with your device, including on a schedule if you have one set.'
               : 'Stays this way whatever your device is set to. Saved on this device.'}

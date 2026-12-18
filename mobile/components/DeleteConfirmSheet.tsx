@@ -6,6 +6,7 @@ import type { DeleteProof } from '@/src/api';
 import { useDeleteProof } from '@/src/hooks/useDeleteProof';
 import { useWindowInsets } from '@/src/lib/window-insets';
 import { useShade } from '@/components/BottomSheet';
+import { usePlaceholderColor } from '@/components/Form';
 
 for (const Icon of [EyeIcon, EyeOffIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -56,6 +57,7 @@ export function DeleteConfirmSheet({
   const [showPassword, setShowPassword] = useState(false);
   const insets = useWindowInsets();
   const shade = useShade();
+  const placeholder = usePlaceholderColor();
 
   // A fresh, empty field each time it opens: a password must not wait in
   // memory for the next delete.
@@ -89,15 +91,16 @@ export function DeleteConfirmSheet({
           className="absolute inset-0"
           style={{ backgroundColor: shade }}
           onPress={cancel}
+          accessibilityRole="button"
           accessibilityLabel="Cancel"
         />
         {/* box-none: a tap beside the card falls through to the scrim and closes it. */}
         <View pointerEvents="box-none" className="px-4" style={{ paddingTop: insets.top + 24 }}>
           <View className="bg-card rounded-3xl px-5 pt-5 pb-4">
-            <Text className="text-foreground text-lg font-bold" accessibilityRole="header">
+            <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
               {title}
             </Text>
-            <Text className="text-muted-foreground text-sm mt-1.5 mb-4">{message}</Text>
+            <Text className="text-muted-foreground text-meta mt-1.5 mb-4">{message}</Text>
 
             {form.step === 'password' ? (
               <View className="rounded-2xl border border-input bg-background flex-row items-center px-4">
@@ -111,10 +114,11 @@ export function DeleteConfirmSheet({
                   autoComplete="current-password"
                   textContentType="password"
                   placeholder="Your Virgo password"
+                  placeholderTextColor={placeholder}
                   returnKeyType="go"
                   onSubmitEditing={() => void submit()}
                   accessibilityLabel="Your password"
-                  className="flex-1 py-3.5 text-foreground text-base"
+                  className="flex-1 py-3.5 text-foreground text-control"
                 />
                 <Pressable
                   onPress={() => setShowPassword((shown) => !shown)}
@@ -140,17 +144,18 @@ export function DeleteConfirmSheet({
                 textContentType="oneTimeCode"
                 autoComplete="one-time-code"
                 placeholder="Email or recovery code"
+                placeholderTextColor={placeholder}
                 returnKeyType="go"
                 onSubmitEditing={() => void submit()}
                 accessibilityLabel="The code from the email"
-                className="rounded-2xl border border-input bg-background px-4 py-3.5 text-foreground text-base"
+                className="rounded-2xl border border-input bg-background px-4 py-3.5 text-foreground text-control"
               />
             )}
 
             {form.notice ? (
-              <Text className="text-muted-foreground text-xs mt-2 ml-1">{form.notice}</Text>
+              <Text className="text-muted-foreground text-meta mt-2 ml-1">{form.notice}</Text>
             ) : form.step === 'password' && form.twoFactor ? (
-              <Text className="text-muted-foreground text-xs mt-2 ml-1">
+              <Text className="text-muted-foreground text-meta mt-2 ml-1">
                 Two-factor is on, so we will email you a code next.
               </Text>
             ) : null}
@@ -159,14 +164,15 @@ export function DeleteConfirmSheet({
                 onPress={() => void form.resend()}
                 disabled={form.busy}
                 accessibilityRole="button"
+                hitSlop={12}
                 className="self-start mt-2 ml-1 active:opacity-60"
               >
-                <Text className="text-action text-xs font-semibold">Send a new code</Text>
+                <Text className="text-action text-meta font-semibold">Send a new code</Text>
               </Pressable>
             ) : null}
             {form.error ? (
               <View className="bg-destructive/10 rounded-xl px-3 py-2.5 mt-3">
-                <Text className="text-destructive text-sm" accessibilityLiveRegion="polite">
+                <Text className="text-destructive text-body" accessibilityLiveRegion="polite">
                   {form.error}
                 </Text>
               </View>
@@ -176,23 +182,24 @@ export function DeleteConfirmSheet({
               <Pressable
                 onPress={cancel}
                 disabled={form.busy}
-                className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-70"
+                accessibilityRole="button"
+                className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-60"
               >
-                <Text className="text-foreground text-base font-semibold">Cancel</Text>
+                <Text className="text-foreground text-control font-semibold">Cancel</Text>
               </Pressable>
               <Pressable
                 onPress={() => void submit()}
                 disabled={!ready}
                 accessibilityRole="button"
                 className={`flex-[2] rounded-2xl py-3.5 items-center justify-center ${
-                  ready ? `${tone === 'action' ? 'bg-action' : 'bg-destructive-solid'} active:opacity-85` : 'bg-muted'
+                  ready ? `${tone === 'action' ? 'bg-action' : 'bg-destructive-solid'} active:opacity-60` : 'bg-muted'
                 }`}
               >
                 {form.busy ? (
                   <ActivityIndicator color="white" />
                 ) : (
                   <Text
-                    className={`text-base font-bold ${
+                    className={`text-control font-bold ${
                       ready ? (tone === 'action' ? 'text-action-foreground' : 'text-white') : 'text-muted-foreground'
                     }`}
                   >

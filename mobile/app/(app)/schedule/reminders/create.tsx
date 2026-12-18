@@ -7,6 +7,7 @@ import { useCreateReminder, useReminder, useScheduleEvent, useUpdateReminder } f
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormHeader } from '@/components/FormHeader';
+import { usePlaceholderColor } from '@/components/Form';
 import { useEffect, useRef, useState } from 'react';
 import { ensurePermissions } from '@/src/lib/notifications';
 import { combineDateAndTime } from '@/src/lib/calendar';
@@ -82,6 +83,7 @@ async function explainExactAlarms(): Promise<void> {
 
 export default function CreateReminderScreen() {
   const footerInset = useFooterInset();
+  const placeholder = usePlaceholderColor();
   /*
    * New, for an event (?eventId=) or on its own; or editing one (?edit=).
    *
@@ -160,7 +162,7 @@ export default function CreateReminderScreen() {
         router.back();
       },
       onError: (err: any) =>
-        alertError(isEdit ? 'Could not save the reminder' : 'Could not create reminder', err),
+        alertError(isEdit ? 'Couldn’t save the reminder' : 'Couldn’t create reminder', err),
     };
     if (isEdit && editId) {
       updateReminder.mutate({ id: editId, ...fields }, done);
@@ -245,13 +247,13 @@ export default function CreateReminderScreen() {
 
         {/* Title */}
         <View className="px-5 mt-5">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">Title</Text>
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">Title</Text>
           <TextInput
             value={title}
             onChangeText={setTitle}
             placeholder="e.g. Pack lighting kit"
-            placeholderTextColor="#A89489"
-            className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+            placeholderTextColor={placeholder}
+            className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
             style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
             autoFocus={!isEdit}
           />
@@ -259,18 +261,18 @@ export default function CreateReminderScreen() {
 
         {/* Description */}
         <View className="px-5 mt-4">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Notes <Text className="font-medium normal-case tracking-normal">(optional)</Text>
           </Text>
           <TextInput
             value={description}
             onChangeText={setDescription}
             placeholder="Anything worth remembering..."
-            placeholderTextColor="#A89489"
+            placeholderTextColor={placeholder}
             multiline
             numberOfLines={3}
             textAlignVertical="top"
-            className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+            className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
             style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2, minHeight: 72 }}
           />
         </View>
@@ -283,11 +285,14 @@ export default function CreateReminderScreen() {
 
         {/* Toggles */}
         <View className="px-5 mt-5">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-3 ml-1">Alerts</Text>
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-3 ml-1">Alerts</Text>
 
           <Pressable
             onPress={() => setAlarmEnabled((v) => !v)}
-            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:scale-[0.98]"
+            accessibilityRole="switch"
+            accessibilityLabel="Alarm"
+            accessibilityState={{ checked: alarmEnabled }}
+            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:scale-[0.97]"
             style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
           >
             {alarmEnabled ? (
@@ -296,8 +301,8 @@ export default function CreateReminderScreen() {
               <BellOffIcon size={17} className="text-muted-foreground" />
             )}
             <View className="flex-1">
-              <Text className="text-foreground text-sm font-semibold">Alarm</Text>
-              <Text className="text-muted-foreground text-xs mt-0.5">Play a sound at the reminder time</Text>
+              <Text className="text-foreground text-body font-semibold">Alarm</Text>
+              <Text className="text-muted-foreground text-meta mt-0.5">Play a sound at the reminder time</Text>
             </View>
             {alarmEnabled ? (
               <ToggleRightIcon size={26} className="text-primary" />
@@ -308,13 +313,16 @@ export default function CreateReminderScreen() {
 
           <Pressable
             onPress={() => setPushEnabled((v) => !v)}
-            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:scale-[0.98] mt-3"
+            accessibilityRole="switch"
+            accessibilityLabel="Push notification"
+            accessibilityState={{ checked: pushEnabled }}
+            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:scale-[0.97] mt-3"
             style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
           >
             <BellIcon size={17} className={pushEnabled ? 'text-primary' : 'text-muted-foreground'} />
             <View className="flex-1">
-              <Text className="text-foreground text-sm font-semibold">Push notification</Text>
-              <Text className="text-muted-foreground text-xs mt-0.5">Send a notification to this device</Text>
+              <Text className="text-foreground text-body font-semibold">Push notification</Text>
+              <Text className="text-muted-foreground text-meta mt-0.5">Send a notification to this device</Text>
             </View>
             {pushEnabled ? (
               <ToggleRightIcon size={26} className="text-primary" />
@@ -330,17 +338,20 @@ export default function CreateReminderScreen() {
       <View className="px-5 pt-3 bg-background flex-row gap-3" style={{ paddingBottom: footerInset + 16 }}>
         <Pressable
           onPress={() => router.back()}
+          accessibilityRole="button"
           className="flex-1 rounded-2xl py-3.5 items-center bg-card active:scale-[0.97]"
           style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
         >
-          <Text className="text-foreground text-base font-bold">Cancel</Text>
+          <Text className="text-foreground text-control font-bold">Cancel</Text>
         </Pressable>
         <Pressable
           onPress={() => void handleCreate()}
           disabled={!canSave || saving}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canSave || saving, busy: saving }}
           className={`flex-[2] rounded-2xl py-3.5 items-center active:scale-[0.97] ${canSave ? 'bg-action' : 'bg-muted'}`}
         >
-          <Text className={`text-base font-bold ${canSave ? 'text-white' : 'text-muted-foreground'}`}>
+          <Text className={`text-control font-bold ${canSave ? 'text-action-foreground' : 'text-muted-foreground'}`}>
             {saving ? 'Saving…' : isEdit ? 'Save reminder' : 'Create reminder'}
           </Text>
         </Pressable>

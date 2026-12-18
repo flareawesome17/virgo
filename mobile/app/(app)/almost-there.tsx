@@ -158,18 +158,18 @@ export default function AlmostThere() {
 
           <View className="rounded-[20px] border border-border/40 bg-card overflow-hidden">
             <View className="min-h-[60px] justify-center px-4 py-2">
-              <Text className="text-foreground text-[15px] leading-5 font-semibold">Signed in with {by}</Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px]">
+              <Text className="text-foreground text-body leading-5 font-semibold">Signed in with {by}</Text>
+              <Text className="text-muted-foreground text-meta leading-[18px]">
                 {google
                   ? 'No password to remember. Your Google account signs you in.'
                   : 'No password to remember. Face ID or your passcode signs you in.'}
               </Text>
             </View>
             <View className="min-h-[60px] justify-center px-4 py-2 border-t border-border/40">
-              <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+              <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                 {relay ? 'Email hidden by Apple' : email}
               </Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px]">
+              <Text className="text-muted-foreground text-meta leading-[18px]">
                 {relay
                   ? 'Mail from Virgo reaches you through Apple’s relay address.'
                   : 'Mail from Virgo goes to this address.'}

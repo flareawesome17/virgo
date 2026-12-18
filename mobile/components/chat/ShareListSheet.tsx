@@ -88,11 +88,11 @@ export function ShareListSheet({
     <BottomSheet visible={kind !== null} onClose={close}>
       {kind && heading ? (
         <View style={{ flexShrink: 1 }}>
-          <Text className="text-foreground text-[18px] leading-[26px] font-bold px-5" accessibilityRole="header">
+          <Text className="text-foreground text-heading leading-[26px] font-bold px-5" accessibilityRole="header">
             {heading.title}
           </Text>
           {heading.note ? (
-            <Text className="text-muted-foreground text-[13px] leading-[18px] px-5 pt-0.5">{heading.note}</Text>
+            <Text className="text-muted-foreground text-meta leading-[18px] px-5 pt-0.5">{heading.note}</Text>
           ) : null}
           <View className="pt-3" style={{ flexShrink: 1 }}>
             {kind === 'booking' ? (
@@ -132,7 +132,7 @@ function ListBody({
 }: {
   isLoading: boolean;
   loadFailed: boolean;
-  /** For "Could not load …". */
+  /** For "Couldn’t load …". */
   what: string;
   onRetry: () => void;
   empty: string;
@@ -156,9 +156,9 @@ function ListBody({
         <View className="w-12 h-12 rounded-full bg-primary/10 items-center justify-center">
           <Icon size={22} className="text-primary" />
         </View>
-        <Text className="text-foreground text-[15px] font-bold text-center mt-3">{empty}</Text>
+        <Text className="text-foreground text-body font-bold text-center mt-3">{empty}</Text>
         {emptyBody ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px] text-center mt-1">{emptyBody}</Text>
+          <Text className="text-muted-foreground text-meta leading-[18px] text-center mt-1">{emptyBody}</Text>
         ) : null}
       </View>
     );
@@ -196,16 +196,16 @@ function Row({
       accessibilityLabel={label}
       accessibilityHint="Sends it in this chat"
       accessibilityState={{ busy: sending, disabled }}
-      className="min-h-[60px] px-5 py-2.5 flex-row items-center gap-3 active:bg-muted/60"
+      className="min-h-[60px] px-5 py-2.5 flex-row items-center gap-3 active:opacity-60"
       style={{ opacity: disabled && !sending ? 0.5 : 1 }}
     >
       {lead}
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
           {title}
         </Text>
         {detail ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={2}>
+          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={2}>
             {detail}
           </Text>
         ) : null}

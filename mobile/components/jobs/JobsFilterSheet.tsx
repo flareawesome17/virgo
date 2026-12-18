@@ -33,10 +33,10 @@ function Pick({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
-      className={`h-10 px-3.5 rounded-full flex-row items-center gap-1.5 active:opacity-70 ${on ? 'bg-foreground' : 'bg-muted'}`}
+      className={`h-10 px-3.5 rounded-full flex-row items-center gap-1.5 active:opacity-60 ${on ? 'bg-foreground' : 'bg-muted'}`}
     >
       {icon}
-      <Text className={`text-[14px] ${on ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}>
+      <Text className={`text-body ${on ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}>
         {label}
       </Text>
     </Pressable>
@@ -90,7 +90,7 @@ export function JobsFilterSheet({
     <BottomSheet visible={visible} onClose={onClose}>
       <ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 12, gap: 20 }}>
         <View className="flex-row items-center justify-between">
-          <Text className="text-foreground text-[18px] leading-[26px] font-bold" accessibilityRole="header">
+          <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
             Filter jobs
           </Text>
           {changed ? (
@@ -103,13 +103,13 @@ export function JobsFilterSheet({
               hitSlop={10}
               className="active:opacity-60"
             >
-              <Text className="text-primary text-[15px] font-semibold">Clear all</Text>
+              <Text className="text-primary text-body font-semibold">Clear all</Text>
             </Pressable>
           ) : null}
         </View>
 
         <View className="gap-2.5">
-          <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">Where</Text>
+          <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">Where</Text>
           <View className="min-h-[52px] rounded-[14px] border border-border bg-background flex-row items-center gap-2.5 pl-3.5">
             <MapPinIcon size={18} className="text-muted-foreground" />
             <TextInput
@@ -120,7 +120,7 @@ export function JobsFilterSheet({
               accessibilityLabel="Town or city"
               returnKeyType="done"
               autoCorrect={false}
-              className="flex-1 min-w-0 text-foreground text-[16px] py-3"
+              className="flex-1 min-w-0 text-foreground text-control py-3"
             />
             {place.length > 0 ? (
               <Pressable
@@ -158,8 +158,8 @@ export function JobsFilterSheet({
 
         <View className="gap-2.5">
           <View className="flex-row items-baseline justify-between">
-            <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">Roles</Text>
-            <Text className="text-muted-foreground text-[12px] leading-4">Pick as many as you do</Text>
+            <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">Roles</Text>
+            <Text className="text-muted-foreground text-meta leading-4">Pick as many as you do</Text>
           </View>
           <View className="flex-row flex-wrap gap-2">
             {allRoles.map((role) => (
@@ -167,7 +167,7 @@ export function JobsFilterSheet({
             ))}
           </View>
           {myRoles.length > 0 ? (
-            <Text className="text-muted-foreground text-[12px] leading-4">
+            <Text className="text-muted-foreground text-meta leading-4">
               “For you” is the roles on your profile: {myRoles.join(', ')}.
             </Text>
           ) : null}
@@ -179,9 +179,9 @@ export function JobsFilterSheet({
             onClose();
           }}
           accessibilityRole="button"
-          className="h-[52px] rounded-[14px] bg-action items-center justify-center active:opacity-85"
+          className="h-[52px] rounded-[14px] bg-action items-center justify-center active:opacity-60"
         >
-          <Text className="text-action-foreground text-[16px] font-semibold">Show jobs</Text>
+          <Text className="text-action-foreground text-control font-semibold">Show jobs</Text>
         </Pressable>
       </ScrollView>
     </BottomSheet>

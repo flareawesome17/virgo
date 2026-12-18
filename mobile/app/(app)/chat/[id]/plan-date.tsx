@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Switch, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
+import { AppSwitch } from '@/components/AppSwitch';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MapPinIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
@@ -108,10 +109,10 @@ export default function PlanDateScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 16 }}
           >
-            <Text className="text-muted-foreground text-[13px] leading-[18px]">{intro}</Text>
+            <Text className="text-muted-foreground text-meta leading-[18px]">{intro}</Text>
 
             <View className="gap-2">
-              <Text className="text-foreground text-[13px] leading-[18px] font-semibold">What</Text>
+              <Text className="text-foreground text-meta leading-[18px] font-semibold">What</Text>
               <FormInput
                 value={title}
                 onChangeText={setTitle}
@@ -156,21 +157,19 @@ export default function PlanDateScreen() {
 
             <View className="rounded-[20px] border border-border/40 bg-card px-4 py-2.5 flex-row items-center gap-3">
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-[15px] leading-5 font-semibold">{inviteLabel}</Text>
+                <Text className="text-foreground text-body leading-5 font-semibold">{inviteLabel}</Text>
                 {isGroup && names.length > 0 ? (
-                  <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={2}>
+                  <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={2}>
                     {joinNames(names)}
                   </Text>
                 ) : null}
               </View>
-              <Switch
+              <AppSwitch
                 value={inviteEveryone}
                 onValueChange={setInviteEveryone}
                 accessibilityLabel={inviteLabel}
-                trackColor={{ false: palette.input, true: palette.action }}
                 // White, like every other switch in the app: left out, the web
                 // build drew its own teal knob.
-                thumbColor="#FFFFFF"
                 // On iOS a switch is pinned to the left of its box; centred in
                 // the row like the settings' switches.
                 style={{ alignSelf: 'center' }}
@@ -209,7 +208,7 @@ function PlaceRow({
   return (
     <View className="min-h-[52px] flex-row items-center gap-3 pl-4 pr-3.5 border-t border-border/40">
       <MapPinIcon size={19} className="text-secondary-foreground" />
-      <Text className="text-foreground text-[15px] font-medium">Place</Text>
+      <Text className="text-foreground text-body font-medium">Place</Text>
       <TextInput
         value={value}
         onChangeText={onChange}
@@ -220,7 +219,7 @@ function PlaceRow({
         returnKeyType="done"
         accessibilityLabel="Place"
         textAlign="right"
-        className="flex-1 min-w-0 text-foreground text-[15px] font-semibold py-3"
+        className="flex-1 min-w-0 text-foreground text-body font-semibold py-3"
       />
     </View>
   );

@@ -32,7 +32,7 @@ export function RolePicker({
   const { roles, isLoading } = useRoles();
 
   if (isLoading && roles.length === 0) {
-    return <Text className="text-muted-foreground text-sm">Loading roles…</Text>;
+    return <Text className="text-muted-foreground text-meta">Loading roles…</Text>;
   }
 
   const toggle = (role: string) =>
@@ -83,7 +83,7 @@ export function RolePicker({
           >
             {isSelected && <CheckIcon size={12} className="text-white" />}
             <Text
-              className={`text-xs font-semibold ${
+              className={`text-meta font-semibold ${
                 isSelected ? 'text-white' : 'text-foreground'
               }`}
             >
@@ -91,7 +91,7 @@ export function RolePicker({
             </Text>
             {counts !== undefined && (
               <Text
-                className={`text-xs font-bold ml-0.5 ${
+                className={`text-meta font-bold ml-0.5 ${
                   isSelected ? 'text-white' : 'text-muted-foreground'
                 }`}
               >

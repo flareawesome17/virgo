@@ -5,14 +5,15 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { AppSwitch } from '@/components/AppSwitch';
 import { CheckIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { usePlaceholderColor } from '@/components/Form';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 
@@ -65,6 +66,7 @@ export function ReportSheet<T extends string>({
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
 
   const [reason, setReason] = useState<T | null>(null);
   const [note, setNote] = useState('');
@@ -110,14 +112,14 @@ export function ReportSheet<T extends string>({
       >
         <View className="min-h-[32px] justify-center">
           <Text
-            className="text-foreground text-[18px] leading-[26px] font-bold"
+            className="text-foreground text-heading leading-[26px] font-bold"
             accessibilityRole="header"
           >
             {title}
           </Text>
         </View>
         {hint ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px] mt-1">{hint}</Text>
+          <Text className="text-muted-foreground text-meta leading-[18px] mt-1">{hint}</Text>
         ) : null}
 
         {/* The reasons, in one card. The chosen one is dark, not terracotta:
@@ -136,12 +138,12 @@ export function ReportSheet<T extends string>({
                 accessibilityState={{ checked: on, disabled: pending }}
                 disabled={pending}
                 onPress={() => setReason(option.value)}
-                className={`min-h-[52px] px-4 py-2 flex-row items-center gap-3 active:opacity-70 ${
+                className={`min-h-[52px] px-4 py-2 flex-row items-center gap-3 active:opacity-60 ${
                   index > 0 ? 'border-t border-border/40' : ''
                 }`}
               >
                 <Text
-                  className={`flex-1 text-foreground text-[15px] leading-5 ${on ? 'font-semibold' : ''}`}
+                  className={`flex-1 text-foreground text-body leading-5 ${on ? 'font-semibold' : ''}`}
                 >
                   {option.label}
                 </Text>
@@ -161,37 +163,33 @@ export function ReportSheet<T extends string>({
           value={note}
           onChangeText={setNote}
           placeholder="Add details (optional)"
-          placeholderTextColor={palette.mutedForeground}
+          placeholderTextColor={placeholder}
           maxLength={NOTE_LIMIT}
           multiline
           textAlignVertical="top"
           editable={!pending}
-          className="mt-3.5 rounded-[14px] border border-border bg-card text-foreground text-[16px] leading-[22px] px-4"
+          className="mt-3.5 rounded-[14px] border border-input bg-card text-foreground text-control leading-[22px] px-4"
           style={{ minHeight: 76, maxHeight: 160, paddingVertical: 14 }}
         />
-        <Text className="text-muted-foreground text-[12px] leading-4 text-right mt-1.5">
+        <Text className="text-muted-foreground text-meta leading-4 text-right mt-1.5">
           {`${note.length} of ${NOTE_LIMIT}`}
         </Text>
 
         {include ? (
           <View className="mt-2 flex-row items-center gap-3 rounded-[20px] border border-border/40 bg-card px-4 py-3">
             <View className="flex-1">
-              <Text className="text-foreground text-[15px] leading-5 font-semibold">
+              <Text className="text-foreground text-body leading-5 font-semibold">
                 {include.label}
               </Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">
+              <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
                 {include.detail}
               </Text>
             </View>
-            <Switch
+            <AppSwitch
               value={included}
               onValueChange={setIncluded}
               disabled={pending}
               accessibilityLabel={include.label}
-              trackColor={{ true: palette.primary, false: palette.border }}
-              // White on every platform, as the app's other switches are;
-              // left alone, Android and the web draw it in their own colour.
-              thumbColor="#FFFFFF"
             />
           </View>
         ) : null}
@@ -202,7 +200,7 @@ export function ReportSheet<T extends string>({
             just appeared has nothing earlier to have changed from. */}
         <View accessibilityLiveRegion="polite">
           {error ? (
-            <Text className="text-destructive text-[13px] leading-[18px] mt-1">{error}</Text>
+            <Text className="text-destructive text-meta leading-[18px] mt-1">{error}</Text>
           ) : null}
         </View>
 
@@ -218,7 +216,7 @@ export function ReportSheet<T extends string>({
           }`}
         >
           {pending ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
-          <Text className="text-action-foreground text-[16px] leading-[22px] font-semibold">
+          <Text className="text-action-foreground text-control leading-[22px] font-semibold">
             {pending ? 'Sending…' : 'Send report'}
           </Text>
         </Pressable>
@@ -227,9 +225,9 @@ export function ReportSheet<T extends string>({
           accessibilityRole="button"
           onPress={close}
           disabled={pending}
-          className="mt-2 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-70"
+          className="mt-2 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
         >
-          <Text className="text-foreground text-[15px] leading-5 font-semibold">Cancel</Text>
+          <Text className="text-foreground text-body leading-5 font-semibold">Cancel</Text>
         </Pressable>
       </ScrollView>
     </BottomSheet>

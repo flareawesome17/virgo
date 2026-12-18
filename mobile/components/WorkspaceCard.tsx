@@ -56,23 +56,23 @@ export function WorkspaceCard({ workspace, ring }: { workspace: Workspace; ring:
       <View className="flex-1 min-w-0 justify-center">
         <View className="flex-row items-baseline gap-2">
           <Text
-            className="text-foreground text-[16px] leading-[22px] font-semibold flex-shrink"
+            className="text-foreground text-control leading-[22px] font-semibold flex-shrink"
             numberOfLines={1}
           >
             {workspace.name}
           </Text>
           {workspace.archived_at ? <Pill tone="muted">Archived</Pill> : null}
           <View className="flex-1" />
-          <Text className="text-muted-foreground text-[12px]">
+          <Text className="text-muted-foreground text-meta">
             {relativeTime(workspace.last_activity_at)}
           </Text>
         </View>
-        <Text className="text-secondary-foreground text-[14px] leading-5 mt-0.5" numberOfLines={1}>
+        <Text className="text-secondary-foreground text-body leading-5 mt-0.5" numberOfLines={1}>
           {holds}
         </Text>
         <View className="flex-row items-center gap-2 mt-1.5">
           <PeopleStack people={workspace.people} ring={ring} size={20} />
-          <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+          <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
             {ownerLine(workspace)}
           </Text>
         </View>

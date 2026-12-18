@@ -59,7 +59,7 @@ export function WorkspaceActivity({
   }
   if (items.length === 0) {
     return (
-      <Text className="text-muted-foreground text-sm py-4">
+      <Text className="text-muted-foreground text-meta py-4">
         Nothing yet. Uploads, new albums and people joining show up here.
       </Text>
     );
@@ -85,7 +85,7 @@ export function WorkspaceActivity({
               <PersonAvatar name={item.actor?.name ?? 'Client'} url={item.actor?.avatar_url} size={32} />
             )}
             <View className="flex-1 min-w-0">
-              <Text className="text-foreground text-sm leading-5">
+              <Text className="text-foreground text-body leading-5">
                 {parts.map((part, j) => (
                   <Text key={j} className={part.strong ? 'font-bold' : undefined}>
                     {part.text}
@@ -93,10 +93,10 @@ export function WorkspaceActivity({
                 ))}
               </Text>
               {subline ? (
-                <Text className="text-muted-foreground text-xs mt-0.5">{subline}</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5">{subline}</Text>
               ) : null}
             </View>
-            <Text className="text-muted-foreground text-xs">{relativeTime(item.created_at)}</Text>
+            <Text className="text-muted-foreground text-meta">{relativeTime(item.created_at)}</Text>
           </View>
         );
       })}

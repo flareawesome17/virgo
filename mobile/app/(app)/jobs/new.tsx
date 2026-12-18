@@ -45,7 +45,7 @@ export default function NewJobScreen() {
   /*
    * Editing, when opened with ?edit=<slug>.
    *
-   * A post could not be edited at all: a typo in the title, a wrong date or a
+   * A post couldn’t be edited at all: a typo in the title, a wrong date or a
    * budget that needed moving meant deleting it — and deleting took every
    * application with it. The same form, filled from the post, saves over it.
    */
@@ -322,10 +322,10 @@ export default function NewJobScreen() {
                         inputAccessoryViewID={KEYBOARD_DONE}
                         accessibilityLabel={`${role}, from, in pesos`}
                         wrong={budgetBackwards || budgetTooHigh}
-                        lead={<Text className="text-muted-foreground text-[16px]">₱</Text>}
+                        lead={<Text className="text-muted-foreground text-control">₱</Text>}
                       />
                     </View>
-                    <Text className="text-muted-foreground text-[14px]">to</Text>
+                    <Text className="text-muted-foreground text-meta">to</Text>
                     <View className="flex-1">
                       <FormInput
                         value={roleBudgets[role]?.max ?? ''}
@@ -335,7 +335,7 @@ export default function NewJobScreen() {
                         inputAccessoryViewID={KEYBOARD_DONE}
                         accessibilityLabel={`${role}, up to, in pesos`}
                         wrong={budgetBackwards || budgetTooHigh}
-                        lead={<Text className="text-muted-foreground text-[16px]">₱</Text>}
+                        lead={<Text className="text-muted-foreground text-control">₱</Text>}
                       />
                     </View>
                   </View>

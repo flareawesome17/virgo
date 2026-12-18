@@ -10,7 +10,9 @@ import {
   usePushRegistration,
   useReminderNotifications,
   useReminders,
+  useTheme,
 } from '@/src/hooks';
+import { PALETTES } from '@/theme';
 import {
   RolesRequiredSheet,
   UploadRing,
@@ -124,6 +126,8 @@ export default function AppLayout() {
     retrySession,
     signOut,
   } = useAuth();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
 
   // A new account made with Apple still owes its roles and address. Wherever
   // signing in landed it, it goes to those steps until they are done.
@@ -138,7 +142,7 @@ export default function AppLayout() {
   if (isLoading) {
     return (
       <View className="flex-1 items-center justify-center bg-background">
-        <ActivityIndicator size="large" color="#B66A40" />
+        <ActivityIndicator size="large" color={palette.primary} />
       </View>
     );
   }
@@ -151,8 +155,8 @@ export default function AppLayout() {
     const busy = isCheckingSession || signOut.isPending;
     return (
       <View className="flex-1 items-center justify-center bg-background px-10">
-        <Text className="text-foreground text-lg font-bold">Can’t reach the server</Text>
-        <Text className="text-muted-foreground text-sm text-center mt-2">
+        <Text className="text-foreground text-heading font-bold">Can’t reach the server</Text>
+        <Text className="text-muted-foreground text-meta text-center mt-2">
           Check your connection and try again. You are still signed in.
         </Text>
         <Pressable
@@ -160,13 +164,13 @@ export default function AppLayout() {
           disabled={busy}
           accessibilityRole="button"
           accessibilityState={{ busy: isCheckingSession, disabled: busy }}
-          className="mt-6 min-w-[140px] items-center bg-action rounded-2xl px-8 py-3.5 active:scale-[0.96]"
+          className="mt-6 min-w-[140px] items-center bg-action rounded-2xl px-8 py-3.5 active:scale-[0.97]"
           style={{ opacity: signOut.isPending ? 0.5 : 1 }}
         >
           {isCheckingSession ? (
-            <ActivityIndicator color="#FFFFFF" />
+            <ActivityIndicator color={palette.actionForeground} />
           ) : (
-            <Text className="text-white text-base font-bold">Retry</Text>
+            <Text className="text-action-foreground text-control font-bold">Retry</Text>
           )}
         </Pressable>
         <Pressable
@@ -176,7 +180,7 @@ export default function AppLayout() {
           hitSlop={8}
           className="mt-4 px-4 py-2"
         >
-          <Text className="text-muted-foreground text-sm font-semibold">
+          <Text className="text-muted-foreground text-meta font-semibold">
             {signOut.isPending ? 'Signing out…' : 'Sign out'}
           </Text>
         </Pressable>

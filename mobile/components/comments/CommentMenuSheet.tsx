@@ -50,7 +50,7 @@ export function CommentMenuSheet({
         <View className="pb-2">
           <Text
             accessibilityRole="header"
-            className="text-foreground text-[18px] leading-[26px] font-bold px-5"
+            className="text-foreground text-heading leading-[26px] font-bold px-5"
           >
             This comment
           </Text>
@@ -62,7 +62,7 @@ export function CommentMenuSheet({
             />
             <Text
               numberOfLines={4}
-              className="flex-1 text-secondary-foreground text-[15px] leading-[22px]"
+              className="flex-1 text-secondary-foreground text-body leading-[22px]"
             >
               <Text className="text-foreground font-semibold">{comment.author.displayName}</Text>{' '}
               {comment.body}
@@ -96,9 +96,9 @@ export function CommentMenuSheet({
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-80"
+              className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
             >
-              <Text className="text-foreground text-[15px] leading-5 font-semibold">Cancel</Text>
+              <Text className="text-foreground text-body leading-5 font-semibold">Cancel</Text>
             </Pressable>
           </View>
         </View>
@@ -135,12 +135,12 @@ function MenuRow({
       </View>
       <View className="flex-1 min-w-0">
         <Text
-          className={`text-[15px] leading-5 font-semibold ${destructive ? 'text-destructive' : 'text-foreground'}`}
+          className={`text-body leading-5 font-semibold ${destructive ? 'text-destructive' : 'text-foreground'}`}
         >
           {label}
         </Text>
         {note ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px]">{note}</Text>
+          <Text className="text-muted-foreground text-meta leading-[18px]">{note}</Text>
         ) : null}
       </View>
     </Pressable>

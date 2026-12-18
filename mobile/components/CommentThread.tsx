@@ -15,6 +15,8 @@ import {
   MessageCircleOffIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { EmptyState } from '@/components/EmptyState';
+import { usePlaceholderColor } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
 import { CommentAvatar } from '@/components/comments/CommentAvatar';
 import { CommentMenuSheet } from '@/components/comments/CommentMenuSheet';
@@ -90,7 +92,7 @@ export function CommentThread({
       <Text
         accessibilityRole="header"
         accessibilityLabel={count === 1 ? '1 comment' : count > 0 ? `${count} comments` : 'Comments'}
-        className="text-foreground text-[17px] leading-6 font-bold"
+        className="text-foreground text-heading leading-6 font-bold"
       >
         Comments
         {count > 0 ? <Text className="text-muted-foreground font-medium">{` ${count}`}</Text> : null}
@@ -141,7 +143,7 @@ export function CommentsOffNotice({
     <View className={`rounded-2xl bg-muted p-3.5 gap-2.5 ${className}`}>
       <View className="flex-row gap-2.5">
         <MessageCircleOffIcon size={18} className="text-secondary-foreground mt-0.5" />
-        <Text className="flex-1 text-secondary-foreground text-[15px] leading-[22px]">
+        <Text className="flex-1 text-secondary-foreground text-body leading-[22px]">
           <Text className="text-foreground font-semibold">Comments are off.</Text> Nobody else
           sees the thread, and nothing new can be added. Nothing said was deleted.
         </Text>
@@ -151,12 +153,12 @@ export function CommentsOffNotice({
         disabled={update.isPending}
         accessibilityRole="button"
         accessibilityState={{ busy: update.isPending, disabled: update.isPending }}
-        className="h-11 rounded-[14px] bg-card items-center justify-center active:opacity-80"
+        className="h-11 rounded-[14px] bg-card items-center justify-center active:opacity-60"
       >
         {update.isPending ? (
           <ActivityIndicator size="small" color={palette.primary} />
         ) : (
-          <Text className="text-foreground text-[15px] leading-5 font-semibold">
+          <Text className="text-foreground text-body leading-5 font-semibold">
             Turn comments on
           </Text>
         )}
@@ -239,7 +241,7 @@ export function CommentList({
         <View className="w-12 h-12 rounded-2xl bg-muted items-center justify-center mb-1.5">
           <MessageCircleOffIcon size={22} className="text-secondary-foreground" />
         </View>
-        <Text className="text-muted-foreground text-[15px] leading-[22px] text-center">
+        <Text className="text-muted-foreground text-body leading-[22px] text-center">
           Comments are off for this post.
         </Text>
       </View>
@@ -278,7 +280,7 @@ export function CommentList({
           {loadingEarlier ? (
             <ActivityIndicator size="small" color={palette.primary} />
           ) : (
-            <Text className="text-primary text-[15px] leading-5 font-semibold">
+            <Text className="text-primary text-body leading-5 font-semibold">
               View earlier comments
             </Text>
           )}
@@ -286,19 +288,15 @@ export function CommentList({
       )}
       {comments.length === 0 ? (
         allowed ? (
-          <View className="grow items-center justify-center px-5 py-10 gap-1.5">
-            <View className="w-12 h-12 rounded-2xl bg-muted items-center justify-center mb-1.5">
-              <MessageCircleIcon size={22} className="text-secondary-foreground" />
-            </View>
-            <Text className="text-foreground text-[17px] leading-6 font-bold text-center">
-              Nothing said yet
-            </Text>
-            <Text className="text-muted-foreground text-[15px] leading-[22px] text-center">
-              If the note taught you something, that is worth saying.
-            </Text>
+          <View className="grow justify-center">
+            <EmptyState
+              icon={MessageCircleIcon}
+              title="Nothing said yet"
+              body="If the note taught you something, that is worth saying."
+            />
           </View>
         ) : (
-          <Text className="text-muted-foreground text-[15px] leading-[22px] mt-3">
+          <Text className="text-muted-foreground text-body leading-[22px] mt-3">
             Nothing was said before you turned them off.
           </Text>
         )
@@ -316,7 +314,7 @@ export function CommentList({
                   accessibilityRole="button"
                   accessibilityLabel={`${comment.author.displayName}'s profile`}
                   hitSlop={4}
-                  className="self-start active:opacity-70"
+                  className="self-start active:opacity-60"
                 >
                   <CommentAvatar
                     name={comment.author.displayName}
@@ -328,13 +326,13 @@ export function CommentList({
                   <View className="flex-row items-center gap-1.5">
                     <Text
                       numberOfLines={1}
-                      className="shrink text-foreground text-[15px] leading-5 font-semibold"
+                      className="shrink text-foreground text-body leading-5 font-semibold"
                     >
                       {comment.author.displayName}
                     </Text>
                     {maker && comment.author.id === maker ? (
                       <View className="rounded-full bg-muted px-[7px] py-0.5">
-                        <Text className="text-secondary-foreground text-[12px] leading-4 font-semibold">
+                        <Text className="text-secondary-foreground text-meta leading-4 font-semibold">
                           Maker
                         </Text>
                       </View>
@@ -342,7 +340,7 @@ export function CommentList({
                     {ago.short ? (
                       <Text
                         accessibilityLabel={ago.label}
-                        className="text-muted-foreground text-[13px] leading-[18px]"
+                        className="text-muted-foreground text-meta leading-[18px]"
                       >
                         {/* "Just now" is a post's; in a thread, beside a name,
                             the short word sits better with "2h" and "3d". */}
@@ -350,7 +348,7 @@ export function CommentList({
                       </Text>
                     ) : null}
                   </View>
-                  <Text className="text-secondary-foreground text-[15px] leading-[22px]">
+                  <Text className="text-secondary-foreground text-body leading-[22px]">
                     {comment.body}
                   </Text>
                 </View>
@@ -407,6 +405,7 @@ export function CommentComposer({
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const { user, profile } = useAuth();
   const { allowed, isLoading, loadFailed, comments } = useComments(showcaseId);
   const { add } = useCommentActions(showcaseId);
@@ -450,7 +449,7 @@ export function CommentComposer({
           value={draft}
           onChangeText={setDraft}
           placeholder="Say something"
-          placeholderTextColor={palette.mutedForeground}
+          placeholderTextColor={placeholder}
           onFocus={() => {
             setFocused(true);
             onFocus?.();
@@ -459,7 +458,7 @@ export function CommentComposer({
           multiline
           maxLength={LIMIT}
           accessibilityLabel="Write a comment"
-          className={`flex-1 bg-muted rounded-[14px] border-[1.5px] px-3.5 py-[9.5px] min-h-11 max-h-32 text-foreground text-[16px] leading-[22px] ${focused ? 'border-action' : 'border-transparent'}`}
+          className={`flex-1 bg-muted rounded-[14px] border-[1.5px] px-3.5 py-[9.5px] min-h-11 max-h-32 text-foreground text-control leading-[22px] ${focused ? 'border-action' : 'border-transparent'}`}
           style={{ textAlignVertical: 'top' }}
         />
         <Pressable
@@ -468,7 +467,7 @@ export function CommentComposer({
           accessibilityRole="button"
           accessibilityLabel="Post this comment"
           accessibilityState={{ busy: add.isPending, disabled: !ready }}
-          className={`w-11 h-11 rounded-full items-center justify-center active:opacity-90 ${ready ? 'bg-action' : 'bg-secondary'}`}
+          className={`w-11 h-11 rounded-full items-center justify-center active:opacity-60 ${ready ? 'bg-action' : 'bg-secondary'}`}
         >
           {add.isPending ? (
             <ActivityIndicator size="small" color={palette.actionForeground} />
@@ -483,7 +482,7 @@ export function CommentComposer({
       </View>
       {draft.length > COUNT_FROM ? (
         // Under the box's right edge, clear of the button beside it.
-        <Text className="self-end pr-[54px] text-muted-foreground text-[12px] leading-4">
+        <Text className="self-end pr-[54px] text-muted-foreground text-meta leading-4">
           {draft.length >= LIMIT ? '1,000' : draft.length} of 1,000
         </Text>
       ) : null}

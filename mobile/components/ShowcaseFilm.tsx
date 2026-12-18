@@ -167,7 +167,7 @@ function Poster({
             className="absolute left-3 rounded-full px-2 py-0.5"
             style={{ bottom: 12 + controlsInset, backgroundColor: BACKING }}
           >
-            <Text className="text-[11px] font-bold" style={{ color: '#FFFFFF' }}>
+            <Text className="text-eyebrow font-bold" style={{ color: '#FFFFFF' }}>
               {clock(piece.durationMs / 1000)}
             </Text>
           </View>
@@ -302,7 +302,7 @@ function Film({
         onPress={() => setMuted((m) => !m)}
         accessibilityRole="button"
         accessibilityLabel={muted ? 'Turn the sound on' : 'Turn the sound off'}
-        className="absolute right-1 w-11 h-11 items-center justify-center active:opacity-80"
+        className="absolute right-1 w-11 h-11 items-center justify-center active:opacity-60"
         style={{ bottom: 8 + controlsInset }}
       >
         <View

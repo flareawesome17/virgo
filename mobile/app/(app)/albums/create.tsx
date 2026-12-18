@@ -96,7 +96,7 @@ export default function CreateAlbumScreen() {
           router.replace(`/albums/${album.id}`);
         },
         // The server's own words when it refused (a full workspace, a name too
-        // long); a generic line only when it could not be reached.
+        // long); a generic line only when it couldn’t be reached.
         onError: (error) => setSaveError(error),
       },
     );
@@ -122,19 +122,19 @@ export default function CreateAlbumScreen() {
       <InsetFrame>
         <FormHeader title="New album" />
         <View className="flex-1 items-center justify-center px-8">
-          <Text className="text-foreground text-[17px] font-bold text-center">
+          <Text className="text-foreground text-heading font-bold text-center">
             Make a workspace first
           </Text>
-          <Text className="text-muted-foreground text-[14px] leading-[21px] text-center mt-2">
+          <Text className="text-muted-foreground text-meta leading-[21px] text-center mt-2">
             Albums live in workspaces — one for a client, a brand, or a season of work. Albums
             shared with you stay in the workspace of whoever shared them.
           </Text>
           <Pressable
             onPress={() => router.push({ pathname: '/workspaces/create', params: { then: 'album' } })}
             accessibilityRole="button"
-            className="mt-6 min-h-12 px-6 rounded-xl bg-action items-center justify-center active:opacity-90"
+            className="mt-6 min-h-12 px-6 rounded-xl bg-action items-center justify-center active:opacity-60"
           >
-            <Text className="text-action-foreground text-[15px] font-bold">Create a workspace</Text>
+            <Text className="text-action-foreground text-body font-bold">Create a workspace</Text>
           </Pressable>
         </View>
       </InsetFrame>

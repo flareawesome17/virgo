@@ -10,17 +10,9 @@ import { FormHeader } from '@/components/FormHeader';
 import { useState } from 'react';
 import { FormField, FormFooter, FormInput, FormNotice, FormSaveError } from '@/components/Form';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
-
-const ACCENT_COLORS = [
-  { name: 'Copper', hex: '#B66A40' },
-  { name: 'Bronze', hex: '#C17745' },
-  { name: 'Espresso', hex: '#8B5E3C' },
-  { name: 'Terracotta', hex: '#C76B4A' },
-  { name: 'Sage', hex: '#7A8B6E' },
-  { name: 'Slate Blue', hex: '#5B7B9A' },
-  { name: 'Plum', hex: '#8B5B7A' },
-  { name: 'Charcoal', hex: '#54433C' },
-];
+// The colours a workspace can wear: data people choose, kept with the rest
+// of the workspace code rather than typed out again here.
+import { ACCENT_COLORS } from '@/src/lib/workspaces';
 
 export default function CreateWorkspaceScreen() {
   // Plans only where one can be bought: see useShowsPlans.
@@ -36,7 +28,7 @@ export default function CreateWorkspaceScreen() {
   // Why the last save failed, said above the button rather than in an alert.
   const [saveError, setSaveError] = useState<unknown>(null);
   const [description, setDescription] = useState('');
-  const [accentColor, setAccentColor] = useState('#B66A40');
+  const [accentColor, setAccentColor] = useState(ACCENT_COLORS[0].hex);
   const { allowLeave } = useDiscardGuard({ name, description, accentColor });
 
   // The API owns id generation and the created_at / updated_at timestamps, so
@@ -137,7 +129,7 @@ export default function CreateWorkspaceScreen() {
                     accessibilityState={{ checked: on }}
                     accessibilityLabel={c.name}
                     hitSlop={4}
-                    className={`w-11 h-11 rounded-full items-center justify-center border-2 active:opacity-80 ${
+                    className={`w-11 h-11 rounded-full items-center justify-center border-2 active:opacity-60 ${
                       on ? 'border-foreground' : 'border-transparent'
                     }`}
                   >

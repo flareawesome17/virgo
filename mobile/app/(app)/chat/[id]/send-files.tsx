@@ -21,6 +21,7 @@ import {
   type LocalChatFile,
 } from '@/src/lib/chat-files';
 import { queueChatFiles } from '@/src/lib/chat-uploads';
+import { usePlaceholderColor } from '@/components/Form';
 import { InsetFrame } from '@/components/InsetFrame';
 import { KeyboardFrame, KeyboardScroll, useFooterInset, useKeyboardReveal } from '@/components/KeyboardForm';
 import { goBackOr } from '@/components/ScreenHeader';
@@ -77,6 +78,7 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
   const { width } = useWindowDimensions();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const { user } = useAuth();
   const { participants } = useParticipants(conversationId);
   const { conversation } = useConversation(conversationId);
@@ -223,10 +225,10 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
           <XIcon size={22} className="text-foreground" />
         </Pressable>
         <View className="flex-1 min-w-0">
-          <Text accessibilityRole="header" className="text-foreground text-[16px] leading-5 font-bold" numberOfLines={1}>
+          <Text accessibilityRole="header" className="text-foreground text-control leading-5 font-bold" numberOfLines={1}>
             Send to {to}
           </Text>
-          <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
             {subtitle}
           </Text>
         </View>
@@ -254,7 +256,7 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
                     accessibilityRole="button"
                     accessibilityLabel="Take this photo out"
                     hitSlop={6}
-                    className="absolute top-2.5 right-2.5 w-9 h-9 rounded-full items-center justify-center active:opacity-80"
+                    className="absolute top-2.5 right-2.5 w-9 h-9 rounded-full items-center justify-center active:opacity-60"
                     style={{ backgroundColor: DARK }}
                   >
                     <XIcon size={16} className="text-action-foreground" />
@@ -287,7 +289,7 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
                       accessibilityRole="button"
                       accessibilityLabel="Add more photos"
                       accessibilityHint={`Up to ${MAX_CHAT_PHOTOS} at a time`}
-                      className="rounded-[12px] border border-dashed border-border items-center justify-center active:bg-muted/60"
+                      className="rounded-[12px] border border-dashed border-border items-center justify-center active:opacity-60"
                       style={{ width: THUMB, height: THUMB }}
                     >
                       <PlusIcon size={20} className="text-muted-foreground" />
@@ -299,19 +301,19 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
               // A PDF: what it is and how big.
               <View className="rounded-[20px] bg-card border border-border/40 flex-row items-center gap-3 p-3">
                 <View className="w-11 h-[52px] rounded-[10px] bg-destructive/10 items-center justify-end pb-2">
-                  <Text className="text-destructive text-[11px] font-extrabold">PDF</Text>
+                  <Text className="text-destructive text-meta font-extrabold">PDF</Text>
                 </View>
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+                  <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
                     {file.name}
                   </Text>
-                  <Text className="text-muted-foreground text-[13px] leading-[18px]">PDF · {chatFileSize(file.size)}</Text>
+                  <Text className="text-muted-foreground text-meta leading-[18px]">PDF · {chatFileSize(file.size)}</Text>
                 </View>
               </View>
             ) : null}
 
             {leftOut > 0 ? (
-              <Text className="text-muted-foreground text-[13px] leading-[18px]">
+              <Text className="text-muted-foreground text-meta leading-[18px]">
                 {leftOut === 1
                   ? "1 photo couldn't be read, so it was left out."
                   : `${leftOut} photos couldn't be read, so they were left out.`}
@@ -323,11 +325,11 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
               onChangeText={setCaption}
               onFocus={reveal.onFocus}
               placeholder="Add a caption…"
-              placeholderTextColor={palette.mutedForeground}
+              placeholderTextColor={placeholder}
               maxLength={MAX_CHAT_CAPTION}
               multiline
               accessibilityLabel="Caption"
-              className="rounded-[14px] bg-card border border-border px-3.5 py-3 text-foreground text-[15px] leading-5"
+              className="rounded-[14px] bg-card border border-input px-3.5 py-3 text-foreground text-body leading-5"
               style={{ minHeight: 48, maxHeight: 140 }}
             />
 
@@ -335,12 +337,12 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
             <View className="rounded-[14px] bg-muted px-3 py-3 flex-row items-start gap-2.5">
               <DatabaseIcon size={16} className="text-foreground" style={{ marginTop: 2 }} />
               {preparing ? (
-                <Text className="flex-1 text-secondary-foreground text-[13px] leading-[18px]">
+                <Text className="flex-1 text-secondary-foreground text-meta leading-[18px]">
                   Getting {count === 1 ? 'it' : 'them'} ready to send…
                 </Text>
               ) : wontFit ? (
                 <View className="flex-1 gap-1.5">
-                  <Text className="text-foreground text-[13px] leading-[18px]">
+                  <Text className="text-foreground text-meta leading-[18px]">
                     <Text className="font-bold">{`${chatFileSize(total)} won't fit`}</Text>
                     {` · ${formatBytes(left ?? 0)} left. `}
                     {STORAGE_FULL_WORDS}
@@ -351,11 +353,11 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
                     hitSlop={8}
                     className="self-start active:opacity-60"
                   >
-                    <Text className="text-primary text-[13px] font-bold">Open Storage</Text>
+                    <Text className="text-primary text-meta font-bold">Open Storage</Text>
                   </Pressable>
                 </View>
               ) : (
-                <Text className="flex-1 text-secondary-foreground text-[13px] leading-[18px]">
+                <Text className="flex-1 text-secondary-foreground text-meta leading-[18px]">
                   <Text className="text-foreground font-bold">{chatFileSize(total)} of your storage</Text>
                   {left != null ? ` · ${formatBytes(left)} left.` : '.'}
                   {isPhotos ? ' Sent as smaller copies. For full-size files, send them from an album.' : ''}
@@ -373,12 +375,12 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
             accessibilityRole="button"
             accessibilityState={{ disabled: sending || preparing || wontFit, busy: sending }}
             className={`h-[52px] rounded-[14px] flex-row items-center justify-center gap-2 ${
-              preparing || wontFit ? 'bg-muted' : 'bg-action active:opacity-85'
+              preparing || wontFit ? 'bg-muted' : 'bg-action active:opacity-60'
             }`}
           >
             {sending ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
             <Text
-              className={`text-[16px] font-semibold ${preparing || wontFit ? 'text-muted-foreground' : 'text-action-foreground'}`}
+              className={`text-control font-semibold ${preparing || wontFit ? 'text-muted-foreground' : 'text-action-foreground'}`}
             >
               {label}
             </Text>

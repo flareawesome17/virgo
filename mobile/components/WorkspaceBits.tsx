@@ -101,7 +101,7 @@ export function PeopleStack({
           <PersonAvatar name={person.name} url={person.avatar_url} size={size} ring={ring} />
         </View>
       ))}
-      {more > 0 && <Text className="text-muted-foreground text-[11px] ml-1">+{more}</Text>}
+      {more > 0 && <Text className="text-muted-foreground text-meta ml-1">+{more}</Text>}
     </View>
   );
 }
@@ -123,7 +123,7 @@ export function Pill({
   const [bg, fg] = tones[tone];
   return (
     <View className={`rounded-full px-2 py-0.5 ${bg}`}>
-      <Text className={`text-[11px] font-bold ${fg}`}>{children}</Text>
+      <Text className={`text-eyebrow font-bold ${fg}`}>{children}</Text>
     </View>
   );
 }
@@ -157,7 +157,7 @@ export function ActionSheet({
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={runChosen}>
       <View className="px-5 pt-2 pb-3">
-        <Text className="text-muted-foreground text-xs font-semibold mb-1" numberOfLines={1}>
+        <Text className="text-muted-foreground text-meta font-semibold mb-1" numberOfLines={1}>
           {title}
         </Text>
         {actions.map((action) => (
@@ -168,17 +168,17 @@ export function ActionSheet({
               chosen.current = action.onPress;
               onClose();
             }}
-            className="py-3.5 active:opacity-70"
+            className="py-3.5 active:opacity-60"
           >
             <Text
-              className={`text-base font-semibold ${action.destructive ? 'text-destructive' : 'text-foreground'}`}
+              className={`text-control font-semibold ${action.destructive ? 'text-destructive' : 'text-foreground'}`}
             >
               {action.label}
             </Text>
           </Pressable>
         ))}
-        <Pressable accessibilityRole="button" onPress={onClose} className="py-3.5 active:opacity-70">
-          <Text className="text-muted-foreground text-base">Cancel</Text>
+        <Pressable accessibilityRole="button" onPress={onClose} className="py-3.5 active:opacity-60">
+          <Text className="text-muted-foreground text-control">Cancel</Text>
         </Pressable>
       </View>
     </BottomSheet>
@@ -211,14 +211,14 @@ export function ChoiceRows<T extends string>({
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
             onPress={() => onChoose(option.value)}
-            className="flex-row items-center gap-3 py-3 active:opacity-70"
+            className="flex-row items-center gap-3 py-3 active:opacity-60"
           >
             <View className="flex-1">
-              <Text className={`text-base ${on ? 'text-foreground font-bold' : 'text-foreground'}`}>
+              <Text className={`text-control ${on ? 'text-foreground font-bold' : 'text-foreground'}`}>
                 {option.label}
               </Text>
               {option.description ? (
-                <Text className="text-muted-foreground text-xs mt-0.5">{option.description}</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5">{option.description}</Text>
               ) : null}
             </View>
             {on && <CheckIcon size={18} className="text-primary" />}
@@ -253,10 +253,10 @@ export function ChoiceSheet<T extends string>({
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <View className="px-5 pt-2 pb-3">
-        <Text className="text-foreground text-lg font-bold" accessibilityRole="header">
+        <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
           {title}
         </Text>
-        {hint ? <Text className="text-muted-foreground text-xs mt-1">{hint}</Text> : null}
+        {hint ? <Text className="text-muted-foreground text-meta mt-1">{hint}</Text> : null}
         <View className="mt-3">
           <ChoiceRows
             options={options}

@@ -42,7 +42,7 @@ export function PackageCard({ message, mine, senderName, meta, cardRef, onHold, 
         className="gap-1.5"
       >
         <CardKindLabel icon={ReceiptIcon} label="Package" />
-        <Text className="text-foreground text-[16px] leading-[22px] font-bold" numberOfLines={2}>
+        <Text className="text-foreground text-control leading-[22px] font-bold" numberOfLines={2}>
           {pkg.title}
         </Text>
         <View className="h-2 rounded-full bg-muted overflow-hidden">
@@ -50,16 +50,16 @@ export function PackageCard({ message, mine, senderName, meta, cardRef, onHold, 
         </View>
         {pkg.paidInFull ? (
           <View className="flex-row justify-between">
-            <Text className="text-success text-[14px] font-bold">Paid in full</Text>
-            <Text className="text-foreground text-[14px] font-bold">{formatMoney(pkg.totalMinor)}</Text>
+            <Text className="text-success text-body font-bold">Paid in full</Text>
+            <Text className="text-foreground text-body font-bold">{formatMoney(pkg.totalMinor)}</Text>
           </View>
         ) : (
           <View className="flex-row justify-between">
-            <Text className="text-[14px]">
+            <Text className="text-body">
               <Text className="text-muted-foreground">Paid </Text>
               <Text className="text-foreground font-bold">{paid}</Text>
             </Text>
-            <Text className="text-[14px]">
+            <Text className="text-body">
               <Text className="text-muted-foreground">Left </Text>
               <Text className="text-foreground font-bold">{left}</Text>
             </Text>
@@ -69,7 +69,7 @@ export function PackageCard({ message, mine, senderName, meta, cardRef, onHold, 
       {statement ? (
         <CardButton label="Open statement" onPress={() => openChatLink(statement)} onHold={onHold} />
       ) : (
-        <Text className="mt-2.5 text-muted-foreground text-[13px] leading-[18px] text-center">No longer shared</Text>
+        <Text className="mt-2.5 text-muted-foreground text-meta leading-[18px] text-center">No longer shared</Text>
       )}
     </CardFrame>
   );

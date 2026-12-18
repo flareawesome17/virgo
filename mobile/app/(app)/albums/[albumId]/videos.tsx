@@ -35,6 +35,7 @@ import {
   toSections,
   type MediaRow,
 } from '@/src/lib/media-grid';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [ArrowLeftIcon, FilmIcon, UploadIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -122,7 +123,7 @@ export default function VideosScreen() {
             key={file.key}
             onPress={() => openFilm(file, files)}
             style={{ width: tile, height: tile }}
-            className="bg-white/[0.04] active:opacity-75"
+            className="bg-white/[0.04] active:opacity-60"
             accessibilityRole="button"
             accessibilityLabel={`Play ${file.originalName}`}
           >
@@ -153,7 +154,7 @@ export default function VideosScreen() {
               }}
               pointerEvents="none"
             />
-            <Text className="absolute bottom-1 right-1.5 text-white text-[11px] font-medium">
+            <Text className="absolute bottom-1 right-1.5 text-white text-meta font-medium">
               {file.durationMs
                 ? clock(file.durationMs / 1000)
                 : file.processingStatus === 'pending'
@@ -172,7 +173,7 @@ export default function VideosScreen() {
   );
 
   return (
-    <View className="flex-1 bg-[#0E0C0B]">
+    <View className="flex-1" style={{ backgroundColor: PALETTES.dark.background }}>
       <GestureDetector gesture={pinch}>
         <View className="flex-1">
           <SectionList
@@ -180,8 +181,8 @@ export default function VideosScreen() {
             keyExtractor={(row) => `${columns}-${row.firstIndex}`}
             renderItem={renderRow}
             renderSectionHeader={({ section }) => (
-              <View className="bg-[#0E0C0B] px-4 pt-5 pb-2">
-                <Text className="text-white text-[15px] font-semibold tracking-[-0.2px]">
+              <View className="px-4 pt-5 pb-2" style={{ backgroundColor: PALETTES.dark.background }}>
+                <Text className="text-white text-body font-semibold tracking-[-0.2px]">
                   {section.title}
                 </Text>
               </View>
@@ -201,7 +202,8 @@ export default function VideosScreen() {
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={refresh}
-                tintColor="#C17745"
+                // The room is dark whatever the phone's theme, so the dark one's colour.
+                tintColor={PALETTES.dark.primary}
                 progressViewOffset={CHROME_HEIGHT}
               />
             }
@@ -237,18 +239,18 @@ export default function VideosScreen() {
           <Pressable accessibilityRole="button" accessibilityLabel="Back"
             onPress={() => router.back()}
             hitSlop={8}
-            className="w-11 h-11 rounded-full bg-black/40 items-center justify-center active:opacity-70"
+            className="w-11 h-11 rounded-full bg-black/40 items-center justify-center active:opacity-60"
           >
             <ArrowLeftIcon size={19} color="#fff" />
           </Pressable>
           <View className="flex-1 min-w-0">
             <Text
-              className="text-white text-[17px] font-semibold tracking-[-0.3px]"
+              className="text-white text-heading font-semibold tracking-[-0.3px]"
               numberOfLines={1}
             >
               {album?.name || 'Films'}
             </Text>
-            <Text className="text-white/45 text-[12px] mt-0.5">
+            <Text className="text-white/45 text-meta mt-0.5">
               {filesQuery.counts.video}{' '}
               {filesQuery.counts.video === 1 ? 'film' : 'films'}
             </Text>
@@ -263,20 +265,21 @@ function Empty({ albumId }: { albumId: string }) {
   return (
     <View className="items-center px-8 pt-24">
       <FilmIcon size={40} color="rgba(255,255,255,.22)" strokeWidth={1.5} />
-      <Text className="text-white text-lg font-semibold mt-5">
+      <Text className="text-white text-heading font-semibold mt-5">
         No films yet
       </Text>
-      <Text className="text-white/40 text-sm text-center mt-2 leading-5">
+      <Text className="text-white/40 text-body text-center mt-2 leading-5">
         Upload a video and Virgo will prepare it for playback.
       </Text>
       <Pressable
         onPress={() =>
           router.push(`/albums/upload?albumId=${albumId}&kind=media`)
         }
-        className="mt-7 bg-[#C17745] rounded-full px-6 py-3 flex-row items-center gap-2 active:opacity-85"
+        accessibilityRole="button"
+        className="mt-7 min-h-11 bg-action rounded-full px-6 py-3 flex-row items-center gap-2 active:opacity-60"
       >
-        <UploadIcon size={17} color="#fff" />
-        <Text className="text-white font-semibold">Upload video</Text>
+        <UploadIcon size={17} color={PALETTES.dark.actionForeground} />
+        <Text className="text-action-foreground text-body font-semibold">Upload video</Text>
       </Pressable>
     </View>
   );

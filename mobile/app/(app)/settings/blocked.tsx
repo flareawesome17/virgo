@@ -10,19 +10,15 @@ import {
   type ListRenderItem,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
-import { ArrowLeftIcon, UserXIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { UserXIcon } from 'lucide-react-native';
 import { useBlocks, useTheme, useUnblock } from '@/src/hooks';
 import type { BlockedPerson } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { RemoteImage } from '@/components/RemoteImage';
 import { askToUnblock, safetyError } from '@/components/PersonSafetySheet';
+import { EmptyState } from '@/components/EmptyState';
+import { ScreenHeader } from '@/components/ScreenHeader';
 import { PALETTES } from '@/theme';
-
-for (const Icon of [ArrowLeftIcon, UserXIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
 
 function blockedOn(iso: string): string {
   const date = new Date(iso);
@@ -57,7 +53,7 @@ export default function BlockedPeopleScreen() {
       askToUnblock(person.name, () => {
         setUnblocking(person.id);
         unblock.mutate(person.id, {
-          onError: (err) => Alert.alert('Could not unblock', safetyError(err)),
+          onError: (err) => Alert.alert('Couldn’t unblock', safetyError(err)),
           onSettled: () => setUnblocking(null),
         });
       }),
@@ -73,7 +69,7 @@ export default function BlockedPeopleScreen() {
             has since been replaced no longer exists, and falls back to the
             initial instead of an empty circle. */}
         <View className="w-11 h-11 rounded-full bg-primary/10 items-center justify-center overflow-hidden">
-          <Text className="text-primary text-base font-bold">
+          <Text className="text-primary text-control font-bold">
             {item.name.trim().charAt(0).toUpperCase() || '?'}
           </Text>
           {item.avatarUrl ? (
@@ -84,10 +80,10 @@ export default function BlockedPeopleScreen() {
           ) : null}
         </View>
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {item.name}
           </Text>
-          <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
             {`Blocked ${blockedOn(item.blockedAt)}`}
           </Text>
         </View>
@@ -96,12 +92,13 @@ export default function BlockedPeopleScreen() {
           accessibilityLabel={`Unblock ${item.name}`}
           onPress={() => confirmUnblock(item)}
           disabled={unblocking !== null}
-          className="bg-muted rounded-xl px-3 py-2 flex-row items-center gap-1.5 active:opacity-70"
+          hitSlop={6}
+          className="bg-muted rounded-xl px-3 py-2 flex-row items-center gap-1.5 active:opacity-60"
         >
           {unblocking === item.id ? (
             <ActivityIndicator size="small" color={palette.foreground} />
           ) : null}
-          <Text className="text-foreground text-xs font-bold">Unblock</Text>
+          <Text className="text-foreground text-meta font-bold">Unblock</Text>
         </Pressable>
       </View>
     ),
@@ -109,26 +106,14 @@ export default function BlockedPeopleScreen() {
   );
 
   const intro = (
-    <Text className="text-muted-foreground text-sm leading-5 mb-4">
+    <Text className="text-muted-foreground text-meta leading-5 mb-4">
       {"People you block can't message you, send you connection requests or enquiries, or find you in search and Nearby. They aren't told."}
     </Text>
   );
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          className="w-11 h-11 rounded-2xl bg-card border border-border/30 items-center justify-center active:scale-[0.94]"
-        >
-          <ArrowLeftIcon size={18} className="text-foreground" />
-        </Pressable>
-        <Text className="text-foreground text-[22px] font-bold tracking-tight flex-1">
-          Blocked people
-        </Text>
-      </View>
+      <ScreenHeader title="Blocked people" />
 
       {isLoading && blocks.length === 0 ? (
         <View className="flex-1 items-center justify-center">
@@ -152,18 +137,11 @@ export default function BlockedPeopleScreen() {
             />
           }
           ListEmptyComponent={
-            <View className="items-center px-6 pt-10">
-              <View className="w-16 h-16 rounded-full bg-muted items-center justify-center mb-4">
-                <UserXIcon size={26} className="text-muted-foreground" />
-              </View>
-              <Text className="text-foreground text-base font-bold text-center">
-                You haven’t blocked anyone
-              </Text>
-              <Text className="text-muted-foreground text-sm text-center mt-2 leading-5">
-                If someone bothers you, open their profile or your chat with them and choose
-                Block.
-              </Text>
-            </View>
+            <EmptyState
+              icon={UserXIcon}
+              title="You haven’t blocked anyone"
+              body="If someone bothers you, open their profile or your chat with them and choose Block."
+            />
           }
         />
       )}

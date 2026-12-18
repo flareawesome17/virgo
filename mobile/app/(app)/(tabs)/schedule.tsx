@@ -39,8 +39,8 @@ for (const Icon of [
 
 /** The one card on this screen, the same one the Dashboard uses. */
 const CARD = 'bg-card rounded-[20px] border border-border/40 overflow-hidden';
-const TITLE = 'text-foreground text-[17px] leading-6 font-bold tracking-tight';
-const LINK = 'text-primary text-[14px] font-semibold';
+const TITLE = 'text-foreground text-heading leading-6 font-bold tracking-tight';
+const LINK = 'text-primary text-body font-semibold';
 // Date helpers and the event colour table live in src/lib/calendar.ts — both
 // were duplicated across these screens. The date copies mishandled month/year
 // rollover; the colour table had drifted into five copies.
@@ -91,7 +91,7 @@ export default function ScheduleScreen() {
     { enabled: !!user?.id },
   );
 
-  // The tick had no handler, so reminders could not be completed from here.
+  // The tick had no handler, so reminders couldn’t be completed from here.
   const updateReminder = useUpdateReminder();
   const toggleReminder = (id: string, is_completed: boolean) =>
     updateReminder.mutate(
@@ -178,9 +178,9 @@ export default function ScheduleScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Go to today"
                 hitSlop={6}
-                className="h-8 px-3 rounded-full bg-muted items-center justify-center active:opacity-70"
+                className="h-8 px-3 rounded-full bg-muted items-center justify-center active:opacity-60"
               >
-                <Text className="text-secondary-foreground text-[13px] font-semibold">Today</Text>
+                <Text className="text-secondary-foreground text-meta font-semibold">Today</Text>
               </Pressable>
             )}
             <Pressable
@@ -204,7 +204,7 @@ export default function ScheduleScreen() {
           <View className="flex-row mt-1 mb-1">
             {DAYS.map((d, i) => (
               <View key={`${d}-${i}`} style={{ flex: 1 }} className="items-center py-1">
-                <Text className="text-muted-foreground text-[12px] font-semibold">{d.slice(0, 1)}</Text>
+                <Text className="text-muted-foreground text-meta font-semibold">{d.slice(0, 1)}</Text>
               </View>
             ))}
           </View>
@@ -242,8 +242,8 @@ export default function ScheduleScreen() {
                     }`}
                   >
                     <Text
-                      allowFontScaling={false}
-                      className={`text-[15px] ${
+                      maxFontSizeMultiplier={1.3}
+                      className={`text-body ${
                         cell.isToday
                           ? 'text-action-foreground font-bold'
                           : cell.isOutside
@@ -271,7 +271,7 @@ export default function ScheduleScreen() {
                         />
                       ))}
                       {dots.overflow > 0 && (
-                        <Text className="text-muted-foreground text-[11px] font-bold">+{dots.overflow}</Text>
+                        <Text className="text-muted-foreground text-eyebrow font-bold">+{dots.overflow}</Text>
                       )}
                     </View>
                   )}
@@ -301,12 +301,12 @@ export default function ScheduleScreen() {
               onPress={() => router.push(`/schedule/create?date=${selectedDate}`)}
               accessibilityRole="button"
               accessibilityLabel="Nothing on this day. Add an event"
-              className={`${CARD} min-h-[60px] flex-row items-center gap-3 px-4 active:bg-muted/40`}
+              className={`${CARD} min-h-[60px] flex-row items-center gap-3 px-4 active:opacity-60`}
             >
               <View className="w-9 h-9 rounded-xl bg-muted items-center justify-center">
                 <CalendarDaysIcon size={18} className="text-secondary-foreground" />
               </View>
-              <Text className="flex-1 text-muted-foreground text-[15px]">Nothing on this day</Text>
+              <Text className="flex-1 text-muted-foreground text-body">Nothing on this day</Text>
               <Text className={LINK}>Add event</Text>
             </Pressable>
           ) : (
@@ -318,13 +318,13 @@ export default function ScheduleScreen() {
                   <Pressable key={ev.id} onPress={() => router.push(`/schedule/${ev.id}`)}
                     accessibilityRole="button"
                     accessibilityLabel={`${ev.title}${ev.event_time ? `, ${formatTime(ev.event_time)}` : ''}`}
-                    className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-4 py-2.5 active:bg-muted/40 ${i > 0 ? 'border-t border-border/30' : ''}`}>
+                    className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-4 py-2.5 active:opacity-60 ${i > 0 ? 'border-t border-border/30' : ''}`}>
                     <DateTile small={time ? time.half : 'DAY'} large={time ? time.clock : 'All'} largeFirst wide />
                     <View className="flex-1 min-w-0">
-                      <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>{ev.title}</Text>
+                      <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>{ev.title}</Text>
                       <View className="flex-row items-center gap-1.5 mt-0.5">
                         <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: eventColor(ev.event_type) }} />
-                        <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                        <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                           {eventTypeLabel(ev)}
                           {ev.location?.trim() ? ` · ${ev.location.trim()}` : ''}
                           {ev.is_owner === false ? ' · Guest' : ''}
@@ -352,7 +352,7 @@ export default function ScheduleScreen() {
           </View>
           {upcomingEvents.length === 0 ? (
             <View className={`${CARD} min-h-[60px] justify-center px-4`}>
-              <Text className="text-muted-foreground text-[15px]">Nothing else in the next 60 days</Text>
+              <Text className="text-muted-foreground text-body">Nothing else in the next 60 days</Text>
             </View>
           ) : (
             <View className={CARD}>
@@ -362,24 +362,24 @@ export default function ScheduleScreen() {
                   <Pressable key={ev.id} onPress={() => router.push(`/schedule/${ev.id}`)}
                     accessibilityRole="button"
                     accessibilityLabel={`${ev.title}, ${labelForDateKey(ev.event_date)}`}
-                    className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-4 py-2.5 active:bg-muted/40 ${i > 0 ? 'border-t border-border/30' : ''}`}>
+                    className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-4 py-2.5 active:opacity-60 ${i > 0 ? 'border-t border-border/30' : ''}`}>
                     <DateTile
                       small={d.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}
                       large={d.getDate()}
                       wide
                     />
                     <View className="flex-1 min-w-0">
-                      <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>{ev.title}</Text>
+                      <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>{ev.title}</Text>
                       <View className="flex-row items-center gap-1.5 mt-0.5">
                         <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: eventColor(ev.event_type) }} />
-                        <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                        <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                           {eventTypeLabel(ev)}
                           {ev.location?.trim() ? ` · ${ev.location.trim()}` : ''}
                         </Text>
                       </View>
                     </View>
                     {ev.event_time ? (
-                      <Text className="text-secondary-foreground text-[13px] font-semibold">{formatTime(ev.event_time)}</Text>
+                      <Text className="text-secondary-foreground text-meta font-semibold">{formatTime(ev.event_time)}</Text>
                     ) : null}
                   </Pressable>
                 );
@@ -420,17 +420,17 @@ export default function ScheduleScreen() {
             <Pressable
               onPress={() => router.push('/schedule/reminders')}
               accessibilityRole="button"
-              className="flex-row items-center gap-2.5 rounded-[14px] bg-destructive/10 px-4 min-h-[44px] mb-2.5 active:opacity-70"
+              className="flex-row items-center gap-2.5 rounded-[14px] bg-destructive/10 px-4 min-h-[44px] mb-2.5 active:opacity-60"
             >
               <BellIcon size={16} className="text-destructive" />
-              <Text className="text-destructive text-[14px] font-semibold flex-1">
+              <Text className="text-destructive text-body font-semibold flex-1">
                 {overdueReminders.length} overdue — tick {overdueReminders.length === 1 ? 'it' : 'them'} off or move {overdueReminders.length === 1 ? 'it' : 'them'}
               </Text>
             </Pressable>
           )}
           {activeReminders.length === 0 ? (
             <View className={`${CARD} min-h-[60px] justify-center px-4`}>
-              <Text className="text-muted-foreground text-[15px]">No reminders set</Text>
+              <Text className="text-muted-foreground text-body">No reminders set</Text>
             </View>
           ) : (
             <View className={CARD}>
@@ -438,13 +438,13 @@ export default function ScheduleScreen() {
                 <Pressable key={rem.id} onPress={() => router.push(`/schedule/reminders/${rem.id}`)}
                   accessibilityRole="button"
                   accessibilityLabel={rem.title}
-                  className={`min-h-[60px] flex-row items-center gap-3 pl-4 pr-1 active:bg-muted/40 ${i > 0 ? 'border-t border-border/30' : ''}`}>
+                  className={`min-h-[60px] flex-row items-center gap-3 pl-4 pr-1 active:opacity-60 ${i > 0 ? 'border-t border-border/30' : ''}`}>
                   <View className="w-9 h-9 rounded-xl bg-muted items-center justify-center">
                     {rem.is_alarm_enabled ? <BellIcon size={18} className="text-secondary-foreground" /> : <BellOffIcon size={18} className="text-muted-foreground" />}
                   </View>
                   <View className="flex-1 min-w-0">
-                    <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>{rem.title}</Text>
-                    <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                    <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>{rem.title}</Text>
+                    <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                       {new Date(rem.reminder_time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                       {' · '}
                       {new Date(rem.reminder_time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
@@ -459,7 +459,7 @@ export default function ScheduleScreen() {
                     accessibilityRole="checkbox"
                     accessibilityLabel={`Mark ${rem.title} ${rem.is_completed ? 'incomplete' : 'complete'}`}
                     accessibilityState={{ checked: rem.is_completed }}
-                    className="w-11 h-11 items-center justify-center active:scale-[0.96]"
+                    className="w-11 h-11 items-center justify-center active:scale-[0.97]"
                   >
                     {rem.is_completed ? <CheckCircleIcon size={20} className="text-success" /> : <CircleIcon size={20} className="text-muted-foreground" />}
                   </Pressable>

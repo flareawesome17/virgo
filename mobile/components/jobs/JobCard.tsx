@@ -94,11 +94,11 @@ function Strip({
       accessibilityRole={onPress ? 'button' : 'text'}
       accessibilityLabel={`${text}, ${detail}`}
       className={`min-h-[44px] flex-row items-center gap-2 px-4 py-3 ${tone === 'good' ? 'bg-success/10' : 'bg-muted'} ${
-        onPress ? 'active:opacity-70' : ''
+        onPress ? 'active:opacity-60' : ''
       }`}
     >
       <Icon size={16} className={colour} strokeWidth={2.4} />
-      <Text className="flex-1 text-[13px] leading-[18px] text-muted-foreground" numberOfLines={1}>
+      <Text className="flex-1 text-meta leading-[18px] text-muted-foreground" numberOfLines={1}>
         <Text className={`font-semibold ${colour}`}>{text}</Text> · {detail}
       </Text>
       {onPress ? <ChevronRightIcon size={16} className="text-muted-foreground" /> : null}
@@ -166,13 +166,13 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
             />
           )}
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-[16px] leading-[22px] font-semibold" numberOfLines={2}>
+            <Text className="text-foreground text-control leading-[22px] font-semibold" numberOfLines={2}>
               {job.title}
             </Text>
             {where ? (
               <View className="flex-row items-center gap-1 mt-0.5">
                 <MapPinIcon size={13} className="text-muted-foreground" />
-                <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                   {where}
                 </Text>
               </View>
@@ -185,7 +185,7 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
 
         <View className="flex-row items-baseline justify-between gap-3">
           <Text
-            className={`flex-1 text-[20px] leading-[26px] font-bold tracking-tight ${budget ? 'text-foreground' : 'text-muted-foreground'}`}
+            className={`flex-1 text-title leading-[26px] font-bold tracking-tight ${budget ? 'text-foreground' : 'text-muted-foreground'}`}
             style={{ fontVariant: ['tabular-nums'] }}
             numberOfLines={1}
             adjustsFontSizeToFit
@@ -194,7 +194,7 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
             {budget ?? 'Pay not stated'}
           </Text>
           <Text
-            className={`text-[13px] leading-[18px] ${countdown?.soon ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}
+            className={`text-meta leading-[18px] ${countdown?.soon ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}
           >
             {countdown ? countdown.text : job.eventDate ? '' : 'No date set'}
           </Text>
@@ -209,7 +209,7 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
             return (
               <View key={role} className="rounded-full px-2.5 py-1 bg-muted">
                 <Text
-                  className={`text-[13px] leading-[18px] font-medium ${
+                  className={`text-meta leading-[18px] font-medium ${
                     filled ? 'text-muted-foreground line-through' : 'text-secondary-foreground'
                   }`}
                   accessibilityLabel={filled ? `${role}, filled` : role}
@@ -228,12 +228,12 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
             source={{ uri: job.postedBy.avatarUrl ?? PLACEHOLDER_IMAGE }}
             style={{ width: 24, height: 24, borderRadius: 12 }}
           />
-          <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+          <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
             <Text className="text-secondary-foreground font-semibold">{job.postedBy.displayName}</Text> ·{' '}
             {postedAgo(job.createdAt)}
           </Text>
           {job.applicantCount > 0 ? (
-            <Text className="text-muted-foreground text-[13px] leading-[18px]">{job.applicantCount} applied</Text>
+            <Text className="text-muted-foreground text-meta leading-[18px]">{job.applicantCount} applied</Text>
           ) : null}
         </View>
       )}
@@ -262,16 +262,16 @@ export function BestJobCard({ job, reason }: { job: JobPost; reason: string }) {
       accessibilityLabel={`${reason}. ${[job.title, line, budget].filter(Boolean).join(', ')}`}
       className="rounded-[20px] bg-foreground p-4 gap-3.5"
     >
-      <Text className="text-background/70 text-[13px] leading-[18px] font-semibold">{reason}</Text>
+      <Text className="text-background/70 text-meta leading-[18px] font-semibold">{reason}</Text>
       <View className="flex-row items-start gap-3">
         {when ? (
           <View className="w-11 h-11 rounded-xl bg-background/10 items-center justify-center">
-            <Text allowFontScaling={false} className="text-background/70 text-[10px] leading-[12px] font-bold tracking-wider">
+            <Text maxFontSizeMultiplier={1.3} className="text-background/70 text-eyebrow font-bold tracking-wider">
               {when.month}
             </Text>
             <Text
-              allowFontScaling={false}
-              className="text-background text-[17px] leading-5 font-bold"
+              maxFontSizeMultiplier={1.3}
+              className="text-background text-heading leading-5 font-bold"
               style={{ fontVariant: ['tabular-nums'] }}
             >
               {when.day}
@@ -279,11 +279,11 @@ export function BestJobCard({ job, reason }: { job: JobPost; reason: string }) {
           </View>
         ) : null}
         <View className="flex-1 min-w-0">
-          <Text className="text-background text-[16px] leading-[22px] font-semibold" numberOfLines={2}>
+          <Text className="text-background text-control leading-[22px] font-semibold" numberOfLines={2}>
             {job.title}
           </Text>
           {line ? (
-            <Text className="text-background/70 text-[13px] leading-[18px] mt-0.5" numberOfLines={1}>
+            <Text className="text-background/70 text-meta leading-[18px] mt-0.5" numberOfLines={1}>
               {line}
             </Text>
           ) : null}
@@ -291,7 +291,7 @@ export function BestJobCard({ job, reason }: { job: JobPost; reason: string }) {
       </View>
       <View className="flex-row items-center justify-between gap-3">
         <Text
-          className="flex-1 text-background text-[20px] leading-[26px] font-bold tracking-tight"
+          className="flex-1 text-background text-title leading-[26px] font-bold tracking-tight"
           style={{ fontVariant: ['tabular-nums'] }}
           numberOfLines={1}
           adjustsFontSizeToFit
@@ -302,7 +302,7 @@ export function BestJobCard({ job, reason }: { job: JobPost; reason: string }) {
         {/* Drawn as the button, pressed as the card: the whole card opens the
             job, and a button inside a button is one too many for a reader. */}
         <View className="h-11 px-[18px] rounded-[14px] bg-action items-center justify-center" accessibilityElementsHidden importantForAccessibility="no">
-          <Text style={{ color: palette.actionForeground }} className="text-[15px] font-semibold">
+          <Text style={{ color: palette.actionForeground }} className="text-body font-semibold">
             View job
           </Text>
         </View>

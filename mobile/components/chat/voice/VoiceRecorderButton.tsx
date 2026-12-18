@@ -365,14 +365,14 @@ export function VoiceRecorderButton({
                 onPress={() => void cancelNow()}
                 accessibilityRole="button"
                 accessibilityLabel="Throw away this voice note"
-                className="w-11 h-11 -ml-2 rounded-full items-center justify-center active:bg-muted"
+                className="w-11 h-11 -ml-2 rounded-full items-center justify-center active:opacity-60"
               >
                 <Trash2Icon size={20} className="text-destructive" />
               </Pressable>
             ) : null}
             <View className="w-2.5 h-2.5 rounded-full bg-destructive" />
             <Text
-              className="text-foreground text-[15px] font-bold"
+              className="text-foreground text-body font-bold"
               style={{ width: 40, fontVariant: ['tabular-nums'] }}
               accessibilityLabel={`Recording, ${clock}`}
             >
@@ -386,7 +386,7 @@ export function VoiceRecorderButton({
                 <Animated.View style={{ flex: 1, opacity: cancelFade }}>
                   <View className="flex-row items-center justify-center gap-1">
                     <ChevronLeftIcon size={16} className="text-muted-foreground" />
-                    <Text className="text-muted-foreground text-[14px]" numberOfLines={1}>
+                    <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                       Slide to cancel
                     </Text>
                   </View>
@@ -405,7 +405,7 @@ export function VoiceRecorderButton({
           </View>
           {footRoom ? (
             <Text
-              className="absolute left-0 right-0 text-center text-muted-foreground text-[12px] leading-4"
+              className="absolute left-0 right-0 text-center text-muted-foreground text-meta leading-4"
               style={{ bottom: Math.max(4, Math.round((bottomPad - 16) / 2)) }}
               numberOfLines={1}
             >
@@ -417,7 +417,7 @@ export function VoiceRecorderButton({
       {recording && !footRoom ? (
         <Text
           pointerEvents="none"
-          className="absolute left-4 text-muted-foreground text-[12px] leading-4"
+          className="absolute left-4 text-muted-foreground text-meta leading-4"
           style={{ top: -22 }}
           numberOfLines={1}
         >
@@ -504,7 +504,7 @@ export function VoiceRecorderButton({
               className="absolute rounded-full bg-background/95 border border-border/50 px-2.5 py-1"
               style={{ right: SLOT + 8, bottom: SLOT + PILL_ABOVE + 60 }}
             >
-              <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+              <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
                 Slide up to lock
               </Text>
             </View>
@@ -515,7 +515,7 @@ export function VoiceRecorderButton({
         {hint ? (
           <View pointerEvents="none" className="absolute items-end" style={{ right: -4, bottom: SLOT + 10, width: 240 }}>
             <View className="rounded-xl bg-foreground px-3 py-2">
-              <Text className="text-background text-[13px] leading-[18px] font-semibold">{hint}</Text>
+              <Text className="text-background text-meta leading-[18px] font-semibold">{hint}</Text>
             </View>
           </View>
         ) : null}

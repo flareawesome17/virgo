@@ -2,8 +2,7 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { ChevronDownIcon, ChevronUpIcon, InfoIcon, SearchIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useTheme } from '@/src/hooks';
-import { PALETTES } from '@/theme';
+import { usePlaceholderColor } from '@/components/Form';
 
 for (const Icon of [ChevronDownIcon, ChevronUpIcon, InfoIcon, SearchIcon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -21,8 +20,7 @@ export function ChatSearchHeader({
   onDone: () => void;
   autoFocus: boolean;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   return (
     <View className="min-h-[56px] pl-3 pr-1 py-1.5 flex-row items-center gap-2">
       <View className="flex-1 h-11 rounded-[14px] bg-muted flex-row items-center gap-2.5 pl-3.5 pr-1.5">
@@ -31,18 +29,19 @@ export function ChatSearchHeader({
           value={value}
           onChangeText={onChangeText}
           placeholder="Search this chat"
-          placeholderTextColor={palette.mutedForeground}
+          placeholderTextColor={placeholder}
           accessibilityLabel="Search this chat"
           autoFocus={autoFocus}
           autoCorrect={false}
           returnKeyType="search"
-          className="flex-1 text-foreground text-[15px]"
+          className="flex-1 text-foreground text-body"
         />
         {value.length > 0 ? (
           <Pressable
             onPress={() => onChangeText('')}
             accessibilityRole="button"
             accessibilityLabel="Clear"
+            hitSlop={6}
             className="w-8 h-8 items-center justify-center active:opacity-60"
           >
             <XIcon size={16} className="text-muted-foreground" />
@@ -55,7 +54,7 @@ export function ChatSearchHeader({
         accessibilityHint="Goes back to the latest messages"
         className="h-11 px-2.5 items-center justify-center active:opacity-60"
       >
-        <Text className="text-primary text-[15px] font-semibold">Done</Text>
+        <Text className="text-primary text-body font-semibold">Done</Text>
       </Pressable>
     </View>
   );
@@ -90,25 +89,25 @@ export function ChatSearchCount({
   const hasNewer = total > 0 && at > 0;
   let line: ReactNode;
   if (!term) {
-    line = <Text className="text-muted-foreground text-[14px]">Type to search what was said here</Text>;
+    line = <Text className="text-muted-foreground text-meta">Type to search what was said here</Text>;
   } else if (loading && total === 0) {
-    line = <Text className="text-muted-foreground text-[14px]">Searching…</Text>;
+    line = <Text className="text-muted-foreground text-meta">Searching…</Text>;
   } else if (failed && total === 0) {
     line = (
-      <Text className="text-muted-foreground text-[14px]" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta" numberOfLines={1}>
         {"Couldn't search. Check your connection."}
       </Text>
     );
   } else if (total === 0) {
     line = (
-      <Text className="text-foreground text-[14px] font-semibold" numberOfLines={1}>
+      <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
         No matches <Text className="font-normal text-muted-foreground">in {where}</Text>
       </Text>
     );
   } else {
     line = (
       <Text
-        className="text-foreground text-[14px] font-semibold"
+        className="text-foreground text-body font-semibold"
         numberOfLines={1}
         style={{ fontVariant: ['tabular-nums'] }}
       >
@@ -160,7 +159,7 @@ export function ChatSearchFooter({ bottomInset }: { bottomInset: number }) {
       style={{ paddingBottom: bottomInset + 12 }}
     >
       <InfoIcon size={16} className="text-muted-foreground" />
-      <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
+      <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">
         Searching the list finds this chat too, and opens it here
       </Text>
     </View>

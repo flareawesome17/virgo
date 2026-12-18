@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { useWindowInsets } from '@/src/lib/window-insets';
 import { useShade } from '@/components/BottomSheet';
+import { usePlaceholderColor } from '@/components/Form';
 
 /**
  * A name, typed. Alert.prompt would do, but it exists on iOS only — on
@@ -38,6 +39,7 @@ export function NameSheet({
   // The window's: this covers the banners, which zero the top inset.
   const insets = useWindowInsets();
   const shade = useShade();
+  const placeholderColor = usePlaceholderColor();
   const ready = value.trim().length > 0;
 
   return (
@@ -47,12 +49,13 @@ export function NameSheet({
           className="absolute inset-0"
           style={{ backgroundColor: shade }}
           onPress={onCancel}
+          accessibilityRole="button"
           accessibilityLabel="Cancel"
         />
         {/* box-none: a tap beside the card falls through to the scrim and closes it. */}
         <View pointerEvents="box-none" className="px-4" style={{ paddingTop: insets.top + 24 }}>
           <View className="bg-card rounded-3xl px-5 pt-5 pb-4">
-            <Text className="text-foreground text-lg font-bold mb-4" accessibilityRole="header">
+            <Text className="text-foreground text-heading font-bold mb-4" accessibilityRole="header">
               {title}
             </Text>
             <TextInput
@@ -61,22 +64,25 @@ export function NameSheet({
               autoFocus
               maxLength={60}
               placeholder={placeholder}
+              placeholderTextColor={placeholderColor}
               returnKeyType="done"
               onSubmitEditing={() => ready && onSave(value)}
               accessibilityLabel={label}
-              className="rounded-2xl border border-input bg-background px-4 py-3.5 text-foreground text-base"
+              className="rounded-2xl border border-input bg-background px-4 py-3.5 text-foreground text-control"
             />
-            {hint ? <Text className="text-muted-foreground text-xs mt-2 ml-1">{hint}</Text> : null}
+            {hint ? <Text className="text-muted-foreground text-meta mt-2 ml-1">{hint}</Text> : null}
             <View className="flex-row gap-3 mt-5">
-              <Pressable onPress={onCancel} className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-70">
-                <Text className="text-foreground text-base font-semibold">Cancel</Text>
+              <Pressable onPress={onCancel} accessibilityRole="button" className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-60">
+                <Text className="text-foreground text-control font-semibold">Cancel</Text>
               </Pressable>
               <Pressable
                 onPress={() => ready && onSave(value)}
                 disabled={!ready}
-                className={`flex-[2] rounded-2xl py-3.5 items-center ${ready ? 'bg-action active:opacity-85' : 'bg-muted'}`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !ready }}
+                className={`flex-[2] rounded-2xl py-3.5 items-center ${ready ? 'bg-action active:opacity-60' : 'bg-muted'}`}
               >
-                <Text className={`text-base font-bold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>Save</Text>
+                <Text className={`text-control font-bold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>Save</Text>
               </Pressable>
             </View>
           </View>

@@ -26,7 +26,7 @@ export default function ResetPasswordScreen() {
   const reset = useMutation({
     mutationFn: () => authApi.resetPassword(token as string, password),
     onError: (err: any) =>
-      setErrorMsg(err?.message || 'Could not reset the password. Please try again.'),
+      setErrorMsg(err?.message || 'Couldn’t reset the password. Please try again.'),
   });
 
   // One field, with an eye. It was typed twice so a typo could be caught;

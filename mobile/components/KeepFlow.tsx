@@ -140,7 +140,7 @@ function KeptToast({ name, onChange }: { name: string; onChange: () => void }) {
       >
         {/* Filled with a literal colour: currentColor draws hollow on a phone. */}
         <BookmarkIcon size={18} color={paper} fill={paper} />
-        <Text className="flex-1 text-background/70 text-[15px] leading-5" numberOfLines={1}>
+        <Text className="flex-1 text-background/70 text-body leading-5" numberOfLines={1}>
           Kept to <Text className="text-background font-bold">{name}</Text>
         </Text>
         <Pressable
@@ -149,9 +149,9 @@ function KeptToast({ name, onChange }: { name: string; onChange: () => void }) {
           hitSlop={{ top: 4, bottom: 4, left: 8, right: 8 }}
           accessibilityRole="button"
           accessibilityLabel={`Kept to ${name}. Change where`}
-          className="h-9 px-3 rounded-[10px] bg-background/15 items-center justify-center active:opacity-70"
+          className="h-9 px-3 rounded-[10px] bg-background/15 items-center justify-center active:opacity-60"
         >
-          <Text className="text-background text-[14px] font-semibold">Change</Text>
+          <Text className="text-background text-body font-semibold">Change</Text>
         </Pressable>
       </View>
     </Animated.View>

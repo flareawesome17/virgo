@@ -48,7 +48,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     <View className="mt-7">
       <Text
         accessibilityRole="header"
-        className="text-foreground text-[17px] leading-6 font-bold mb-2.5"
+        className="text-foreground text-heading leading-6 font-bold mb-2.5"
       >
         {title}
       </Text>
@@ -86,7 +86,7 @@ function ShareRow({
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={`${label}, ${formatMoney(minor)}${detail ? `, ${detail}` : ''}`}
-      className={`bg-card px-4 py-3 ${onPress ? 'active:opacity-70' : ''} ${first ? 'rounded-t-2xl' : ''} ${
+      className={`bg-card px-4 py-3 ${onPress ? 'active:opacity-60' : ''} ${first ? 'rounded-t-2xl' : ''} ${
         last ? 'rounded-b-2xl' : 'border-b border-border'
       }`}
     >
@@ -99,17 +99,17 @@ function ShareRow({
           </View>
         ) : null}
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[15px] font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {label}
           </Text>
           {detail ? (
-            <Text className="text-muted-foreground text-[12px] mt-0.5" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
               {detail}
             </Text>
           ) : null}
         </View>
         <Text
-          className={`text-[15px] font-bold ${minor < 0 ? 'text-destructive' : income ? 'text-success' : 'text-foreground'}`}
+          className={`text-body font-bold ${minor < 0 ? 'text-destructive' : income ? 'text-success' : 'text-foreground'}`}
           style={{ fontVariant: ['tabular-nums'] }}
         >
           {formatMoney(minor)}
@@ -167,7 +167,7 @@ function MonthBars({
               />
             </View>
             <Text
-              className={`text-[10px] mt-1.5 ${on ? 'text-foreground font-bold' : 'text-muted-foreground'}`}
+              className={`text-eyebrow mt-1.5 ${on ? 'text-foreground font-bold' : 'text-muted-foreground'}`}
               numberOfLines={1}
             >
               {MONTH_SHORT[i]}
@@ -255,11 +255,11 @@ export function InsightsPage(params: { year?: string; month?: string }) {
             disabled={year <= FIRST_YEAR}
             accessibilityRole="button"
             accessibilityLabel="Previous year"
-            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-70"
+            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-60"
           >
             <ChevronLeftIcon size={18} className="text-foreground" />
           </Pressable>
-          <Text className="flex-1 text-center text-foreground text-[17px] font-bold" accessibilityRole="header">
+          <Text className="flex-1 text-center text-foreground text-heading font-bold" accessibilityRole="header">
             {year}
           </Text>
           <Pressable
@@ -267,7 +267,7 @@ export function InsightsPage(params: { year?: string; month?: string }) {
             disabled={year >= thisYear}
             accessibilityRole="button"
             accessibilityLabel="Next year"
-            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-70"
+            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-60"
             style={{ opacity: year >= thisYear ? 0.4 : 1 }}
           >
             <ChevronRightIcon size={18} className="text-foreground" />
@@ -296,32 +296,32 @@ export function InsightsPage(params: { year?: string; month?: string }) {
           <>
             {/* The year so far. */}
             <View className="mt-4 bg-card rounded-[20px] border border-border/40 p-5">
-              <Text className="text-muted-foreground text-[13px] font-semibold">
+              <Text className="text-muted-foreground text-meta font-semibold">
                 {year === thisYear ? `Kept so far in ${year}` : `Kept in ${year}`}
               </Text>
               <Text
                 numberOfLines={1}
-                className={`text-[30px] font-bold tracking-tight mt-1 ${kept < 0 ? 'text-destructive' : 'text-foreground'}`}
+                className={`text-display font-bold tracking-tight mt-1 ${kept < 0 ? 'text-destructive' : 'text-foreground'}`}
                 style={{ fontVariant: ['tabular-nums'] }}
               >
                 {formatMoney(kept)}
               </Text>
               <View className="mt-3 gap-1.5">
                 <View className="flex-row justify-between">
-                  <Text className="text-muted-foreground text-[14px] font-semibold">In</Text>
-                  <Text className="text-success text-[15px] font-bold" style={{ fontVariant: ['tabular-nums'] }}>
+                  <Text className="text-muted-foreground text-meta font-semibold">In</Text>
+                  <Text className="text-success text-body font-bold" style={{ fontVariant: ['tabular-nums'] }}>
                     {formatMoney(y.incomeMinor)}
                   </Text>
                 </View>
                 <View className="flex-row justify-between">
-                  <Text className="text-muted-foreground text-[14px] font-semibold">Out</Text>
-                  <Text className="text-foreground text-[15px] font-bold" style={{ fontVariant: ['tabular-nums'] }}>
+                  <Text className="text-muted-foreground text-meta font-semibold">Out</Text>
+                  <Text className="text-foreground text-body font-bold" style={{ fontVariant: ['tabular-nums'] }}>
                     {formatMoney(y.expenseMinor)}
                   </Text>
                 </View>
               </View>
               {incomeChange ? (
-                <Text className="text-[13px] mt-3 leading-[18px] text-muted-foreground">
+                <Text className="text-meta mt-3 leading-[18px] text-muted-foreground">
                   Income is{' '}
                   <Text className={`font-bold ${incomeChange.up ? 'text-success' : 'text-foreground'}`}>
                     {incomeChange.text}
@@ -331,7 +331,7 @@ export function InsightsPage(params: { year?: string; month?: string }) {
                 </Text>
               ) : null}
               {y.withheldMinor > 0 ? (
-                <Text className="text-muted-foreground text-xs mt-2 leading-[17px]">
+                <Text className="text-muted-foreground text-meta mt-2 leading-[17px]">
                   {formatMoney(y.withheldMinor)} was withheld by clients as tax. Keep their 2307s.
                 </Text>
               ) : null}
@@ -343,8 +343,8 @@ export function InsightsPage(params: { year?: string; month?: string }) {
                 <MonthBars months={y.months} selected={selected} onSelect={setPicked} />
                 {month ? (
                   <View className="flex-row items-center justify-between mt-2 px-1">
-                    <Text className="text-foreground text-[14px] font-bold">{MONTH_LONG[selected]}</Text>
-                    <Text className="text-[13px]" style={{ fontVariant: ['tabular-nums'] }}>
+                    <Text className="text-foreground text-body font-bold">{MONTH_LONG[selected]}</Text>
+                    <Text className="text-meta" style={{ fontVariant: ['tabular-nums'] }}>
                       <Text className="text-success font-bold">{formatMoney(month.incomeMinor)}</Text>
                       <Text className="text-muted-foreground"> in · </Text>
                       <Text className="text-foreground font-bold">{formatMoney(month.expenseMinor)}</Text>
@@ -355,11 +355,11 @@ export function InsightsPage(params: { year?: string; month?: string }) {
                 <View className="flex-row gap-4 mt-2 px-1">
                   <View className="flex-row items-center gap-1.5">
                     <View className="w-2.5 h-2.5 rounded-sm bg-success" />
-                    <Text className="text-muted-foreground text-[11px]">In</Text>
+                    <Text className="text-muted-foreground text-meta">In</Text>
                   </View>
                   <View className="flex-row items-center gap-1.5">
                     <View className="w-2.5 h-2.5 rounded-sm bg-primary/70" />
-                    <Text className="text-muted-foreground text-[11px]">Out</Text>
+                    <Text className="text-muted-foreground text-meta">Out</Text>
                   </View>
                 </View>
               </View>
@@ -398,7 +398,7 @@ export function InsightsPage(params: { year?: string; month?: string }) {
                   />
                 ))}
                 {y.unnamedIncomeMinor > 0 ? (
-                  <Text className="text-muted-foreground text-[12px] mt-2 px-1 leading-[17px]">
+                  <Text className="text-muted-foreground text-meta mt-2 px-1 leading-[17px]">
                     {formatMoney(y.unnamedIncomeMinor)} of income has no client named. Add one on the entry to see it here.
                   </Text>
                 ) : null}
@@ -447,12 +447,12 @@ export function InsightsPage(params: { year?: string; month?: string }) {
         <Pressable
           onPress={() => router.push(`/money/tax?year=${year}`)}
           accessibilityRole="button"
-          className="mt-7 bg-card rounded-[20px] border border-border/40 px-4 py-3.5 flex-row items-center gap-3 active:opacity-70"
+          className="mt-7 bg-card rounded-[20px] border border-border/40 px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
         >
           <LandmarkIcon size={18} className="text-muted-foreground" />
           <View className="flex-1">
-            <Text className="text-foreground text-[15px] font-semibold">Tax help</Text>
-            <Text className="text-muted-foreground text-[13px] mt-0.5">
+            <Text className="text-foreground text-body font-semibold">Tax help</Text>
+            <Text className="text-muted-foreground text-meta mt-0.5">
               Estimates, the ₱3M line, your 2307s and when returns are due
             </Text>
           </View>
@@ -462,12 +462,12 @@ export function InsightsPage(params: { year?: string; month?: string }) {
         <Pressable
           onPress={() => router.push('/money/recurring')}
           accessibilityRole="button"
-          className="mt-3 bg-card rounded-[20px] border border-border/40 px-4 py-3.5 flex-row items-center gap-3 active:opacity-70"
+          className="mt-3 bg-card rounded-[20px] border border-border/40 px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
         >
           <RepeatIcon size={18} className="text-muted-foreground" />
           <View className="flex-1">
-            <Text className="text-foreground text-[15px] font-semibold">Repeats every month</Text>
-            <Text className="text-muted-foreground text-[13px] mt-0.5">
+            <Text className="text-foreground text-body font-semibold">Repeats every month</Text>
+            <Text className="text-muted-foreground text-meta mt-0.5">
               {running > 0
                 ? `${running} running — subscriptions, rent, retainers`
                 : 'Subscriptions, rent, retainers — turn on Repeat on an entry'}
@@ -476,7 +476,7 @@ export function InsightsPage(params: { year?: string; month?: string }) {
           <ChevronRightIcon size={16} className="text-muted-foreground" />
         </Pressable>
 
-        <Text className="mt-8 text-muted-foreground text-[12px] leading-[17px] text-center">
+        <Text className="mt-8 text-muted-foreground text-meta leading-[17px] text-center">
           Counted on the day each was paid, from what you’ve recorded. For planning — not tax advice.
         </Text>
       </ScrollView>

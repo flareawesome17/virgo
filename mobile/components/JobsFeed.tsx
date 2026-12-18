@@ -142,7 +142,7 @@ export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
           >
             <MapPinIcon size={15} className={place ? 'text-background' : 'text-secondary-foreground'} />
             <Text
-              className={`text-[14px] ${place ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}
+              className={`text-body ${place ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}
               numberOfLines={1}
               style={{ maxWidth: 140 }}
             >
@@ -177,7 +177,7 @@ export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
         <LoadFailed what="the job board" onRetry={() => refetch()} />
       ) : jobs.length === 0 ? (
         // Scrolls, so pulling down checks again — an empty board was the one
-        // state you could not refresh.
+        // state you couldn’t refresh.
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingBottom: obstruction }}
           keyboardShouldPersistTaps="handled"
@@ -248,15 +248,15 @@ export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
                 </View>
               ) : null}
               <View className="flex-row items-baseline justify-between gap-3 min-h-[28px]">
-                <Text className="flex-1 text-foreground text-[17px] leading-6 font-bold" accessibilityRole="header" numberOfLines={1}>
+                <Text className="flex-1 text-foreground text-heading leading-6 font-bold" accessibilityRole="header" numberOfLines={1}>
                   {heading}
                 </Text>
                 {filtered ? (
                   <Pressable onPress={clearFilters} accessibilityRole="button" hitSlop={10} className="active:opacity-60">
-                    <Text className="text-primary text-[15px] font-semibold">Clear</Text>
+                    <Text className="text-primary text-body font-semibold">Clear</Text>
                   </Pressable>
                 ) : fresh > 0 ? (
-                  <Text className="text-muted-foreground text-[13px] leading-[18px]">{fresh} new since yesterday</Text>
+                  <Text className="text-muted-foreground text-meta leading-[18px]">{fresh} new since yesterday</Text>
                 ) : null}
               </View>
             </View>
@@ -265,14 +265,14 @@ export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
             isFetchingNextPage ? (
               <View className="py-5 items-center gap-2" accessibilityLiveRegion="polite">
                 <ActivityIndicator color={palette.primary} />
-                <Text className="text-muted-foreground text-[13px] leading-[18px]">
+                <Text className="text-muted-foreground text-meta leading-[18px]">
                   Loading more jobs ({jobs.length} of {total})
                 </Text>
               </View>
             ) : !hasNextPage && jobs.length > JOBS_END_AFTER ? (
               // Said only once there was enough to scroll through: under a few
               // cards it is plain to see that the list has ended.
-              <Text className="text-muted-foreground text-[13px] leading-[18px] text-center py-6">
+              <Text className="text-muted-foreground text-meta leading-[18px] text-center py-6">
                 That is every open job{filtered ? ' that matches' : ''}.
               </Text>
             ) : null

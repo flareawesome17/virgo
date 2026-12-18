@@ -49,7 +49,7 @@ export function ChatAvatar({
       style={shape}
     >
       <Text
-        allowFontScaling={false}
+        maxFontSizeMultiplier={1.3}
         className={`font-bold ${group ? 'text-secondary-foreground' : 'text-primary'}`}
         style={{ fontSize: Math.round(size * 0.38) }}
       >

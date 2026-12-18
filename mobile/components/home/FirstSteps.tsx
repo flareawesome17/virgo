@@ -141,10 +141,10 @@ export function FirstSteps() {
           <PartyPopperIcon size={20} color={palette.actionForeground} />
         </View>
         <View className="flex-1">
-          <Text accessibilityRole="header" className="text-foreground text-[17px] font-bold">
+          <Text accessibilityRole="header" className="text-foreground text-heading font-bold">
             You’re set up
           </Text>
-          <Text className="text-muted-foreground text-[14px] leading-5 mt-0.5">
+          <Text className="text-muted-foreground text-meta leading-5 mt-0.5">
             Your first client delivery is on its way.
           </Text>
         </View>
@@ -154,7 +154,7 @@ export function FirstSteps() {
           accessibilityLabel="Close"
           className="h-11 px-2.5 -mr-2 items-center justify-center active:opacity-60"
         >
-          <Text className="text-muted-foreground text-[14px] font-semibold">Close</Text>
+          <Text className="text-muted-foreground text-meta font-semibold">Close</Text>
         </Pressable>
       </View>
     );
@@ -174,10 +174,10 @@ export function FirstSteps() {
     <View className={`${CARD} px-[18px] pt-[18px] pb-1.5`}>
       <View className="flex-row items-start gap-2">
         <View className="flex-1">
-          <Text accessibilityRole="header" className="text-foreground text-[18px] font-bold tracking-tight">
+          <Text accessibilityRole="header" className="text-foreground text-heading font-bold tracking-tight">
             Get started
           </Text>
-          <Text className="text-muted-foreground text-[14px] leading-5 mt-0.5">
+          <Text className="text-muted-foreground text-meta leading-5 mt-0.5">
             Three steps to your first client delivery · {doneCount} of 3 done
           </Text>
         </View>
@@ -187,7 +187,7 @@ export function FirstSteps() {
           accessibilityLabel="Hide Get started"
           className="h-11 px-2.5 -mt-2.5 -mr-2 items-center justify-center active:opacity-60"
         >
-          <Text className="text-muted-foreground text-[14px] font-semibold">Hide</Text>
+          <Text className="text-muted-foreground text-meta font-semibold">Hide</Text>
         </Pressable>
       </View>
 
@@ -217,20 +217,20 @@ export function FirstSteps() {
                   isNext ? 'border-action' : 'border-border'
                 }`}
               >
-                <Text className={`text-[13px] font-bold ${isNext ? 'text-action' : 'text-muted-foreground'}`}>
+                <Text className={`text-meta font-bold ${isNext ? 'text-action' : 'text-muted-foreground'}`}>
                   {i + 1}
                 </Text>
               </View>
             )}
             <View className="flex-1 gap-0.5">
               <Text
-                className={`text-[15px] leading-5 font-semibold ${
+                className={`text-body leading-5 font-semibold ${
                   isDone ? 'text-muted-foreground' : isNext ? 'text-foreground' : 'text-secondary-foreground'
                 }`}
               >
                 {step.title}
               </Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={2}>
+              <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={2}>
                 {isDone ? `Done · ${names[i] ?? ''}` : step.body}
               </Text>
               {isNext ? (
@@ -238,9 +238,9 @@ export function FirstSteps() {
                   onPress={() => go(i)}
                   accessibilityRole="button"
                   accessibilityHint={step.body}
-                  className="self-start mt-2.5 h-11 px-[18px] rounded-xl bg-action items-center justify-center active:opacity-85"
+                  className="self-start mt-2.5 h-11 px-[18px] rounded-xl bg-action items-center justify-center active:opacity-60"
                 >
-                  <Text className="text-action-foreground text-[15px] font-semibold">{step.action}</Text>
+                  <Text className="text-action-foreground text-body font-semibold">{step.action}</Text>
                 </Pressable>
               ) : null}
             </View>

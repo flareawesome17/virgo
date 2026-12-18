@@ -56,7 +56,7 @@ export function PayQr({
     >
       <Icon size={Math.max(18, Math.round(size * 0.18))} className="text-muted-foreground" />
       {label && size >= 96 ? (
-        <Text className="text-muted-foreground text-[12px] font-semibold">{label}</Text>
+        <Text className="text-muted-foreground text-meta font-semibold">{label}</Text>
       ) : null}
     </View>
   );

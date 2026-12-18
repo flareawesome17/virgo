@@ -174,7 +174,7 @@ export default function UploadScreen() {
                 style={{ width: `${Math.round(Math.min(storageUsedBytes / storageLimitBytes, 1) * 100)}%` }}
               />
             </View>
-            <Text className="text-muted-foreground text-[13px] leading-[18px]">
+            <Text className="text-muted-foreground text-meta leading-[18px]">
               <Text className="text-foreground font-semibold">{formatBytes(free)} free</Text> of{' '}
               {formatBytes(storageLimitBytes)}
             </Text>
@@ -220,16 +220,16 @@ function Source({
       accessibilityLabel={`${name}. ${detail}`}
       className={`min-h-[76px] rounded-[20px] flex-row items-center gap-3.5 px-[18px] ${
         main ? 'bg-action' : 'bg-card border border-border/40'
-      } ${disabled ? 'opacity-50' : 'active:opacity-85'}`}
+      } ${disabled ? 'opacity-50' : 'active:opacity-60'}`}
     >
       <View className={`w-11 h-11 rounded-[14px] items-center justify-center ${main ? 'bg-white/20' : 'bg-muted'}`}>
         <Icon size={21} className={main ? 'text-action-foreground' : 'text-foreground'} />
       </View>
       <View className="flex-1 min-w-0">
-        <Text className={`text-[16px] leading-[22px] font-semibold ${main ? 'text-action-foreground' : 'text-foreground'}`}>
+        <Text className={`text-control leading-[22px] font-semibold ${main ? 'text-action-foreground' : 'text-foreground'}`}>
           {name}
         </Text>
-        <Text className={`text-[13px] leading-[18px] ${main ? 'text-action-foreground/80' : 'text-muted-foreground'}`}>
+        <Text className={`text-meta leading-[18px] ${main ? 'text-action-foreground/80' : 'text-muted-foreground'}`}>
           {detail}
         </Text>
       </View>

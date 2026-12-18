@@ -124,7 +124,7 @@ export function GoogleButton() {
         accessibilityState={{ busy, disabled: busy }}
         // Classes for the shape, as AuthButton has it: this app's Pressable
         // takes a plain style, not a function of the press.
-        className="h-[52px] w-full rounded-[14px] border flex-row items-center justify-center gap-2.5 active:opacity-80"
+        className="h-[52px] w-full rounded-[14px] border flex-row items-center justify-center gap-2.5 active:opacity-60"
         style={{
           borderColor: isDark ? '#8E918F' : '#747775',
           backgroundColor: isDark ? '#131314' : '#FFFFFF',

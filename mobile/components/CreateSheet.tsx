@@ -140,7 +140,7 @@ export function CreateSheet({
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel="Close, create nothing">
       <View className="px-5 pt-1 pb-2">
-        <Text accessibilityRole="header" className="text-foreground text-[20px] font-bold tracking-tight">
+        <Text accessibilityRole="header" className="text-foreground text-title font-bold tracking-tight">
           Create
         </Text>
       </View>
@@ -149,7 +149,7 @@ export function CreateSheet({
       <ScrollView style={{ flexShrink: 1 }} bounces={false} showsVerticalScrollIndicator={false}>
       {GROUPS.map((group) => (
         <View key={group.title} className="pt-2">
-          <Text className="px-5 pb-1 text-muted-foreground text-[11px] font-bold uppercase tracking-[1.5px]">
+          <Text className="px-5 pb-1 text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px]">
             {group.title}
           </Text>
           {group.items.map((item) => {
@@ -162,7 +162,7 @@ export function CreateSheet({
                 accessibilityRole="button"
                 accessibilityLabel={`${item.label}. ${item.detail}`}
                 accessibilityHint={here ? 'For the screen you are on' : undefined}
-                className={`mx-2 min-h-14 flex-row items-center gap-3.5 rounded-2xl px-3 py-2.5 active:bg-muted ${
+                className={`mx-2 min-h-14 flex-row items-center gap-3.5 rounded-2xl px-3 py-2.5 active:opacity-60 ${
                   here ? 'bg-primary/10' : ''
                 }`}
               >
@@ -174,8 +174,8 @@ export function CreateSheet({
                   <Icon size={20} className={here ? 'text-primary-foreground' : 'text-primary'} />
                 </View>
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-[15px] font-bold">{item.label}</Text>
-                  <Text className="text-muted-foreground text-[13px] mt-0.5" numberOfLines={1}>
+                  <Text className="text-foreground text-body font-bold">{item.label}</Text>
+                  <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                     {item.detail}
                   </Text>
                 </View>

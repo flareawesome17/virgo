@@ -21,7 +21,7 @@ export function KeyboardDoneBar() {
           accessibilityRole="button"
           className="min-h-[44px] px-3 justify-center active:opacity-60"
         >
-          <Text className="text-primary text-[16px] font-bold">Done</Text>
+          <Text className="text-primary text-control font-bold">Done</Text>
         </Pressable>
       </View>
     </InputAccessoryView>

@@ -248,7 +248,7 @@ export default function CreateEventScreen() {
           allowLeave();
           router.replace(`/schedule/${event.id}`);
         },
-        // Show what actually went wrong. A flat "Could not create event"
+        // Show what actually went wrong. A flat "Couldn’t create event"
         // hides the difference between a validation problem, an expired
         // session and the server being unreachable — all of which need a
         // different response from the user.

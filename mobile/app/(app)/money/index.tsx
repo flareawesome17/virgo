@@ -114,15 +114,15 @@ function SectionTitle({
 }) {
   return (
     <View className="flex-row items-center justify-between gap-3 mt-7 mb-2.5">
-      <Text className="text-foreground text-[17px] leading-6 font-bold" accessibilityRole="header">
+      <Text className="text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
         {title}
       </Text>
       {action ? (
         <Pressable onPress={action.onPress} accessibilityRole="button" hitSlop={10} className="active:opacity-60">
-          <Text className="text-primary text-[15px] font-semibold">{action.label}</Text>
+          <Text className="text-primary text-body font-semibold">{action.label}</Text>
         </Pressable>
       ) : note ? (
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">{note}</Text>
+        <Text className="text-muted-foreground text-meta leading-[18px]">{note}</Text>
       ) : null}
     </View>
   );
@@ -132,11 +132,11 @@ function SectionTitle({
 function Figure({ label, minor, tone }: { label: string; minor: number; tone?: 'in' }) {
   return (
     <View className="flex-1 min-w-0">
-      <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
         {label}
       </Text>
       <Text
-        className={`text-[15px] leading-5 font-semibold mt-0.5 ${tone === 'in' ? 'text-success' : 'text-foreground'}`}
+        className={`text-body leading-5 font-semibold mt-0.5 ${tone === 'in' ? 'text-success' : 'text-foreground'}`}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.85}
@@ -177,21 +177,21 @@ function OwedRow({
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={`${name}, ${formatMoney(netOf(entry))}, ${due.text}`}
-        className="flex-1 min-w-0 flex-row items-center gap-3 py-3 min-h-[68px] active:opacity-70"
+        className="flex-1 min-w-0 flex-row items-center gap-3 py-3 min-h-[68px] active:opacity-60"
       >
         <DateTile small={MONTH_SHORT[Number(entry.occurredOn.slice(5, 7)) - 1]} large={entry.occurredOn.slice(8, 10)} />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
             {name}
           </Text>
           <Text
-            className={`text-[13px] leading-[18px] mt-0.5 ${due.late ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}
+            className={`text-meta leading-[18px] mt-0.5 ${due.late ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}
             numberOfLines={1}
           >
             {due.text}
           </Text>
         </View>
-        <Text className="text-foreground text-[15px] font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+        <Text className="text-foreground text-body font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
           {formatMoney(netOf(entry))}
         </Text>
       </Pressable>
@@ -199,9 +199,9 @@ function OwedRow({
         onPress={onPaid}
         accessibilityRole="button"
         accessibilityLabel={income ? `Mark ${name} as received` : `Mark ${name} as paid`}
-        className="min-h-[36px] rounded-full bg-secondary px-3.5 justify-center active:opacity-70"
+        className="min-h-[36px] rounded-full bg-secondary px-3.5 justify-center active:opacity-60"
       >
-        <Text className="text-foreground text-[13px] font-semibold">{income ? 'Got it' : 'Paid'}</Text>
+        <Text className="text-foreground text-meta font-semibold">{income ? 'Got it' : 'Paid'}</Text>
       </Pressable>
     </View>
   );
@@ -378,7 +378,7 @@ export default function MoneyScreen() {
       {/* The month: what was kept leads, and the rest explains it. */}
       <View className="rounded-[20px] border border-border/40 bg-card p-5">
         <View className="flex-row items-center gap-2">
-          <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px] font-semibold" numberOfLines={1}>
+          <Text className="flex-1 text-muted-foreground text-meta leading-[18px] font-semibold" numberOfLines={1}>
             Kept in {monthLabel(month, today)}
           </Text>
           {!isThisMonth ? (
@@ -388,7 +388,7 @@ export default function MoneyScreen() {
               hitSlop={8}
               className="px-1 active:opacity-60"
             >
-              <Text className="text-primary text-[13px] font-semibold">This month</Text>
+              <Text className="text-primary text-meta font-semibold">This month</Text>
             </Pressable>
           ) : null}
           <Pressable
@@ -396,7 +396,7 @@ export default function MoneyScreen() {
             accessibilityRole="button"
             accessibilityLabel="Previous month"
             hitSlop={6}
-            className="w-9 h-9 rounded-full bg-muted items-center justify-center active:opacity-70"
+            className="w-9 h-9 rounded-full bg-muted items-center justify-center active:opacity-60"
           >
             <ChevronLeftIcon size={18} className="text-foreground" />
           </Pressable>
@@ -406,14 +406,14 @@ export default function MoneyScreen() {
             accessibilityRole="button"
             accessibilityLabel="Next month"
             hitSlop={6}
-            className="w-9 h-9 rounded-full bg-muted items-center justify-center active:opacity-70"
+            className="w-9 h-9 rounded-full bg-muted items-center justify-center active:opacity-60"
             style={{ opacity: isThisMonth ? 0.4 : 1 }}
           >
             <ChevronRightIcon size={18} className="text-foreground" />
           </Pressable>
         </View>
         <Text
-          className={`text-[26px] leading-8 font-bold tracking-tight mt-1 ${keptMinor < 0 ? 'text-destructive' : 'text-foreground'}`}
+          className={`text-display font-bold tracking-tight mt-1 ${keptMinor < 0 ? 'text-destructive' : 'text-foreground'}`}
           style={{ fontVariant: ['tabular-nums'] }}
           accessibilityRole="header"
         >
@@ -434,7 +434,7 @@ export default function MoneyScreen() {
           <Figure label="Set aside" minor={saved.monthMinor} />
         </View>
         {s && s.withheldMinor > 0 ? (
-          <Text className="text-muted-foreground text-[12px] leading-[17px] mt-3.5">
+          <Text className="text-muted-foreground text-meta leading-[17px] mt-3.5">
             {formatMoney(s.withheldMinor)} of the income was withheld by clients as tax. Keep their 2307s.
           </Text>
         ) : null}
@@ -446,14 +446,14 @@ export default function MoneyScreen() {
           onPress={() => setTab('owed')}
           accessibilityRole="button"
           accessibilityHint="Opens what is owed to you"
-          className="mt-3 rounded-[20px] border border-border/40 bg-card pl-4 pr-3 min-h-[60px] flex-row items-center gap-3 active:opacity-70"
+          className="mt-3 rounded-[20px] border border-border/40 bg-card pl-4 pr-3 min-h-[60px] flex-row items-center gap-3 active:opacity-60"
         >
           <ClockAlertIcon size={20} className="text-destructive" />
           <View className="flex-1 min-w-0 py-2.5">
-            <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+            <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
               {formatMoney(lateMinor)} is {dueLine(worst.occurredOn, today).text}.
             </Text>
-            <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5" numberOfLines={1}>
               {late.length === 1 ? nameOf(worst) : `${nameOf(worst)} and ${late.length - 1} more`}
             </Text>
           </View>
@@ -468,25 +468,25 @@ export default function MoneyScreen() {
         <Pressable
           onPress={() => router.push(`/money/new?kind=${filter === 'expense' ? 'expense' : 'income'}`)}
           accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-85"
+          className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
         >
           <PlusIcon size={18} className="text-action-foreground" />
-          <Text className="text-action-foreground text-[15px] font-semibold">Add entry</Text>
+          <Text className="text-action-foreground text-body font-semibold">Add entry</Text>
         </Pressable>
         <Pressable
           onPress={showQr}
           accessibilityRole="button"
           accessibilityLabel="Show QR: your GCash, Maya or bank code for a client to scan"
-          className="flex-1 h-11 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 active:opacity-70"
+          className="flex-1 h-11 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 active:opacity-60"
         >
           <QrCodeIcon size={18} className="text-foreground" />
-          <Text className="text-foreground text-[15px] font-semibold">Show QR</Text>
+          <Text className="text-foreground text-body font-semibold">Show QR</Text>
         </Pressable>
         <Pressable
           onPress={() => router.push('/money/packages/new')}
           accessibilityRole="button"
           accessibilityLabel="New package: a total, a deposit and a balance"
-          className="w-11 h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-70"
+          className="w-11 h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
         >
           <PackagePlusIcon size={19} className="text-foreground" />
         </Pressable>
@@ -585,7 +585,7 @@ export default function MoneyScreen() {
         ) : null
       }
       ListFooterComponent={
-        <Text className="mt-8 px-2 text-muted-foreground text-[12px] leading-[17px] text-center">
+        <Text className="mt-8 px-2 text-muted-foreground text-meta leading-[17px] text-center">
           Totals are what you’ve recorded, counted on the day each was paid. They are for planning — not tax
           advice, and not a BIR book of accounts.
         </Text>
@@ -601,15 +601,15 @@ export default function MoneyScreen() {
     >
       {/* The one dark card on the screen: the number a freelancer chases. */}
       <View className="rounded-[20px] bg-foreground p-5">
-        <Text className="text-background/70 text-[13px] leading-[18px] font-semibold">Owed to you</Text>
+        <Text className="text-background/70 text-meta leading-[18px] font-semibold">Owed to you</Text>
         <Text
-          className="text-background text-[26px] leading-8 font-bold tracking-tight mt-0.5"
+          className="text-background text-display font-bold tracking-tight mt-0.5"
           style={{ fontVariant: ['tabular-nums'] }}
           accessibilityRole="header"
         >
           {formatMoney(owedMinor)}
         </Text>
-        <Text className="text-background/70 text-[13px] leading-[18px] mt-1.5">
+        <Text className="text-background/70 text-meta leading-[18px] mt-1.5">
           {owedToMe.length === 0
             ? 'Nobody owes you anything right now.'
             : lateMinor > 0
@@ -658,7 +658,7 @@ export default function MoneyScreen() {
         ))
       ) : (
         <View className="rounded-[20px] border border-border/40 bg-card p-4">
-          <Text className="text-muted-foreground text-[13px] leading-[19px]">
+          <Text className="text-muted-foreground text-meta leading-[19px]">
             A package is one job paid in parts: the total, the deposit and the balance. Virgo keeps track of what is
             left and when it is due.
           </Text>
@@ -683,7 +683,7 @@ export default function MoneyScreen() {
       ) : null}
 
       {nothingOwed && !unpaid.isLoading ? (
-        <Text className="mt-6 px-2 text-muted-foreground text-[13px] leading-[19px] text-center">
+        <Text className="mt-6 px-2 text-muted-foreground text-meta leading-[19px] text-center">
           When you record income that has not been paid yet, it waits here until you mark it as received.
         </Text>
       ) : null}
@@ -701,7 +701,7 @@ export default function MoneyScreen() {
             disabled={exporter.isPending}
             accessibilityRole="button"
             accessibilityLabel="Export as a spreadsheet"
-            className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:opacity-70"
+            className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:opacity-60"
             style={{ opacity: exporter.isPending ? 0.5 : 1 }}
           >
             <DownloadIcon size={18} className="text-foreground" />

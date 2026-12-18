@@ -345,7 +345,7 @@ function RingFace({
       </Svg>
 
       {state === 'uploading' ? (
-        <Text className="text-foreground text-[12px] font-bold tabular-nums">
+        <Text className="text-foreground text-meta font-bold tabular-nums">
           {percent}%
         </Text>
       ) : state === 'failed' ? (
@@ -366,7 +366,7 @@ function RingFace({
             backgroundColor: color,
           }}
         >
-          <Text className="text-[10px] font-bold text-white tabular-nums">
+          <Text className="text-eyebrow font-bold text-white tabular-nums">
             {count > 99 ? '99+' : count}
           </Text>
         </View>

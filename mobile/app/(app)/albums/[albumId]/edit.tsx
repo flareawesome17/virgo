@@ -226,7 +226,7 @@ export default function EditPhotoScreen() {
       .then(([copy, edit]) => {
         if (gone) return;
         const image = decodePhoto(copy.bytes);
-        if (!image) throw new Error('This phone could not read the photo.');
+        if (!image) throw new Error('This phone couldn’t read the photo.');
         setOpened({ preview: image, edit });
       })
       .catch((err: unknown) => {
@@ -606,7 +606,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       engine.setLensProfile(lensProfile);
       return { picture: engine.picture(recipe, geometry, display, before, SURROUND, density, before ? -1 : overlayIndex, extras), drawProblem: null };
     } catch (err) {
-      return { picture: null, drawProblem: err instanceof Error ? err.message : 'This phone could not draw the photo.' };
+      return { picture: null, drawProblem: err instanceof Error ? err.message : 'This phone couldn’t draw the photo.' };
     }
     // display is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps

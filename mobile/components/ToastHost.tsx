@@ -15,7 +15,7 @@ const CLEAR_OF_FOOTER = 88;
 
 /** The bar is dark in both themes; this is its ink. */
 const BAR = PALETTES.light.foreground;
-const INK = '#FFF8F4';
+const INK = PALETTES.light.background;
 /** Red that reads on the dark bar: the dark theme's text red. */
 const RED_ON_DARK = PALETTES.dark.destructive;
 
@@ -73,7 +73,7 @@ export function ToastHost() {
         ) : (
           <CircleCheckIcon size={20} color={INK} />
         )}
-        <Text className="flex-1 text-[15px] leading-5 py-3.5" style={{ color: INK }} numberOfLines={3}>
+        <Text className="flex-1 text-body leading-5 py-3.5" style={{ color: INK }} numberOfLines={3}>
           {shown.text}
         </Text>
         {shown.action ? (
@@ -86,10 +86,10 @@ export function ToastHost() {
             accessibilityRole="button"
             accessibilityLabel={shown.action.label}
             hitSlop={8}
-            className="h-9 px-3 rounded-[10px] items-center justify-center active:opacity-70"
+            className="h-9 px-3 rounded-[10px] items-center justify-center active:opacity-60"
             style={{ backgroundColor: 'rgba(255, 248, 244, 0.14)' }}
           >
-            <Text className="text-[14px] font-semibold" style={{ color: INK }}>
+            <Text className="text-body font-semibold" style={{ color: INK }}>
               {shown.action.label}
             </Text>
           </Pressable>
