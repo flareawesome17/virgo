@@ -80,7 +80,7 @@ export function ChosenStrip({
         ) : null}
         {!numbered && film ? <FilmMark durationMs={about[key]?.durationMs} /> : null}
         {bad ? (
-          <View className="absolute right-1 top-1 w-5 h-5 rounded-full bg-destructive items-center justify-center">
+          <View className="absolute right-1 top-1 w-5 h-5 rounded-full bg-destructive-solid items-center justify-center">
             <AlertCircleIcon size={12} color="#FFFFFF" />
           </View>
         ) : null}

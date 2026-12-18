@@ -56,6 +56,7 @@ import { SuggestionRow } from '@/components/money/SuggestionRow';
 import { discardQueuedMoneyEntry, useMoneyOutbox, type QueuedMoneyEntry } from '@/src/lib/money-outbox';
 import { setAsidePrompt, useSetAsideOffer } from '@/src/lib/set-aside-prompt';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [
   ChevronLeftIcon, ChevronRightIcon, ClockAlertIcon, DownloadIcon, PackagePlusIcon, PlusIcon, QrCodeIcon, WalletIcon,
@@ -314,10 +315,7 @@ export default function MoneyScreen() {
             }
           },
           onError: (error) =>
-            Alert.alert(
-              "Couldn't mark it paid",
-              error instanceof ApiError && error.status !== 0 ? error.message : 'Please try again.',
-            ),
+            alertError("Couldn't mark it paid", error),
         },
       ),
     [update],
@@ -329,10 +327,7 @@ export default function MoneyScreen() {
       {
         onSuccess: (url) => void Linking.openURL(url),
         onError: (error) =>
-          Alert.alert(
-            "Couldn't export",
-            error instanceof ApiError && error.status !== 0 ? error.message : 'Check your connection and try again.',
-          ),
+          alertError("Couldn't export", error),
       },
     );
 

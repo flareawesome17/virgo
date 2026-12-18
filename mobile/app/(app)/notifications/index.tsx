@@ -119,7 +119,7 @@ function Row({
             accessibilityLabel="Delete"
             style={{
               width: 78,
-              backgroundColor: palette.destructive,
+              backgroundColor: palette.destructiveSolid,
               alignItems: 'center',
               justifyContent: 'center',
               gap: 4,

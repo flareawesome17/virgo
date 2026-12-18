@@ -418,7 +418,7 @@ function StatusBadge({ status }: { status: ShowcaseStatus }) {
   const label = status === 'removed' ? 'Removed by Virgo' : 'Private';
   return (
     <View
-      className={`absolute left-2 top-2 rounded-full px-2 py-0.5 ${status === 'removed' ? 'bg-destructive' : 'bg-foreground/70'}`}
+      className={`absolute left-2 top-2 rounded-full px-2 py-0.5 ${status === 'removed' ? 'bg-destructive-solid' : 'bg-foreground/70'}`}
     >
       <Text
         className={`text-[11px] font-bold ${status === 'removed' ? 'text-destructive-foreground' : 'text-background'}`}

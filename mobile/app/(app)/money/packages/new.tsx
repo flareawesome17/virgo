@@ -29,6 +29,7 @@ import { CARD_SHADOW, Label, FormSaveBar } from '@/components/money/FormBits';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { useKeyboardAwareScroll } from '@/src/lib/keyboard';
 import { newClientId } from '@/src/lib/outbox';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [ToggleLeftIcon, ToggleRightIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -134,10 +135,7 @@ export default function MoneyPackageForm() {
   };
 
   const failed = (err: unknown) =>
-    Alert.alert(
-      "Couldn't save it",
-      err instanceof ApiError && err.status !== 0 ? err.message : 'Check your connection and try again.',
-    );
+    alertError("Couldn't save it", err);
 
   const save = () => {
     if (saving) return;

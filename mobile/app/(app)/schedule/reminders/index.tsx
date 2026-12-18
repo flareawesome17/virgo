@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, RefreshControl, SectionList, Text, View } from 'react-native';
+import { Pressable, RefreshControl, SectionList, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { BellIcon, BellOffIcon, CheckCircleIcon, CircleIcon } from 'lucide-react-native';
@@ -10,6 +10,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { LoadFailed } from '@/components/LoadFailed';
 import { EmptyState } from '@/components/EmptyState';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [BellIcon, BellOffIcon, CheckCircleIcon, CircleIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -65,7 +66,7 @@ export default function AllRemindersScreen() {
       { id: r.id, is_completed: !r.is_completed },
       {
         onError: (error) =>
-          Alert.alert("Couldn't update it", error instanceof Error ? error.message : 'Please try again.'),
+          alertError("Couldn't update it", error),
       },
     );
 

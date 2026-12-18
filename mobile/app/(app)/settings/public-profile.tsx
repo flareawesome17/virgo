@@ -29,6 +29,7 @@ import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SITE, profileActionMessage } from '@/src/lib/profile-media';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [
   ArrowLeftIcon, AlertCircleIcon, CheckIcon, ExternalLinkIcon,
@@ -112,7 +113,7 @@ export default function PublicProfileScreen() {
               ios_backgroundColor={palette.muted}
               onValueChange={(next) =>
                 setPublished.mutate(next, {
-                  onError: (error: Error) => Alert.alert('Not yet', error.message),
+                  onError: (error: Error) => alertError('Not yet', error),
                 })
               }
             />
@@ -253,7 +254,7 @@ function HandleCard({
             const next = value.trim().toLowerCase();
             const save = () =>
               setHandle.mutate(next, {
-                onError: (error: Error) => Alert.alert("Couldn't save it", error.message),
+                onError: (error: Error) => alertError("Couldn't save it", error),
               });
             Alert.alert(
               current ? `Change to virgo.ph/@${next}?` : `Claim virgo.ph/@${next}?`,

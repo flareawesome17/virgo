@@ -21,8 +21,7 @@ import { DateTimeField } from '@/components/DateTimeField';
 import { LoadFailed } from '@/components/LoadFailed';
 import { LocationField } from '@/components/LocationField';
 import {
-  ChoiceChip, ChoiceChips, FormCard, FormField, FormFooter, FormHint, FormInput, FormLabel, FormSection,
-} from '@/components/Form';
+  ChoiceChip, ChoiceChips, FormCard, FormField, FormFooter, FormHint, FormInput, FormLabel, FormSection, FormSaveError } from '@/components/Form';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
 
 /** Local parts — toISOString would shift the day west of Greenwich. */
@@ -64,6 +63,8 @@ export default function NewJobScreen() {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [title, setTitle] = useState('');
+  // Why the last save failed, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
   const [description, setDescription] = useState('');
   const [rolesWanted, setRolesWanted] = useState<string[]>([]);
   const [eventDate, setEventDate] = useState('');
@@ -170,7 +171,7 @@ export default function NewJobScreen() {
             allowLeave();
             router.back();
           },
-          onError: (error: Error) => Alert.alert("Couldn't save it", error.message),
+          onError: (error: Error) => setSaveError(error),
         },
       );
       return;
@@ -201,7 +202,7 @@ export default function NewJobScreen() {
             },
           ]);
         },
-        onError: (error: Error) => Alert.alert("Couldn't post it", error.message),
+        onError: (error: Error) => setSaveError(error),
       },
     );
   };
@@ -378,7 +379,11 @@ export default function NewJobScreen() {
 
         <FormFooter
           label={isEdit ? 'Save changes' : 'Post the job'}
-          onPress={submit}
+          onPress={() => {
+            setSaveError(null);
+            submit();
+          }}
+          notice={saveError ? <FormSaveError error={saveError} title={isEdit ? 'Couldn’t save it' : 'Couldn’t post it'} /> : undefined}
           disabled={!ready}
           busy={saving}
           note={ready ? undefined : `Still needs ${joinBlockers(blockers)}.`}

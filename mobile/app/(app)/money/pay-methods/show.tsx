@@ -26,6 +26,7 @@ import {
   savePayQr,
   useScreenAwake,
 } from '@/src/lib/pay-method-actions';
+import { toast } from '@/src/lib/toast';
 
 for (const Icon of [
   CheckIcon,
@@ -100,7 +101,7 @@ export default function ShowPayMethodScreen() {
     if (!method || busy) return;
     setBusy('save');
     try {
-      if (await savePayQr(method)) Alert.alert('Saved', 'The QR code is in your photos.');
+      if (await savePayQr(method)) toast('QR code saved to Photos');
     } finally {
       setBusy(null);
     }

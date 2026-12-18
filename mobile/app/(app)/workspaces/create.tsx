@@ -1,13 +1,12 @@
-import { View, Pressable, Alert } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { InsetFrame } from '@/components/InsetFrame';
 import { useCreateWorkspace, usePlanLimits } from '@/src/hooks';
 import { router } from 'expo-router';
-import { ApiError } from '@/src/api';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormHeader } from '@/components/FormHeader';
 import { useState } from 'react';
-import { FormField, FormFooter, FormInput, FormNotice } from '@/components/Form';
+import { FormField, FormFooter, FormInput, FormNotice, FormSaveError } from '@/components/Form';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
 
 const ACCENT_COLORS = [
@@ -26,6 +25,8 @@ export default function CreateWorkspaceScreen() {
   const showsPlans = useShowsPlans();
   const { atWorkspaceLimit, workspaceLimit, plan } = usePlanLimits();
   const [name, setName] = useState('');
+  // Why the last save failed, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
   const [description, setDescription] = useState('');
   const [accentColor, setAccentColor] = useState('#B66A40');
   const { allowLeave } = useDiscardGuard({ name, description, accentColor });
@@ -46,19 +47,10 @@ export default function CreateWorkspaceScreen() {
           allowLeave();
           router.replace(`/workspaces/${workspace.id}`);
         },
-        // A 403 here is the workspace limit (the count on this screen was
-        // stale), and its message is written for people, so it is shown as
-        // is. Anything else gets the generic line: a 400's wording comes from
-        // the validator and is not meant to be read.
-        onError: (err) => {
-          Alert.alert(
-            'Could not create workspace',
-            err instanceof ApiError && err.status === 403
-              ? err.message
-              : 'Please try again.',
-          );
-          console.error(err);
-        },
+        // Said above the button. A 403 here is the workspace limit (the count
+        // on this screen was stale), and its message is written for people, so
+        // it is shown as is; a validator's wording is replaced (say-error.ts).
+        onError: (err) => setSaveError(err),
       },
     );
   };
@@ -138,7 +130,11 @@ export default function CreateWorkspaceScreen() {
 
         <FormFooter
           label="Create workspace"
-          onPress={handleCreate}
+          onPress={() => {
+            setSaveError(null);
+            handleCreate();
+          }}
+          notice={saveError ? <FormSaveError error={saveError} title={'Couldn’t create the workspace'} /> : undefined}
           disabled={!canSave}
           busy={createWorkspace.isPending}
         />

@@ -48,6 +48,7 @@ function cssVars(palette: Palette) {
     "--accent-foreground": channels(palette.accentForeground),
     "--destructive": channels(palette.destructive),
     "--destructive-foreground": channels(palette.destructiveForeground),
+    "--destructive-solid": channels(palette.destructiveSolid),
     "--success": channels(palette.success),
     "--warning": channels(palette.warning),
     "--info": channels(palette.info),

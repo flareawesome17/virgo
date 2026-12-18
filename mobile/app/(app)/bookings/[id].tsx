@@ -30,6 +30,7 @@ import { DateTimeField } from '@/components/DateTimeField';
 import { dateToKey, parseDateKey } from '@/src/lib/calendar';
 import { BookingMoney } from '@/components/money/BookingMoney';
 import { BookingPayCard } from '@/components/money/BookingPayCard';
+import { alertError } from '@/src/lib/toast';
 
 /**
  * One booking, and the two things you can do to it.
@@ -196,7 +197,7 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
                 // The terms this screen is showing, so ones changed since
                 // are refused rather than agreed to unseen.
                 confirm.mutate(booking.updatedAt, {
-                  onError: (e: Error) => Alert.alert("Couldn't confirm them", e.message),
+                  onError: (e: Error) => alertError("Couldn't confirm them", e),
                 })
               }
             >
@@ -255,7 +256,7 @@ function Details({ booking, onEdit }: { booking: Booking; onEdit: () => void }) 
         onCancel={(reason) => {
           setCancelling(false);
           cancel.mutate(reason || undefined, {
-            onError: (e: Error) => Alert.alert("Couldn't cancel it", e.message),
+            onError: (e: Error) => alertError("Couldn't cancel it", e),
           });
         }}
       />
@@ -362,7 +363,7 @@ function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void })
     }
     update.mutate(changed, {
       onSuccess: onDone,
-      onError: (e: Error) => Alert.alert("Couldn't save the terms", e.message),
+      onError: (e: Error) => alertError("Couldn't save the terms", e),
     });
   };
 
@@ -529,7 +530,7 @@ function CancelSheet({
               <Pressable
                 onPress={() => onCancel(reason.trim())}
                 accessibilityRole="button"
-                className="flex-[2] bg-destructive rounded-2xl min-h-[48px] items-center justify-center active:opacity-85"
+                className="flex-[2] bg-destructive-solid rounded-2xl min-h-[48px] items-center justify-center active:opacity-85"
               >
                 <Text className="text-destructive-foreground text-base font-bold">Cancel booking</Text>
               </Pressable>
