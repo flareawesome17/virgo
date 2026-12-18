@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, Text, View } from 'react-native';
-import { ApiError } from '@/src/api';
 import { useWindowInsets } from '@/src/lib/window-insets';
 import { useShade } from '@/components/BottomSheet';
+import { errorLine } from '@/src/lib/say-error';
 
 function messageOf(err: unknown): string {
-  if (err instanceof ApiError && err.status === 429) {
-    return 'Too many tries. Wait a minute, then try again.';
-  }
-  return err instanceof Error && err.message ? err.message : 'Please try again.';
+  return errorLine(err);
 }
 
 /**
@@ -112,7 +109,7 @@ export function ConfirmSheet({
                 onPress={() => void confirm()}
                 disabled={busy}
                 accessibilityRole="button"
-                className="flex-[2] rounded-2xl py-3.5 items-center justify-center bg-destructive active:opacity-85"
+                className="flex-[2] rounded-2xl py-3.5 items-center justify-center bg-destructive-solid active:opacity-85"
               >
                 {busy ? (
                   <ActivityIndicator color="white" />

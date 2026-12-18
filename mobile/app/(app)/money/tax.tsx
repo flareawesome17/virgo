@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -25,6 +25,7 @@ import { useMark2307, useMoneyTax, useTheme } from '@/src/hooks';
 import { CardListSkeleton, ScreenHeader } from '@/components';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [
   CalendarClockIcon, ChevronLeftIcon, ChevronRightIcon, CircleCheckIcon, CircleIcon, InfoIcon, LandmarkIcon,
@@ -198,10 +199,7 @@ export default function MoneyTaxScreen() {
       { entryIds, received },
       {
         onError: (err) =>
-          Alert.alert(
-            "Couldn't save that",
-            err instanceof ApiError && err.status !== 0 ? err.message : 'Check your connection and try again.',
-          ),
+          alertError("Couldn't save that", err),
       },
     );
 

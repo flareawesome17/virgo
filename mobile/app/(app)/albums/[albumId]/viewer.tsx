@@ -62,6 +62,7 @@ import {
   storageApi,
   type StoredFile,
 } from '@/src/api';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [CheckIcon, DownloadIcon, HeartIcon, InfoIcon, Share2Icon, SlidersHorizontalIcon, Trash2Icon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -802,10 +803,7 @@ export default function PhotoViewerScreen() {
               void queryClient.invalidateQueries({ queryKey: ['storage', 'breakdown'] });
               if (!neighbour) router.back();
             } catch (error) {
-              Alert.alert(
-                'Could not remove photo',
-                error instanceof Error ? error.message : 'Please try again.',
-              );
+              alertError('Could not remove photo', error);
             }
           },
         },

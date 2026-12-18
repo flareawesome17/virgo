@@ -524,7 +524,7 @@ function PrivateBadge({ removed, label }: { removed: boolean; label: string }) {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       className="absolute left-3 top-3 flex-row items-center gap-1 rounded-full px-2.5 py-1"
-      style={{ backgroundColor: removed ? palette.destructive : 'rgba(0,0,0,0.55)' }}
+      style={{ backgroundColor: removed ? palette.destructiveSolid : 'rgba(0,0,0,0.55)' }}
     >
       <LockIcon size={11} color="#FFFFFF" />
       <Text className="text-[11px] font-bold" style={{ color: '#FFFFFF' }}>

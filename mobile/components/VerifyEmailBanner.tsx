@@ -1,4 +1,4 @@
-import { View, Text, Pressable, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, Pressable, ActivityIndicator } from 'react-native';
 import {
   SafeAreaInsetsContext,
   useSafeAreaInsets,
@@ -11,6 +11,7 @@ import { MailWarningIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useAuth } from '@/src/hooks';
 import { authApi } from '@/src/api';
+import { alertError, toast } from '@/src/lib/toast';
 
 cssInterop(MailWarningIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(XIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -36,9 +37,9 @@ export function VerifyEmailBanner({ children }: { children: ReactNode }) {
   const resend = useMutation({
     mutationFn: () => authApi.resendVerification(),
     onSuccess: () =>
-      Alert.alert('Link sent', 'Check your inbox, and your spam folder.'),
+      toast('Link sent. Check your inbox, and your spam folder.'),
     onError: (err: Error) =>
-      Alert.alert('Could not send the link', err.message),
+      alertError('Could not send the link', err),
   });
 
   // `emailVerified` is absent on responses from an older API; treating that as

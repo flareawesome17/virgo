@@ -10,7 +10,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { StarIcon, Trash2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { ApiError, PAY_METHOD_KINDS, type DeleteProof, type PayMethodKind } from '@/src/api';
+import { PAY_METHOD_KINDS, type DeleteProof, type PayMethodKind } from '@/src/api';
 import {
   useCreateMoneyPayMethod,
   useDeleteMoneyPayMethod,
@@ -25,6 +25,7 @@ import { CARD_SHADOW, Choice, Label, FormSaveBar } from '@/components/money/Form
 import { ReceiptField, draftOf, receiptBusy, type ReceiptDraft } from '@/components/money/ReceiptField';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { useKeyboardAwareScroll } from '@/src/lib/keyboard';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [StarIcon, Trash2Icon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -152,10 +153,7 @@ export default function PayMethodForm() {
     id &&
     makeMain.mutate(id, {
       onError: (err) =>
-        Alert.alert(
-          "Couldn't change it",
-          err instanceof ApiError && err.status !== 0 ? err.message : 'Check your connection and try again.',
-        ),
+        alertError("Couldn't change it", err),
     });
 
   return (

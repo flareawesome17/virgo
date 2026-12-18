@@ -4,6 +4,7 @@ import { useCollaboratorInvitations, useRespondToInvitation } from '@/src/hooks'
 import { LoadFailed } from '@/components/LoadFailed';
 import { WorkspaceTile } from '@/components/WorkspaceBits';
 import { invitationOffer } from '@/src/lib/workspaces';
+import { alertError } from '@/src/lib/toast';
 
 /**
  * Workspace invitations waiting on an answer, each saying what accepting
@@ -27,7 +28,7 @@ export function WorkspaceInvitations() {
     respond.mutate(
       { id, accept },
       {
-        onError: (error: Error) => Alert.alert('Could not respond', error.message),
+        onError: (error: Error) => alertError('Could not respond', error),
         onSettled: () => setActing(null),
       },
     );

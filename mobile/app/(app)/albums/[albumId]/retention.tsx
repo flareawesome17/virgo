@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   Text,
   View,
@@ -23,6 +22,7 @@ import { useAlbum, useAuth, useUpdateAlbum } from '@/src/hooks';
 import { DetailFallback } from '@/components/DetailFallback';
 import { RetentionPicker } from '@/components/RetentionPicker';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { alertError } from '@/src/lib/toast';
 
 /**
  * How long an album keeps its files, changed after it was made.
@@ -72,10 +72,7 @@ function RetentionEditor({ album }: { album: Album }) {
       {
         onSuccess: () => router.back(),
         onError: (error) =>
-          Alert.alert(
-            "Couldn't save it",
-            error instanceof ApiError && error.message ? error.message : 'Please try again.',
-          ),
+          alertError("Couldn't save it", error),
       },
     );
 

@@ -56,6 +56,7 @@ import { WorkspaceActivity } from '@/components/WorkspaceActivity';
 import { ActionSheet, PersonAvatar, Pill } from '@/components/WorkspaceBits';
 import { ownerLine } from '@/components/WorkspaceCard';
 import { PALETTES } from '@/theme';
+import { alertError, toast } from '@/src/lib/toast';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CalendarPlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -385,8 +386,8 @@ function OwnerView({
 
   const sendAgain = (member: WorkspaceMember) =>
     resend.mutate(member.id!, {
-      onSuccess: () => Alert.alert('Sent again', `${firstName(member.name)} has the invitation again.`),
-      onError: (err: Error) => Alert.alert('Not sent', err.message),
+      onSuccess: () => toast(`Sent again — ${firstName(member.name)} has the invitation`),
+      onError: (err: Error) => alertError('Not sent', err),
     });
 
   const confirmCancel = (member: WorkspaceMember) =>
@@ -400,7 +401,7 @@ function OwnerView({
           style: 'destructive',
           onPress: () =>
             cancelInvite.mutate(member.id!, {
-              onError: (err: Error) => Alert.alert('Could not cancel it', err.message),
+              onError: (err: Error) => alertError('Could not cancel it', err),
             }),
         },
       ],
@@ -420,7 +421,7 @@ function OwnerView({
             router.back();
           }
         },
-        onError: (err: Error) => Alert.alert('Could not change that', err.message),
+        onError: (err: Error) => alertError('Could not change that', err),
       },
     );
   };
@@ -754,7 +755,7 @@ function SharedView({ workspace }: { workspace: Workspace }) {
           onPress: () =>
             leave.mutate(id, {
               onSuccess: () => router.dismissTo('/(app)/(tabs)/workspaces'),
-              onError: (err: Error) => Alert.alert('Could not leave', err.message),
+              onError: (err: Error) => alertError('Could not leave', err),
             }),
         },
       ],

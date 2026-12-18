@@ -26,6 +26,7 @@ import {
 import { LoadFailed } from '@/components/LoadFailed';
 import { ChoiceSheet, PersonAvatar } from '@/components/WorkspaceBits';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ChevronDownIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -136,7 +137,7 @@ export default function MemberAccessScreen() {
       }
       router.back();
     } catch (err) {
-      Alert.alert('Could not save', err instanceof Error ? err.message : 'Please try again.');
+      alertError('Could not save', err);
     }
   };
 
@@ -152,7 +153,7 @@ export default function MemberAccessScreen() {
           onPress: () =>
             remove.mutate(member.id!, {
               onSuccess: () => router.back(),
-              onError: (err: Error) => Alert.alert('Could not remove', err.message),
+              onError: (err: Error) => alertError('Could not remove', err),
             }),
         },
       ],

@@ -22,9 +22,10 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useSessions, useSignOutOtherSessions, useSignOutSession, useTheme } from '@/src/hooks';
-import { ApiError, type DeviceSession } from '@/src/api';
+import { type DeviceSession } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PALETTES } from '@/theme';
+import { errorLine } from '@/src/lib/say-error';
 
 for (const Icon of [
   ArrowLeftIcon,
@@ -66,7 +67,7 @@ function signedInOn(iso: string): string {
 }
 
 function problem(err: unknown): string {
-  return err instanceof ApiError ? err.message : 'Check your connection and try again.';
+  return errorLine(err);
 }
 
 /**

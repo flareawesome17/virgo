@@ -36,6 +36,7 @@ import {
   plural,
 } from '@/src/lib/workspaces';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(SendIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -125,7 +126,7 @@ export default function InviteCollaboratorsScreen() {
             `${firstName(friend.friend_name)} sees it in Workspaces, with exactly what you are sharing, and can accept it there.`,
             [{ text: 'Done', onPress: () => router.back() }],
           ),
-        onError: (err: Error) => Alert.alert('Could not invite', err.message),
+        onError: (err: Error) => alertError('Could not invite', err),
       },
     );
   };

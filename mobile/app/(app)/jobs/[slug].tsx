@@ -32,6 +32,7 @@ import { ActionSheet } from '@/components/WorkspaceBits';
 import { ReportSheet } from '@/components/ReportSheet';
 import { firstName, safetyError, usePersonSafety } from '@/components/PersonSafetySheet';
 import { groupError } from '@/components/chat/chat-words';
+import { alertError, toast } from '@/src/lib/toast';
 
 for (const Icon of [
   ArrowLeftIcon, BriefcaseIcon, CheckIcon, MapPinIcon,
@@ -152,7 +153,7 @@ export default function JobDetailScreen() {
       { slug: slug as string, role: choosing ? role : (left[0] ?? null) },
       {
         onSuccess: () => setRole(null),
-        onError: (error: Error) => Alert.alert("Couldn't apply", error.message),
+        onError: (error: Error) => alertError("Couldn't apply", error),
       },
     );
   };
@@ -171,7 +172,7 @@ export default function JobDetailScreen() {
           text: 'Withdraw',
           style: 'destructive',
           onPress: () =>
-            withdraw.mutateAsync(id).catch((e: Error) => Alert.alert("Couldn't withdraw it", e.message)),
+            withdraw.mutateAsync(id).catch((e: Error) => alertError("Couldn't withdraw it", e)),
         },
       ],
     );
@@ -187,7 +188,7 @@ export default function JobDetailScreen() {
         onSuccess: () => {
           // Shown once the sheet has gone: iOS drops an alert raised while a
           // modal is still on its way out.
-          afterPostReport.current = () => Alert.alert('Thanks', 'We will take a look at it.');
+          afterPostReport.current = () => toast('Thanks — we’ll take a look at it');
           setPostReportOpen(false);
         },
         onError: (err) => setPostReportError(postReportFailure(err)),

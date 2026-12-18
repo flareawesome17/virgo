@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,11 +8,13 @@ import {
   View,
   type TextInputProps,
 } from 'react-native';
-import { ChevronRightIcon, type LucideIcon } from 'lucide-react-native';
+import { ChevronRightIcon, CircleAlertIcon, CloudOffIcon, RotateCwIcon, type LucideIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 import { useFooterInset, useKeyboardReveal } from '@/components/KeyboardForm';
+import { announce } from '@/src/lib/announce';
+import { sayError } from '@/src/lib/say-error';
 
 cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -47,15 +49,33 @@ export function FormLabel({ children, optional }: { children: ReactNode; optiona
   );
 }
 
-/** A line under a field: what it is for, or, in red, what is wrong with it. */
-export function FormHint({ children, wrong }: { children: ReactNode; wrong?: boolean }) {
+/**
+ * A line under a field: what it is for, or, in red, what is wrong with it.
+ *
+ * When it says what is wrong it is also read out — "Category. Pick a
+ * category." — because on an iPhone a red line appearing was silent: the live
+ * region it had is Android only.
+ */
+export function FormHint({ children, wrong, field }: { children: ReactNode; wrong?: boolean; field?: string }) {
+  const words = typeof children === 'string' ? children : null;
+  useEffect(() => {
+    if (wrong && words) announce(field ? `${field}. ${words}` : words);
+  }, [wrong, words, field]);
   return (
-    <Text
-      className={`text-[13px] leading-[18px] ${wrong ? 'text-destructive' : 'text-muted-foreground'}`}
-      accessibilityLiveRegion={wrong ? 'polite' : undefined}
-    >
-      {children}
-    </Text>
+    <View className="flex-row items-start gap-1.5">
+      {wrong ? <WrongMark /> : null}
+      <Text className={`flex-1 text-[13px] leading-[18px] ${wrong ? 'text-destructive' : 'text-muted-foreground'}`}>{children}</Text>
+    </View>
+  );
+}
+
+/** The small (!) before a field's error, so red is not the only sign. */
+function WrongMark() {
+  const { isDark } = useTheme();
+  return (
+    <View style={{ marginTop: 1 }}>
+      <CircleAlertIcon size={16} color={(isDark ? PALETTES.dark : PALETTES.light).destructive} />
+    </View>
   );
 }
 
@@ -77,7 +97,11 @@ export function FormField({
     <View className="gap-2">
       <FormLabel optional={optional}>{label}</FormLabel>
       {children}
-      {hint ? <FormHint wrong={wrong}>{hint}</FormHint> : null}
+      {hint ? (
+        <FormHint wrong={wrong} field={label}>
+          {hint}
+        </FormHint>
+      ) : null}
     </View>
   );
 }
@@ -284,11 +308,46 @@ export function FormNotice({
   title,
   body,
   action,
+  tone = 'quiet',
+  icon: Icon,
 }: {
   title: string;
   body: string;
-  action?: { label: string; onPress: () => void };
+  action?: { label: string; onPress: () => void; icon?: LucideIcon };
+  /** 'error': the save itself failed. Red-tinted, read out, its way out a button. */
+  tone?: 'quiet' | 'error';
+  icon?: LucideIcon;
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  useEffect(() => {
+    if (tone === 'error') announce(`${title}. ${body}`);
+  }, [tone, title, body]);
+  if (tone === 'error') {
+    const ActionIcon = action?.icon;
+    return (
+      <View
+        className="flex-row items-start gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 px-3.5 py-3.5"
+        accessibilityRole="alert"
+      >
+        {Icon ? <Icon size={20} color={palette.destructive} /> : null}
+        <View className="flex-1 gap-0.5">
+          <Text className="text-foreground text-[15px] leading-5 font-bold">{title}</Text>
+          <Text className="text-secondary-foreground text-[14px] leading-5">{body}</Text>
+          {action ? (
+            <Pressable
+              onPress={action.onPress}
+              accessibilityRole="button"
+              className="self-start mt-2 h-9 px-3.5 rounded-[10px] bg-card border border-destructive/30 flex-row items-center gap-1.5 active:opacity-70"
+            >
+              {ActionIcon ? <ActionIcon size={16} color={palette.foreground} /> : null}
+              <Text className="text-foreground text-[14px] font-semibold">{action.label}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
   return (
     <View className="flex-row items-start gap-3 rounded-2xl border border-border/40 bg-card px-4 py-3.5" accessibilityRole="alert">
       <View className="flex-1 gap-0.5">
@@ -301,6 +360,61 @@ export function FormNotice({
         </Pressable>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * Why a form's save failed, said where you are (boards 262, 263).
+ *
+ * It was an alert with the server's words — "Request failed (409)" — and an
+ * OK that put you back on a form that showed nothing wrong. Now the form says
+ * it above its button, in the app's one wording (src/lib/say-error.ts), and
+ * always says that what you typed is still there. Put it last in the form's
+ * scroller, or in FormFooter's `notice`.
+ */
+export function FormSaveError({
+  error,
+  title,
+  thing,
+  onReload,
+}: {
+  error: unknown;
+  /** What failed, as a failure: "Couldn't save". */
+  title: string;
+  /** "workspace": "Someone changed this workspace first". */
+  thing?: string;
+  /** For a conflict: fetch theirs again. */
+  onReload?: () => void;
+}) {
+  const said = sayError(error, title);
+  if (said.kind === 'offline') {
+    return (
+      <FormNotice
+        tone="error"
+        icon={CloudOffIcon}
+        title="No connection"
+        body="Nothing was saved yet. Your words are still here — tap Save again when you’re back online."
+      />
+    );
+  }
+  if (said.kind === 'conflict') {
+    return (
+      <FormNotice
+        tone="error"
+        icon={CircleAlertIcon}
+        title={thing ? `Someone changed this ${thing} first` : said.title}
+        body={`Your change wasn’t saved. ${onReload ? 'Reload to see theirs, then make yours again. ' : ''}What you typed stays here.`}
+        action={onReload ? { label: 'Reload', onPress: onReload, icon: RotateCwIcon } : undefined}
+      />
+    );
+  }
+  return (
+    <FormNotice
+      tone="error"
+      icon={said.kind === 'timeout' ? CloudOffIcon : CircleAlertIcon}
+      title={said.title}
+      body={said.kind === 'timeout' ? said.message : `${said.message} What you typed stays here.`.replace('Nothing was changed. What you typed', 'Nothing was saved, and what you typed')}
+    />
   );
 }
 
@@ -330,6 +444,7 @@ export function FormFooter({
   disabled,
   busy,
   note,
+  notice,
 }: {
   label: string;
   onPress: () => void;
@@ -337,6 +452,8 @@ export function FormFooter({
   busy?: boolean;
   /** Above the button: what is still missing, or what happens next. */
   note?: string;
+  /** Above that: why the last save failed (FormSaveError), so it is never scrolled away. */
+  notice?: ReactNode;
 }) {
   const bottomInset = useFooterInset();
   const off = disabled || busy;
@@ -345,6 +462,7 @@ export function FormFooter({
       className="px-5 pt-3 bg-background border-t border-border/50 gap-2"
       style={{ paddingBottom: Math.max(bottomInset, 12) }}
     >
+      {notice}
       {note ? <Text className="text-muted-foreground text-[13px] leading-[18px] text-center">{note}</Text> : null}
       <Pressable
         onPress={onPress}

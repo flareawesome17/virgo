@@ -1,4 +1,4 @@
-import { View, Text, RefreshControl, Pressable, Alert } from 'react-native';
+import { View, Text, RefreshControl, Pressable } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useAuth, useReminders, useScheduleEventRange, useTheme, useUpdateReminder } from '@/src/hooks';
 import { useChromeScroll } from '@/src/providers/ChromeProvider';
@@ -29,6 +29,7 @@ import {
   parseDateKey,
   todayKey, isEventUpcoming, eventTypeLabel, dateToKey } from '@/src/lib/calendar';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [
   CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, BellIcon, BellOffIcon, CheckCircleIcon, CircleIcon,
@@ -95,7 +96,7 @@ export default function ScheduleScreen() {
       { id, is_completed },
       {
         onError: (error) =>
-          Alert.alert("Couldn't update it", error instanceof Error ? error.message : 'Please try again.'),
+          alertError("Couldn't update it", error),
       },
     );
 

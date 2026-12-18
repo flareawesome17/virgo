@@ -1,4 +1,4 @@
-import { View, Text, SectionList, Pressable, RefreshControl, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, SectionList, Pressable, RefreshControl, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -16,6 +16,7 @@ import { TRASH_EXPLAINER, albumTrashLine, trashLine } from '@/src/lib/workspaces
 import { LoadFailed } from '@/components/LoadFailed';
 import { RemoteImage } from '@/components/RemoteImage';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ImagesIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -53,7 +54,7 @@ export default function RecentlyDeletedScreen() {
 
   // At the plan's limit, or without room for its files, the message says
   // what to do about it.
-  const refused = useCallback((err: Error) => Alert.alert('Could not restore it', err.message), []);
+  const refused = useCallback((err: Error) => alertError('Could not restore it', err), []);
 
   const restoreOne = useCallback(
     (row: Row) =>

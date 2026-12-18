@@ -1,14 +1,15 @@
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { WalletIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { ApiError, formatMoney, todayIso } from '@/src/api';
+import { formatMoney, todayIso } from '@/src/api';
 import {
   useDismissMoneySuggestion,
   useMoneyForBooking,
   useUpdateMoneyEntry,
 } from '@/src/hooks';
 import { MoneyRow, rowOf } from '@/components/money/MoneyRow';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(WalletIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -47,10 +48,7 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
                         { id: entry.id, paidOn: todayIso() },
                         {
                           onError: (error) =>
-                            Alert.alert(
-                              "Couldn't mark it paid",
-                              error instanceof ApiError && error.status !== 0 ? error.message : 'Please try again.',
-                            ),
+                            alertError("Couldn't mark it paid", error),
                         },
                       )
                   : undefined

@@ -25,6 +25,7 @@ import { useMoveMoneySaving } from '@/src/hooks';
 import { BottomSheet } from '@/components/BottomSheet';
 import { ChoiceChip, usePlaceholderColor } from '@/components/Form';
 import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { errorLine } from '@/src/lib/say-error';
 
 for (const Icon of [
   CameraIcon, CheckIcon, HeartIcon, HouseIcon, PiggyBankIcon, PlaneIcon, ReceiptTextIcon, ShieldIcon, UmbrellaIcon,
@@ -84,7 +85,7 @@ export function SavingBar({ progress, height = 6 }: { progress: number; height?:
 }
 
 function problem(error: unknown): string {
-  return error instanceof ApiError && error.status !== 0 ? error.message : 'Check your connection and try again.';
+  return errorLine(error);
 }
 
 /** A large amount field: a peso sign, and the figure at the size it is said. */

@@ -21,6 +21,7 @@ import {
 import { useAllConnections } from '@/src/hooks/useFriends';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PALETTES } from '@/theme';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -91,7 +92,7 @@ export default function NewChatScreen() {
       openDirect.mutate(selected[0], {
         onSuccess: ({ id }) => router.replace(`/chat/${id}`),
         onError: (err: any) =>
-          Alert.alert('Could not open chat', err?.message || 'Please try again.'),
+          alertError('Could not open chat', err),
       });
       return;
     }
@@ -105,7 +106,7 @@ export default function NewChatScreen() {
       {
         onSuccess: ({ id }) => router.replace(`/chat/${id}`),
         onError: (err: any) =>
-          Alert.alert('Could not create group', err?.message || 'Please try again.'),
+          alertError('Could not create group', err),
       },
     );
   };

@@ -1,17 +1,17 @@
-import { View, Text, Pressable, Alert } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { InsetFrame } from '@/components/InsetFrame';
 import { RetentionPicker, retentionReady } from '@/components/RetentionPicker';
 import { useAuth, useCreateAlbum, useWorkspaces, usePlanLimits } from '@/src/hooks';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
-import { ApiError, retentionInput, type Retention } from '@/src/api';
+import { retentionInput, type Retention } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { FormHeader } from '@/components/FormHeader';
 import { useState } from 'react';
 import { FolderIcon } from 'lucide-react-native';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
-import { FormCard, FormField, FormFooter, FormInput, FormNotice, FormRow, FormSection } from '@/components/Form';
+import { FormCard, FormField, FormFooter, FormInput, FormNotice, FormRow, FormSection, FormSaveError } from '@/components/Form';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
 
 export default function CreateAlbumScreen() {
@@ -22,6 +22,8 @@ export default function CreateAlbumScreen() {
   const { user } = useAuth();
 
   const [name, setName] = useState('');
+  // Why the last save failed, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
   const [description, setDescription] = useState('');
   const [retention, setRetention] = useState<Retention>({ mode: 'forever' });
   const { allowLeave } = useDiscardGuard({ name, description, retention });
@@ -81,13 +83,7 @@ export default function CreateAlbumScreen() {
         },
         // The server's own words when it refused (a full workspace, a name too
         // long); a generic line only when it could not be reached.
-        onError: (error) =>
-          Alert.alert(
-            'Could not create the album',
-            error instanceof ApiError && error.status > 0 && error.status < 500
-              ? error.message
-              : 'Check your connection and try again.',
-          ),
+        onError: (error) => setSaveError(error),
       },
     );
   };
@@ -197,7 +193,11 @@ export default function CreateAlbumScreen() {
             already did the same thing. */}
         <FormFooter
           label="Create album"
-          onPress={handleCreate}
+          onPress={() => {
+            setSaveError(null);
+            handleCreate();
+          }}
+          notice={saveError ? <FormSaveError error={saveError} title={'Couldn’t create the album'} /> : undefined}
           disabled={!canCreate}
           busy={createAlbum.isPending}
         />

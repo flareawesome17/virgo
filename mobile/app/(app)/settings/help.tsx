@@ -25,6 +25,7 @@ import { cssInterop } from 'nativewind';
 import { useAuth, useTheme, useUsage } from '@/src/hooks';
 import { API_BASE_URL } from '@/src/api';
 import { isRemotePushAvailable } from '@/src/lib/notifications';
+import { toast } from '@/src/lib/toast';
 
 for (const Icon of [
   ArrowLeftIcon, SearchIcon, ChevronDownIcon, ChevronRightIcon, MailIcon, CopyIcon,
@@ -347,7 +348,7 @@ export default function HelpScreen() {
             <Pressable
               onPress={async () => {
                 await Clipboard.setStringAsync(diagnostics);
-                Alert.alert('Copied', 'Device details are on your clipboard.');
+                toast('Device details copied');
               }}
               className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
             >

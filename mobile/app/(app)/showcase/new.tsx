@@ -513,7 +513,7 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
             <Pressable
               onPress={() => toggle(faulty.key)}
               accessibilityRole="button"
-              className="h-9 px-3 rounded-[10px] bg-destructive items-center justify-center active:opacity-80"
+              className="h-9 px-3 rounded-[10px] bg-destructive-solid items-center justify-center active:opacity-80"
             >
               <Text className="text-[13px] font-semibold" style={{ color: '#FFFFFF' }}>Take it out</Text>
             </Pressable>
