@@ -1,6 +1,7 @@
 import { Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
 import { RemoteImage } from '@/components/RemoteImage';
 import { useAuth } from '@/src/hooks';
+import { useMinuteClock } from '@/src/lib/minute-clock';
 
 const PHOTO = 44;
 
@@ -40,6 +41,10 @@ export function HomeHeader({
   const { user, profile } = useAuth();
   const name = profile?.displayName?.trim() || user?.email.split('@')[0] || '';
   const first = name.split(/\s+/)[0] ?? '';
+  // "Good morning" turns into "Good afternoon", and the date into tomorrow's,
+  // while Home stays open: it draws again when the minute turns over or the
+  // app comes back to the front (board 305). It was read once, at mount.
+  useMinuteClock();
   const now = new Date();
 
   return (

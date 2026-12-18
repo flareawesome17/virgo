@@ -193,7 +193,7 @@ export default function NewChatScreen() {
               >
                 <Text className="text-foreground text-body font-semibold">No connections yet</Text>
                 <Text className="text-muted-foreground text-meta mt-1 text-center">
-                  You can only chat with people you're connected with.
+                  You can only chat with people you’re connected with.
                 </Text>
                 <Text className="text-primary text-meta font-bold mt-3">Find people</Text>
               </PressableScale>

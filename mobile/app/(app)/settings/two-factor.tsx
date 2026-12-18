@@ -1,6 +1,8 @@
 import { PressableScale } from '@/components/PressableScale';
 import {
+  Alert,
   Pressable,
+  Share,
   Text,
   TextInput,
   View,
@@ -8,15 +10,17 @@ import {
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useNavigation } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { usePreventRemove } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
 import {
   CheckCircle2Icon,
+  CheckIcon,
   ClipboardIcon,
-  KeyRoundIcon,
   MailIcon,
   RefreshCwIcon,
+  ShareIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
 } from 'lucide-react-native';
@@ -30,18 +34,19 @@ import {
   useRegenerateTwoFactorRecoveryCodes,
   useResendTwoFactorCode,
   useTwoFactorStatus,
+  useTheme,
 } from '@/src/hooks';
 import type { TwoFactorSetup } from '@/src/api';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { LoadFailed } from '@/components/LoadFailed';
 import { errorLine } from '@/src/lib/say-error';
-import { usePlaceholderColor } from '@/components/Form';
+import { FormFooter, usePlaceholderColor } from '@/components/Form';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [
   CheckCircle2Icon,
   ClipboardIcon,
-  KeyRoundIcon,
   MailIcon,
   RefreshCwIcon,
   ShieldCheckIcon,
@@ -79,6 +84,24 @@ export default function TwoFactorSettingsScreen() {
     useState<TwoFactorSetup | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  /** "I’ve saved these somewhere safe": Done waits for it. */
+  const [codesKept, setCodesKept] = useState(false);
+  const showingCodes = recoveryCodes.length > 0;
+
+  // New codes are shown once. The back arrow, Android's back and the swipe
+  // all used to drop them without a word, and they could not be shown again.
+  const navigation = useNavigation();
+  usePreventRemove(showingCodes, ({ data }) => {
+    Alert.alert('Leave without saving your codes?', 'You won’t see them again.', [
+      { text: 'Stay', style: 'cancel' },
+      { text: 'Leave', style: 'destructive', onPress: () => navigation.dispatch(data.action) },
+    ]);
+  });
+
+  const showCodes = (codes: string[]) => {
+    setCodesKept(false);
+    setRecoveryCodes(codes);
+  };
 
   const start = () => {
     if (!password) return;
@@ -101,7 +124,7 @@ export default function TwoFactorSettingsScreen() {
       { challengeToken: setup.challengeToken, code },
       {
         onSuccess: (result) => {
-          setRecoveryCodes(result.recoveryCodes);
+          showCodes(result.recoveryCodes);
           setCode('');
           setSetup(null);
         },
@@ -159,7 +182,7 @@ export default function TwoFactorSettingsScreen() {
     }
     regenerate.mutate(input, {
       onSuccess: (result) => {
-        setRecoveryCodes(result.recoveryCodes);
+        showCodes(result.recoveryCodes);
         setAction(null);
         setActionChallenge(null);
         setPassword('');
@@ -191,11 +214,11 @@ export default function TwoFactorSettingsScreen() {
               // somebody who already has it, because their status did not
               // load, is how a second setup gets started over the first.
               <LoadFailed what="your two-factor settings" onRetry={() => void status.refetch()} compact />
-            ) : recoveryCodes.length > 0 ? (
+            ) : showingCodes ? (
               <RecoveryCodes
                 codes={recoveryCodes}
-                onCopy={() => Clipboard.setStringAsync(recoveryCodes.join('\n'))}
-                onDone={() => setRecoveryCodes([])}
+                kept={codesKept}
+                onKeptChange={setCodesKept}
               />
             ) : setup ? (
               <EmailSetup
@@ -266,6 +289,17 @@ export default function TwoFactorSettingsScreen() {
             ) : null}
           </View>
         </KeyboardScroll>
+        {showingCodes ? (
+          <FormFooter
+            label="Done"
+            disabled={!codesKept}
+            note={codesKept ? undefined : 'Tick the box once they’re saved'}
+            onPress={() => {
+              setRecoveryCodes([]);
+              setCodesKept(false);
+            }}
+          />
+        ) : null}
       </KeyboardFrame>
     </SafeAreaView>
   );
@@ -572,54 +606,114 @@ function EnabledState({
   );
 }
 
+/** How long "Copied" stays on the button. */
+const COPIED_MS = 2000;
+
+/**
+ * New recovery codes, shown once (board 304): Copy all says "Copied" for two
+ * seconds, Share… hands them to a password manager or Notes, and the box
+ * under them is what the screen's Done waits for.
+ */
 function RecoveryCodes({
   codes,
-  onCopy,
-  onDone,
+  kept,
+  onKeptChange,
 }: {
   codes: string[];
-  onCopy: () => void;
-  onDone: () => void;
+  kept: boolean;
+  onKeptChange: (next: boolean) => void;
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
+
+  const copyAll = async () => {
+    try {
+      await Clipboard.setStringAsync(codes.join('\n'));
+    } catch {
+      return;
+    }
+    setCopied(true);
+    if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);
+  };
+
+  const share = () => {
+    void Share.share({ message: `Virgo recovery codes\n\n${codes.join('\n')}` }).catch(() => undefined);
+  };
+
   return (
     <View>
-      <View className="w-14 h-14 rounded-2xl bg-primary/10 items-center justify-center">
-        <KeyRoundIcon size={26} className="text-primary" />
-      </View>
-      <Text className="text-foreground text-title leading-[30px] font-bold tracking-tight mt-5">
-        Save your recovery codes
-      </Text>
-      <Text className="text-muted-foreground text-body leading-[22px] mt-2">
-        Each code works once if you cannot reach your email. Store them somewhere
-        private; Virgo cannot show these codes again.
-      </Text>
-      <View className="bg-secondary rounded-2xl p-4 mt-5 flex-row flex-wrap">
-        {codes.map((value) => (
-          <Text
-            key={value}
-            className="text-foreground text-body font-semibold py-2"
-            style={{ width: '50%' }}
-          >
-            {value}
+      <View className="bg-card rounded-2xl border border-border/40 p-4 gap-3.5">
+        <View>
+          <Text accessibilityRole="header" className="text-foreground text-heading font-bold">
+            Save your recovery codes
           </Text>
-        ))}
+          <Text className="text-muted-foreground text-meta leading-[18px] mt-1">
+            Each one signs you in once if you can’t reach your email. You won’t see them again after you leave.
+          </Text>
+        </View>
+        <View className="flex-row flex-wrap" style={{ marginHorizontal: -4 }}>
+          {codes.map((value) => (
+            <View key={value} style={{ width: '50%', padding: 4 }}>
+              <View className="h-10 rounded-[10px] bg-muted items-center justify-center">
+                <Text
+                  selectable
+                  className="text-foreground text-body font-semibold font-mono tracking-[1px]"
+                >
+                  {value}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+        <View className="flex-row gap-2">
+          <Pressable
+            onPress={() => void copyAll()}
+            accessibilityRole="button"
+            accessibilityLabel={copied ? 'Copied' : 'Copy all codes'}
+            className="flex-1 min-h-11 rounded-xl border border-border bg-card flex-row items-center justify-center gap-2 active:opacity-60"
+          >
+            {copied ? (
+              <CheckIcon size={16} color={palette.success} />
+            ) : (
+              <ClipboardIcon size={16} color={palette.foreground} />
+            )}
+            <Text className={`text-body font-semibold ${copied ? 'text-success' : 'text-foreground'}`}>
+              {copied ? 'Copied' : 'Copy all'}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={share}
+            accessibilityRole="button"
+            accessibilityLabel="Share the codes"
+            className="flex-1 min-h-11 rounded-xl border border-border bg-card flex-row items-center justify-center gap-2 active:opacity-60"
+          >
+            <ShareIcon size={16} color={palette.foreground} />
+            <Text className="text-foreground text-body font-semibold">Share…</Text>
+          </Pressable>
+        </View>
       </View>
+
       <Pressable
-        onPress={onCopy}
-        accessibilityRole="button"
-        className="min-h-12 rounded-xl border border-primary/30 mt-4 flex-row items-center justify-center gap-2 active:scale-[0.97]"
+        onPress={() => onKeptChange(!kept)}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: kept }}
+        className="mt-4 min-h-11 flex-row items-center gap-3 active:opacity-60"
       >
-        <ClipboardIcon size={16} className="text-primary" />
-        <Text className="text-primary text-body font-bold">Copy all codes</Text>
-      </Pressable>
-      <Pressable
-        onPress={onDone}
-        accessibilityRole="button"
-        className="min-h-12 rounded-xl bg-action mt-3 items-center justify-center active:scale-[0.97]"
-      >
-        <Text className="text-action-foreground text-body font-bold">
-          I’ve saved them
-        </Text>
+        <View
+          className={`w-6 h-6 rounded-md items-center justify-center ${kept ? 'bg-action' : 'border-2 border-input'}`}
+        >
+          {kept ? <CheckIcon size={15} strokeWidth={3} color={palette.actionForeground} /> : null}
+        </View>
+        <Text className="flex-1 text-foreground text-body">I’ve saved these somewhere safe</Text>
       </Pressable>
     </View>
   );

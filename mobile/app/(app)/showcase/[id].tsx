@@ -20,6 +20,7 @@ import { ShowcaseCard } from '@/components/ShowcaseCard';
 import { useShowcaseCardHost } from '@/components/ShowcaseCardHost';
 import { feedFrameAspect } from '@/components/ShowcaseMedia';
 import { ShowcaseViewer } from '@/components/ShowcaseViewer';
+import { isShareable, shareShowcase } from '@/src/lib/showcase-share';
 import { DetailFallback } from '@/components/DetailFallback';
 import { useAuth, useShowcase } from '@/src/hooks';
 import { makerOf, showcaseStatus } from '@/src/api';
@@ -261,6 +262,7 @@ export default function ShowcaseScreen() {
         title={showcase.title}
         makerName={maker.displayName}
         craftTags={showcase.craftTags}
+        onShare={isShareable(showcase) ? () => void shareShowcase(showcase, maker.displayName) : undefined}
       />
       {host.element}
     </SafeAreaView>

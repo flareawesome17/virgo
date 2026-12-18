@@ -431,6 +431,8 @@ export default function ConversationScreen() {
         lastReadAt: inWindow ? null : lastReadAt,
         meId: user?.id,
         isGroup,
+        // "Seen by" under your newest message: not in a window of history.
+        markSeen: !inWindow,
       }),
     [shownMessages, inWindow, outbox, uploads, lastReadAt, user?.id, isGroup],
   );
@@ -767,6 +769,22 @@ export default function ConversationScreen() {
       again();
     },
     [queryClient],
+  );
+
+  /**
+   * The round retry button beside a send that didn't go: once more, now. Out
+   * of storage would only fail again, so that one says why and offers the way
+   * out instead.
+   */
+  const retryPendingUpload = useCallback(
+    (upload: UploadJob) => {
+      if (upload.failure === 'storage-full') {
+        onSendingPress(upload);
+        return;
+      }
+      retryUpload(queryClient, upload.clientId);
+    },
+    [queryClient, onSendingPress],
   );
 
   // A send refused before it went: out of storage, or another no. Said once,
@@ -1293,7 +1311,14 @@ export default function ConversationScreen() {
         case 'divider':
           return <UnreadDivider />;
         case 'uploading':
-          return <PendingFilesBubble upload={item.upload} isOffline={isOffline} onPress={onSendingPress} />;
+          return (
+            <PendingFilesBubble
+              upload={item.upload}
+              isOffline={isOffline}
+              onPress={onSendingPress}
+              onRetry={retryPendingUpload}
+            />
+          );
         case 'outgoing':
           return (
             <OutgoingBubble
@@ -1301,6 +1326,7 @@ export default function ConversationScreen() {
               isOffline={isOffline}
               onPress={retry}
               onLongPress={unsentActions}
+              isDark={isDark}
             />
           );
         case 'message': {
@@ -1316,6 +1342,10 @@ export default function ConversationScreen() {
               state={state}
               seenBy={seenBy}
               showSeenBy={showSeenBy}
+              seenLine={item.seenLine}
+              gutter={item.gutter}
+              showAvatar={item.showAvatar}
+              avatarUrl={item.showAvatar ? (people.byId.get(item.message.sender_id)?.avatar_url ?? null) : null}
               matcher={matcher}
               isDark={isDark}
               onLongPress={onHold}
@@ -1352,7 +1382,7 @@ export default function ConversationScreen() {
       user?.id, deliveryOf, showSeenBy, matcher, isDark, isOffline, retry, unsentActions,
       onHold, canSend, toggleReaction, showReactions, showSeenByFor, editingId, pendingEdits,
       autoLoad, people, showToast, highlight, focusId, uploadFor, byId, openPhoto, openFile,
-      onSendingPress,
+      onSendingPress, retryPendingUpload,
     ],
   );
 
@@ -1456,7 +1486,7 @@ export default function ConversationScreen() {
           >
             <WifiOffIcon size={13} className="text-warning" />
             <Text className="text-warning text-meta font-semibold text-center">
-              No connection. Messages will send when you're back online.
+              No connection. Messages will send when you’re back online.
             </Text>
           </View>
         )}
@@ -1468,7 +1498,7 @@ export default function ConversationScreen() {
         ) : threadGone ? (
           <View className="flex-1 items-center justify-center px-10">
             <Text className="text-foreground text-body font-bold text-center">
-              This conversation isn't available
+              This conversation isn’t available
             </Text>
             <Text className="text-muted-foreground text-meta text-center mt-1.5 leading-5">
               It was deleted, or you are no longer in it.
@@ -1520,7 +1550,7 @@ export default function ConversationScreen() {
                     className="py-3 min-h-[44px] items-center justify-center active:opacity-60"
                   >
                     <Text className="text-primary text-body font-semibold">
-                      Couldn't load older messages. Tap to try again.
+                      Couldn’t load older messages. Tap to try again.
                     </Text>
                   </Pressable>
                 ) : null

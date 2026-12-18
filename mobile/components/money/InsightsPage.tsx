@@ -249,7 +249,47 @@ export function InsightsPage(params: { year?: string; month?: string }) {
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: insets.bottom + 32 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.primary} />}
       >
-        <View className="mt-1 flex-row items-center gap-2">
+        {/* Tax help and what repeats: first, above every chart (board 303).
+            They sat under all of them, and whatever the year showed. */}
+        <View className="mt-1 bg-card rounded-[20px] border border-border/40 overflow-hidden">
+          <Pressable
+            onPress={() => router.push(`/money/tax?year=${year}`)}
+            accessibilityRole="button"
+            accessibilityHint="Estimates, the ₱3M line, your 2307s and when returns are due"
+            className="min-h-[56px] px-4 py-3 flex-row items-center gap-3 active:opacity-60"
+          >
+            <View className="w-8 h-8 rounded-[10px] bg-success/15 items-center justify-center">
+              <LandmarkIcon size={16} color={palette.success} />
+            </View>
+            <View className="flex-1 min-w-0">
+              <Text className="text-foreground text-body font-semibold">Tax help</Text>
+              <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
+                Estimates, your 2307s and when returns are due
+              </Text>
+            </View>
+            <ChevronRightIcon size={16} className="text-muted-foreground" />
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/money/recurring')}
+            accessibilityRole="button"
+            accessibilityHint="Subscriptions, rent, retainers"
+            className="min-h-[56px] px-4 py-3 flex-row items-center gap-3 border-t border-border/40 active:opacity-60"
+          >
+            <View className="w-8 h-8 rounded-[10px] bg-primary/10 items-center justify-center">
+              <RepeatIcon size={16} color={palette.primary} />
+            </View>
+            <View className="flex-1 min-w-0">
+              <Text className="text-foreground text-body font-semibold">Repeats</Text>
+              <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
+                {running > 0 ? 'Subscriptions, rent, retainers' : 'Turn on Repeat on an entry'}
+              </Text>
+            </View>
+            <Text className="text-muted-foreground text-meta">{running > 0 ? `${running} set up` : 'None yet'}</Text>
+            <ChevronRightIcon size={16} className="text-muted-foreground" />
+          </Pressable>
+        </View>
+
+        <View className="mt-5 flex-row items-center gap-2">
           <Pressable
             onPress={() => switchYear(Math.max(FIRST_YEAR, year - 1))}
             disabled={year <= FIRST_YEAR}
@@ -442,39 +482,6 @@ export function InsightsPage(params: { year?: string; month?: string }) {
             ) : null}
           </>
         )}
-
-        {/* Tax help and what repeats: reachable from here whatever the year shows. */}
-        <Pressable
-          onPress={() => router.push(`/money/tax?year=${year}`)}
-          accessibilityRole="button"
-          className="mt-7 bg-card rounded-[20px] border border-border/40 px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
-        >
-          <LandmarkIcon size={18} className="text-muted-foreground" />
-          <View className="flex-1">
-            <Text className="text-foreground text-body font-semibold">Tax help</Text>
-            <Text className="text-muted-foreground text-meta mt-0.5">
-              Estimates, the ₱3M line, your 2307s and when returns are due
-            </Text>
-          </View>
-          <ChevronRightIcon size={16} className="text-muted-foreground" />
-        </Pressable>
-
-        <Pressable
-          onPress={() => router.push('/money/recurring')}
-          accessibilityRole="button"
-          className="mt-3 bg-card rounded-[20px] border border-border/40 px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
-        >
-          <RepeatIcon size={18} className="text-muted-foreground" />
-          <View className="flex-1">
-            <Text className="text-foreground text-body font-semibold">Repeats every month</Text>
-            <Text className="text-muted-foreground text-meta mt-0.5">
-              {running > 0
-                ? `${running} running — subscriptions, rent, retainers`
-                : 'Subscriptions, rent, retainers — turn on Repeat on an entry'}
-            </Text>
-          </View>
-          <ChevronRightIcon size={16} className="text-muted-foreground" />
-        </Pressable>
 
         <Text className="mt-8 text-muted-foreground text-meta leading-[17px] text-center">
           Counted on the day each was paid, from what you’ve recorded. For planning — not tax advice.

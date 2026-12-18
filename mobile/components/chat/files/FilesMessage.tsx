@@ -20,7 +20,9 @@ import {
   type ConversationMessage,
 } from '@/src/api';
 import type { UploadFile, UploadJob } from '@/src/lib/chat-uploads';
+import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
+import { NotSentFrame, notSentOutline } from '../NotSent';
 import {
   PendingVoiceNote,
   runVoiceNoteAction,
@@ -582,11 +584,16 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
   upload,
   isOffline,
   onPress,
+  onRetry,
 }: {
   upload: UploadJob;
   isOffline: boolean;
+  /** A tap: try again or discard when it failed, once more when it is waiting. */
   onPress: (upload: UploadJob) => void;
+  /** The round retry button beside one that didn't go (board 300). */
+  onRetry?: (upload: UploadJob) => void;
 }) {
+  const { isDark } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const width = Math.min(GRID_WIDTH, Math.floor((windowWidth - 32) * 0.8));
   const status = sendingLine(upload, isOffline) ?? 'Sending…';
@@ -612,6 +619,50 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
           : 'Voice note'
         : `File, ${file?.name ?? 'a PDF'}`;
 
+  /*
+   * Didn't go (board 300): the same dashed destructive outline, "Not sent" and
+   * round retry button as a line of words that didn't. A tap on it still
+   * offers Try again and Discard.
+   */
+  if (failed) {
+    const words = upload.failure === 'storage-full' ? 'Not sent · Out of storage' : 'Not sent';
+    return (
+      <NotSentFrame words={words} onRetry={onRetry ? () => onRetry(upload) : undefined}>
+        {upload.replyToLine ? (
+          <Quote sender={upload.replyToSender ?? 'Message'} line={upload.replyToLine} mine />
+        ) : null}
+        <Pressable
+          onPress={() => onPress(upload)}
+          accessibilityRole="button"
+          accessibilityLabel={`You: ${what}${upload.caption ? `, ${upload.caption}` : ''}, ${words}`}
+          accessibilityHint="Shows try again and discard"
+          className="items-end gap-1 rounded-[22px] p-1 active:opacity-60"
+          style={notSentOutline(isDark)}
+        >
+          {upload.kind === 'photos' ? (
+            <View pointerEvents="none" style={{ opacity: 0.75 }}>
+              {/* Inside the outline, and narrower: the retry button takes a share of the row. */}
+              <PhotoGrid tiles={tiles} width={Math.min(width, Math.floor((windowWidth - 32) * 0.72)) - 12} />
+            </View>
+          ) : upload.kind === 'voice' ? (
+            <View pointerEvents="none">
+              <PendingVoiceNote durationMs={file?.durationMs ?? 0} />
+            </View>
+          ) : file ? (
+            <View pointerEvents="none">
+              <FileCard name={file.name} detail="Didn't send" failed canOpen={false} />
+            </View>
+          ) : null}
+          {upload.caption ? (
+            <View className="rounded-[18px] bg-muted px-3.5 py-2.5" style={{ maxWidth: Math.floor((windowWidth - 32) * 0.7) }}>
+              <Text className="text-foreground text-body leading-5">{upload.caption}</Text>
+            </View>
+          ) : null}
+        </Pressable>
+      </NotSentFrame>
+    );
+  }
+
   return (
     <View className="items-end">
       {upload.replyToLine ? (
@@ -622,7 +673,6 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
         accessibilityRole={tappable ? 'button' : undefined}
         accessibilityLabel={`You: ${what}${upload.caption ? `, ${upload.caption}` : ''}, ${status}`}
         className="items-end gap-1"
-        style={failed ? { opacity: 0.75 } : undefined}
       >
         {upload.kind === 'photos' ? (
           <View pointerEvents="none">
@@ -637,8 +687,8 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
           <View pointerEvents="none">
             <FileCard
               name={file.name}
-              detail={failed ? "Didn't send" : upload.status === 'waiting' ? 'Waiting for a connection' : `PDF · ${chatFileSize(file.size)} · Sending…`}
-              failed={failed}
+              detail={upload.status === 'waiting' ? 'Waiting for a connection' : `PDF · ${chatFileSize(file.size)} · Sending…`}
+              failed={false}
               canOpen={false}
             />
           </View>
@@ -649,8 +699,7 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
           </View>
         ) : null}
         <View className="flex-row items-center gap-1 mt-0.5 px-1">
-          {failed ? <AlertCircleIcon size={12} className="text-destructive" /> : null}
-          <Text className={`text-meta ${failed || tappable ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
+          <Text className={`text-meta ${tappable ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
             {status}
           </Text>
         </View>

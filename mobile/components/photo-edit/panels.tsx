@@ -7,6 +7,7 @@ import { COLOUR_SLIDERS, LIGHT_SLIDERS, formatSliderValue, type Recipe, type Sli
 import { MIXER_COLOURS, MIXER_SWATCH, crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
 import { changedGroups, crsGroup } from '@/src/lib/photo-edit/presets';
 import { EditSlider } from './EditSlider';
+import { crsTip, recipeTip } from './slider-tips';
 import { Chip, ChipRow, Note, PanelHead, Segments, SmallButton } from './bits';
 import type { EditApi } from './edit-api';
 import { GradingWheel } from './grading-wheel';
@@ -24,6 +25,7 @@ function RecipeSlider({ spec, edit, track }: { spec: SliderSpec; edit: EditApi; 
       step={spec.step}
       format={(value) => formatSliderValue(spec, value)}
       track={track}
+      tip={recipeTip(spec.key)}
       onDraft={(value) => edit.patch({ [spec.key]: value } as Partial<Recipe>)}
       onCommit={() => edit.commit()}
     />
@@ -43,6 +45,7 @@ export function CrsSlider({ name, edit, label, track }: { name: string; edit: Ed
       start={spec.start}
       format={(value) => formatCrs(spec, value)}
       track={track}
+      tip={crsTip(name)}
       onDraft={(value) => edit.patchCrs({ [name]: value })}
       onCommit={() => edit.commit()}
     />

@@ -12,6 +12,8 @@ export interface Conversation {
   lastMessage: string | null;
   lastAt: string | null;
   lastSender: string | null;
+  /** Your own line: the list says "You:". Absent from servers before it was added. */
+  lastFromMe?: boolean;
   unread: number;
   /**
    * The line that matched a search, when the hit was inside the thread rather
