@@ -15,7 +15,7 @@ import {
   useWorkspaces,
   usePlanLimits,
 } from '@/src/hooks';
-import { useChromeScroll } from '@/src/providers/ChromeProvider';
+import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import { useCallback, useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { ArchiveIcon, ChevronRightIcon, FolderPlusIcon, SearchIcon, Trash2Icon } from 'lucide-react-native';
@@ -42,6 +42,8 @@ const SCOPES: { key: Scope; label: string }[] = [
 
 export default function WorkspacesScreen() {
   const onScroll = useChromeScroll();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const bottomInset = useTabBottomInset();
   const { guardWorkspaceCreate } = usePlanLimits();
   const { user } = useAuth();
@@ -102,6 +104,7 @@ export default function WorkspacesScreen() {
   return (
     <TabScreen title="Workspaces" create="workspace">
       <Animated.FlatList
+        ref={topRef}
         onScroll={onScroll}
         scrollEventThrottle={16}
         data={visible}

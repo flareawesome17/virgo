@@ -1,4 +1,4 @@
-import { View, Text, Pressable } from 'react-native';
+import { View, Text, Pressable, type TextInput } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { InsetFrame } from '@/components/InsetFrame';
 import { RetentionPicker, retentionReady } from '@/components/RetentionPicker';
@@ -8,7 +8,7 @@ import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { retentionInput, type Retention } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { FormHeader } from '@/components/FormHeader';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FolderIcon } from 'lucide-react-native';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
 import { FormCard, FormField, FormFooter, FormInput, FormNotice, FormRow, FormSection, FormSaveError } from '@/components/Form';
@@ -44,6 +44,20 @@ export default function CreateAlbumScreen() {
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaceId || '');
   const [showWorkspacePicker, setShowWorkspacePicker] = useState(false);
+
+  // Back from making a workspace for this album (board 272): that one is
+  // chosen. The param arrives on the screen already open, after its state.
+  // Opened from a workspace, the param is there from the start and nothing
+  // changes; only a new one, from the round trip, moves the cursor.
+  const nameRef = useRef<TextInput>(null);
+  const firstWorkspaceId = useRef(workspaceId);
+  useEffect(() => {
+    if (!workspaceId || workspaceId === firstWorkspaceId.current) return;
+    setSelectedWorkspaceId(workspaceId);
+    // And the name next, which is what is left to do.
+    const t = setTimeout(() => nameRef.current?.focus(), 450);
+    return () => clearTimeout(t);
+  }, [workspaceId]);
 
   // Auto-select first workspace if none provided
   if (!selectedWorkspaceId && workspaces.length > 0 && !showWorkspacePicker) {
@@ -116,7 +130,7 @@ export default function CreateAlbumScreen() {
             shared with you stay in the workspace of whoever shared them.
           </Text>
           <Pressable
-            onPress={() => router.push('/workspaces/create')}
+            onPress={() => router.push({ pathname: '/workspaces/create', params: { then: 'album' } })}
             accessibilityRole="button"
             className="mt-6 min-h-12 px-6 rounded-xl bg-action items-center justify-center active:opacity-90"
           >
@@ -154,6 +168,7 @@ export default function CreateAlbumScreen() {
               whenever the form is opened from one. */}
           <FormField label="Name">
             <FormInput
+              {...({ ref: nameRef } as object)}
               value={name}
               onChangeText={setName}
               placeholder="Ceremony"

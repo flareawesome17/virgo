@@ -20,6 +20,7 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { PressableScale } from '@/components/PressableScale';
+import { FirstSteps } from '@/components/home/FirstSteps';
 import { Skeleton } from '@/components/Skeleton';
 import { WorkspaceCover } from '@/components/WorkspaceCover';
 import { LoadFailed } from '@/components/LoadFailed';
@@ -210,6 +211,9 @@ export function TodayTab() {
 
   return (
     <View className="px-5 pt-5 gap-7">
+      {/* First, for a new account: the steps to a first delivery (board 269). */}
+      <FirstSteps />
+
       {/* ── Next up ── */}
       {eventsFailed && events.length === 0 ? (
         <View className={CARD}>

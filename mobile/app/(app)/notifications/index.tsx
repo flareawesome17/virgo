@@ -28,6 +28,8 @@ import {
   useTheme,
 } from '@/src/hooks';
 import { LoadFailed } from '@/components/LoadFailed';
+import { destination } from '@/src/lib/notification-topics';
+import { openHref } from '@/src/lib/navigation';
 import { NotificationIcon } from '@/components/NotificationIcon';
 import type { AppNotification, NotificationCategory } from '@/src/api';
 import {
@@ -62,6 +64,7 @@ function Row({
   palette,
   onToggleRead,
   onDelete,
+  onOpen,
 }: {
   n: AppNotification;
   today: boolean;
@@ -70,9 +73,10 @@ function Row({
   palette: Palette;
   onToggleRead: (n: AppNotification) => void;
   onDelete: (n: AppNotification) => void;
+  onOpen: (n: AppNotification) => void;
 }) {
   const unread = !n.readAt;
-  const open = () => router.push(`/notifications/${n.id}` as never);
+  const opensDetail = WORDS_ARE_THE_POINT.has(n.topic) || !destination(n);
 
   return (
     <ReanimatedSwipeable
@@ -132,9 +136,9 @@ function Row({
       )}
     >
       <Pressable
-        onPress={open}
+        onPress={() => onOpen(n)}
         accessibilityRole="button"
-        accessibilityHint="Opens the whole notification"
+        accessibilityHint={opensDetail ? 'Opens the whole notification' : 'Opens what it is about'}
         accessibilityActions={[
           { name: unread ? 'markRead' : 'markUnread', label: unread ? 'Mark as read' : 'Mark as unread' },
           { name: 'delete', label: 'Delete' },
@@ -143,7 +147,7 @@ function Row({
           if (event.nativeEvent.actionName === 'delete') onDelete(n);
           else onToggleRead(n);
         }}
-        className="flex-row items-start gap-3 px-3.5 py-3"
+        className="flex-row items-start gap-3 px-3.5 py-3 active:opacity-60"
         style={{
           backgroundColor: unread ? `${palette.primary}0D` : palette.card,
           borderTopWidth: first ? 0 : 1,
@@ -181,6 +185,9 @@ function Row({
     </ReanimatedSwipeable>
   );
 }
+
+/** Topics whose row opens the notification itself: its text is the news. */
+const WORDS_ARE_THE_POINT = new Set<AppNotification['topic']>(['app-update', 'announcement']);
 
 /**
  * Everything that happened while you were not looking.
@@ -229,13 +236,31 @@ export default function NotificationsScreen() {
   const toggleRead = (n: AppNotification) =>
     n.readAt ? markUnread.mutate([n.id]) : markRead.mutate([n.id]);
 
+  /**
+   * A row opens what it is about (board 280), where a push for the same thing
+   * goes: the booking, the thread, the album's picks. It opened a page that
+   * repeated the row with one button on it. News and app updates still open
+   * that page — their words are the point — and so does anything with
+   * nowhere else to go. Opened is read, as with a push.
+   */
+  const openRow = (n: AppNotification) => {
+    if (!n.readAt) markRead.mutate([n.id]);
+    const href = destination(n);
+    if (!href || WORDS_ARE_THE_POINT.has(n.topic) || /^https?:\/\//.test(href)) {
+      router.push(`/notifications/${n.id}` as never);
+      return;
+    }
+    openHref(href);
+  };
+
   const chip = (label: string, active: boolean, onPress: () => void) => (
     <Pressable
       key={label}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
-      className="h-[34px] justify-center rounded-full px-3.5"
+      // 44pt to tap, as everywhere else; it was 34.
+      className="h-11 justify-center rounded-full px-4"
       style={{
         backgroundColor: active ? palette.foreground : palette.card,
         borderWidth: active ? 0 : 1,
@@ -360,6 +385,7 @@ export default function NotificationsScreen() {
               palette={palette}
               onToggleRead={toggleRead}
               onDelete={(n) => remove.mutate([n.id])}
+              onOpen={openRow}
             />
           )}
           onEndReached={() => {

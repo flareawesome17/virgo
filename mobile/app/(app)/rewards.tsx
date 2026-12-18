@@ -5,6 +5,7 @@ import {
   Modal,
   Pressable,
   RefreshControl,
+  Share,
   Text,
   TextInput,
   View,
@@ -37,6 +38,7 @@ import { KeyboardFrame, KeyboardScroll, useKeyboardReveal } from '@/components/K
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { alertError } from '@/src/lib/toast';
+import { SITE } from '@/src/lib/profile-media';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
 cssInterop(CheckIcon, interop);
@@ -99,7 +101,8 @@ function OfferCard({
             <Pressable
               onPress={take}
               disabled={claim.isPending}
-              className="rounded-xl px-5 py-2.5"
+              accessibilityRole="button"
+              className="min-h-11 justify-center rounded-xl px-5"
               style={{ backgroundColor: '#B66A40', opacity: claim.isPending ? 0.6 : 1 }}
             >
               {claim.isPending ? (
@@ -191,7 +194,8 @@ function ClaimedModal({
 
           <Pressable
             onPress={onClose}
-            className="mt-5 items-center rounded-xl py-3"
+            accessibilityRole="button"
+            className="mt-5 min-h-12 items-center justify-center rounded-xl"
             style={{ backgroundColor: '#B66A40' }}
           >
             <Text className="text-[15px] font-bold text-white">Nice</Text>
@@ -217,6 +221,9 @@ function RedeemCard() {
   const reveal = useKeyboardReveal();
   const [done, setDone] = useState(false);
   const redeem = useRedeemReferral();
+  // Gone for good once used (board 281), not only until the screen closed:
+  // it came back, and trying again could only say no.
+  const { usedInvite } = useReferralCode();
 
   const submit = () => {
     redeem.mutate(code.trim(), {
@@ -230,12 +237,14 @@ function RedeemCard() {
         );
       },
       onError: (err) => {
+        // Used before, from another device or at sign-up: nothing to try.
+        if (/already used an invite code/i.test((err as { message?: string })?.message ?? '')) setDone(true);
         alertError('Could not use that code', err);
       },
     });
   };
 
-  if (done) return null;
+  if (done || usedInvite) return null;
 
   return (
     <View className="mb-3 rounded-2xl border border-border bg-card p-5">
@@ -263,12 +272,14 @@ function RedeemCard() {
               autoCapitalize="characters"
               autoCorrect={false}
               maxLength={32}
-              className="flex-1 rounded-xl border border-border bg-muted px-4 py-2.5 text-[15px] font-bold tracking-[2px] text-foreground"
+              accessibilityLabel="Invite code"
+              className="flex-1 min-w-0 min-h-11 rounded-xl border border-border bg-muted px-4 text-[15px] font-bold tracking-[2px] text-foreground"
             />
             <Pressable
               onPress={submit}
               disabled={code.trim().length < 4 || redeem.isPending}
-              className="rounded-xl border border-border px-4 py-2.5"
+              accessibilityRole="button"
+              className="min-h-11 justify-center rounded-xl border border-border px-4"
               style={{
                 opacity: code.trim().length < 4 || redeem.isPending ? 0.5 : 1,
               }}
@@ -306,6 +317,15 @@ function ReferralCard() {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  // The share sheet, with the code in words a friend can act on (board 281).
+  // The card's share icon only ever copied it.
+  const share = () => {
+    if (!code) return;
+    void Share.share({
+      message: `Join me on Virgo. Use my invite code ${code} when you sign up: ${SITE}/download`,
+    }).catch(() => undefined);
+  };
+
   return (
     <View className="rounded-2xl border border-border bg-card p-5">
       <View className="flex-row items-start gap-4">
@@ -322,7 +342,7 @@ function ReferralCard() {
             address, you both get whatever reward we are running.
           </Text>
 
-          <View className="mt-4 flex-row items-center gap-3">
+          <View className="mt-4 flex-row flex-wrap items-center gap-3">
             <View className="rounded-xl border border-border bg-muted px-4 py-2.5">
               <Text className="text-[18px] font-bold tracking-[4px] text-foreground">
                 {isLoading ? '······' : (code ?? '—')}
@@ -331,7 +351,9 @@ function ReferralCard() {
             <Pressable
               onPress={() => void copy()}
               disabled={!code}
-              className="flex-row items-center gap-2 rounded-xl border border-border px-4 py-2.5"
+              accessibilityRole="button"
+              accessibilityLabel={copied ? 'Copied' : 'Copy your code'}
+              className="min-h-11 flex-row items-center gap-2 rounded-xl border border-border px-4"
               style={{ opacity: code ? 1 : 0.5 }}
             >
               {copied ? (
@@ -342,6 +364,17 @@ function ReferralCard() {
               <Text className="text-[13px] font-semibold text-foreground">
                 {copied ? 'Copied' : 'Copy'}
               </Text>
+            </Pressable>
+            <Pressable
+              onPress={share}
+              disabled={!code}
+              accessibilityRole="button"
+              accessibilityLabel="Share your code"
+              className="min-h-11 flex-row items-center gap-2 rounded-xl px-4"
+              style={{ backgroundColor: '#B66A40', opacity: code ? 1 : 0.5 }}
+            >
+              <Share2Icon size={16} color="#FFFFFF" />
+              <Text className="text-[13px] font-semibold text-white">Share</Text>
             </Pressable>
           </View>
         </View>

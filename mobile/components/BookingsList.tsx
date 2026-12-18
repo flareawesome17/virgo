@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { CalendarIcon, FileTextIcon, MapPinIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useBookings, useTheme } from '@/src/hooks';
-import { useChromeScroll } from '@/src/providers/ChromeProvider';
+import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import { EmptyState } from '@/components/EmptyState';
 import { CardListSkeleton } from '@/components/Skeleton';
 import { useTabObstruction } from '@/components/TabScreen';
@@ -56,6 +56,8 @@ function day(iso: string | null): string | null {
  */
 export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number }) {
   const onScroll = useChromeScroll();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const { bookings, isLoading, loadFailed, refetch } = useBookings();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -82,6 +84,7 @@ export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number })
 
   return (
     <Animated.ScrollView
+      ref={topRef}
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={{ padding: 20, paddingBottom: bottomPadding, gap: 10 }}

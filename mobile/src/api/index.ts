@@ -286,6 +286,7 @@ export {
   type UsageSummary,
   type DownloadUsage,
   type PlanInfo,
+  type FirstSteps,
 } from './endpoints/usage';
 export {
   storageApi,

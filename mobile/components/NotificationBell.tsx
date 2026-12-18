@@ -20,7 +20,12 @@ cssInterop(BellIcon, {
  * the only thing up there and a full 44pt target of its own, rather than an
  * icon relying on hitSlop to be tappable.
  */
-export function NotificationBell() {
+export function NotificationBell({
+  colors,
+}: {
+  /** A bar in other colours than the app's: the Photo editor's dark one. */
+  colors?: { foreground: string; background: string };
+} = {}) {
   const { count } = useUnreadNotifications();
 
   return (
@@ -33,13 +38,24 @@ export function NotificationBell() {
       className="h-11 w-11 items-center justify-center active:opacity-70"
     >
       <View>
-        <BellIcon size={22} className="text-foreground" />
+        {colors ? (
+          <BellIcon size={22} color={colors.foreground} />
+        ) : (
+          <BellIcon size={22} className="text-foreground" />
+        )}
         {count > 0 && (
           // Ringed in the bar's own background so it reads as a separate
           // shape where it overlaps the glyph.
           <View
             className="absolute items-center justify-center rounded-full border-[1.5px] border-background bg-action"
-            style={{ top: -4, right: -6, minWidth: 16, minHeight: 16, paddingHorizontal: 4 }}
+            style={{
+              top: -4,
+              right: -6,
+              minWidth: 16,
+              minHeight: 16,
+              paddingHorizontal: 4,
+              ...(colors ? { borderColor: colors.background } : null),
+            }}
           >
             <Text
               className="text-action-foreground font-bold"

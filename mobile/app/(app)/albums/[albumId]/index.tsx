@@ -198,7 +198,9 @@ function plural(count: number, one: string, many: string): string {
  * sections as the chips across the top.
  */
 export default function AlbumScreen() {
-  const params = useLocalSearchParams<{ albumId: string; picked?: string }>();
+  // `link`: from Home's "Send the link" (board 269), which opens the client
+  // link sheet straight away.
+  const params = useLocalSearchParams<{ albumId: string; picked?: string; link?: string }>();
   const { albumId } = params;
   const { width } = useWindowDimensions();
   const { isDark } = useTheme();
@@ -757,6 +759,18 @@ export default function AlbumScreen() {
     }
     setLinkOpen(true);
   };
+
+  // From Home's "Send the link": open the sheet once the album says it may
+  // be shared, and once only, so Back to the album does not open it again.
+  const linkAsked = params.link === '1';
+  const [linkShown, setLinkShown] = useState(false);
+  useEffect(() => {
+    if (!linkAsked || linkShown || !canShare) return;
+    setLinkShown(true);
+    void openLinkSheet();
+    // openLinkSheet is re-made each render and reads only albumId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkAsked, linkShown, canShare]);
 
   const copyLink = async (url: string) => {
     await Clipboard.setStringAsync(url);
