@@ -21,8 +21,8 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import { usePathname } from 'expo-router';
-import { AlertCircleIcon, CheckIcon } from 'lucide-react-native';
-import { useUploadQueue } from '@/src/providers/UploadProvider';
+import { AlertCircleIcon, CheckIcon, CloudOffIcon } from 'lucide-react-native';
+import { isWaitingForConnection, useUploadQueue } from '@/src/providers/UploadProvider';
 import { useVideoPlayback } from '@/src/providers/VideoPlayerProvider';
 import { useTheme } from '@/src/providers/ThemeProvider';
 import { PALETTES, type Palette } from '@/theme';
@@ -99,6 +99,9 @@ export function UploadRing({ children }: { children: ReactNode }) {
   const palette = isDark ? PALETTES.dark : PALETTES.light;
 
   const failed = tasks.filter((task) => task.status === 'failed').length;
+  // Everything still to go is waiting for the network: nothing is moving.
+  const going = tasks.filter((task) => task.status === 'queued' || task.status === 'uploading');
+  const waiting = active && going.length > 0 && going.every(isWaitingForConnection);
 
   // The tick after a clean batch. Its own timer effect, so nothing else
   // changing in the meantime can cancel the timer and leave the tick up.
@@ -222,7 +225,9 @@ export function UploadRing({ children }: { children: ReactNode }) {
   const percent = Math.round(overall * 100);
   const label =
     state === 'uploading'
-      ? `Uploading, ${percent} percent, ${remaining} remaining`
+      ? waiting
+        ? `Waiting for a connection, ${remaining} remaining`
+        : `Uploading, ${percent} percent, ${remaining} remaining`
       : state === 'failed'
         ? `${failed} ${failed === 1 ? 'upload' : 'uploads'} did not finish`
         : 'Upload complete';
@@ -255,6 +260,7 @@ export function UploadRing({ children }: { children: ReactNode }) {
                 >
                   <RingFace
                     state={state}
+                    waiting={waiting}
                     overall={overall}
                     percent={percent}
                     count={state === 'failed' ? failed : state === 'uploading' ? remaining : 0}
@@ -275,6 +281,7 @@ export function UploadRing({ children }: { children: ReactNode }) {
 
 function RingFace({
   state,
+  waiting,
   overall,
   percent,
   count,
@@ -282,6 +289,8 @@ function RingFace({
   isDark,
 }: {
   state: RingState;
+  /** Uploading, but everything left is waiting for the network. */
+  waiting: boolean;
   overall: number;
   percent: number;
   count: number;
@@ -344,7 +353,9 @@ function RingFace({
         />
       </Svg>
 
-      {state === 'uploading' ? (
+      {state === 'uploading' && waiting ? (
+        <CloudOffIcon size={20} color={palette.mutedForeground} />
+      ) : state === 'uploading' ? (
         <Text className="text-foreground text-[12px] font-bold tabular-nums">
           {percent}%
         </Text>
