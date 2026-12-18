@@ -17,6 +17,7 @@ import { sendTyping } from '@/src/lib/presence-store';
 import { getConnectionQuality } from '@/src/hooks/useConnectionQuality';
 import { useTheme } from '@/src/hooks';
 import { useKeyboardUp } from '@/src/lib/keyboard';
+import { chatDrafts } from '@/src/lib/chat-drafts';
 import { NATIVE_FEATURES } from '@/src/lib/native-features';
 import { PALETTES } from '@/theme';
 import { quoteLine } from './files/files-words';
@@ -102,8 +103,12 @@ export const Composer = memo(function Composer({
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const keyboardUp = useKeyboardUp();
-  const [draft, setDraft] = useState('');
-  const [mentioned, setMentioned] = useState<Participant[]>([]);
+  // Opens with whatever was left unsent in this chat last time.
+  const [draft, setDraft] = useState(() => chatDrafts.get(conversationId));
+  const [mentioned, setMentioned] = useState<Participant[]>(() => {
+    const kept = chatDrafts.get(conversationId);
+    return kept ? others.filter((p) => kept.includes(`@${p.name}`)) : [];
+  });
   const inputRef = useRef<TextInput>(null);
 
   // The latest of each, for the effects and timers below, which should not
@@ -158,6 +163,33 @@ export const Composer = memo(function Composer({
     // must not start the edit again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingId]);
+
+  /*
+   * The draft is kept outside the composer, so leaving the chat (a swipe
+   * back, a notification, the app closing) does not lose it. Not while a
+   * sent message is being changed: the box holds the edit then, and the
+   * draft is the stash, which comes back afterwards.
+   */
+  useEffect(() => {
+    if (editingId) return;
+    chatDrafts.set(conversationId, draft);
+  }, [conversationId, draft, editingId]);
+
+  useEffect(() => {
+    // Opened before the last session's drafts were read (a cold start from a
+    // notification): fill an untouched box once they are.
+    let live = true;
+    void chatDrafts.whenLoaded().then(() => {
+      const kept = chatDrafts.get(conversationId);
+      if (!live || !kept || latest.current.draft) return;
+      setDraft(kept);
+      setMentioned(latest.current.others.filter((p) => kept.includes(`@${p.name}`)));
+    });
+    return () => {
+      live = false;
+      chatDrafts.flush();
+    };
+  }, [conversationId]);
 
   const restoreStash = () => {
     const kept = stash.current;
@@ -256,6 +288,7 @@ export const Composer = memo(function Composer({
     }
     setDraft('');
     setMentioned([]);
+    chatDrafts.clear(conversationId);
     // Sending is the clearest possible "stopped typing".
     stopTyping();
     onSend({ body, mentionIds });

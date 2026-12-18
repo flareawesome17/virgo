@@ -3,6 +3,7 @@ import { canDrawOriginal } from '@/src/lib/draw-original';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Modal,
   PixelRatio,
   type NativeScrollEvent,
@@ -28,7 +29,8 @@ import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { PlayAllBar, RecordingRow } from '@/components/Recordings';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useWindowInsets } from '@/src/lib/window-insets';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { useIsFocused, usePreventRemove } from '@react-navigation/native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -401,6 +403,46 @@ export default function AlbumScreen() {
     selection.clear();
     setSelecting(false);
   }, [selection]);
+
+  /*
+   * Android's back button ends a selection before it leaves the album, as
+   * the ✕ in the selection bar does: it left the album and the picked files
+   * with it. Only while this screen has focus, so a photo opened on top keeps
+   * its own back. Not while files are being saved: that has its own guard.
+   */
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!focused || !selecting || saving) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      leaveSelection();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [focused, selecting, saving, leaveSelection]);
+
+  /*
+   * Leaving while files are being saved to the phone stopped the saving
+   * after the current file, without a word. Back — the arrow, a swipe or
+   * Android's button — asks first.
+   */
+  const navigation = useNavigation();
+  usePreventRemove(saving !== null, ({ data }) => {
+    Alert.alert(
+      'Stop saving to Photos?',
+      'The files saved so far stay in Photos. The rest won’t be saved.',
+      [
+        { text: 'Keep saving', style: 'cancel' },
+        {
+          text: 'Stop and leave',
+          style: 'destructive',
+          onPress: () => {
+            stopSaving.current = true;
+            navigation.dispatch(data.action);
+          },
+        },
+      ],
+    );
+  });
 
   const { open: openFilm } = useVideoPlayback();
 
