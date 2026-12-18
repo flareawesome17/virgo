@@ -5,7 +5,6 @@ import {
   Pressable,
   Alert,
   ActivityIndicator,
-  Platform,
   TextInput,
   Linking,
 } from 'react-native';
@@ -38,18 +37,9 @@ import {
   useStopSharingLocation,
   useTheme,
 } from '@/src/hooks';
-import { api } from '@/src/api/client';
 import type { ClosingProof } from '@/src/hooks/useAuth';
 import { appleSignInAvailable, confirmWithApple } from '@/src/lib/apple-sign-in';
 import { APPLE_SUBSCRIPTIONS_URL, appleStore } from '@/src/lib/apple-store';
-import {
-  ensurePermissions,
-  getPushRegistration,
-  hasNotificationPermission,
-  isPushTurnedOff,
-  isRemotePushAvailable,
-  setPushTurnedOff,
-} from '@/src/lib/notifications';
 import { alertError } from '@/src/lib/toast';
 import { usePlaceholderColor } from '@/components/Form';
 import { ScreenHeader } from '@/components/ScreenHeader';
@@ -206,32 +196,6 @@ export default function PrivacyScreen() {
 
   const discoverable = profile?.discoverable ?? true;
 
-  // Whether this device receives push for this account: allowed by the system,
-  // and not switched off here. Both read without asking for anything — this
-  // used to call getPushRegistration, which prompts, just to draw the switch.
-  const userId = profile?.id ?? null;
-  const [pushOn, setPushOn] = useState<boolean | null>(null);
-  const [pushBusy, setPushBusy] = useState(false);
-  const pushPossible = isRemotePushAvailable();
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      if (!pushPossible || !userId) {
-        if (!cancelled) setPushOn(false);
-        return;
-      }
-      const [off, allowed] = await Promise.all([
-        isPushTurnedOff(userId),
-        hasNotificationPermission(),
-      ]);
-      if (!cancelled) setPushOn(!off && allowed);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [pushPossible, userId]);
-
   const toggleDiscoverable = (next: boolean) => {
     updateProfile.mutate(
       { discoverable: next },
@@ -288,55 +252,6 @@ export default function PrivacyScreen() {
       : exactLocation
         ? 'From this device, kept to about a kilometre. Turning it off erases it'
         : 'Off. Nearby uses the city in your address';
-
-  const togglePush = async (next: boolean) => {
-    if (!userId) return;
-    setPushBusy(true);
-    try {
-      if (next) {
-        // They just asked for it; no explainer in front of the system prompt.
-        if (!(await ensurePermissions({ explain: false }))) {
-          Alert.alert(
-            'Notifications are off',
-            `Turn them on for Virgo in your ${Platform.OS === 'ios' ? 'iOS' : 'Android'} settings, then try again.`,
-          );
-          return;
-        }
-        const registration = await getPushRegistration();
-        if (!registration) {
-          Alert.alert(
-            'Not available here',
-            'Push notifications are not available on this device. Reminders still go off on this phone.',
-          );
-          return;
-        }
-        await api.post('/notifications/token', { body: registration });
-        await setPushTurnedOff(userId, false);
-        setPushOn(true);
-        return;
-      }
-
-      // Without permission there is no token to forget, and asking for one
-      // just to switch push off would be backwards.
-      const registration = (await hasNotificationPermission())
-        ? await getPushRegistration()
-        : null;
-      if (registration) {
-        await api.delete('/notifications/token', { body: { token: registration.token } });
-      }
-      // Only once the server has let go of the token: remembered first, a
-      // failed delete would show Off while push kept arriving.
-      await setPushTurnedOff(userId, true);
-      setPushOn(false);
-    } catch {
-      Alert.alert(
-        'Couldn’t change notifications',
-        'Check your connection and try again.',
-      );
-    } finally {
-      setPushBusy(false);
-    }
-  };
 
   const border = palette.muted;
   const cardShadow = {
@@ -469,23 +384,25 @@ export default function PrivacyScreen() {
           <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Notifications
           </Text>
+          {/* Push to this phone moved to the top of Notification settings,
+              above the switches it governs (board 302). The way there stays. */}
           <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
-            <Toggle
-              icon={BellIcon}
-              tint={palette.primary}
-              title="Push to this device"
-              detail={
-                !pushPossible
-                  ? 'Not available on this device'
-                  : pushOn
-                    ? 'Messages and reminders reach you when the app is closed'
-                    : 'This device will not receive push. Local alarms still fire'
-              }
-              value={!!pushOn}
-              busy={pushOn === null || pushBusy}
-              onChange={(next) => void togglePush(next)}
-              last
-            />
+            <Pressable
+              onPress={() => router.push('/settings/notifications')}
+              accessibilityRole="button"
+              className="min-h-[56px] px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
+            >
+              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.primary}14`, alignItems: 'center', justifyContent: 'center' }}>
+                <BellIcon size={15} color={palette.primary} />
+              </View>
+              <View className="flex-1">
+                <Text className="text-foreground text-body font-semibold">Notifications</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5">
+                  Push to this phone, and what sends one
+                </Text>
+              </View>
+              <ChevronRightIcon size={14} className="text-muted-foreground" />
+            </Pressable>
           </View>
         </View>
 
@@ -496,7 +413,8 @@ export default function PrivacyScreen() {
           </Text>
           <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
             <Pressable
-              onPress={() => router.push('/settings/sync')}
+              // Storage, scrolled to its last row: the same confirmation as before.
+              onPress={() => router.push({ pathname: '/settings/storage', params: { focus: 'delete' } })}
               accessibilityRole="button"
               className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
               style={{ borderBottomWidth: 1, borderBottomColor: border }}

@@ -10,6 +10,8 @@ import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { goToTab } from '@/src/lib/navigation';
+import { askFeedTop } from '@/src/lib/feed-top';
+import { toast } from '@/src/lib/toast';
 import { InsetFrame } from '@/components/InsetFrame';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { MapPinIcon } from 'lucide-react-native';
@@ -219,16 +221,17 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
 
   /*
    * Android's back button on the words goes back to the work, as the X does,
-   * rather than out of the form with both steps' worth of typing.
+   * rather than out of the form with both steps' worth of typing. Not for an
+   * edit: that opened on the words, from the post, and goes back to the post.
    */
   useEffect(() => {
-    if (step !== 2) return;
+    if (step !== 2 || editing) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       setStep(1);
       return true;
     });
     return () => sub.remove();
-  }, [step]);
+  }, [step, editing]);
 
   /**
    * What can go in: photographs, and films the media worker has finished with.
@@ -373,14 +376,23 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
         publish: visibility !== 'private',
       },
       {
-        // Back to where it now lives: the Feed, at the top, where a new post
-        // of yours comes first — there is no post screen to land on any more.
-        // One only you can see is in no feed, so it goes to your profile
+        // Back to where it now lives: the Feed, scrolled to the top, where a
+        // new post of yours comes first, with a toast that says it went up
+        // and View to open it (board 298). The feed kept its place before,
+        // so the new post was out of view above and nothing said so. One
+        // only you can see is in no feed, so it goes to your profile
         // instead: the Work tab of the Dashboard.
-        onSuccess: () => {
+        onSuccess: (created) => {
           allowLeave();
-          if (visibility === 'private') goToTab('/?tab=work');
-          else goToTab('/(app)/(tabs)/feed');
+          const view = { label: 'View', onPress: () => router.push(`/showcase/${created.id}`) };
+          if (visibility === 'private') {
+            goToTab('/?tab=work');
+            toast({ text: 'Saved. Only you can see it.', action: view });
+            return;
+          }
+          goToTab('/(app)/(tabs)/feed');
+          askFeedTop();
+          toast({ text: 'Posted', action: view });
         },
         onError: (error) => failed(error, 'showcase'),
       },
@@ -537,9 +549,11 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
       <FormHeader
         title={editing ? 'Edit showcase' : 'New showcase'}
         subtitle={step === 1 ? 'Step 1 of 2 · the work' : 'Step 2 of 2 · the words'}
-        // From the words the X goes back to the work; from the work it
-        // leaves, and the discard guard asks first.
-        onClose={step === 2 ? () => setStep(1) : undefined}
+        // From the words of a new post the X goes back to the work; from the
+        // work it leaves, and the discard guard asks first. An edit opened
+        // on the words, from the post, so its X goes back to the post — it
+        // used to land on the photo picker (board 298).
+        onClose={step === 2 && !editing ? () => setStep(1) : undefined}
       />
 
       <KeyboardFrame>

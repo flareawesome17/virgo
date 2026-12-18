@@ -1,7 +1,7 @@
-import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert, AppState, Platform } from 'react-native';
 import { AppSwitch } from '@/components/AppSwitch';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Volume2Icon,
   VolumeXIcon,
@@ -18,10 +18,21 @@ import {
   type AlertSound,
 } from '@/src/lib/sounds';
 import {
+  useAuth,
   useNotificationSettings,
   useTheme,
   useUpdateNotificationSetting,
 } from '@/src/hooks';
+import { api } from '@/src/api/client';
+import {
+  ensurePermissions,
+  getPushRegistration,
+  hasNotificationPermission,
+  isPushTurnedOff,
+  isRemotePushAvailable,
+  setPushTurnedOff,
+} from '@/src/lib/notifications';
+import { toastError } from '@/src/lib/toast';
 import type { NotificationSetting } from '@/src/api';
 import {
   CATEGORY_DESCRIPTIONS,
@@ -38,7 +49,7 @@ for (const Icon of [
 }
 
 /**
- * Which alerts reach you.
+ * Which alerts reach you, and whether this phone takes push at all.
  *
  * This row existed on the settings list marked "soon" and went nowhere. It is
  * a real screen now, because a notification sound is the one setting people
@@ -90,14 +101,17 @@ function ChannelCell({
   row,
   channel,
   onChange,
+  dimmed = false,
 }: {
   row: NotificationSetting;
   channel: 'push' | 'email';
   onChange: (enabled: boolean) => void;
+  /** Push while this phone takes none: still a setting, but nothing arrives. */
+  dimmed?: boolean;
 }) {
   const value = row[channel];
   return (
-    <View style={{ width: CHANNEL_COLUMN, alignItems: 'center' }}>
+    <View style={{ width: CHANNEL_COLUMN, alignItems: 'center', opacity: dimmed ? 0.45 : 1 }}>
       {value === null ? (
         <Text className="text-muted-foreground text-meta" accessibilityLabel="Not sent">—</Text>
       ) : row.locked ? (
@@ -120,7 +134,7 @@ function ChannelCell({
  * Which kinds of notification reach this phone and your inbox. Stored on the
  * account, so the web app's settings show the same switches.
  */
-function WhatReachesYou() {
+function WhatReachesYou({ pushOff }: { pushOff: boolean }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { settings, isLoading, loadFailed, refetch } = useNotificationSettings();
@@ -155,7 +169,10 @@ function WhatReachesYou() {
                 <Text className="flex-1 text-muted-foreground text-eyebrow font-bold uppercase tracking-[1px]">
                   Kind
                 </Text>
-                <Text style={{ width: CHANNEL_COLUMN }} className="text-center text-muted-foreground text-eyebrow font-bold uppercase tracking-[1px]">
+                <Text
+                  style={{ width: CHANNEL_COLUMN, opacity: pushOff ? 0.45 : 1 }}
+                  className="text-center text-muted-foreground text-eyebrow font-bold uppercase tracking-[1px]"
+                >
                   Push
                 </Text>
                 <Text style={{ width: CHANNEL_COLUMN }} className="text-center text-muted-foreground text-eyebrow font-bold uppercase tracking-[1px]">
@@ -176,7 +193,7 @@ function WhatReachesYou() {
                       {CATEGORY_DESCRIPTIONS[row.category]}
                     </Text>
                   </View>
-                  <ChannelCell row={row} channel="push" onChange={(next) => change(row, 'push', next)} />
+                  <ChannelCell row={row} channel="push" dimmed={pushOff} onChange={(next) => change(row, 'push', next)} />
                   <ChannelCell row={row} channel="email" onChange={(next) => change(row, 'email', next)} />
                 </View>
               ))}
@@ -192,12 +209,145 @@ function WhatReachesYou() {
   );
 }
 
+/**
+ * Whether this phone gets push for this account: allowed by the system, and
+ * not switched off here. Read without asking for anything, and read again on
+ * the way back from the phone's own settings.
+ */
+function usePushToThisPhone() {
+  const { profile } = useAuth();
+  const userId = profile?.id ?? null;
+  const possible = isRemotePushAvailable();
+  const [on, setOn] = useState<boolean | null>(null);
+  /** Notifications allowed at all: without it the reminder alarms are silent too. */
+  const [allowed, setAllowed] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const read = useCallback(async () => {
+    const permitted = await hasNotificationPermission();
+    setAllowed(permitted);
+    if (!possible || !userId) {
+      setOn(false);
+      return;
+    }
+    setOn(!(await isPushTurnedOff(userId)) && permitted);
+  }, [possible, userId]);
+
+  useEffect(() => {
+    void read();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void read();
+    });
+    return () => sub.remove();
+  }, [read]);
+
+  const toggle = async (next: boolean) => {
+    if (!userId) return;
+    setBusy(true);
+    try {
+      if (next) {
+        // They just asked for it; no explainer in front of the system prompt.
+        if (!(await ensurePermissions({ explain: false }))) {
+          Alert.alert(
+            'Notifications are off',
+            `Turn them on for Virgo in your ${Platform.OS === 'ios' ? 'iOS' : 'Android'} settings, then try again.`,
+          );
+          return;
+        }
+        setAllowed(true);
+        const registration = await getPushRegistration();
+        if (!registration) {
+          Alert.alert(
+            'Not available here',
+            'Push notifications are not available on this device. Reminders still go off on this phone.',
+          );
+          return;
+        }
+        await api.post('/notifications/token', { body: registration });
+        await setPushTurnedOff(userId, false);
+        setOn(true);
+        return;
+      }
+
+      // Without permission there is no token to forget, and asking for one
+      // just to switch push off would be backwards.
+      const registration = (await hasNotificationPermission()) ? await getPushRegistration() : null;
+      if (registration) {
+        await api.delete('/notifications/token', { body: { token: registration.token } });
+      }
+      // Only once the server has let go of the token: remembered first, a
+      // failed delete would show Off while push kept arriving.
+      await setPushTurnedOff(userId, true);
+      setOn(false);
+    } catch (err) {
+      toastError('Couldn’t change notifications', err, () => void toggle(next));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return { possible, on, allowed, busy, toggle };
+}
+
+/**
+ * "Push to this phone", first on the screen (board 302). It was a switch in
+ * Privacy, so every switch here could be on while nothing arrived, and
+ * nothing said so. While it is off the Push column is dimmed and this says
+ * why. The reminder line only where notifications are allowed: reminders are
+ * scheduled on the phone and ring with push off, but not without permission.
+ */
+function PushCard({ push }: { push: ReturnType<typeof usePushToThisPhone> }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const off = push.on === false;
+  const state = !push.possible ? 'Not available on this phone' : push.on === null ? 'Checking…' : push.on ? 'On' : 'Off';
+  return (
+    <View className="px-5 mt-2">
+      <View
+        className={`bg-card rounded-2xl px-4 py-3.5 gap-2.5 ${off ? 'border-[1.5px] border-primary/40' : 'border border-border/40'}`}
+      >
+        <View className="flex-row items-center gap-3">
+          <View className="w-9 h-9 rounded-xl bg-primary/10 items-center justify-center">
+            <BellIcon size={17} color={palette.primary} />
+          </View>
+          <View className="flex-1 min-w-0">
+            <Text className="text-foreground text-body font-bold">Push to this phone</Text>
+            <Text className="text-muted-foreground text-meta mt-0.5">{state}</Text>
+          </View>
+          {push.possible ? (
+            push.on === null || push.busy ? (
+              <View className="w-11 h-11 items-center justify-center">
+                <ActivityIndicator size="small" color={palette.primary} />
+              </View>
+            ) : (
+              <AppSwitch
+                value={push.on}
+                onValueChange={(next) => void push.toggle(next)}
+                accessibilityLabel="Push to this phone"
+              />
+            )
+          ) : null}
+        </View>
+        {off ? (
+          <Text className="text-secondary-foreground text-meta leading-[18px]">
+            {push.possible
+              ? 'Nothing below reaches this phone until this is on.'
+              : 'Push can’t reach this phone, so nothing below arrives here.'}
+            {push.allowed ? ' Reminder alarms you set still ring.' : ''}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 export default function NotificationSettingsScreen() {
   const insets = useSafeAreaInsets();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [enabled, setEnabled] = useState(true);
   const [ready, setReady] = useState(false);
+  const push = usePushToThisPhone();
 
   useEffect(() => {
     void loadSoundPreference().then((on) => {
@@ -222,9 +372,11 @@ export default function NotificationSettingsScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: Math.max(48, insets.bottom + 32) }}
       >
-        <ScreenHeader title="Notifications" />
+        <ScreenHeader title="Notification settings" />
 
-        <WhatReachesYou />
+        <PushCard push={push} />
+
+        <WhatReachesYou pushOff={push.on === false} />
 
         <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mt-8 mb-2 ml-6">
           Sound

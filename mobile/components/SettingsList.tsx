@@ -170,8 +170,9 @@ export function SettingsList() {
       rows: [
         {
           icon: HardDriveIcon,
-          label: 'Storage & plan',
-          detail: 'What you are using, and your limits',
+          // One screen now: Sync & storage was folded into it (board 301).
+          label: 'Storage',
+          detail: 'What uses your space, this phone, your plan',
           // Nothing until usage has loaded: the hook's fallback is 0, and
           // "0 MB" while offline would read as an empty account.
           value: usage

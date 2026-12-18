@@ -203,7 +203,7 @@ export default function OfflineSyncScreen() {
 
         <View className="px-5 mt-6">
           <Pressable
-            onPress={() => router.push('/settings/sync')}
+            onPress={() => router.push('/settings/storage')}
             accessibilityRole="button"
             className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
             style={cardShadow}
@@ -212,7 +212,7 @@ export default function OfflineSyncScreen() {
               <HardDriveIcon size={15} color={palette.warning} />
             </View>
             <View className="flex-1">
-              <Text className="text-foreground text-body font-semibold">Sync &amp; Storage</Text>
+              <Text className="text-foreground text-body font-semibold">Storage</Text>
               <Text className="text-muted-foreground text-meta mt-0.5">
                 What is stored in the cloud, and how to wipe it
               </Text>

@@ -127,6 +127,7 @@ function ZoomablePhoto({
   photo,
   width,
   height,
+  active,
   onZoomChange,
   onTap,
   onDismiss,
@@ -136,6 +137,8 @@ function ZoomablePhoto({
   photo: StoredFile;
   width: number;
   height: number;
+  /** The page on screen. One left zoomed behind goes back to rest. */
+  active: boolean;
   onZoomChange: (zoomed: boolean) => void;
   onTap: () => void;
   onDismiss: () => void;
@@ -204,6 +207,17 @@ function ZoomablePhoto({
     x.value = withSpring(0, SPRING);
     y.value = withSpring(0, SPRING);
   };
+
+  // Left behind zoomed — the filmstrip, or a delete, moved to another photo
+  // while this one was magnified — it is back at rest for when it returns.
+  // Not reported upward: the page now on screen speaks for the carousel.
+  useEffect(() => {
+    if (active || !isZoomed) return;
+    scale.value = 1;
+    x.value = 0;
+    y.value = 0;
+    setIsZoomed(false);
+  }, [active, isZoomed, scale, x, y]);
 
   // Where the pinch began: the point between the fingers, and the photo as it was.
   const focalX = useSharedValue(0);
@@ -680,6 +694,15 @@ export default function PhotoViewerScreen() {
     pager.current?.scrollToIndex({ index: at, animated: false });
   }, [photos]);
 
+  // A new photo on screen starts at rest, so the pager scrolls again: the
+  // filmstrip and Delete can move on from a photo that was magnified, and the
+  // one left behind no longer speaks for the carousel (ZoomablePhoto resets).
+  const [zoomedOn, setZoomedOn] = useState(currentIndex);
+  if (zoomedOn !== currentIndex) {
+    setZoomedOn(currentIndex);
+    setZoomed(false);
+  }
+
   const goTo = useCallback((index: number) => {
     setCurrentIndex(index);
     setShowInfo(false);
@@ -914,11 +937,12 @@ export default function PhotoViewerScreen() {
             filesQuery.fetchNextPage();
           }
         }}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <ZoomablePhoto
             photo={item}
             width={width}
             height={height}
+            active={index === currentIndex}
             onZoomChange={setZoomed}
             onTap={toggleChrome}
             onDismiss={() => router.back()}
@@ -932,7 +956,11 @@ export default function PhotoViewerScreen() {
         // Placed by a style: beside an animated style the class is dropped on
         // the web, and the bars landed below the screen.
         style={[StyleSheet.absoluteFill, chromeStyle]}
-        pointerEvents={zoomed || !chromeShown ? 'none' : 'box-none'}
+        // Zoomed, the bars still answer (Round 5, board 305): they were
+        // switched off whenever a photo was magnified, so Info, Save and
+        // Delete were on screen and did nothing. 'box-none' leaves every
+        // touch between the bars to the photo, which is what pans it.
+        pointerEvents={chromeShown ? 'box-none' : 'none'}
       >
         <LinearGradient
           colors={['rgba(0,0,0,0.72)', 'rgba(0,0,0,0)']}

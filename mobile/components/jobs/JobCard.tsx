@@ -122,6 +122,9 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
   const mine = myStanding(job);
   const fresh = isFreshJob(job) && !job.isMine && !mine;
   const open = () => router.push(`/jobs/${job.slug}`);
+  // Only somebody with a published profile has one to open.
+  const posterHandle = job.postedBy.handle;
+  const openPoster = posterHandle ? () => router.push(`/u/${posterHandle}`) : undefined;
 
   const strip = job.isMine ? (
     <Strip
@@ -152,6 +155,14 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
       onPress={open}
       accessibilityRole="button"
       accessibilityLabel={[job.title, where, budget, countdown?.text].filter(Boolean).join(', ')}
+      // The card is one element to a screen reader, so the poster's own
+      // button inside it is offered as an action.
+      accessibilityActions={
+        openPoster && !strip ? [{ name: 'poster', label: `Open ${job.postedBy.displayName}'s profile` }] : undefined
+      }
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'poster') openPoster?.();
+      }}
       scaleTo={0.98}
     >
       <View className="p-4 gap-3">
@@ -222,11 +233,20 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
         </View>
       </View>
 
+      {/* Who is asking, as their own way in: a tap on the poster opens their
+          profile, and the rest of the card opens the job (board 298). */}
       {strip ?? (
-        <View className="flex-row items-center gap-2 px-4 py-3 border-t border-border/30">
+        <Pressable
+          onPress={openPoster}
+          disabled={!openPoster}
+          accessibilityRole={openPoster ? 'button' : undefined}
+          accessibilityLabel={`Posted by ${job.postedBy.displayName}, ${postedAgo(job.createdAt)}`}
+          accessibilityHint={openPoster ? 'Opens their profile' : undefined}
+          className="min-h-[48px] flex-row items-center gap-2.5 px-4 py-2.5 border-t border-border/30 active:opacity-60"
+        >
           <RemoteImage
             source={{ uri: job.postedBy.avatarUrl ?? PLACEHOLDER_IMAGE }}
-            style={{ width: 24, height: 24, borderRadius: 12 }}
+            style={{ width: 28, height: 28, borderRadius: 14 }}
           />
           <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
             <Text className="text-secondary-foreground font-semibold">{job.postedBy.displayName}</Text> ·{' '}
@@ -235,7 +255,8 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
           {job.applicantCount > 0 ? (
             <Text className="text-muted-foreground text-meta leading-[18px]">{job.applicantCount} applied</Text>
           ) : null}
-        </View>
+          {openPoster ? <ChevronRightIcon size={16} className="text-muted-foreground" /> : null}
+        </Pressable>
       )}
     </PressableScale>
   );

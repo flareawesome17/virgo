@@ -11,6 +11,7 @@ import {
   ArrowLeftIcon,
   CalendarPlusIcon,
   ChevronRightIcon,
+  FolderPlusIcon,
   FolderXIcon,
   LockIcon,
   LogOutIcon,
@@ -23,6 +24,7 @@ import {
 import { cssInterop } from 'nativewind';
 import {
   useAlbums,
+  useAuth,
   useDeleteCollaborator,
   useDeleteWorkspace,
   useLeaveWorkspace,
@@ -57,6 +59,7 @@ import { DateTile } from '@/components/DateTile';
 import { WorkspaceCover } from '@/components/WorkspaceCover';
 import { WorkspaceActivity } from '@/components/WorkspaceActivity';
 import { ActionSheet, PersonAvatar, Pill } from '@/components/WorkspaceBits';
+import { AlbumUploadToSheet, useAlbumUploadTo } from '@/components/AlbumUploadToSheet';
 import { ownerLine } from '@/components/WorkspaceCard';
 import { PALETTES } from '@/theme';
 import { alertError, toast } from '@/src/lib/toast';
@@ -74,9 +77,11 @@ cssInterop(UserPlusIcon, { className: { target: 'style', nativeStyleToProp: { co
 
 type Segment = 'overview' | 'albums' | 'members';
 
+// Albums first: they are what a workspace is opened for (Round 5, board
+// 295). It opened on Overview, with the albums a tap away.
 const SEGMENTS: { key: Segment; label: string }[] = [
-  { key: 'overview', label: 'Overview' },
   { key: 'albums', label: 'Albums' },
+  { key: 'overview', label: 'Overview' },
   { key: 'members', label: 'Members' },
 ];
 
@@ -102,12 +107,14 @@ function IconAction({ icon: Icon, label, onPress }: { icon: LucideIcon; label: s
 }
 
 /** The screen's one filled button: putting files in is what a workspace is for. */
-function UploadAction({ onPress }: { onPress: () => void }) {
+function UploadAction({ onPress, busy }: { onPress: () => void; busy?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
+      disabled={busy}
       accessibilityRole="button"
-      className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
+      accessibilityState={{ disabled: !!busy }}
+      className={`flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 ${busy ? 'opacity-60' : 'active:opacity-60'}`}
     >
       <UploadIcon size={17} className="text-action-foreground" />
       <Text className="text-action-foreground text-body font-semibold">Upload</Text>
@@ -251,14 +258,19 @@ function AlbumGrid({
   albums,
   showSharing = false,
   showAccess = false,
+  onNewAlbum,
 }: {
   albums: Album[];
   /** The owner's view: say which albums nobody else can open. */
   showSharing?: boolean;
   /** A member's view: say what they may do in each. */
   showAccess?: boolean;
+  /** The owner's view: a last tile that makes another album here. */
+  onNewAlbum?: () => void;
 }) {
   const { width } = useWindowDimensions();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   // Two across, inside the 20pt margins and the gap between them.
   const tile = Math.floor((width - 40 - 12) / 2);
   const height = Math.round(tile * 0.75);
@@ -308,6 +320,18 @@ function AlbumGrid({
           </Pressable>
         );
       })}
+      {onNewAlbum ? (
+        <Pressable
+          onPress={onNewAlbum}
+          accessibilityRole="button"
+          accessibilityLabel="New album"
+          className="rounded-2xl border border-dashed border-border items-center justify-center gap-1.5 active:opacity-60"
+          style={{ width: tile, height }}
+        >
+          <FolderPlusIcon size={20} color={palette.primary} />
+          <Text className="text-primary text-body font-semibold">New album</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -372,6 +396,10 @@ function OwnerView({
 
   const newAlbum = guardAlbumCreate(() => router.push(`/albums/create?workspaceId=${id}`), workspace);
 
+  // Upload stays in this workspace: its albums only, then the picker.
+  const { user } = useAuth();
+  const upload = useAlbumUploadTo({ albums, userId: user?.id, onNoAlbum: newAlbum });
+
   const sendAgain = (member: WorkspaceMember) =>
     resend.mutate(member.id!, {
       onSuccess: () => toast(`Sent again — ${firstName(member.name)} has the invitation`),
@@ -431,7 +459,7 @@ function OwnerView({
         {/* One filled button, and the rest quiet beside it. They were four
             equal chips, so nothing said which one the screen is for. */}
         <View className="flex-row gap-2">
-          <UploadAction onPress={() => router.push('/albums/upload')} />
+          <UploadAction onPress={upload.start} busy={upload.busy} />
           <IconAction icon={PlusIcon} label="New album" onPress={newAlbum} />
           <IconAction icon={UserPlusIcon} label="Invite someone" onPress={() => router.push(`/workspaces/${id}/invite`)} />
           <IconAction
@@ -544,7 +572,7 @@ function OwnerView({
               </Pressable>
             </Card>
           ) : (
-            <AlbumGrid albums={albums} showSharing={hasPeople} />
+            <AlbumGrid albums={albums} showSharing={hasPeople} onNewAlbum={newAlbum} />
           ))}
 
         {segment === 'members' && (
@@ -707,6 +735,14 @@ function OwnerView({
           { label: 'Delete workspace…', destructive: true, onPress: confirmDelete },
         ]}
       />
+      <AlbumUploadToSheet
+        {...upload.sheet}
+        workspaceName={workspace.name}
+        onNewAlbum={() => {
+          upload.sheet.onClose();
+          newAlbum();
+        }}
+      />
       <ConfirmSheet
         visible={deleting}
         title={`Delete ${workspace.name}?`}
@@ -740,6 +776,8 @@ function SharedView({ workspace }: { workspace: Workspace }) {
   const owner = firstName(workspace.owner.name);
   const hidden = Math.max(0, workspace.album_total - workspace.album_count);
   const uploadable = albums.filter((a) => a.my_access === 'upload' || a.my_access === 'manage');
+  const { user } = useAuth();
+  const upload = useAlbumUploadTo({ albums: uploadable, userId: user?.id });
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -780,11 +818,7 @@ function SharedView({ workspace }: { workspace: Workspace }) {
       <View className="px-5 pt-4 gap-7">
         <View className="flex-row gap-2">
           {uploadable.length > 0 && (
-            <UploadAction
-              onPress={() =>
-                router.push(uploadable.length === 1 ? `/albums/upload?albumId=${uploadable[0].id}` : '/albums/upload')
-              }
-            />
+            <UploadAction onPress={upload.start} busy={upload.busy} />
           )}
           <IconAction icon={CalendarPlusIcon} label="Open the schedule" onPress={() => goToTab('/(app)/(tabs)/schedule')} />
         </View>
@@ -852,6 +886,8 @@ function SharedView({ workspace }: { workspace: Workspace }) {
           <Text className="text-destructive text-body font-bold">Leave workspace</Text>
         </PressableScale>
       </View>
+      {/* Only the albums you may add to; a new album here is the owner's to make. */}
+      <AlbumUploadToSheet {...upload.sheet} workspaceName={workspace.name} />
     </ScrollView>
   );
 }
@@ -863,7 +899,7 @@ export default function WorkspaceDetailScreen() {
   // having a bad minute, it told people their workspace might be gone.
   const gone =
     error instanceof ApiError && (error.status === 404 || error.status === 403);
-  const initialSegment: Segment = tab === 'members' || tab === 'albums' ? tab : 'overview';
+  const initialSegment: Segment = tab === 'members' || tab === 'overview' ? tab : 'albums';
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">

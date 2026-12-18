@@ -43,6 +43,7 @@ import { findThreadMessage } from '@/src/hooks/useChat';
 import { attachmentLink, useAddToAlbum } from '@/src/hooks/useChatFiles';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
 import { InsetFrame } from '@/components/InsetFrame';
+import { ZoomBadge, ZoomableFrame } from '@/components/ShowcaseViewer';
 import { goBackOr } from '@/components/ScreenHeader';
 import { chatError } from '@/components/chat/chat-words';
 import { useChatToast } from '@/components/chat/ChatToast';
@@ -84,8 +85,13 @@ function useLiveMessage(conversationId: string, messageId: string): Conversation
 /**
  * A chat photo, full screen (board 143): who sent it and when, which of the
  * message's photos this is, its caption, and Reply, Forward, Save and Add to
- * album. Swiped between the message's photos by a paging list, with no pan
- * wrapped round it: on iOS that stops the list scrolling.
+ * album. Swiped between the message's photos by a paging list.
+ *
+ * Each photo zooms the way a showcase's does, with the same piece
+ * (ZoomableFrame): pinch or double tap to look closely at focus, drag to look
+ * around, drag down to close (board 296). Its pans only exist while they have
+ * work to do — on iOS a pan inside the paging list otherwise stops the list
+ * scrolling.
  *
  * Opening it is what loads the full photo; the thumbnail stands in until then.
  */
@@ -128,6 +134,9 @@ function ChatPhotoViewer({
   const [forwarding, setForwarding] = useState(false);
   const [picking, setPicking] = useState(false);
   const [addingTo, setAddingTo] = useState<string | null>(null);
+  /** How far in the photo in view is; 1 is the whole of it. */
+  const [zoom, setZoom] = useState(1);
+  const zoomed = zoom > 1.01;
   const listRef = useRef<FlatList<ChatAttachment>>(null);
 
   // Unsent while open: there is nothing left to show.
@@ -235,22 +244,29 @@ function ChatPhotoViewer({
     ({ item }: { item: ChatAttachment }) => (
       <View style={{ width: pageSize.width || windowWidth, height: pageSize.height }} className="items-center justify-center">
         {item.status === 'ready' && item.url ? (
-          <Image
-            source={{ uri: item.url, cacheKey: chatPhotoKey(item.id, 'full') }}
-            placeholder={
-              item.thumbUrl
-                ? { uri: item.thumbUrl, cacheKey: chatPhotoKey(item.id, 'thumb') }
-                : item.blur
-                  ? { uri: item.blur }
-                  : undefined
-            }
-            placeholderContentFit="contain"
-            cachePolicy="memory-disk"
-            contentFit="contain"
-            transition={160}
-            style={{ width: '100%', height: '100%' }}
-            accessibilityLabel={item.name}
-          />
+          <ZoomableFrame
+            width={pageSize.width || windowWidth}
+            height={pageSize.height}
+            onZoomChange={setZoom}
+            onDismiss={() => goBackOr()}
+          >
+            <Image
+              source={{ uri: item.url, cacheKey: chatPhotoKey(item.id, 'full') }}
+              placeholder={
+                item.thumbUrl
+                  ? { uri: item.thumbUrl, cacheKey: chatPhotoKey(item.id, 'thumb') }
+                  : item.blur
+                    ? { uri: item.blur }
+                    : undefined
+              }
+              placeholderContentFit="contain"
+              cachePolicy="memory-disk"
+              contentFit="contain"
+              transition={160}
+              style={{ width: '100%', height: '100%' }}
+              accessibilityLabel={`${item.name}. Pinch or double tap to zoom.`}
+            />
+          </ZoomableFrame>
         ) : item.status === 'failed' ? (
           <View className="items-center gap-2 px-10">
             <AlertCircleIcon size={26} className="text-white/70" />
@@ -308,6 +324,9 @@ function ChatPhotoViewer({
             renderItem={renderItem}
             horizontal
             pagingEnabled
+            // While a photo is magnified, a sideways drag pans it rather than
+            // paging away from it.
+            scrollEnabled={!zoomed}
             showsHorizontalScrollIndicator={false}
             initialScrollIndex={Math.min(startAt, photos.length - 1)}
             getItemLayout={(_data, index) => ({
@@ -322,6 +341,7 @@ function ChatPhotoViewer({
             maxToRenderPerBatch={2}
           />
         ) : null}
+        {zoomed && !gone ? <ZoomBadge scale={zoom} bottom={16} /> : null}
       </View>
 
       {caption ? (

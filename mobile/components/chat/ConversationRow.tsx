@@ -7,6 +7,8 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { PresenceDot } from '@/components/Presence';
 import { useTheme } from '@/src/hooks';
 import { typingLabel, useTypingIn } from '@/src/lib/presence-store';
+import { previewLine, previewParts } from '@/src/lib/chat-preview';
+import { useMinuteClock } from '@/src/lib/minute-clock';
 import type { Conversation } from '@/src/api';
 import { PALETTES } from '@/theme';
 import { ChatAvatar, isTeamChat } from './ChatAvatar';
@@ -39,16 +41,13 @@ export function looksUnread(c: Conversation): boolean {
   return c.unread > 0 || c.markedUnread === true;
 }
 
-/** The last line, as the list shows it. */
-export function previewLine(c: Conversation): string {
-  return c.lastMessage
-    ? // Naming the sender only matters in a group; in a direct chat the
-      // other name is already the title.
-      c.isGroup && c.lastSender
-      ? `${c.lastSender}: ${c.lastMessage}`
-      : c.lastMessage
-    : 'No messages yet';
-}
+/**
+ * The last line, as the list shows it: "You: …" for your own, the sender's
+ * first name in a group, nothing in a direct chat from them (board 299).
+ * Kept here as well as in src/lib, where it is tested, for the menu that
+ * imports it from this file.
+ */
+export { previewLine };
 
 /**
  * A row's second line: who is typing, or the last message.
@@ -70,6 +69,7 @@ function TypingOrPreview({ conversation }: { conversation: Conversation }) {
     );
   }
 
+  const { who, text } = previewParts(conversation);
   return (
     <Text
       className={`text-meta leading-5 flex-1 ${
@@ -77,7 +77,10 @@ function TypingOrPreview({ conversation }: { conversation: Conversation }) {
       }`}
       numberOfLines={1}
     >
-      {previewLine(conversation)}
+      {/* Whose line it was, in the foreground colour and heavier, so "You:"
+          and "Marco:" are read before the words. */}
+      {who ? <Text className="text-foreground font-semibold">{who}: </Text> : null}
+      {text}
     </Text>
   );
 }
@@ -173,6 +176,9 @@ export const ConversationRow = memo(function ConversationRow({
 }) {
   const rowRef = useRef<View>(null);
   const unread = looksUnread(item);
+  // "now" becomes "10:41", and today's time becomes "Mon", while the list
+  // stays open: the row draws again when the minute turns over (board 305).
+  useMinuteClock();
 
   const hold = useCallback(() => {
     if (!onHold) return;
