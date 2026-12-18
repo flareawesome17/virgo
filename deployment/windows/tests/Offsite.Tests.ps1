@@ -46,7 +46,7 @@ function Add-Dump([string]$Root, [string]$Name, [int]$AgeHours = 1) {
 function New-FakeAdapter([hashtable]$Behaviour = @{}) {
   $trace = New-Object System.Collections.Generic.List[string]
   $envSeen = New-Object System.Collections.Generic.List[string]
-  $state = @{ Trace = $trace; EnvSeen = $envSeen; Behaviour = $Behaviour }
+  $state = @{ Trace = $trace; EnvSeen = $envSeen; Behaviour = $Behaviour; Beats = (New-Object System.Collections.Generic.List[object]) }
   $run = {
     param([string]$FilePath, [string[]]$Arguments)
     $line = $FilePath + ' ' + ($Arguments -join ' ')
@@ -65,6 +65,14 @@ function New-FakeAdapter([hashtable]$Behaviour = @{}) {
         'check' { if ($b.CheckFails) { return & $fail 1 'ERROR : 1 differences found' } ; return & $ok '0 differences found' }
         'lsf' { if ($b.ListFails) { return & $fail 1 'listing failed' } ; return & $ok @($b.Listing) }
         'copyto' {
+          $beat = @($Arguments | Where-Object { $_ -like '*:/beat:ro' })
+          if ($beat.Count -gt 0) {
+            if ($b.HeartbeatFails) { return & $fail 7 'ERROR : heartbeat upload failed' }
+            $hostDir = $beat[0].Substring(0, $beat[0].Length - ':/beat:ro'.Length)
+            $source = $Arguments[-6]
+            $state.Beats.Add([pscustomobject]@{ Target = $Arguments[-5]; Body = (Get-Content -LiteralPath (Join-Path $hostDir ($source.Split('/')[-1])) -Raw | ConvertFrom-Json) })
+            return & $ok ''
+          }
           if ($b.DownloadFails) { return & $fail 3 'download failed' }
           $mount = @($Arguments | Where-Object { $_ -like '*:/drill' })[0]
           $hostDir = $mount.Substring(0, $mount.Length - ':/drill'.Length)
@@ -288,6 +296,60 @@ Invoke-Test 'a drill compares against the last passing drill' {
     $shrunk = @{ Listing = @('virgo-postgres-20261218-0300.sql.gz'); Users = 3 }
     Assert-True ((Invoke-VirgoRestoreDrill -RootPath $root -Adapter (New-FakeAdapter $shrunk).Adapter -TestDirectory (Join-Path $root 'remote')) -eq 1) 'a collapse in users must fail'
     Assert-True ((Get-Status $root).drill.message -like '*fell from 25*') 'the reason must be recorded'
+  } finally { Remove-TestRoot $root }
+}
+
+# --- heartbeats ---------------------------------------------------------------
+
+Invoke-Test 'a successful upload leaves one heartbeat in the bucket, after the checks' {
+  $root = New-TestRoot
+  try {
+    Add-Dump $root 'backups\nightly\virgo-postgres-20261218-0300.sql.gz'
+    $fake = New-FakeAdapter
+    $code = Invoke-VirgoOffsiteUpload -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')
+    Assert-True ($code -eq 0) "expected exit 0, got $code"
+    $beats = $fake.State.Beats.ToArray()
+    Assert-True ($beats.Count -eq 1) "expected one heartbeat, got $($beats.Count)"
+    Assert-True ($beats[0].Target -match '^/remote/virgo-db-backups/heartbeat/upload-\d{8}T\d{6}Z\.json$') "unexpected name: $($beats[0].Target)"
+    Assert-True ($beats[0].Body.kind -eq 'upload' -and $beats[0].Body.newestNightly -eq 'virgo-postgres-20261218-0300.sql.gz') 'the record must say what was uploaded'
+    Assert-True ($beats[0].Body.finishedAt -match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$') "finishedAt must be UTC: $($beats[0].Body.finishedAt)"
+    $trace = @($fake.State.Trace)
+    $lastCheck = [array]::FindLastIndex([string[]]$trace, [Predicate[string]]{ param($t) $t -like '* check *' })
+    $beatAt = [array]::FindIndex([string[]]$trace, [Predicate[string]]{ param($t) $t -like '*/beat:ro*' })
+    Assert-True ($beatAt -gt $lastCheck) 'the heartbeat must only be sent once every check passed'
+    Assert-True (-not (Test-Path (Join-Path $root 'backups\heartbeat'))) 'the local heartbeat folder must be removed'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'a failed upload sends no heartbeat, and a failed heartbeat fails the upload' {
+  $root = New-TestRoot
+  try {
+    Add-Dump $root 'backups\nightly\virgo-postgres-20261218-0300.sql.gz'
+    $fake = New-FakeAdapter @{ CheckFails = $true }
+    [void](Invoke-VirgoOffsiteUpload -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote'))
+    Assert-True ($fake.State.Beats.Count -eq 0) 'a failed run must not report in'
+    $fake = New-FakeAdapter @{ HeartbeatFails = $true }
+    $code = Invoke-VirgoOffsiteUpload -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')
+    Assert-True ($code -eq 1) 'a heartbeat that cannot be recorded must fail the run'
+    Assert-True ((Get-Status $root).upload.message -like '*Recording the upload*') "got: $((Get-Status $root).upload.message)"
+    Assert-True (-not (Test-Path (Join-Path $root 'backups\heartbeat'))) 'the local heartbeat folder must be removed on failure too'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'a passing drill leaves a heartbeat with its counts; a failing one does not' {
+  $root = New-TestRoot
+  try {
+    $fake = New-FakeAdapter @{ Listing = @('virgo-postgres-20261218-0300.sql.gz') }
+    Assert-True ((Invoke-VirgoRestoreDrill -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')) -eq 0) 'the drill must pass'
+    $beats = $fake.State.Beats.ToArray()
+    Assert-True ($beats.Count -eq 1 -and $beats[0].Target -match '/heartbeat/drill-\d{8}T\d{6}Z\.json$') 'one drill heartbeat expected'
+    Assert-True ($beats[0].Body.dump -eq 'virgo-postgres-20261218-0300.sql.gz' -and $beats[0].Body.counts.users -eq 25) 'the record must carry the dump and counts'
+    $fake = New-FakeAdapter @{ Listing = @('virgo-postgres-20261218-0300.sql.gz'); RestoreErrors = 2 }
+    Assert-True ((Invoke-VirgoRestoreDrill -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')) -eq 1) 'the drill must fail'
+    Assert-True ($fake.State.Beats.Count -eq 0) 'a failed drill must not report in'
+    $fake = New-FakeAdapter @{ Listing = @('virgo-postgres-20261218-0300.sql.gz'); HeartbeatFails = $true }
+    Assert-True ((Invoke-VirgoRestoreDrill -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')) -eq 1) 'an unrecorded drill must fail'
+    Assert-True (@($fake.State.Trace)[-1] -eq 'docker rm -f virgo-restore-drill') 'cleanup must still run'
   } finally { Remove-TestRoot $root }
 }
 

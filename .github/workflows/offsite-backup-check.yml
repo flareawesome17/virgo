@@ -1,0 +1,62 @@
+# Raises the alarm when the off-site database backups stop arriving.
+#
+# The production host copies its dumps to a locked Backblaze B2 bucket twice a
+# day, runs a restore drill every Sunday, and leaves a record in the bucket
+# after each run that succeeds (docs/BACKUPS.md). This reads the bucket from
+# outside, every six hours, with a read-only key. It catches what the host
+# cannot report itself: the host off, never signed in after a Windows Update
+# restart, its tasks gone, or its key expired.
+#
+# Something wrong opens an issue labelled offsite-backups that mentions the
+# repository owner, so GitHub emails them; a change in what is wrong adds a
+# comment; recovery comments and closes the issue. The run fails only when it
+# raised a new or changed alert, or could not, so one open problem does not
+# also send a failed-run email every six hours.
+#
+# Setup (docs/BACKUPS.md, "Alerts"): the OFFSITE_BACKUP_BUCKET repository
+# variable and the B2_MONITOR_KEY_ID and B2_MONITOR_KEY secrets. Until the
+# variable is set, every run passes with a notice.
+#
+# Backblaze's API is not behind Cloudflare, so the Bot Fight Mode that blocks
+# GitHub runners from api.virgo.ph does not apply here.
+#
+# Actions are pinned to full commit SHAs, as in ci.yml and release.yml.
+
+name: Off-site backup check
+
+on:
+  schedule:
+    # Every six hours, off the hour, when GitHub's scheduler is less busy.
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+# Two runs at once could both open an issue.
+concurrency:
+  group: offsite-backup-check
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/check-offsite-backups.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Check the bucket
+        run: node scripts/check-offsite-backups.mjs
+        env:
+          OFFSITE_BACKUP_BUCKET: ${{ vars.OFFSITE_BACKUP_BUCKET }}
+          B2_MONITOR_KEY_ID: ${{ secrets.B2_MONITOR_KEY_ID }}
+          B2_MONITOR_KEY: ${{ secrets.B2_MONITOR_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}

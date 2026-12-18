@@ -41,6 +41,7 @@ function Get-VirgoOffsiteContext {
     BackupsPath = Join-Path $root 'backups'
     NightlyPath = Join-Path $root 'backups\nightly'
     DrillPath = Join-Path $root 'backups\drill'
+    HeartbeatPath = Join-Path $root 'backups\heartbeat'
     LogsPath = Join-Path $root 'logs'
     LogPath = Join-Path $root 'logs\offsite-backup.log'
     StatusPath = Join-Path $root 'backups\offsite-status.json'
@@ -254,6 +255,33 @@ function Get-VirgoOffsiteStatus {
   try { Get-Content -LiteralPath $Context.StatusPath -Raw | ConvertFrom-Json } catch { $null }
 }
 
+# --- heartbeats ----------------------------------------------------------------
+
+# After a run succeeds, a small JSON record goes into the bucket's heartbeat/
+# folder under a name no other run uses (upload-<UTC stamp>.json,
+# drill-<UTC stamp>.json). The scheduled GitHub check reads these from B2, so
+# it notices a failed run, a task that stopped running, a host that is off or
+# was never signed in after a reboot, and an expired key: anything that stops
+# the records arriving. Failing to send one fails the run, so the host log and
+# the alert always agree.
+function Send-VirgoOffsiteHeartbeat {
+  param($Context, $Adapter, $Remote, [Parameter(Mandatory = $true)][ValidateSet('upload', 'drill')][string]$Kind, [Parameter(Mandatory = $true)]$Record)
+  $now = (Get-Date).ToUniversalTime()
+  $name = '{0}-{1}.json' -f $Kind, $now.ToString('yyyyMMddTHHmmssZ')
+  $body = [ordered]@{ kind = $Kind; finishedAt = $now.ToString('yyyy-MM-ddTHH:mm:ssZ') }
+  foreach ($k in $Record.Keys) { $body[$k] = $Record[$k] }
+  if (Test-Path -LiteralPath $Context.HeartbeatPath) { Remove-Item -LiteralPath $Context.HeartbeatPath -Recurse -Force }
+  [System.IO.Directory]::CreateDirectory($Context.HeartbeatPath) | Out-Null
+  try {
+    [System.IO.File]::WriteAllText((Join-Path $Context.HeartbeatPath $name), (($body | ConvertTo-Json -Depth 6) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $sent = Invoke-VirgoRclone -Adapter $Adapter -Remote $Remote -Volumes @('-v', ('{0}:/beat:ro' -f $Context.HeartbeatPath)) -Arguments @('copyto', ('/beat/' + $name), ($Remote.Root + '/heartbeat/' + $name), '--retries', '5', '--low-level-retries', '20')
+    if ($sent.ExitCode -ne 0) { throw "Recording the $Kind in the bucket failed (rclone exit $($sent.ExitCode)): $(@($sent.Output | Select-Object -Last 3) -join ' ')" }
+  } finally {
+    Remove-Item -LiteralPath $Context.HeartbeatPath -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  $name
+}
+
 # --- upload --------------------------------------------------------------------
 
 # The two copies: nightly dumps into nightly/, pre-deploy dumps into
@@ -307,6 +335,7 @@ function Invoke-VirgoOffsiteUpload {
         throw "The $($copy.Name) dumps in the bucket do not match the host's (rclone check exit $($check.ExitCode))."
       }
     }
+    Send-VirgoOffsiteHeartbeat $context $Adapter $remote 'upload' ([ordered]@{ newestNightly = $newest.Name }) | Out-Null
     $message = "Every dump is in $($remote.Bucket); newest nightly $($newest.Name)."
     Write-VirgoOffsiteLog $context $message
     Update-VirgoOffsiteStatus $context 'upload' ([ordered]@{ ok = $true; at = (Get-Date).ToString('o'); newestNightly = $newest.Name; message = $message })
@@ -400,6 +429,7 @@ function Invoke-VirgoRestoreDrill {
     $summary = if ($counts) { "users $($counts.users), albums $($counts.albums), files $($counts.user_files), migrations $($counts.migrations)" } else { 'no counts' }
     if ($problems.Count -gt 0) { throw ("Restore drill of $dump failed: " + ($problems -join ' ') + " ($summary)") }
 
+    Send-VirgoOffsiteHeartbeat $context $Adapter $remote 'drill' ([ordered]@{ dump = $dump; counts = $counts }) | Out-Null
     $message = "Restore drill passed: $dump restored from $($remote.Bucket) with no errors ($summary)."
     Write-VirgoOffsiteLog $context $message
     Update-VirgoOffsiteStatus $context 'drill' ([ordered]@{ ok = $true; at = (Get-Date).ToString('o'); dump = $dump; counts = $counts; message = $message })

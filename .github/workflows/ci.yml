@@ -143,3 +143,20 @@ jobs:
           node-version: '22'
 
       - run: node scripts/check-client-sync.mjs
+
+  # ── the backup alarm ────────────────────────────────────────────────────────
+  # offsite-backup-check.yml only runs on a schedule from main, so a mistake in
+  # it would first show up as a missing alert. Its tests fake B2 and GitHub.
+  #
+  # No install: the script uses only Node's own modules.
+  backup-check:
+    name: off-site backup check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - run: node --test scripts/check-offsite-backups.test.mjs

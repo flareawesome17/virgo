@@ -3,7 +3,8 @@
 Production's Postgres (`virgo_prod` in the `virgo-postgres` container on the
 production host) is dumped on that host, copied to a locked Backblaze B2
 bucket twice a day, and restored from that bucket into a throwaway database
-every week to prove the copies work.
+every week to prove the copies work. A GitHub workflow watches the bucket and
+opens an issue when either stops ([alerts](#4-turn-on-alerts)).
 
 Media files (album photos and films in the `virgo-prod-*` B2 buckets) are
 **not** covered here; see [What this does not cover](#what-this-does-not-cover).
@@ -16,6 +17,7 @@ Media files (album photos and films in the `virgo-prod-*` B2 buckets) are
 | Pre-deploy `pg_dump -Fc` (`virgo-prod-before-<tag>-<stamp>.dump`) | the release poller, before every deploy | `C:\VirgoProduction\backups\` | see [AUTOMATIC_DEPLOYMENT.md](AUTOMATIC_DEPLOYMENT.md) |
 | Off-site copies of both | `Virgo Offsite Backup` task, 03:30 and 15:30 | B2 bucket, `nightly/` and `pre-deploy/` | locked 30 days, then deleted by the bucket's lifecycle rule (default 90 days) |
 | Taildrop copies | `\JarvisSendBackups` | the office PC | by hand |
+| Run records (`upload-<UTC>.json`, `drill-<UTC>.json`) | both tasks, after every run that succeeds | B2 bucket, `heartbeat/` | as the off-site copies |
 
 The off-site bucket is the only copy that survives the production host being
 lost, encrypted by ransomware, or wiped by someone with its password. Its
@@ -105,6 +107,67 @@ because Docker Desktop needs the session. `-RunWhetherLoggedOn` asks for the
 account's Windows password and registers them to run regardless.
 `-Unregister` removes both tasks.
 
+### 4. Turn on alerts
+
+A scheduled GitHub workflow, `.github/workflows/offsite-backup-check.yml`,
+reads the bucket from outside every six hours with a **read-only** key. It
+needs a second key, so the alarm never holds a key that can write.
+
+In the Backblaze console, **Application Keys** → **Add a New Application
+Key**:
+
+- **Name:** `virgo-db-backups-monitor`
+- **Allow access to Bucket(s):** the backup bucket only
+- **Type of Access:** Read Only
+- **File name prefix:** leave empty
+
+Then, on your own PC, in this repository's folder with `gh` signed in, store
+the bucket name and the key. Each `gh secret set` prompts for the value, so
+paste the keyID and then the applicationKey there, never into a chat or a
+file:
+
+```powershell
+gh variable set OFFSITE_BACKUP_BUCKET --body "virgo-db-backups-<your suffix>"
+```
+
+```powershell
+gh secret set B2_MONITOR_KEY_ID
+```
+
+```powershell
+gh secret set B2_MONITOR_KEY
+```
+
+Once the workflow is on main, run it once by hand and check it passes:
+
+```powershell
+gh workflow run offsite-backup-check.yml
+```
+
+What it checks, and when it fires:
+
+| Check | Fires when | Which means |
+| --- | --- | --- |
+| Newest nightly dump in `nightly/` | made more than 30 hours ago | the 03:00 dump stopped, or nothing has reached the bucket since |
+| Newest `heartbeat/upload-*` | older than 26 hours | two upload runs in a row failed or did not run (one failure is retried at the next run and does not fire) |
+| Newest `heartbeat/drill-*` | older than 8 days | the Sunday drill failed or did not run |
+| The bucket itself | the key is refused, or is for another bucket | the monitor key expired, was deleted, or is wrong |
+
+Because it looks from outside, it also fires when the host is off, when no
+one signed in after a Windows Update restart (the tasks only run in a
+signed-in session), or when the host's own key has expired.
+
+When something is wrong it opens an issue labelled `offsite-backups` that
+mentions the repository owner, so GitHub emails them. If what is wrong
+changes, it comments; when everything is healthy again, it comments and
+closes the issue. The run itself fails only when it opened or updated the
+issue, so one problem means one email, not one every six hours. Until
+`OFFSITE_BACKUP_BUCKET` is set, every run passes with a "not set up yet"
+notice.
+
+To silence it while you fix something: `gh workflow disable offsite-backup-check.yml`,
+and `enable` afterwards.
+
 ## Checking it
 
 - `C:\VirgoProduction\backups\offsite-status.json` holds the last upload and
@@ -113,10 +176,13 @@ account's Windows password and registers them to run regardless.
 - `Get-ScheduledTaskInfo -TaskName 'Virgo Offsite Backup'` shows the last run
   time and result (0 is success).
 - In the Backblaze console the bucket's `nightly/` folder should gain a file
-  every day.
+  every day, and `heartbeat/` two `upload-` records a day and a `drill-`
+  record a week.
+- The **Off-site backup check** workflow's latest run summary lists the
+  newest dump, upload and drill as the bucket sees them.
 
-Nothing alerts on a failure yet. Look at the status file after deploys, or
-add a check that reads it.
+An open `offsite-backups` issue means something is wrong; the log and the
+status file say what.
 
 How the upload behaves:
 
@@ -128,7 +194,11 @@ How the upload behaves:
 - After copying, `rclone check` compares every host dump with the bucket by
   SHA-1.
 - A newest nightly dump more than 36 hours old is logged as a warning: the
-  03:00 dump has probably stopped.
+  03:00 dump has probably stopped. (The GitHub check alerts on it from 30
+  hours.)
+- Only once both copies and both checks have passed does it write its
+  `heartbeat/upload-<UTC>.json` record. Failing to write the record fails
+  the run.
 - rclone runs from a pinned `rclone/rclone` image; nothing is installed on
   the host. The key reaches the container through the environment, never a
   command line.
@@ -137,7 +207,8 @@ How the drill behaves: it downloads the newest `nightly/` dump **from the
 bucket**, restores it into a `postgres:17-alpine` container with no network,
 then fails if psql reported any `ERROR`, if `virgo_prod` has fewer than 100
 migrations, no users or no files, or if users fell by more than half since the
-last passing drill. The container and the download are always removed.
+last passing drill. A drill that passes writes `heartbeat/drill-<UTC>.json`
+with its row counts. The container and the download are always removed.
 
 ## Restoring
 
@@ -205,7 +276,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\offsite-backup.ps1 -Drill 
   leaked master key loses them. B2 bucket replication into a locked bucket
   would cover that.
 - **n8n.** Its nightly dump stays on the host and the office PC only.
-- **Alerting.** A failed upload or drill is recorded but nobody is told.
+- **Instant alerts.** The GitHub check runs every six hours and tolerates one
+  failed upload, so a problem can take up to about a day to be reported.
+  Its email depends on your GitHub notification settings for @mentions.
 - **Point-in-time recovery.** The newest copy can be up to about 24 hours old
   (up to 12 more before it reaches the bucket). WAL archiving would close
   that gap.
