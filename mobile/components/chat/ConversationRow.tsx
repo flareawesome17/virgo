@@ -9,6 +9,7 @@ import { useTheme } from '@/src/hooks';
 import { typingLabel, useTypingIn } from '@/src/lib/presence-store';
 import { previewLine, previewParts } from '@/src/lib/chat-preview';
 import { useMinuteClock } from '@/src/lib/minute-clock';
+import { useChatDraft } from '@/src/lib/chat-drafts';
 import type { Conversation } from '@/src/api';
 import { PALETTES } from '@/theme';
 import { ChatAvatar, isTeamChat } from './ChatAvatar';
@@ -60,11 +61,22 @@ export { previewLine };
  */
 function TypingOrPreview({ conversation }: { conversation: Conversation }) {
   const names = useTypingIn(conversation.id);
+  const draft = useChatDraft(conversation.id);
 
   if (names.length > 0) {
     return (
       <Text className="text-primary text-body leading-5 font-medium flex-1" numberOfLines={1}>
         {conversation.isGroup ? typingLabel(names) : 'typing…'}
+      </Text>
+    );
+  }
+
+  // Something you started writing here and did not send.
+  if (draft) {
+    return (
+      <Text className="text-muted-foreground text-meta leading-5 flex-1" numberOfLines={1}>
+        <Text className="text-destructive font-semibold">Draft: </Text>
+        {draft.replace(/\s+/g, ' ').trim()}
       </Text>
     );
   }
@@ -179,6 +191,7 @@ export const ConversationRow = memo(function ConversationRow({
   // "now" becomes "10:41", and today's time becomes "Mon", while the list
   // stays open: the row draws again when the minute turns over (board 305).
   useMinuteClock();
+  const draft = useChatDraft(item.id);
 
   const hold = useCallback(() => {
     if (!onHold) return;
@@ -212,7 +225,7 @@ export const ConversationRow = memo(function ConversationRow({
           item.pinned ? 'pinned' : null,
           item.unread > 0 ? `${item.unread} unread` : item.markedUnread ? 'marked unread' : null,
           item.muted ? 'muted' : null,
-          previewLine(item),
+          draft ? `draft: ${draft}` : previewLine(item),
           whenLabel(item.lastAt) || null,
         ]
           .filter(Boolean)

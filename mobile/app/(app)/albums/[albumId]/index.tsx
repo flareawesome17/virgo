@@ -29,8 +29,8 @@ import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { PlayAllBar, RecordingRow } from '@/components/Recordings';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useWindowInsets } from '@/src/lib/window-insets';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useIsFocused } from '@react-navigation/native';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { useIsFocused, usePreventRemove } from '@react-navigation/native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -439,6 +439,46 @@ export default function AlbumScreen() {
     setAllFor(null);
   }, [clearSelection]);
 
+  /*
+   * Android's back button ends a selection before it leaves the album, as
+   * the ✕ in the selection bar does: it left the album and the picked files
+   * with it. Only while this screen has focus, so a photo opened on top keeps
+   * its own back. Not while files are being saved: that has its own guard.
+   */
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!focused || !selecting || saving) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      leaveSelection();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [focused, selecting, saving, leaveSelection]);
+
+  /*
+   * Leaving while files are being saved to the phone stopped the saving
+   * after the current file, without a word. Back — the arrow, a swipe or
+   * Android's button — asks first.
+   */
+  const navigation = useNavigation();
+  usePreventRemove(saving !== null, ({ data }) => {
+    Alert.alert(
+      'Stop saving to Photos?',
+      'The files saved so far stay in Photos. The rest won’t be saved.',
+      [
+        { text: 'Keep saving', style: 'cancel' },
+        {
+          text: 'Stop and leave',
+          style: 'destructive',
+          onPress: () => {
+            stopSaving.current = true;
+            navigation.dispatch(data.action);
+          },
+        },
+      ],
+    );
+  });
+
   const { open: openFilm } = useVideoPlayback();
 
   /** The filter the grid is on, for rooms that must read the same pages. */
@@ -582,21 +622,6 @@ export default function AlbumScreen() {
     if (!allMode || !hasNextPage || isFetchingNextPage || isFetchNextPageError) return;
     void fetchNextPage();
   }, [allMode, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
-
-  // Android's Back while selecting clears the selection rather than leaving
-  // the album (board 305). And while photos are saving it stays: leaving is
-  // what stopped a save, and Cancel on the strip is how to stop one.
-  const focused = useIsFocused();
-  const savingNow = !!saving;
-  useEffect(() => {
-    if (!focused || (!selecting && !savingNow)) return undefined;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (selecting) leaveSelection();
-      else toast({ text: 'Still saving to Photos. Tap Cancel to stop.', icon: 'none' });
-      return true;
-    });
-    return () => subscription.remove();
-  }, [focused, selecting, savingNow, leaveSelection]);
 
   // ── Bulk actions ─────────────────────────────────────────────────────────
 

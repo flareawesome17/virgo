@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRef, type ReactNode } from 'react';
 import { CheckIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
@@ -252,12 +252,23 @@ export function ChoiceSheet<T extends string>({
 }) {
   return (
     <BottomSheet visible={visible} onClose={onClose}>
-      <View className="px-5 pt-2 pb-3">
-        <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
-          {title}
-        </Text>
-        {hint ? <Text className="text-muted-foreground text-meta mt-1">{hint}</Text> : null}
-        <View className="mt-3">
+      {/* The title stays; the choices scroll once there are more than the
+          screen holds. They ran off the bottom of a small phone, out of
+          reach, because nothing here could scroll. */}
+      <View className="pt-2 pb-3" style={{ flexShrink: 1 }}>
+        <View className="px-5">
+          <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
+            {title}
+          </Text>
+          {hint ? <Text className="text-muted-foreground text-meta mt-1">{hint}</Text> : null}
+        </View>
+        <ScrollView
+          className="mt-3"
+          style={{ flexShrink: 1 }}
+          contentContainerClassName="px-5"
+          bounces={false}
+          keyboardShouldPersistTaps="handled"
+        >
           <ChoiceRows
             options={options}
             value={value}
@@ -266,7 +277,7 @@ export function ChoiceSheet<T extends string>({
               onClose();
             }}
           />
-        </View>
+        </ScrollView>
       </View>
     </BottomSheet>
   );

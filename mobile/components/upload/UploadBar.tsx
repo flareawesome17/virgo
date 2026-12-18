@@ -1,24 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CheckIcon, ChevronUpIcon, XIcon } from 'lucide-react-native';
+import { CheckIcon, ChevronUpIcon, CloudOffIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { UploadThumb } from '@/components/upload/UploadThumb';
 import { formatBytes } from '@/src/api';
 import { useTheme } from '@/src/hooks';
 import { useKeyboardUp } from '@/src/lib/keyboard';
 import { uploadsSheet } from '@/src/lib/uploads-sheet';
-import { useUploadQueue, type UploadTask } from '@/src/providers/UploadProvider';
+import { isWaitingForConnection, useUploadQueue, type UploadTask } from '@/src/providers/UploadProvider';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [CheckIcon, ChevronUpIcon, XIcon]) {
+for (const Icon of [CheckIcon, ChevronUpIcon, CloudOffIcon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
 /** How long "27 uploaded" stays before the bar goes. */
 const DONE_HOLD_MS = 2800;
 
-type Phase = 'uploading' | 'failed' | 'done';
+type Phase = 'uploading' | 'waiting' | 'failed' | 'done';
 
 /** This album's share of the queue, and where it has got to. */
 function useAlbumUploads(albumId: string) {
@@ -83,8 +83,11 @@ export function UploadBar({
     if (dismissedAt !== null && dismissedAt !== failedCount) setDismissedAt(null);
   }, [failedCount, dismissedAt]);
 
+  // Everything left is waiting for the network: nothing is moving, so the
+  // bar says that instead of spinning over a byte count that never changes.
+  const waiting = running.length > 0 && running.every(isWaitingForConnection);
   const phase: Phase | null =
-    running.length > 0 ? 'uploading' : failedCount > 0 && dismissedAt === null ? 'failed' : justDone > 0 ? 'done' : null;
+    running.length > 0 ? (waiting ? 'waiting' : 'uploading') : failedCount > 0 && dismissedAt === null ? 'failed' : justDone > 0 ? 'done' : null;
   const showing = phase !== null && !hidden && !keyboardUp;
 
   useEffect(() => {
@@ -107,17 +110,21 @@ export function UploadBar({
   const title =
     phase === 'uploading'
       ? `Uploading ${Math.min(done + 1, total)} of ${total}`
-      : phase === 'failed'
-        ? done > 0
-          ? `${done} uploaded, ${failedCount} didn’t`
-          : `${failedCount} didn’t upload`
-        : `${justDone} uploaded to ${albumName}`;
+      : phase === 'waiting'
+        ? 'Waiting for a connection'
+        : phase === 'failed'
+          ? done > 0
+            ? `${done} uploaded, ${failedCount} didn’t`
+            : `${failedCount} didn’t upload`
+          : `${justDone} uploaded to ${albumName}`;
   const detail =
     phase === 'uploading'
       ? `${formatBytes(sentBytes)} of ${formatBytes(totalBytes)}`
-      : phase === 'failed'
-        ? failed[0]?.error || 'Tap to see why'
-        : null;
+      : phase === 'waiting'
+        ? `${running.length} left · they carry on when you’re back online`
+        : phase === 'failed'
+          ? failed[0]?.error || 'Tap to see why'
+          : null;
 
   return (
     <View
@@ -141,6 +148,8 @@ export function UploadBar({
       >
         {phase === 'uploading' ? (
           <ActivityIndicator size="small" color={accent} />
+        ) : phase === 'waiting' ? (
+          <CloudOffIcon size={22} color={accent} />
         ) : phase === 'failed' ? (
           <View className="w-[30px] h-[30px] rounded-full bg-destructive-solid items-center justify-center">
             <Text className="text-white text-control font-extrabold">!</Text>
@@ -180,12 +189,12 @@ export function UploadBar({
               <XIcon size={18} color={ink} />
             </Pressable>
           </>
-        ) : phase === 'uploading' ? (
+        ) : phase === 'uploading' || phase === 'waiting' ? (
           <View className="w-11 h-11 items-center justify-center">
             <ChevronUpIcon size={20} color={ink} />
           </View>
         ) : null}
-        {phase === 'uploading' ? (
+        {phase === 'uploading' || phase === 'waiting' ? (
           <View pointerEvents="none" className="absolute left-0 right-0 bottom-0 h-[3px]">
             <View className="h-full" style={{ width: `${Math.round(fraction * 100)}%`, backgroundColor: accent }} />
           </View>
