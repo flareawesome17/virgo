@@ -33,6 +33,21 @@ $script:PreDeployPattern = 'virgo-prod-before-*.dump'
 $script:RequiredCapabilities = @('listFiles', 'readFiles', 'writeFiles')
 $script:RefusedCapabilities = @('writeKeys', 'deleteKeys', 'deleteBuckets')
 
+# The media copy's cleaner key hides copies whose original is gone; the copy
+# bucket's lifecycle rule deletes them 30 days later. Hiding needs only
+# writeFiles. It must not be able to delete (a stolen key could otherwise erase
+# every copy older than the lock), nor weaken the lock or the replication.
+# Backblaze's console cannot make such a key; docs/BACKUPS.md uses the b2 CLI.
+$script:MediaRequiredCapabilities = @('listBuckets', 'listFiles', 'writeFiles', 'readBucketRetentions')
+$script:MediaRefusedCapabilities = @('deleteFiles', 'writeKeys', 'deleteKeys', 'deleteBuckets', 'writeBuckets', 'writeBucketRetentions', 'writeFileRetentions', 'bypassGovernance', 'writeBucketReplications')
+# A source file younger than this may not have reached the copy yet: new
+# uploads replicate within minutes, existing ones in Backblaze's daily pass.
+$script:MediaGraceHours = 48
+# Hiding more than this share of the copy in one run is refused: it looks like
+# a wiped source, not users deleting things.
+$script:MediaCleanupBrake = 0.2
+$script:MediaCleanupFloor = 50
+
 function Get-VirgoOffsiteContext {
   param([Parameter(Mandatory = $true)][string]$RootPath)
   $root = [System.IO.Path]::GetFullPath($RootPath)
@@ -42,6 +57,9 @@ function Get-VirgoOffsiteContext {
     NightlyPath = Join-Path $root 'backups\nightly'
     DrillPath = Join-Path $root 'backups\drill'
     HeartbeatPath = Join-Path $root 'backups\heartbeat'
+    MediaListsPath = Join-Path $root 'backups\media-lists'
+    MediaKeyPath = Join-Path $root 'secrets\media-replica-b2.dpapi'
+    EnvPath = Join-Path $root '.env'
     LogsPath = Join-Path $root 'logs'
     LogPath = Join-Path $root 'logs\offsite-backup.log'
     StatusPath = Join-Path $root 'backups\offsite-status.json'
@@ -86,7 +104,12 @@ function Get-VirgoOffsiteAdapter {
 # shape). Returns the reasons the key is unfit; an empty list means it may be
 # stored.
 function Test-VirgoOffsiteKeyScope {
-  param([Parameter(Mandatory = $true)]$Allowed)
+  param([Parameter(Mandatory = $true)]$Allowed, [switch]$Media)
+  $required = if ($Media) { $script:MediaRequiredCapabilities } else { $script:RequiredCapabilities }
+  $refusedList = if ($Media) { $script:MediaRefusedCapabilities } else { $script:RefusedCapabilities }
+  $what = if ($Media) { 'the media copy bucket' } else { 'the backup bucket' }
+  $role = if ($Media) { 'the media copy cleaner' } else { 'a backup uploader' }
+  $howTo = if ($Media) { 'Create it with the b2 CLI as docs/BACKUPS.md shows.' } else { "Create it with 'Read and Write' access." }
   $problems = New-Object System.Collections.Generic.List[string]
   $buckets = @()
   if ($Allowed.PSObject.Properties['buckets'] -and $null -ne $Allowed.buckets) {
@@ -95,17 +118,17 @@ function Test-VirgoOffsiteKeyScope {
     $buckets = @([pscustomobject]@{ id = $Allowed.bucketId; name = $Allowed.bucketName })
   }
   if ($buckets.Count -ne 1) {
-    $problems.Add('The key must be restricted to exactly one bucket (the backup bucket). This one can reach ' + $(if ($buckets.Count -eq 0) { 'every bucket' } else { "$($buckets.Count) buckets" }) + '.')
+    $problems.Add("The key must be restricted to exactly one bucket ($what). This one can reach " + $(if ($buckets.Count -eq 0) { 'every bucket' } else { "$($buckets.Count) buckets" }) + '.')
   }
   if ($Allowed.PSObject.Properties['namePrefix'] -and $Allowed.namePrefix) {
     $problems.Add("The key is limited to the file prefix '$($Allowed.namePrefix)'. Create it without a prefix.")
   }
   $capabilities = @($Allowed.capabilities)
-  foreach ($needed in $script:RequiredCapabilities) {
-    if ($capabilities -notcontains $needed) { $problems.Add("The key is missing the '$needed' capability. Create it with 'Read and Write' access.") }
+  foreach ($needed in $required) {
+    if ($capabilities -notcontains $needed) { $problems.Add("The key is missing the '$needed' capability. $howTo") }
   }
-  foreach ($refused in $script:RefusedCapabilities) {
-    if ($capabilities -contains $refused) { $problems.Add("The key has '$refused', which a backup uploader must not have.") }
+  foreach ($refused in $refusedList) {
+    if ($capabilities -contains $refused) { $problems.Add("The key has '$refused', which $role must not have.") }
   }
   [pscustomobject]@{
     Problems = @($problems)
@@ -133,7 +156,8 @@ function Test-VirgoOffsiteBucketLock {
 }
 
 function Save-VirgoOffsiteKey {
-  param($Context, [Parameter(Mandatory = $true)][string]$KeyId, [Parameter(Mandatory = $true)][System.Security.SecureString]$ApplicationKey, [Parameter(Mandatory = $true)][string]$Bucket)
+  param($Context, [Parameter(Mandatory = $true)][string]$KeyId, [Parameter(Mandatory = $true)][System.Security.SecureString]$ApplicationKey, [Parameter(Mandatory = $true)][string]$Bucket, [string]$Path)
+  if (-not $Path) { $Path = $Context.KeyPath }
   $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($ApplicationKey)
   try {
     $json = [pscustomobject]@{ keyId = $KeyId; applicationKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer); bucket = $Bucket } | ConvertTo-Json -Compress
@@ -142,7 +166,7 @@ function Save-VirgoOffsiteKey {
     if ($pointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
     $json = $null
   }
-  $directory = Split-Path -Parent $Context.KeyPath
+  $directory = Split-Path -Parent $Path
   if (-not (Test-Path -LiteralPath $directory -PathType Container)) { [System.IO.Directory]::CreateDirectory($directory) | Out-Null }
   $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
   & icacls.exe $directory '/inheritance:r' '/grant:r' "$identity`:(OI)(CI)F" 'SYSTEM:(OI)(CI)F' | Out-Null
@@ -152,19 +176,21 @@ function Save-VirgoOffsiteKey {
     [System.IO.File]::WriteAllText($temp, $ciphertext + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
     & icacls.exe $temp '/inheritance:r' '/grant:r' "$identity`:F" 'SYSTEM:F' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the key file ACL.' }
-    if (Test-Path -LiteralPath $Context.KeyPath) { [System.IO.File]::Replace($temp, $Context.KeyPath, [NullString]::Value, $true) }
-    else { [System.IO.File]::Move($temp, $Context.KeyPath) }
+    if (Test-Path -LiteralPath $Path) { [System.IO.File]::Replace($temp, $Path, [NullString]::Value, $true) }
+    else { [System.IO.File]::Move($temp, $Path) }
   } finally {
     if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
   }
 }
 
 function Read-VirgoOffsiteKey {
-  param($Context)
-  if (-not (Test-Path -LiteralPath $Context.KeyPath -PathType Leaf)) {
-    throw "No off-site key at $($Context.KeyPath). Run set-offsite-backup-key.ps1 as this Windows account first."
+  param($Context, [switch]$Media)
+  $path = if ($Media) { $Context.MediaKeyPath } else { $Context.KeyPath }
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+    if ($Media) { throw "No media copy key at $path. Run set-offsite-backup-key.ps1 -Media as this Windows account first." }
+    throw "No off-site key at $path. Run set-offsite-backup-key.ps1 as this Windows account first."
   }
-  $secure = (Get-Content -LiteralPath $Context.KeyPath -Raw).Trim() | ConvertTo-SecureString
+  $secure = (Get-Content -LiteralPath $path -Raw).Trim() | ConvertTo-SecureString
   $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
   try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) | ConvertFrom-Json }
   finally { if ($pointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) } }
@@ -223,7 +249,7 @@ function Invoke-VirgoRclone {
 # --- status --------------------------------------------------------------------
 
 function Update-VirgoOffsiteStatus {
-  param($Context, [Parameter(Mandatory = $true)][ValidateSet('upload', 'drill')][string]$Section, [Parameter(Mandatory = $true)]$Value)
+  param($Context, [Parameter(Mandatory = $true)][ValidateSet('upload', 'drill', 'media')][string]$Section, [Parameter(Mandatory = $true)]$Value)
   $status = [ordered]@{}
   if (Test-Path -LiteralPath $Context.StatusPath -PathType Leaf) {
     try {
@@ -265,9 +291,9 @@ function Get-VirgoOffsiteStatus {
 # the records arriving. Failing to send one fails the run, so the host log and
 # the alert always agree.
 function Send-VirgoOffsiteHeartbeat {
-  param($Context, $Adapter, $Remote, [Parameter(Mandatory = $true)][ValidateSet('upload', 'drill')][string]$Kind, [Parameter(Mandatory = $true)]$Record)
+  param($Context, $Adapter, $Remote, [Parameter(Mandatory = $true)][ValidateSet('upload', 'drill', 'media')][string]$Kind, [Parameter(Mandatory = $true)]$Record, [string]$NameSuffix = '')
   $now = (Get-Date).ToUniversalTime()
-  $name = '{0}-{1}.json' -f $Kind, $now.ToString('yyyyMMddTHHmmssZ')
+  $name = '{0}-{1}{2}.json' -f $Kind, $now.ToString('yyyyMMddTHHmmssZ'), $NameSuffix
   $body = [ordered]@{ kind = $Kind; finishedAt = $now.ToString('yyyy-MM-ddTHH:mm:ssZ') }
   foreach ($k in $Record.Keys) { $body[$k] = $Record[$k] }
   if (Test-Path -LiteralPath $Context.HeartbeatPath) { Remove-Item -LiteralPath $Context.HeartbeatPath -Recurse -Force }
@@ -445,4 +471,153 @@ function Invoke-VirgoRestoreDrill {
   }
 }
 
-Export-ModuleMember -Function Get-VirgoOffsiteContext, Test-VirgoOffsiteKeyScope, Test-VirgoOffsiteBucketLock, Save-VirgoOffsiteKey, Read-VirgoOffsiteKey, Get-VirgoOffsiteCopyPlan, Get-VirgoOffsiteRemote, Invoke-VirgoRclone, Invoke-VirgoOffsiteUpload, Test-VirgoDrillResult, Invoke-VirgoRestoreDrill, Get-VirgoOffsiteStatus, Get-VirgoOffsiteAdapter
+# --- media copy ----------------------------------------------------------------
+
+# Backblaze replicates both media buckets (avatars and covers; album files)
+# into one locked copy bucket, but never replicates a delete. This job keeps
+# the copy honest in both directions:
+#   - every source file older than two days must be in the copy, at the same
+#     size, or replication has broken;
+#   - a copy whose original is gone is hidden, and the copy bucket's lifecycle
+#     rule deletes it 30 days later, so deleted work leaves the backup within
+#     about 31 days as the privacy policy says, with 30 days to undo a mistake.
+# It never deletes: its key cannot. It reads the sources with the API's own key
+# from .env, and reports through a heartbeat in the database backup bucket,
+# which the GitHub check reads.
+
+function Read-VirgoOffsiteEnv {
+  param([Parameter(Mandatory = $true)][string]$Path)
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Production environment file not found: $Path" }
+  $values = @{}
+  foreach ($line in ([System.IO.File]::ReadAllText($Path) -split "`r?`n")) {
+    if ($line -match '^\s*#' -or $line -notmatch '=') { continue }
+    $index = $line.IndexOf('=')
+    $name = $line.Substring(0, $index).Trim()
+    if ($name) { $values[$name] = $line.Substring($index + 1).Trim().Trim('"') }
+  }
+  $values
+}
+
+function Get-VirgoMediaRemotes {
+  param($Context, [string]$TestDirectory)
+  $envValues = Read-VirgoOffsiteEnv $Context.EnvPath
+  $public = $envValues['B2_BUCKET_NAME']
+  $media = $envValues['B2_MEDIA_BUCKET_NAME']
+  if (-not $public) { throw "B2_BUCKET_NAME is missing from $($Context.EnvPath)." }
+  $names = @($public)
+  if ($media -and $media -ne $public) { $names += $media }
+  if ($TestDirectory) {
+    return [pscustomobject]@{
+      Environment = [ordered]@{ RCLONE_CONFIG_SRC_TYPE = 'local'; RCLONE_CONFIG_REPLICA_TYPE = 'local' }
+      Mounts = @('-v', ('{0}:/remote' -f [System.IO.Path]::GetFullPath($TestDirectory)))
+      Sources = @($names | ForEach-Object { '/remote/' + $_ })
+      Replica = '/remote/virgo-media-replica'
+      ReplicaBucket = 'virgo-media-replica (test folder)'
+    }
+  }
+  if (-not $envValues['B2_KEY_ID'] -or -not $envValues['B2_APPLICATION_KEY']) { throw "B2_KEY_ID or B2_APPLICATION_KEY is missing from $($Context.EnvPath)." }
+  $key = Read-VirgoOffsiteKey $Context -Media
+  [pscustomobject]@{
+    Environment = [ordered]@{
+      RCLONE_CONFIG_SRC_TYPE = 'b2'
+      RCLONE_CONFIG_SRC_ACCOUNT = $envValues['B2_KEY_ID']
+      RCLONE_CONFIG_SRC_KEY = $envValues['B2_APPLICATION_KEY']
+      RCLONE_CONFIG_REPLICA_TYPE = 'b2'
+      RCLONE_CONFIG_REPLICA_ACCOUNT = $key.keyId
+      RCLONE_CONFIG_REPLICA_KEY = $key.applicationKey
+    }
+    Mounts = @()
+    Sources = @($names | ForEach-Object { 'src:' + $_ })
+    Replica = 'replica:' + $key.bucket
+    ReplicaBucket = $key.bucket
+  }
+}
+
+# Every current (not hidden) file under a remote: name -> size and time.
+# Ordinal keys: B2 names are case-sensitive, PowerShell hashtables are not.
+function Get-VirgoMediaListing {
+  param($Adapter, $Remotes, [Parameter(Mandatory = $true)][string]$Root)
+  $result = Invoke-VirgoRclone -Adapter $Adapter -Remote $Remotes -Arguments @('lsf', $Root, '-R', '--files-only', '--fast-list', '--format', 'pst', '--separator', "`t", '-q')
+  if ($result.ExitCode -ne 0) { throw "Listing $Root failed (rclone exit $($result.ExitCode)): $(@($result.Output | Select-Object -Last 3) -join ' ')" }
+  $map = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+  foreach ($line in @($result.Output)) {
+    $parts = "$line" -split "`t"
+    if ($parts.Count -ne 3) { continue }
+    $time = [datetime]::ParseExact($parts[2], 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture, ([Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal))
+    $map[$parts[0]] = [pscustomobject]@{ Size = [long]$parts[1]; Time = $time }
+  }
+  , $map
+}
+
+function Invoke-VirgoMediaReplicaCheck {
+  param([Parameter(Mandatory = $true)][string]$RootPath, $Adapter, [string]$TestDirectory, [int]$AllowLargeCleanup = -1)
+  if (-not $Adapter) { $Adapter = Get-VirgoOffsiteAdapter }
+  $context = Get-VirgoOffsiteContext $RootPath
+  $started = (Get-Date).ToUniversalTime()
+  $savedEncoding = $null
+  try {
+    # File names come back from rclone as UTF-8; the console default would
+    # garble any non-ASCII name, and a garbled name could never be hidden.
+    try { $savedEncoding = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { $savedEncoding = $null }
+    $remotes = Get-VirgoMediaRemotes $context -TestDirectory $TestDirectory
+    # The heartbeat goes to the database backup bucket; fail before any work
+    # if its key is missing.
+    $offsite = Get-VirgoOffsiteRemote $context -TestDirectory $TestDirectory
+
+    $source = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    foreach ($root in $remotes.Sources) {
+      $listing = Get-VirgoMediaListing $Adapter $remotes $root
+      foreach ($name in $listing.Keys) { if (-not $source.ContainsKey($name)) { $source[$name] = $listing[$name] } }
+      Write-VirgoOffsiteLog $context "Source $root holds $($listing.Count) file(s)."
+    }
+    $copy = Get-VirgoMediaListing $Adapter $remotes $remotes.Replica
+    Write-VirgoOffsiteLog $context "The copy, $($remotes.ReplicaBucket), holds $($copy.Count) file(s)."
+
+    $cutoff = $started.AddHours(-$script:MediaGraceHours)
+    $missing = New-Object System.Collections.Generic.List[string]
+    foreach ($name in $source.Keys) {
+      $file = $source[$name]
+      if ($file.Time -ge $cutoff) { continue }
+      if (-not $copy.ContainsKey($name) -or $copy[$name].Size -ne $file.Size) { $missing.Add($name) }
+    }
+    $orphans = New-Object System.Collections.Generic.List[string]
+    foreach ($name in $copy.Keys) { if (-not $source.ContainsKey($name)) { $orphans.Add($name) } }
+
+    $limit = [Math]::Max($script:MediaCleanupFloor, [int][Math]::Floor($copy.Count * $script:MediaCleanupBrake))
+    if ($orphans.Count -gt $limit -and $orphans.Count -ne $AllowLargeCleanup) {
+      throw "Refusing to hide $($orphans.Count) of the copy's $($copy.Count) files: more than $limit at once looks like a wiped source, not people deleting things. Check the source buckets first. If the deletions are real, run offsite-backup.ps1 -Media -AllowLargeCleanup $($orphans.Count)."
+    }
+    if ($orphans.Count -gt 0) {
+      if (Test-Path -LiteralPath $context.MediaListsPath) { Remove-Item -LiteralPath $context.MediaListsPath -Recurse -Force }
+      [System.IO.Directory]::CreateDirectory($context.MediaListsPath) | Out-Null
+      [System.IO.File]::WriteAllText((Join-Path $context.MediaListsPath 'hide.txt'), (($orphans -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+      # On B2, rclone's delete hides (it never passes --b2-hard-delete here,
+      # and the key could not delete anyway). --max-delete is a second fence
+      # in case the list were ever ignored.
+      $hide = Invoke-VirgoRclone -Adapter $Adapter -Remote $remotes -Volumes @('-v', ('{0}:/lists:ro' -f $context.MediaListsPath)) -Arguments @('delete', $remotes.Replica, '--files-from-raw', '/lists/hide.txt', '--max-delete', [string]$orphans.Count, '--retries', '5', '--low-level-retries', '20', '-v')
+      foreach ($line in @($hide.Output | Select-Object -Last 5)) { if ($line) { Write-VirgoOffsiteLog $context "rclone hide: $line" } }
+      if ($hide.ExitCode -ne 0) { throw "Hiding $($orphans.Count) copies failed (rclone exit $($hide.ExitCode))." }
+      Write-VirgoOffsiteLog $context "Hid $($orphans.Count) cop$(if ($orphans.Count -eq 1) { 'y' } else { 'ies' }) whose original was deleted, e.g. $(@($orphans | Select-Object -First 3) -join ', '). Backblaze deletes them in 30 days; until then they can be unhidden."
+    }
+    if ($missing.Count -gt 0) {
+      foreach ($name in @($missing | Select-Object -First 10)) { Write-VirgoOffsiteLog $context "Not in the copy: $name" 'ERROR' }
+      throw "$($missing.Count) source file(s) older than $($script:MediaGraceHours) hours are missing from the copy or differ in size. Check the replication rules in Backblaze."
+    }
+
+    Send-VirgoOffsiteHeartbeat $context $Adapter $offsite 'media' ([ordered]@{ sourceFiles = $source.Count; copyFiles = $copy.Count; hidden = $orphans.Count }) -NameSuffix ('-hidden-{0}-of-{1}' -f $orphans.Count, $copy.Count) | Out-Null
+    $message = "Media copy complete: all $($source.Count) source file(s) older than $($script:MediaGraceHours) hours are in $($remotes.ReplicaBucket); hid $($orphans.Count)."
+    Write-VirgoOffsiteLog $context $message
+    Update-VirgoOffsiteStatus $context 'media' ([ordered]@{ ok = $true; at = (Get-Date).ToString('o'); sourceFiles = $source.Count; copyFiles = $copy.Count; hidden = $orphans.Count; message = $message })
+    return 0
+  } catch {
+    $message = $_.Exception.Message
+    Write-VirgoOffsiteLog $context "Media copy check FAILED: $message" 'ERROR'
+    Update-VirgoOffsiteStatus $context 'media' ([ordered]@{ ok = $false; at = (Get-Date).ToString('o'); message = $message })
+    return 1
+  } finally {
+    if ($savedEncoding) { try { [Console]::OutputEncoding = $savedEncoding } catch { } }
+    if (Test-Path -LiteralPath $context.MediaListsPath) { Remove-Item -LiteralPath $context.MediaListsPath -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+}
+
+Export-ModuleMember -Function Invoke-VirgoMediaReplicaCheck, Get-VirgoMediaRemotes, Get-VirgoOffsiteContext,Test-VirgoOffsiteKeyScope, Test-VirgoOffsiteBucketLock, Save-VirgoOffsiteKey, Read-VirgoOffsiteKey, Get-VirgoOffsiteCopyPlan, Get-VirgoOffsiteRemote, Invoke-VirgoRclone, Invoke-VirgoOffsiteUpload, Test-VirgoDrillResult, Invoke-VirgoRestoreDrill, Get-VirgoOffsiteStatus, Get-VirgoOffsiteAdapter

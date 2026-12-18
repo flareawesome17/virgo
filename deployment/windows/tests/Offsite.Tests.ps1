@@ -46,7 +46,7 @@ function Add-Dump([string]$Root, [string]$Name, [int]$AgeHours = 1) {
 function New-FakeAdapter([hashtable]$Behaviour = @{}) {
   $trace = New-Object System.Collections.Generic.List[string]
   $envSeen = New-Object System.Collections.Generic.List[string]
-  $state = @{ Trace = $trace; EnvSeen = $envSeen; Behaviour = $Behaviour; Beats = (New-Object System.Collections.Generic.List[object]) }
+  $state = @{ Trace = $trace; EnvSeen = $envSeen; Behaviour = $Behaviour; Beats = (New-Object System.Collections.Generic.List[object]); Hidden = (New-Object System.Collections.Generic.List[string]) }
   $run = {
     param([string]$FilePath, [string[]]$Arguments)
     $line = $FilePath + ' ' + ($Arguments -join ' ')
@@ -55,7 +55,7 @@ function New-FakeAdapter([hashtable]$Behaviour = @{}) {
     $ok = { param($out) [pscustomobject]@{ ExitCode = 0; Output = @($out) } }
     $fail = { param($code, $out) [pscustomobject]@{ ExitCode = $code; Output = @($out) } }
     if ($Arguments[0] -eq 'run' -and $Arguments -contains '--rm') {
-      foreach ($name in @('RCLONE_CONFIG_OFFSITE_TYPE', 'RCLONE_CONFIG_OFFSITE_ACCOUNT', 'RCLONE_CONFIG_OFFSITE_KEY')) {
+      foreach ($name in @('RCLONE_CONFIG_OFFSITE_TYPE', 'RCLONE_CONFIG_OFFSITE_ACCOUNT', 'RCLONE_CONFIG_OFFSITE_KEY', 'RCLONE_CONFIG_SRC_KEY', 'RCLONE_CONFIG_REPLICA_KEY')) {
         $value = [Environment]::GetEnvironmentVariable($name, 'Process')
         if ($value) { $state.EnvSeen.Add("$name=$value") }
       }
@@ -63,7 +63,21 @@ function New-FakeAdapter([hashtable]$Behaviour = @{}) {
       switch ($verb) {
         'copy' { if ($b.CopyFails) { return & $fail 6 'NOTICE: Failed to copy: immutable file modified' } ; return & $ok 'INFO : Copied (new)' }
         'check' { if ($b.CheckFails) { return & $fail 1 'ERROR : 1 differences found' } ; return & $ok '0 differences found' }
-        'lsf' { if ($b.ListFails) { return & $fail 1 'listing failed' } ; return & $ok @($b.Listing) }
+        'lsf' {
+          if ($Arguments -contains '--format') {
+            $root = $Arguments[[array]::IndexOf($Arguments, 'lsf') + 1]
+            if ($b.MediaListFails -eq $root) { return & $fail 3 'directory not found' }
+            return & $ok @($b.Media[$root])
+          }
+          if ($b.ListFails) { return & $fail 1 'listing failed' } ; return & $ok @($b.Listing)
+        }
+        'delete' {
+          $lists = @($Arguments | Where-Object { $_ -like '*:/lists:ro' })[0]
+          $dir = $lists.Substring(0, $lists.Length - ':/lists:ro'.Length)
+          $state.Hidden.AddRange([string[]]@(([System.IO.File]::ReadAllText((Join-Path $dir 'hide.txt'))).TrimEnd("`n") -split "`n"))
+          if ($b.HideFails) { return & $fail 7 'ERROR : --max-delete threshold reached' }
+          return & $ok 'INFO : Deleted'
+        }
         'copyto' {
           $beat = @($Arguments | Where-Object { $_ -like '*:/beat:ro' })
           if ($beat.Count -gt 0) {
@@ -350,6 +364,122 @@ Invoke-Test 'a passing drill leaves a heartbeat with its counts; a failing one d
     $fake = New-FakeAdapter @{ Listing = @('virgo-postgres-20261218-0300.sql.gz'); HeartbeatFails = $true }
     Assert-True ((Invoke-VirgoRestoreDrill -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')) -eq 1) 'an unrecorded drill must fail'
     Assert-True (@($fake.State.Trace)[-1] -eq 'docker rm -f virgo-restore-drill') 'cleanup must still run'
+  } finally { Remove-TestRoot $root }
+}
+
+# --- media copy ---------------------------------------------------------------
+
+function New-MediaRoot {
+  $root = New-TestRoot
+  [System.IO.File]::WriteAllText((Join-Path $root '.env'), "B2_BUCKET_NAME=pub-bucket`nB2_MEDIA_BUCKET_NAME=media-bucket`nB2_KEY_ID=app-key-id`nB2_APPLICATION_KEY=app-key-secret`n")
+  $root
+}
+
+function Get-MediaLine([string]$Name, [long]$Size, [double]$AgeHours) {
+  "$Name`t$Size`t" + (Get-Date).ToUniversalTime().AddHours(-$AgeHours).ToString('yyyy-MM-dd HH:mm:ss')
+}
+
+$cliCaps = @('listBuckets', 'listFiles', 'writeFiles', 'readBucketRetentions')
+
+Invoke-Test 'the media cleaner key: a b2 CLI key is accepted, a console key that can delete is refused' {
+  $cli = Test-VirgoOffsiteKeyScope ([pscustomobject]@{ buckets = @([pscustomobject]@{ name = 'virgo-media-copy' }); capabilities = $cliCaps; namePrefix = $null }) -Media
+  Assert-True ($cli.Problems.Count -eq 0) "got: $($cli.Problems -join '; ')"
+  $console = Test-VirgoOffsiteKeyScope ([pscustomobject]@{ buckets = @([pscustomobject]@{ name = 'virgo-media-copy' }); capabilities = $goodCaps + @('bypassGovernance', 'writeBucketRetentions'); namePrefix = $null }) -Media
+  $text = $console.Problems -join ' '
+  Assert-True ($text -like "*'deleteFiles'*" -and $text -like "*'writeBucketRetentions'*" -and $text -like "*'writeFileRetentions'*" -and $text -like "*'bypassGovernance'*") "got: $text"
+  $noLock = Test-VirgoOffsiteKeyScope ([pscustomobject]@{ buckets = @([pscustomobject]@{ name = 'b' }); capabilities = @('listBuckets', 'listFiles', 'writeFiles'); namePrefix = $null }) -Media
+  Assert-True (($noLock.Problems -join ' ') -like "*'readBucketRetentions'*b2 CLI*") 'the lock must be readable, and the fix must name the CLI'
+}
+
+Invoke-Test 'media check: hides copies whose original is gone, through a list, and reports' {
+  $root = New-MediaRoot
+  try {
+    $media = @{
+      '/remote/pub-bucket' = @((Get-MediaLine 'users/u1/avatar/a.webp' 100 240))
+      '/remote/media-bucket' = @((Get-MediaLine 'users/u1/albums/a1/p1.jpg' 1000 120), (Get-MediaLine 'users/u1/albums/a1/new.jpg' 700 2), 'NOTICE: a line rclone printed')
+      '/remote/virgo-media-replica' = @((Get-MediaLine 'users/u1/avatar/a.webp' 100 240), (Get-MediaLine 'users/u1/albums/a1/p1.jpg' 1000 120), (Get-MediaLine 'users/u1/albums/a1/gone.jpg' 5 500), (Get-MediaLine 'users/u1/albums/a1/P1.jpg' 1000 120))
+    }
+    $fake = New-FakeAdapter @{ Media = $media }
+    $code = Invoke-VirgoMediaReplicaCheck -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')
+    Assert-True ($code -eq 0) "expected exit 0, got $code"
+    Assert-True (($fake.State.Hidden.ToArray() -join ',') -eq 'users/u1/albums/a1/gone.jpg,users/u1/albums/a1/P1.jpg') "hidden: $($fake.State.Hidden.ToArray() -join ',')"
+    $delete = @($fake.State.Trace | Where-Object { $_ -like '* delete *' })
+    Assert-True ($delete.Count -eq 1 -and $delete[0] -like '* delete /remote/virgo-media-replica --files-from-raw /lists/hide.txt --max-delete 2 *') "delete: $delete"
+    Assert-True (-not ((@($fake.State.Trace) -join "`n") -match 'hard-delete|purge|deletefile|cleanup')) 'nothing may hard-delete'
+    $beats = $fake.State.Beats.ToArray()
+    Assert-True ($beats.Count -eq 1 -and $beats[0].Target -match '^/remote/virgo-db-backups/heartbeat/media-\d{8}T\d{6}Z-hidden-2-of-4\.json$') "heartbeat: $($beats | ForEach-Object Target)"
+    Assert-True ($beats[0].Body.sourceFiles -eq 3 -and $beats[0].Body.copyFiles -eq 4 -and $beats[0].Body.hidden -eq 2) 'the record must carry the counts'
+    Assert-True (-not (Test-Path (Join-Path $root 'backups\media-lists'))) 'the hide list must be removed'
+    Assert-True ((Get-Status $root).media.ok) 'success must be recorded'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'media check: an old file missing from the copy, or a different size, fails without a heartbeat' {
+  $root = New-MediaRoot
+  try {
+    $media = @{
+      '/remote/pub-bucket' = @()
+      '/remote/media-bucket' = @((Get-MediaLine 'a.jpg' 1000 72), (Get-MediaLine 'b.jpg' 2000 72), (Get-MediaLine 'c.jpg' 3000 1))
+      '/remote/virgo-media-replica' = @((Get-MediaLine 'b.jpg' 1999 72), (Get-MediaLine 'old.jpg' 1 900))
+    }
+    $fake = New-FakeAdapter @{ Media = $media }
+    $code = Invoke-VirgoMediaReplicaCheck -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')
+    Assert-True ($code -eq 1) 'missing copies must fail'
+    Assert-True ($fake.State.Beats.Count -eq 0) 'a failed check must not report in'
+    Assert-True (($fake.State.Hidden.ToArray() -join ',') -eq 'old.jpg') 'cleanup still runs: it does not depend on replication being complete'
+    $log = Get-Content (Join-Path $root 'logs\offsite-backup.log') -Raw
+    Assert-True ($log -like '*Not in the copy: a.jpg*' -and $log -like '*Not in the copy: b.jpg*' -and $log -notlike '*Not in the copy: c.jpg*') 'a.jpg and b.jpg are missing; c.jpg is too new to judge'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'media check: a wiped source trips the brake, and only the exact count releases it' {
+  $root = New-MediaRoot
+  try {
+    $copyLines = @(1..80 | ForEach-Object { Get-MediaLine "f$_.jpg" 100 200 })
+    $media = @{ '/remote/pub-bucket' = @(); '/remote/media-bucket' = @((Get-MediaLine 'f1.jpg' 100 200)); '/remote/virgo-media-replica' = $copyLines }
+    $fake = New-FakeAdapter @{ Media = $media }
+    Assert-True ((Invoke-VirgoMediaReplicaCheck -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')) -eq 1) 'hiding 79 of 80 must be refused'
+    Assert-True (@($fake.State.Trace | Where-Object { $_ -like '* delete *' }).Count -eq 0) 'nothing may be hidden'
+    Assert-True ((Get-Status $root).media.message -like '*-AllowLargeCleanup 79*') "got: $((Get-Status $root).media.message)"
+    Assert-True ((Invoke-VirgoMediaReplicaCheck -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote') -AllowLargeCleanup 78) -eq 1) 'a different count must not release it'
+    Assert-True ((Invoke-VirgoMediaReplicaCheck -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote') -AllowLargeCleanup 79) -eq 0) 'the exact count releases it'
+    Assert-True ($fake.State.Hidden.Count -eq 79) 'then all 79 are hidden'
+    $big = @(1..300 | ForEach-Object { Get-MediaLine "g$_.jpg" 100 200 })
+    $small = @{ '/remote/pub-bucket' = @(); '/remote/media-bucket' = @($big | Select-Object -First 200); '/remote/virgo-media-replica' = $big }
+    Assert-True ((Invoke-VirgoMediaReplicaCheck -RootPath $root -Adapter (New-FakeAdapter @{ Media = $small }).Adapter -TestDirectory (Join-Path $root 'remote')) -eq 1) '100 of 300 is over the 20% brake (60), above the 50-file floor'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'media check: a failed listing or hide fails safely' {
+  foreach ($b in @(@{ MediaListFails = '/remote/media-bucket' }, @{ MediaListFails = '/remote/virgo-media-replica' }, @{ HideFails = $true })) {
+    $root = New-MediaRoot
+    try {
+      $b.Media = @{ '/remote/pub-bucket' = @(); '/remote/media-bucket' = @((Get-MediaLine 'a.jpg' 1 100)); '/remote/virgo-media-replica' = @((Get-MediaLine 'a.jpg' 1 100), (Get-MediaLine 'gone.jpg' 1 100)) }
+      $fake = New-FakeAdapter $b
+      Assert-True ((Invoke-VirgoMediaReplicaCheck -RootPath $root -Adapter $fake.Adapter -TestDirectory (Join-Path $root 'remote')) -eq 1) "expected failure for $($b.Keys -join ',')"
+      Assert-True ($fake.State.Beats.Count -eq 0) 'no heartbeat on failure'
+      if ($b.ContainsKey('MediaListFails')) { Assert-True ($fake.State.Hidden.Count -eq 0) 'a source that cannot be listed must never lead to hiding' }
+    } finally { Remove-TestRoot $root }
+  }
+}
+
+Invoke-Test 'media check in B2 mode: both keys go through the environment only, and a missing key says which' {
+  $root = New-MediaRoot
+  try {
+    $context = Get-VirgoOffsiteContext $root
+    $noKey = Invoke-VirgoMediaReplicaCheck -RootPath $root -Adapter (New-FakeAdapter).Adapter
+    Assert-True ($noKey -eq 1 -and (Get-Status $root).media.message -like '*set-offsite-backup-key.ps1 -Media*') "got: $((Get-Status $root).media.message)"
+    Save-VirgoOffsiteKey -Context $context -KeyId 'db-key-id' -ApplicationKey (ConvertTo-SecureString 'db-secret' -AsPlainText -Force) -Bucket 'virgo-db-backups-x'
+    Save-VirgoOffsiteKey -Context $context -KeyId 'copy-key-id' -ApplicationKey (ConvertTo-SecureString 'copy-secret' -AsPlainText -Force) -Bucket 'virgo-media-copy' -Path $context.MediaKeyPath
+    $media = @{ 'src:pub-bucket' = @(); 'src:media-bucket' = @((Get-MediaLine 'a.jpg' 1 100)); 'replica:virgo-media-copy' = @((Get-MediaLine 'a.jpg' 1 100)) }
+    $fake = New-FakeAdapter @{ Media = $media }
+    $code = Invoke-VirgoMediaReplicaCheck -RootPath $root -Adapter $fake.Adapter
+    Assert-True ($code -eq 0) "expected exit 0, got $code; $((Get-Status $root).media.message)"
+    $trace = @($fake.State.Trace) -join "`n"
+    foreach ($secret in 'app-key-secret', 'copy-secret', 'db-secret', 'app-key-id', 'copy-key-id') { Assert-True (-not ($trace -like "*$secret*")) "$secret must never be on a command line" }
+    Assert-True (@($fake.State.EnvSeen) -contains 'RCLONE_CONFIG_SRC_KEY=app-key-secret' -and @($fake.State.EnvSeen) -contains 'RCLONE_CONFIG_REPLICA_KEY=copy-secret') 'the container must see both keys'
+    Assert-True ($fake.State.Beats.ToArray()[0].Target -like 'offsite:virgo-db-backups-x/heartbeat/media-*') 'the heartbeat goes to the database backup bucket'
+    Assert-True ([string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable('RCLONE_CONFIG_SRC_KEY', 'Process'))) 'the app key must leave the environment'
   } finally { Remove-TestRoot $root }
 }
 

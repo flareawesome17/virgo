@@ -1,4 +1,4 @@
-# Database backups
+# Backups
 
 Production's Postgres (`virgo_prod` in the `virgo-postgres` container on the
 production host) is dumped on that host, copied to a locked Backblaze B2
@@ -6,8 +6,9 @@ bucket twice a day, and restored from that bucket into a throwaway database
 every week to prove the copies work. A GitHub workflow watches the bucket and
 opens an issue when either stops ([alerts](#4-turn-on-alerts)).
 
-Media files (album photos and films in the `virgo-prod-*` B2 buckets) are
-**not** covered here; see [What this does not cover](#what-this-does-not-cover).
+The media buckets (avatars and covers; album photos and films) replicate
+into one locked copy bucket, which a daily job keeps complete and clears of
+deleted work within about 31 days; see [Media copy](#media-copy).
 
 ## What exists, where, for how long
 
@@ -16,6 +17,7 @@ Media files (album photos and films in the `virgo-prod-*` B2 buckets) are
 | Nightly `pg_dumpall`, gzipped (`virgo-postgres-yyyyMMdd-HHmm.sql.gz`) | `\JarvisSendBackups` task, 03:00 | `C:\VirgoProduction\backups\nightly\` | 14 days on the host |
 | Pre-deploy `pg_dump -Fc` (`virgo-prod-before-<tag>-<stamp>.dump`) | the release poller, before every deploy | `C:\VirgoProduction\backups\` | see [AUTOMATIC_DEPLOYMENT.md](AUTOMATIC_DEPLOYMENT.md) |
 | Off-site copies of both | `Virgo Offsite Backup` task, 03:30 and 15:30 | B2 bucket, `nightly/` and `pre-deploy/` | locked 30 days, then deleted by the bucket's lifecycle rule (default 90 days) |
+| Locked copy of both media buckets | Backblaze Cloud Replication, as files arrive (existing files in a daily pass at 08:00 Manila) | B2 bucket `virgo-media-copy-…` | locked 30 days from each file's original upload; a copy whose original was deleted is hidden by the `Virgo Media Copy Check` task (10:30 daily) and deleted 30 days later |
 | Taildrop copies | `\JarvisSendBackups` | the office PC | by hand |
 | Run records (`upload-<UTC>.json`, `drill-<UTC>.json`) | both tasks, after every run that succeeds | B2 bucket, `heartbeat/` | as the off-site copies |
 
@@ -170,8 +172,9 @@ and `enable` afterwards.
 
 ## Checking it
 
-- `C:\VirgoProduction\backups\offsite-status.json` holds the last upload and
-  the last drill: `ok`, when, the newest dump, and the drill's row counts.
+- `C:\VirgoProduction\backups\offsite-status.json` holds the last upload,
+  the last drill and the last media copy check: `ok`, when, the newest dump,
+  the drill's row counts, and the media file counts.
 - `C:\VirgoProduction\logs\offsite-backup.log` has every run.
 - `Get-ScheduledTaskInfo -TaskName 'Virgo Offsite Backup'` shows the last run
   time and result (0 is success).
@@ -269,12 +272,165 @@ To test a nightly dump anywhere without touching production, put it in
 powershell -NoProfile -ExecutionPolicy Bypass -File .\offsite-backup.ps1 -Drill -RootPath $env:TEMP\drill-root -TestDirectory C:\path\to\folder
 ```
 
+## Media copy
+
+Both media buckets, the public one (`B2_BUCKET_NAME`: avatars, covers,
+showcase web copies) and the private one (`B2_MEDIA_BUCKET_NAME`: everything
+in albums), replicate into **one** locked copy bucket. Their file names never
+overlap (the API picks the bucket from the name), so one copy holds both.
+
+What protects what:
+
+- **Object Lock, compliance mode, 30 days.** No one can delete or overwrite a
+  copy for 30 days after the *original* upload. Backblaze counts the lock from
+  the source file's upload time, so files that were already older than 30 days
+  when replication started arrive unlocked.
+- **Replication never copies a delete.** A file the API deletes, or that
+  someone deletes with a stolen API key, stays in the copy.
+- **The cleaner key cannot delete.** The daily check hides copies whose
+  original is gone; the copy bucket's lifecycle rule deletes hidden copies 30
+  days later. So deleted work leaves the backup within about 31 days, as the
+  privacy policy says, and a mistaken or malicious delete can be undone for 30
+  days. A stolen cleaner key can only hide (undoable) or add versions.
+- **A brake.** The check refuses to hide more than 20% of the copy in one run
+  (with a floor of 50 files), which is what a wiped source looks like. The
+  alert also flags any run that hid more than 100 files and more than 5%.
+
+### Setting it up
+
+**1. Create the copy bucket** (Backblaze console, **Buckets** > **Create a
+Bucket**):
+
+- **Name:** `virgo-media-copy-<something unguessable>`
+- **Files in Bucket are:** Private
+- **Default Encryption:** Enable
+- **Object Lock:** Enable (only possible now, at creation)
+
+Then on the new bucket:
+
+- **Object Lock** > **Default retention policy:** Compliance, 30 days.
+- **Lifecycle Settings:** **Keep prior versions for this number of days: 30**.
+  This deletes a copy 30 days after the check hides it, and an old version 30
+  days after a newer one replaces it.
+
+**2. Replicate both buckets into it** (**Replication** > **Replicate Your
+Data**, once per source):
+
+- **Source:** the public media bucket, then (second rule) `virgo-prod-media`.
+- **Destination:** this account, the copy bucket.
+- The console creates the keys replication needs. Do not delete or change
+  them, or replication fails.
+
+New uploads replicate within minutes. Files that already exist are copied in
+Backblaze's daily pass at midnight UTC (08:00 Manila); with about 100 GB this
+should take one pass, but give it until the next day. Note that a bucket that
+is a replication source can no longer be given Object Lock.
+
+**3. Make the cleaner key with the b2 CLI.** Backblaze's console cannot make
+a key without `deleteFiles`, so use its command-line tool on your own PC
+(`pip install b2`, or `b2-windows.exe` from the Backblaze B2 command-line
+tool's GitHub releases). Sign in with a key that can create keys (your master
+application key works); the CLI prompts for it:
+
+```powershell
+b2 account authorize
+```
+
+```powershell
+b2 key create --bucket virgo-media-copy-<suffix> virgo-media-copy-cleaner listBuckets,listFiles,writeFiles,readBucketRetentions
+```
+
+It prints the keyID and the applicationKey once. Then sign the CLI out so the
+master key is not left on the PC:
+
+```powershell
+b2 account clear
+```
+
+**4. Store it on the production host**, as the poller account, and paste the
+two values into the prompts (never into a chat or a file):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\VirgoProduction\set-offsite-backup-key.ps1 -Media
+```
+
+It refuses a key that can delete, change the lock or reach another bucket,
+and checks the bucket is private and locked in compliance mode.
+
+**5. Run the check once, after the first replication pass.** It reads the
+source buckets with the API's own key from `C:\VirgoProduction\.env`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\VirgoProduction\offsite-backup.ps1 -Media
+```
+
+It should end saying every source file older than 48 hours is in the copy.
+Then register the tasks again; this time it adds `Virgo Media Copy Check`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\VirgoProduction\register-offsite-backup-tasks.ps1
+```
+
+**6. Turn on its alerts**, on your PC in this repository's folder:
+
+```powershell
+gh variable set OFFSITE_MEDIA_COPY --body "virgo-media-copy-<suffix>"
+```
+
+The GitHub check then also fires when the media check has not passed for 50
+hours (replication behind, or the task not running) and when a run hid an
+unusual number of copies.
+
+### When a media check fails
+
+- **Missing from the copy:** a source file more than 48 hours old is not in
+  the copy, or differs in size. The log lists up to ten names. Look at the
+  file in the source bucket (Upload/Download > the file > info): its
+  replication status says `failed` when Backblaze gave up; uploading the file
+  again is Backblaze's fix. Check both replication rules still exist.
+- **Refusing to hide:** more than the brake allows looks like a wiped source.
+  Look at the source buckets first. If the deletions are real (a large
+  account deletion), run the check once with the exact number it gives:
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File C:\VirgoProduction\offsite-backup.ps1 -Media -AllowLargeCleanup <number>
+  ```
+
+### Restoring media
+
+**Undo a hide** (the check hid copies that should have stayed): within 30 days,
+delete the hide marker. In the console: the copy bucket > Upload/Download >
+**Show hidden files** > the file > delete the hide marker. With the b2 CLI,
+signed in with a key that can delete:
+
+```powershell
+b2 file unhide b2://virgo-media-copy-<suffix>/<file name>
+```
+
+**Put files back into production.** Copy them from the copy bucket into the
+bucket they belong in: avatars (`users/<id>/avatar/…`), covers and showcase
+web copies go to the public bucket, everything else to `virgo-prod-media`
+(`StorageConfig.bucketForKey` in the API decides). With the b2 CLI, signed in
+with a key that can read the copy and write the target, a folder at a time:
+
+```powershell
+b2 sync b2://virgo-media-copy-<suffix>/users/<id>/ b2://virgo-prod-media/users/<id>/
+```
+
+`b2 sync` copies inside Backblaze, without downloading. Restored files are
+new uploads, so they replicate back to the copy as new versions. The
+database rows (`user_files`, albums) have to exist for the app to show them,
+so restore the database first if it was lost too.
+
 ## What this does not cover
 
-- **Media.** Album photos and films live in the `virgo-prod-*` B2 buckets
-  themselves. Nothing copies them elsewhere or locks them; a deleted bucket or
-  leaked master key loses them. B2 bucket replication into a locked bucket
-  would cover that.
+- **Overwrites.** A file replaced at the source (the photo editor's Save,
+  HEIC conversion, or someone with the API key) replaces the copy's current
+  version too. The previous version stays in the copy for 30 days.
+- **Very new files.** A file deleted at the source before it replicated
+  (usually minutes) was never copied.
+- **Another region.** The copy is in the same Backblaze account and region as
+  production. Backblaze only replicates across regions to a second account.
 - **n8n.** Its nightly dump stays on the host and the office PC only.
 - **Instant alerts.** The GitHub check runs every six hours and tolerates one
   failed upload, so a problem can take up to about a day to be reported.

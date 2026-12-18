@@ -15,7 +15,8 @@
 #
 # Setup (docs/BACKUPS.md, "Alerts"): the OFFSITE_BACKUP_BUCKET repository
 # variable and the B2_MONITOR_KEY_ID and B2_MONITOR_KEY secrets. Until the
-# variable is set, every run passes with a notice.
+# variable is set, every run passes with a notice. The OFFSITE_MEDIA_COPY
+# variable (the media copy bucket's name) adds the media copy checks.
 #
 # Backblaze's API is not behind Cloudflare, so the Bot Fight Mode that blocks
 # GitHub runners from api.virgo.ph does not apply here.
@@ -57,6 +58,8 @@ jobs:
         run: node scripts/check-offsite-backups.mjs
         env:
           OFFSITE_BACKUP_BUCKET: ${{ vars.OFFSITE_BACKUP_BUCKET }}
+          # Set once the media copy is running; turns its two checks on.
+          OFFSITE_MEDIA_COPY: ${{ vars.OFFSITE_MEDIA_COPY }}
           B2_MONITOR_KEY_ID: ${{ secrets.B2_MONITOR_KEY_ID }}
           B2_MONITOR_KEY: ${{ secrets.B2_MONITOR_KEY }}
           GITHUB_TOKEN: ${{ github.token }}

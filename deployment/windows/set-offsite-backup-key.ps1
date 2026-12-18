@@ -10,9 +10,14 @@
 #
 # The key is stored with Windows DPAPI in secrets\offsite-b2.dpapi, readable
 # only by this account on this machine.
+#
+# With -Media it stores the media copy's cleaner key instead
+# (secrets\media-replica-b2.dpapi): restricted to the copy bucket, able to
+# list and hide files, and unable to delete them or change the lock.
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
 param(
   [string]$RootPath,
+  [switch]$Media,
   [switch]$Clear
 )
 
@@ -20,15 +25,17 @@ $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($RootPath)) { $RootPath = $PSScriptRoot }
 Import-Module (Join-Path $PSScriptRoot 'scripts\Virgo.Offsite.psm1') -Force
 $context = Get-VirgoOffsiteContext $RootPath
+$keyPath = if ($Media) { $context.MediaKeyPath } else { $context.KeyPath }
+$purpose = if ($Media) { 'the media copy cleaner' } else { 'the off-site database backups' }
 
 if ($Clear) {
-  if ($PSCmdlet.ShouldProcess($context.KeyPath, 'Remove the stored off-site backup key')) {
-    if (Test-Path -LiteralPath $context.KeyPath) { Remove-Item -LiteralPath $context.KeyPath -Force }
+  if ($PSCmdlet.ShouldProcess($keyPath, "Remove the stored key for $purpose")) {
+    if (Test-Path -LiteralPath $keyPath) { Remove-Item -LiteralPath $keyPath -Force }
   }
   return
 }
 
-if (-not $PSCmdlet.ShouldProcess($context.KeyPath, 'Check and store a Backblaze B2 key for the off-site database backups')) { return }
+if (-not $PSCmdlet.ShouldProcess($keyPath, "Check and store a Backblaze B2 key for $purpose")) { return }
 
 # Backblaze accepts TLS 1.2 or newer only.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -50,10 +57,10 @@ try {
   $basic = $null
 
   $allowed = $auth.apiInfo.storageApi.allowed
-  $scope = Test-VirgoOffsiteKeyScope -Allowed $allowed
+  $scope = Test-VirgoOffsiteKeyScope -Allowed $allowed -Media:$Media
   if ($scope.Problems.Count -gt 0) {
     $scope.Problems | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
-    throw 'This key is not safe or not able to run the backup. Create a new one as docs/BACKUPS.md describes; nothing was stored.'
+    throw "This key is not safe or not able to do its job for $purpose. Create a new one as docs/BACKUPS.md describes; nothing was stored."
   }
 
   $lockProblem = $null
@@ -73,21 +80,27 @@ try {
   } else {
     $lockProblem = 'The key cannot read the bucket''s Object Lock settings, so they could not be checked.'
   }
-  if ($lockProblem -and $lockProblem -notlike '*could not be checked*' -and $lockProblem -notlike 'Could not read*') {
+  # The cleaner key is made with readBucketRetentions, so for it an unreadable
+  # lock is a refusal, not a warning.
+  if ($lockProblem -and ($Media -or ($lockProblem -notlike '*could not be checked*' -and $lockProblem -notlike 'Could not read*'))) {
     throw "$lockProblem Nothing was stored."
   }
 
-  Save-VirgoOffsiteKey -Context $context -KeyId $keyId -ApplicationKey $secure -Bucket $scope.Bucket
+  Save-VirgoOffsiteKey -Context $context -KeyId $keyId -ApplicationKey $secure -Bucket $scope.Bucket -Path $keyPath
 } finally {
   if ($pointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
   $plain = $null
 }
 
-Write-Host "Key accepted for bucket '$($scope.Bucket)' and stored at $($context.KeyPath)."
+Write-Host "Key accepted for bucket '$($scope.Bucket)' and stored at $keyPath."
 if ($lockProblem) {
   Write-Host "Warning: $lockProblem Confirm in Backblaze that the bucket has Object Lock on, in Compliance mode, for 30 days." -ForegroundColor Yellow
 } else {
   Write-Host 'Object Lock confirmed: Compliance mode.'
+}
+if ($Media) {
+  Write-Host 'Next: run offsite-backup.ps1 -Media once by hand, then register-offsite-backup-tasks.ps1 again to add its daily task.'
+  return
 }
 if ($scope.CanDelete) {
   Write-Host 'Note: this key can hide files. Locked versions stay restorable until their retention ends.'

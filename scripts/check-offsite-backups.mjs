@@ -17,6 +17,13 @@
  *     15:30, so one failed run is retried before this fires);
  *   - the newest passing restore drill is at most 8 days old (weekly drill).
  *
+ * With OFFSITE_MEDIA_COPY set (the media copy is set up), two more:
+ *   - the daily media copy check last passed at most 50 hours ago (one
+ *     failed day is tolerated); it fails when replication has fallen behind;
+ *   - its last run did not hide an unusual number of copies (more than 100 and
+ *     more than 5% of the copy): hidden copies are deleted 30 days later, so a
+ *     mistake has to be noticed, and undone in Backblaze, within that time.
+ *
  * When something is wrong it opens a GitHub issue (label offsite-backups) and
  * mentions the repository owner; when what is wrong changes it comments; when
  * all is well again it says so and closes the issue. A run fails only when it
@@ -27,17 +34,18 @@
  *
  * Environment: B2_MONITOR_KEY_ID, B2_MONITOR_KEY (a read-only key for the
  * bucket), OFFSITE_BACKUP_BUCKET (its name), GITHUB_TOKEN, GITHUB_REPOSITORY,
- * and optionally GITHUB_STEP_SUMMARY. With OFFSITE_BACKUP_BUCKET unset it says
+ * and optionally OFFSITE_MEDIA_COPY and GITHUB_STEP_SUMMARY. With OFFSITE_BACKUP_BUCKET unset it says
  * the check is not set up yet and passes.
  */
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const HOUR = 3600 * 1000;
-export const LIMITS = { nightlyHours: 30, uploadHours: 26, drillHours: 8 * 24 };
+export const LIMITS = { nightlyHours: 30, uploadHours: 26, drillHours: 8 * 24, mediaHours: 50, massHideFiles: 100, massHideShare: 0.05 };
 export const LABEL = 'offsite-backups';
 const NIGHTLY = /^nightly\/virgo-postgres-(\d{8})-(\d{4})\.sql\.gz$/;
 const BEAT = /^heartbeat\/(upload|drill)-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.json$/;
+const MEDIA_BEAT = /^heartbeat\/media-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-hidden-(\d+)-of-(\d+)\.json$/;
 const SIGNATURE = /<!-- offsite-signature: ([a-z,-]*) -->/;
 
 // --- B2 ---------------------------------------------------------------------
@@ -81,9 +89,9 @@ function age(now, at) {
 }
 
 /** Turns a bucket listing into findings. Pure: tests call it directly. */
-export function assess(files, now = Date.now()) {
+export function assess(files, now = Date.now(), { media = false } = {}) {
   const nightly = [];
-  const beats = { upload: [], drill: [] };
+  const beats = { upload: [], drill: [], media: [] };
   let preDeploy = 0;
   for (const f of files) {
     if (f.action && f.action !== 'upload') continue;
@@ -92,6 +100,11 @@ export function assess(files, now = Date.now()) {
       // time is the fallback.
       const made = Number(f.fileInfo?.src_last_modified_millis) || f.uploadTimestamp;
       nightly.push({ name: f.fileName.slice('nightly/'.length), at: made });
+      continue;
+    }
+    const mb = MEDIA_BEAT.exec(f.fileName);
+    if (mb) {
+      beats.media.push({ name: f.fileName, at: Date.UTC(+mb[1], +mb[2] - 1, +mb[3], +mb[4], +mb[5], +mb[6]), hidden: +mb[7], of: +mb[8] });
       continue;
     }
     const m = BEAT.exec(f.fileName);
@@ -117,12 +130,24 @@ export function assess(files, now = Date.now()) {
   else if (now - lastDrill.at > LIMITS.drillHours * HOUR)
     problems.push({ code: 'drill-stale', text: `The last passing restore drill was ${age(now, lastDrill.at)} ago; the weekly drill failed or did not run.` });
 
+  const lastMedia = newest(beats.media);
+  if (media) {
+    if (!lastMedia) problems.push({ code: 'media-missing', text: 'The media copy check has never passed. Run offsite-backup.ps1 -Media on the host.' });
+    else {
+      if (now - lastMedia.at > LIMITS.mediaHours * HOUR)
+        problems.push({ code: 'media-stale', text: `The media copy check last passed ${age(now, lastMedia.at)} ago. Replication may have fallen behind, or the check stopped running.` });
+      if (lastMedia.hidden > LIMITS.massHideFiles && lastMedia.hidden > lastMedia.of * LIMITS.massHideShare)
+        problems.push({ code: 'media-mass-hide', text: `The last media check hid ${lastMedia.hidden} of ${lastMedia.of} copies because their originals were deleted. If that was not expected (a large account deletion, say), unhide them in Backblaze within 30 days.` });
+    }
+  }
+
   const facts = [
     `Newest nightly dump: ${lastNightly ? `${lastNightly.name}, ${age(now, lastNightly.at)} old` : 'none'} (${nightly.length} in the bucket)`,
     `Last successful upload: ${lastUpload ? `${new Date(lastUpload.at).toISOString()}, ${age(now, lastUpload.at)} ago` : 'never'}`,
     `Last passing restore drill: ${lastDrill ? `${new Date(lastDrill.at).toISOString()}, ${age(now, lastDrill.at)} ago` : 'never'}`,
     `Pre-deploy dumps in the bucket: ${preDeploy}`,
   ];
+  if (media) facts.push(`Last passing media copy check: ${lastMedia ? `${new Date(lastMedia.at).toISOString()}, ${age(now, lastMedia.at)} ago, hid ${lastMedia.hidden} of ${lastMedia.of}` : 'never'}`);
   return { problems, facts, signature: problems.map((p) => p.code).sort().join(',') };
 }
 
@@ -206,7 +231,7 @@ export async function main(env = process.env, fetch = globalThis.fetch, log = co
   try {
     if (!env.B2_MONITOR_KEY_ID || !env.B2_MONITOR_KEY) throw new Error('The B2_MONITOR_KEY_ID or B2_MONITOR_KEY secret is missing.');
     const files = await listBucket({ keyId: env.B2_MONITOR_KEY_ID, key: env.B2_MONITOR_KEY, bucket: env.OFFSITE_BACKUP_BUCKET, fetch });
-    result = assess(files);
+    result = assess(files, Date.now(), { media: Boolean(env.OFFSITE_MEDIA_COPY) });
   } catch (err) {
     // A monitor that cannot see the bucket is itself an alert.
     result = { problems: [{ code: 'monitor-error', text: `The check could not read the bucket: ${err.message}` }], facts: [], signature: 'monitor-error' };

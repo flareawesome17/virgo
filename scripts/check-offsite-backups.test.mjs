@@ -183,3 +183,37 @@ test('missing secrets are an alert, and a GitHub failure fails the run', async (
   assert.equal(await main(env, g.fetch, { log: (l) => lines.push(l) }), 1);
   assert.match(lines.join('\n'), /::error::Could not open or update the alert issue: GitHub GET .* 403/);
 });
+
+// --- the media copy ----------------------------------------------------------
+
+const mediaBeat = (hoursAgo, hidden = 3, of = 11000) => ({ fileName: `heartbeat/media-${stamp(NOW - hoursAgo * H)}-hidden-${hidden}-of-${of}.json`, uploadTimestamp: NOW, action: 'upload' });
+
+test('media checks stay off until the copy is set up', () => {
+  assert.deepEqual(assess(bucket(), NOW).problems, []);
+  assert.equal(assess(bucket(), NOW, { media: true }).signature, 'media-missing');
+});
+
+test('a media check that passed yesterday is fine; one failed day is tolerated; two are not', () => {
+  assert.deepEqual(assess([...bucket(), mediaBeat(20)], NOW, { media: true }).problems, []);
+  assert.deepEqual(assess([...bucket(), mediaBeat(45)], NOW, { media: true }).problems, []);
+  const r = assess([...bucket(), mediaBeat(30), mediaBeat(51)], NOW, { media: true });
+  assert.deepEqual(r.problems, [], 'the newest record counts');
+  assert.equal(assess([...bucket(), mediaBeat(51)], NOW, { media: true }).signature, 'media-stale');
+});
+
+test('an unusual number of hidden copies is reported, ordinary churn is not', () => {
+  assert.deepEqual(assess([...bucket(), mediaBeat(5, 90, 1000)], NOW, { media: true }).problems, [], 'under 100 files');
+  assert.deepEqual(assess([...bucket(), mediaBeat(5, 500, 11000)], NOW, { media: true }).problems, [], 'under 5% of the copy');
+  const r = assess([...bucket(), mediaBeat(5, 700, 11000)], NOW, { media: true });
+  assert.equal(r.signature, 'media-mass-hide');
+  assert.match(r.problems[0].text, /hid 700 of 11000 copies.*unhide them in Backblaze within 30 days/);
+  assert.match(r.facts.join('\n'), /Last passing media copy check: .*hid 700 of 11000/);
+  // A newer, ordinary run clears it.
+  assert.deepEqual(assess([...bucket(), mediaBeat(30, 700, 11000), mediaBeat(5, 2, 10300)], NOW, { media: true }).problems, []);
+});
+
+test('main turns the media checks on with OFFSITE_MEDIA_COPY', async () => {
+  const f = fakeAll({ files: bucket({ now: Date.now() }) });
+  assert.equal(await main({ ...env, OFFSITE_MEDIA_COPY: 'virgo-media-copy' }, f.fetch, quiet), 1);
+  assert.match(f.gh.calls.find((c) => c.method === 'POST' && c.path === '/repos/o/r/issues').body.body, /media copy check has never passed/);
+});
