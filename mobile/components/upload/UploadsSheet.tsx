@@ -6,7 +6,7 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { UploadThumb } from '@/components/upload/UploadThumb';
 import { formatBytes } from '@/src/api';
 import { uploadsSheet, useUploadsSheetOpen } from '@/src/lib/uploads-sheet';
-import { useUploadQueue, type UploadTask } from '@/src/providers/UploadProvider';
+import { isWaitingForConnection, useUploadQueue, type UploadTask } from '@/src/providers/UploadProvider';
 
 for (const Icon of [CheckIcon, RotateCwIcon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -184,9 +184,11 @@ const Row = memo(function Row({
             ? task.error || 'This file did not upload.'
             : task.status === 'done'
               ? 'Uploaded'
-              : task.status === 'queued'
-                ? `Waiting · ${formatBytes(task.sizeBytes)}`
-                : formatBytes(task.sizeBytes)}
+              : isWaitingForConnection(task)
+                ? `Waiting for a connection · ${formatBytes(task.sizeBytes)}`
+                : task.status === 'queued'
+                  ? `Waiting · ${formatBytes(task.sizeBytes)}`
+                  : formatBytes(task.sizeBytes)}
         </Text>
         {going ? (
           <View className="mt-1.5 h-1 rounded-full bg-muted overflow-hidden">
