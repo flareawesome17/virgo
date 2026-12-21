@@ -69,6 +69,7 @@ uniform vec2 uView;
 uniform vec3 uGains;
 uniform vec3 uBackground;
 uniform float uExposure;
+uniform float uBrightness;
 uniform float uContrast;
 uniform float uHighlights;
 uniform float uShadows;
@@ -346,6 +347,12 @@ vec3 detail(vec2 s, vec3 c, vec3 local) {
   return c;
 }
 
+// Brightness: a bend through the middle that holds 0 and 1, as engine.ts on the web.
+float brightnessCurve(float x, float b) {
+  if (x >= 1.0 || b == 0.0) return x;
+  return pow(x, exp2(-b * 0.75));
+}
+
 float contrastCurve(float x, float k) {
   if (x > 1.0 || k == 0.0) return x;
   float sm = x * x * (3.0 - 2.0 * x);
@@ -537,6 +544,7 @@ ${maskPick || '        shp = vec4(0.0);'}
   float x = pow(lifted, 1.0 / 2.2);
   x += blacks * 0.12 * (1.0 - smoothstep(0.0, 0.5, x));
   x += whites * 0.18 * smoothstep(0.35, 1.0, x);
+  x = brightnessCurve(max(x, 0.0), uBrightness);
   x = contrastCurve(max(x, 0.0), contrast);
   c *= pow(x, 2.2) / L;
 

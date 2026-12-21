@@ -38,6 +38,16 @@ describe('recipe', () => {
     assert.equal(formatSliderValue({ key: 'contrast', step: 1 }, 0), '0');
   });
 
+  it('reads Brightness, clamped, and an edit from before it as 0', () => {
+    assert.equal(normaliseRecipe({ v: 2, brightness: 150 }).brightness, 100);
+    assert.equal(normaliseRecipe({ v: 2, brightness: -24 }).brightness, -24);
+    assert.equal(normaliseRecipe({ v: 2, exposure: 0.5 }).brightness, 0);
+    const before = freshRecipe();
+    assert.equal(describeChange(before, { ...before, brightness: 24 }), 'Brightness +24');
+    assert.ok(!isDefaultRecipe({ ...before, brightness: 1 }));
+    assert.ok(!sameRecipe(before, { ...before, brightness: 1 }));
+  });
+
   it('compares recipes by value', () => {
     const a = freshRecipe();
     assert.ok(sameRecipe(a, freshRecipe()));

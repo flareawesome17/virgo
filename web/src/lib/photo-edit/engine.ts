@@ -187,6 +187,7 @@ uniform vec4 uTile;
 uniform vec3 uGains;
 uniform vec3 uBackground;
 uniform float uExposure;
+uniform float uBrightness;
 uniform float uContrast;
 uniform float uHighlights;
 uniform float uShadows;
@@ -460,6 +461,14 @@ vec3 detail(vec2 s, vec3 c, vec3 local) {
   return c;
 }
 
+// Brightness: a bend through the middle that holds 0 and 1, so the midtones
+// lift or sink and pure black and white stay put. +1 takes middle grey from
+// 0.5 to about 0.66 on this perceptual scale; above white is left alone.
+float brightnessCurve(float x, float b) {
+  if (x >= 1.0 || b == 0.0) return x;
+  return pow(x, exp2(-b * 0.75));
+}
+
 float contrastCurve(float x, float k) {
   if (x > 1.0 || k == 0.0) return x;
   float s = x * x * (3.0 - 2.0 * x);
@@ -676,6 +685,7 @@ void main() {
   float x = pow(lifted, 1.0 / 2.2);
   x += blacks * 0.12 * (1.0 - smoothstep(0.0, 0.5, x));
   x += whites * 0.18 * smoothstep(0.35, 1.0, x);
+  x = brightnessCurve(max(x, 0.0), uBrightness);
   x = contrastCurve(max(x, 0.0), contrast);
   c *= pow(x, 2.2) / L;
 
@@ -1546,6 +1556,7 @@ export class PhotoEngine {
     gl.uniform3fv(u('uGains'), gains);
     gl.uniform3fv(u('uBackground'), background);
     gl.uniform1f(u('uExposure'), recipe.exposure);
+    gl.uniform1f(u('uBrightness'), recipe.brightness / 100);
     gl.uniform1f(u('uContrast'), recipe.contrast / 100);
     gl.uniform1f(u('uHighlights'), recipe.highlights / 100);
     gl.uniform1f(u('uShadows'), recipe.shadows / 100);

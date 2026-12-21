@@ -60,7 +60,7 @@ export interface GroupSpec {
 }
 
 export const GROUPS: readonly GroupSpec[] = [
-  { key: 'light', label: 'Light', detail: 'exposure, contrast, highlights, shadows, whites, blacks', fields: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'], drawn: true },
+  { key: 'light', label: 'Light', detail: 'exposure, brightness, contrast, highlights, shadows, whites, blacks', fields: ['exposure', 'brightness', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'], drawn: true },
   { key: 'whiteBalance', label: 'White balance', detail: 'temp and tint', fields: ['temp', 'tint'], drawn: true },
   { key: 'colour', label: 'Colour', detail: 'vibrance, saturation, black & white', fields: ['vibrance', 'saturation', 'mono'], drawn: true },
   { key: 'curve', label: 'Curve', detail: 'point and parametric curves', fields: [], drawn: true },

@@ -25,6 +25,8 @@ import { FOCUS, HistogramView, QuietButton, Section, SliderRow, SubHeading } fro
 import { ProfileControls, type ProfileUi } from './profile-panel';
 
 const LIGHT_KEYS = LIGHT_SLIDERS.map((spec) => spec.key);
+/** Board B1: what Brightness does that Exposure doesn't. */
+const BRIGHTNESS_HINT = 'The middle tones lighter or darker. Pure white and black stay where they are, so a bright sky keeps its detail.';
 const COLOUR_KEYS = COLOUR_SLIDERS.map((spec) => spec.key);
 
 export type Picking = 'whiteBalance' | 'mixer' | null;
@@ -142,10 +144,17 @@ export function AdjustPanel({
         </div>
       )}
       <Section title="Light" changed={lightChanged} open={open.light} onToggle={() => toggle('light')}>
-        {row(LIGHT_SLIDERS[0])}
-        {row(LIGHT_SLIDERS[1])}
+        {LIGHT_SLIDERS.slice(0, 3).map((spec) =>
+          spec.key === 'brightness' ? (
+            <div key={spec.key} title={BRIGHTNESS_HINT}>
+              {row(spec)}
+            </div>
+          ) : (
+            row(spec)
+          ),
+        )}
         <SubHeading>Tones</SubHeading>
-        {LIGHT_SLIDERS.slice(2).map(row)}
+        {LIGHT_SLIDERS.slice(3).map(row)}
         <ResetLink label="Reset Light" onClick={() => onResetSection(LIGHT_KEYS, 'Reset Light')} />
       </Section>
       <Section title="Colour" changed={colourChanged} open={open.colour} onToggle={() => toggle('colour')}>
