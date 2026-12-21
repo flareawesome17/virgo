@@ -7,6 +7,7 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { PresenceDot } from '@/components/Presence';
 import { useTheme } from '@/src/hooks';
 import { typingLabel, useTypingIn } from '@/src/lib/presence-store';
+import { useChatDraft } from '@/src/lib/chat-drafts';
 import type { Conversation } from '@/src/api';
 import { PALETTES } from '@/theme';
 import { ChatAvatar, isTeamChat } from './ChatAvatar';
@@ -61,11 +62,22 @@ export function previewLine(c: Conversation): string {
  */
 function TypingOrPreview({ conversation }: { conversation: Conversation }) {
   const names = useTypingIn(conversation.id);
+  const draft = useChatDraft(conversation.id);
 
   if (names.length > 0) {
     return (
       <Text className="text-primary text-[14px] leading-5 font-medium flex-1" numberOfLines={1}>
         {conversation.isGroup ? typingLabel(names) : 'typing…'}
+      </Text>
+    );
+  }
+
+  // Something you started writing here and did not send.
+  if (draft) {
+    return (
+      <Text className="text-muted-foreground text-[14px] leading-5 flex-1" numberOfLines={1}>
+        <Text className="text-destructive font-semibold">Draft: </Text>
+        {draft.replace(/\s+/g, ' ').trim()}
       </Text>
     );
   }
@@ -173,6 +185,7 @@ export const ConversationRow = memo(function ConversationRow({
 }) {
   const rowRef = useRef<View>(null);
   const unread = looksUnread(item);
+  const draft = useChatDraft(item.id);
 
   const hold = useCallback(() => {
     if (!onHold) return;
@@ -206,7 +219,7 @@ export const ConversationRow = memo(function ConversationRow({
           item.pinned ? 'pinned' : null,
           item.unread > 0 ? `${item.unread} unread` : item.markedUnread ? 'marked unread' : null,
           item.muted ? 'muted' : null,
-          previewLine(item),
+          draft ? `draft: ${draft}` : previewLine(item),
           whenLabel(item.lastAt) || null,
         ]
           .filter(Boolean)

@@ -165,7 +165,12 @@ export function TodayTab() {
     end.setDate(end.getDate() + 60);
     return { from: todayKey(), to: dateToKey(end) };
   });
-  const { events, loadFailed: eventsFailed, refetch: refetchEvents } = useScheduleEventRange(
+  const {
+    events,
+    isLoading: eventsLoading,
+    loadFailed: eventsFailed,
+    refetch: refetchEvents,
+  } = useScheduleEventRange(
     soonWindow.from,
     soonWindow.to,
   );
@@ -214,6 +219,12 @@ export function TodayTab() {
       {eventsFailed && events.length === 0 ? (
         <View className={CARD}>
           <LoadFailed what="your schedule" onRetry={() => refetchEvents()} compact />
+        </View>
+      ) : eventsLoading && events.length === 0 ? (
+        // Still asking. "Your schedule is clear" in the meantime told
+        // someone with a shoot today that they had nothing on.
+        <View accessible accessibilityLabel="Loading your schedule">
+          <Skeleton className="rounded-[20px]" style={{ height: 76 }} />
         </View>
       ) : nextEvent ? (
         <NextUp
