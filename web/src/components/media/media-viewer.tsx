@@ -10,7 +10,6 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  type WheelEvent,
 } from 'react';
 import { ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { displaySrcSet, drawableUrl, formatBytes, kindOf, largestDisplaySource, originalForDetail, type StoredFile } from '@/api';
@@ -173,6 +172,22 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete, on
     return () => window.removeEventListener('keydown', handle);
   }, [kind, onClose, resetTransform, step, zoomBy]);
 
+  // The wheel zooms a photo. React attaches onWheel as a passive listener,
+  // where preventDefault does nothing: the page behind scrolled as the photo
+  // zoomed, and the console warned on every turn. So it is a listener of its
+  // own, not passive. The stage is drawn for a photo that has a link only.
+  const stageShown = kind === 'image' && !!file?.url;
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !stageShown) return;
+    const onWheel = (event: globalThis.WheelEvent) => {
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP);
+    };
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    return () => stage.removeEventListener('wheel', onWheel);
+  }, [stageShown, zoomBy]);
+
   useEffect(() => {
     for (const near of [files[index - 1], files[index + 1]]) {
       if (!near || kindOf(near.contentType) !== 'image') continue;
@@ -198,11 +213,6 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete, on
   const sources = copiesFailed ? {} : zoomedSources(file, zoom);
   const imageSrc = (copiesFailed ? drawableUrl(file) : (largestDisplaySource(file) ?? drawableUrl(file))) ?? undefined;
   const loaded = loadedKey === file.key;
-  const onWheel = (event: WheelEvent) => {
-    if (kind !== 'image') return;
-    event.preventDefault();
-    zoomBy(event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP);
-  };
   const onPointerDown = (event: ReactPointerEvent) => {
     if (zoom <= 1) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -279,7 +289,7 @@ export function MediaViewer({ files, index, onIndexChange, onClose, onDelete, on
       <div className="relative flex min-h-0 flex-1">
         <main className="relative min-h-0 min-w-0 flex-1">
           {!file.url ? <div className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">This media URL has expired. Close the viewer and reload the album.</div> : kind === 'image' ? (
-            <div ref={stageRef} className={`relative h-full select-none overflow-hidden ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`} onWheel={onWheel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { drag.current = null; setDragging(false); }} onPointerCancel={() => { drag.current = null; setDragging(false); }} onDoubleClick={() => zoom > 1 ? resetTransform() : zoomBy(1)} onClick={() => zoom === 1 && setChrome((value) => !value)}>
+            <div ref={stageRef} className={`relative h-full select-none overflow-hidden ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { drag.current = null; setDragging(false); }} onPointerCancel={() => { drag.current = null; setDragging(false); }} onDoubleClick={() => zoom > 1 ? resetTransform() : zoomBy(1)} onClick={() => zoom === 1 && setChrome((value) => !value)}>
               {/* Display copies when there are any, the original when there are
                   not, and the original as well once zoomed far enough to need
                   it — see zoomedSources. */}

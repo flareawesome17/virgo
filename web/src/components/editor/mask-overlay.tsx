@@ -74,6 +74,7 @@ export function MaskOverlay({
   brush,
   onShape,
   onPick,
+  pinsHidden = false,
 }: {
   geometry: Geometry;
   crs: CrsSettings;
@@ -89,6 +90,8 @@ export function MaskOverlay({
   onShape: (part: MaskPart, phase: 'draft' | 'commit') => void;
   /** A click on the picture for a colour or brightness range, at 0–1 of the picture. */
   onPick: (u: number, v: number, add: boolean) => void;
+  /** H: the handles out of the way, to see the photo under them. */
+  pinsHidden?: boolean;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -411,7 +414,7 @@ export function MaskOverlay({
       onPointerLeave={() => setCursor(null)}
     >
       <svg className="absolute inset-0 size-full" aria-hidden>
-        {handles}
+        {!pinsHidden && handles}
         {boxOutline && (
           <g pointerEvents="none">
             <polygon points={boxOutline} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />

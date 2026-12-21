@@ -8,6 +8,7 @@ import {
   CircleHelp,
   HardDrive,
   Info,
+  Keyboard,
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
@@ -56,6 +57,7 @@ const GROUPS: { title: string; items: SettingsItem[] }[] = [
     items: [
       { href: '/settings', label: 'General', icon: SlidersHorizontal },
       { href: '/settings/notifications', label: 'Notifications', icon: Bell },
+      { href: '/settings/keyboard', label: 'Keyboard', icon: Keyboard },
       { href: '/settings/help', label: 'Help', icon: CircleHelp },
       { href: '/settings/about', label: 'About', icon: Info },
     ],

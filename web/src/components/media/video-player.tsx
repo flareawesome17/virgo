@@ -22,6 +22,7 @@ import { pauseAlbumAudio, registerFilmPause } from '@/components/media/media-foc
 import { clock, dayLabel } from '@/components/media/media-labels';
 import { SaveButton } from '@/components/media/save-button';
 import { useVideoPlayback } from '@/components/media/video-playback';
+import { inField } from '@/lib/keymap';
 import { cn } from '@/lib/utils';
 
 const motion =
@@ -75,6 +76,9 @@ export function VideoPlayer({
   const playback = useVideoPlayback();
   const videoRef = useRef<HTMLVideoElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  // Read by the key handler, which is attached once: docked or not changes under it.
+  const compactRef = useRef(compact);
+  useEffect(() => { compactRef.current = compact; }, [compact]);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [playing, setPlaying] = useState(true);
   const [time, setTime] = useState(0);
@@ -140,9 +144,15 @@ export function VideoPlayer({
       if (!video) return;
       // Typing a K, M or F into a field, or a space, was taken as a command.
       // Modifiers are left alone too, so Ctrl+F still searches the page.
-      const target = event.target as HTMLElement | null;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      // A field keeps its keys; the seek and volume sliders keep only their
+      // arrows; a focused button keeps Space, which already presses it (it
+      // used to play and pause in the same press, so nothing happened).
+      if (inField(event.target, event.key)) return;
+      // Docked in the corner, the film is not what the page is about: Space,
+      // the arrows and F belong to the album, the Library or the editor
+      // underneath. It answers them only once it has the focus.
+      if (compactRef.current && !frameRef.current?.contains(document.activeElement)) return;
       if (event.key === ' ' || event.key.toLowerCase() === 'k') { event.preventDefault(); if (video.paused) void video.play(); else video.pause(); }
       else if (event.key === 'ArrowLeft') video.currentTime -= 5;
       else if (event.key === 'ArrowRight') video.currentTime += 5;

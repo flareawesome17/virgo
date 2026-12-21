@@ -35,6 +35,7 @@ export function RemoveOverlay({
   onSelect,
   onMake,
   onChange,
+  pinsHidden = false,
 }: {
   geometry: Geometry;
   crs: CrsSettings;
@@ -50,6 +51,8 @@ export function RemoveOverlay({
   onMake: (points: number[]) => void;
   /** A spot moved or its source changed: drafts while the pointer is down, a commit when it lifts. */
   onChange: (spot: Spot, phase: 'draft' | 'commit') => void;
+  /** H: the spots' outlines out of the way, to see the photo under them. */
+  pinsHidden?: boolean;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -221,7 +224,7 @@ export function RemoveOverlay({
       }}
     >
       <svg className="absolute inset-0 size-full" aria-hidden>
-        {shapes}
+        {pinsHidden ? shapes.filter((shape) => (shape as { key?: string | null }).key === 'painting') : shapes}
         {showBrush && (
           <g pointerEvents="none">
             <circle cx={cursor[0]} cy={cursor[1]} r={brushRadius} fill="none" stroke="black" strokeOpacity={0.55} strokeWidth={3} />
