@@ -17,7 +17,7 @@ const TIPS: Record<string, string> = {
   Temp: 'Warmer (yellow) or cooler (blue). Fixes light that came out too orange or too blue.',
   Temperature: 'Warmer (yellow) or cooler (blue). Fixes light that came out too orange or too blue.',
   Tint: 'Green or magenta. Fixes the green cast of some indoor lights.',
-  Vibrance: 'Livelier colour where it’s dull, gentle on skin. Safer than Saturation for people.',
+  Vibrance: 'Strengthens dull colours more than strong ones, so bright colours don’t go garish. Below zero mutes every colour.',
   Saturation: 'Every colour stronger or weaker by the same amount. All the way down is black and white.',
   Hue: 'Shifts the colour itself, for example orange towards red or towards yellow.',
   // Effects
@@ -36,7 +36,7 @@ const TIPS: Record<string, string> = {
   // Masks
   Feather: 'How soft the edge is. Higher fades the change in gently.',
   Flow: 'How much each stroke adds. Low builds up slowly over several strokes.',
-  Density: 'The most the brush can paint, however many strokes.',
+  Density: 'The most one stroke lays down, however often it passes over the same place. Another stroke adds more.',
   Size: 'How big the brush is.',
   Refine: 'How close a colour must be to the one you picked to be included.',
   Darkest: 'The darkest part of the photo the mask takes in.',

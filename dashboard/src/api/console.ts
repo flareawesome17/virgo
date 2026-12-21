@@ -131,6 +131,10 @@ export interface Overview {
     newUsers: number;
     activeUsers: number;
     verifiedUsers: number;
+    /** New accounts in the window that have a role and a city (Round 6). Absent from an older API. */
+    newUsersSetUp?: number;
+    /** Median seconds from sign-up to finishing setup; null with none yet. */
+    setUpMedianSeconds?: number | null;
     albums: number;
     workspaces: number;
     files: number;

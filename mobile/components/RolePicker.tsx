@@ -61,8 +61,8 @@ export function RolePicker({
             key={role}
             disabled={disabled}
             onPress={() => toggle(role)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: isSelected, disabled }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isSelected, disabled }}
             accessibilityLabel={counts !== undefined ? `${role}, ${count ?? 0}` : role}
             hitSlop={{ top: 4, bottom: 4 }}
             className={`flex-row items-center gap-1 rounded-full py-2.5 active:scale-[0.96] ${

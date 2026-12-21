@@ -75,6 +75,16 @@ export class AdminService {
          (select count(*) from users
            where last_seen_at > now() - interval '7 days')::text              as users_active_7d,
          (select count(*) from users where email_verified_at is not null)::text as users_verified,
+         -- Finish setting up (migration 138): of the accounts made in the
+         -- window, how many hold a role and a city, and the median time it took.
+         (select count(*) from users
+           where created_at > now() - ($1 || ' days')::interval
+             and setup_done_at is not null)::text                            as users_new_set_up,
+         (select percentile_cont(0.5) within group
+                   (order by extract(epoch from setup_done_at - created_at))
+            from users
+           where created_at > now() - ($1 || ' days')::interval
+             and setup_done_at is not null)::text                            as set_up_median_s,
          (select count(*) from albums)::text                                  as albums,
          (select count(*) from workspaces)::text                              as workspaces,
          (select count(*) from user_files)::text                              as files,
@@ -119,6 +129,11 @@ export class AdminService {
         newUsers: Number(counts?.users_new ?? 0),
         activeUsers: Number(counts?.users_active_7d ?? 0),
         verifiedUsers: Number(counts?.users_verified ?? 0),
+        // New accounts in the window that have finished setting up, and the
+        // median seconds from sign-up to done (null with none yet).
+        newUsersSetUp: Number(counts?.users_new_set_up ?? 0),
+        setUpMedianSeconds:
+          counts?.set_up_median_s != null ? Math.round(Number(counts.set_up_median_s)) : null,
         albums: Number(counts?.albums ?? 0),
         workspaces: Number(counts?.workspaces ?? 0),
         files: Number(counts?.files ?? 0),
@@ -246,8 +261,7 @@ export class AdminService {
               u.roles, u.title, u.bio, u.location, u.website, u.phone, u.studio_name,
               u.social_handle, u.handle, u.public_profile, u.discoverable, u.shares_location,
               u.available_for_bookings,
-              u.address_line1, u.address_line2, u.address_city, u.address_province,
-              u.address_postal, u.address_country,
+              u.address_city, u.address_province, u.address_country,
               u.created_at, u.updated_at, u.last_seen_at, u.email_verified_at,
               u.disabled_at, u.disabled_until, u.suspended_at, u.paymongo_customer_id,
               u.two_factor_enabled_at is not null as two_factor,

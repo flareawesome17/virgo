@@ -17,7 +17,7 @@ export interface Clause {
 }
 
 export const CONTACT_EMAIL = 'support@virgo.ph';
-export const LAST_UPDATED = '18 December 2026';
+export const LAST_UPDATED = '21 December 2026';
 
 export const TERMS: Clause[] = [
   {
@@ -121,15 +121,16 @@ export const PRIVACY: Clause[] = [
   {
     heading: 'What we collect',
     body: [
-      'Account: your email address, your password (stored hashed), your name, and what you do — your roles.',
-      'Address: the postal address you give when you sign up. Your street address is private: never shown on your profile or to another user. The city and province from it are shown as your location on your profile, and are used to place you in Nearby and to put jobs near you first — never the street.',
+      'Account: your email address, your password (stored hashed) and your name. We use your email to run your account, and we may also email you about Virgo itself.',
+      'What you do and where you work: your roles, and the city and province you give us after you sign up. They are shown on your profile, match you to jobs, place you in Nearby and put jobs near you first.',
+      'We do not ask for your street or postal code. A street address given to an older version of Virgo is no longer used or shown to anyone, and will be deleted.',
       'Profile, if you add it: a photo, a cover photo, a bio, your title, studio, website, social handle, phone, and the area you work in.',
       'Content: the photos, videos and audio you upload; the albums, workspaces, events, reminders and messages you create; and the showcases, comments, likes, shelves, job posts, applications, enquiries and bookings you make.',
       'Safety: reports you make or that are made about you, and the people you have blocked.',
       'Device: a push notification token and the app version, so notifications reach the right phone.',
       'Sign-ins: the kind of device and the Virgo app or browser each session signed in from, such as "iPhone app" or "Chrome on Windows" — never your IP address — so you can see your devices and sign one out in Settings, and our support team can help you with it. When a new device signs in we email you, and that email says which country the sign-in came from; the country is read at that moment and not kept.',
       'Support: what you write to us when you ask for help, the screenshots and files you attach, and how you rated our answer. Our support team reads these to help you; the files you attach are deleted with your account.',
-      'Location: the city in your address, and your device’s position only if you turn on your exact location. See below.',
+      'Location: the city you give us, and your device’s position only if you turn on your exact location. See below.',
     ],
   },
   {
@@ -145,14 +146,14 @@ export const PRIVACY: Clause[] = [
       'Other Virgo users can find you by name and see your photo and roles, unless you turn name search off. Once you publish your profile, they can see it and what you post: showcases, comments, likes and shelves.',
       'Job posts are seen by signed-in users. Applications and hire enquiries are seen by the person they are sent to.',
       'A client you send a share link to sees only the files that link exposes.',
-      'People using Nearby see the city you are placed in, or about how far away you are if you share your exact location — never your street or a coordinate.',
+      'People using Nearby see the city you are placed in, or about how far away you are if you share your exact location — never a coordinate.',
       'Blocking someone hides you from each other across Virgo.',
     ],
   },
   {
     heading: 'Location',
     body: [
-      'Nearby places you at the centre of the city in your address, or of your province when we cannot place the city. We work that out from our own list of places; your address is not sent to a mapping service. Other users see the name of that city and roughly how far it is — never your street.',
+      'Nearby places you at the centre of the city you give us, or of your province when we cannot place the city. We work that out from our own list of places; your city is not sent to a mapping service. Other users see the name of that city and roughly how far it is.',
       'You appear in Nearby unless you hide yourself in Settings, Privacy. Hiding takes you out of everyone else’s results straight away, and you can still look around.',
       'Sharing your exact location is optional and off until you turn it on, and granting the operating system permission does not by itself turn it on. While it is on we store your position, rounded to about a kilometre, so we can calculate distances; other users are shown a distance in whole kilometres and never a coordinate. A position over 30 days old stops counting, and your city is used instead.',
       'Turning your exact location off erases the stored position immediately; you are placed by your city again.',
@@ -192,7 +193,7 @@ export const PRIVACY: Clause[] = [
     body: [
       'Backblaze B2 stores your uploaded files, served through a Cloudflare content network.',
       'Expo delivers push notifications. The notification title and a preview of the message pass through their service.',
-      'SMTP2GO sends our emails — confirmations, password resets and notices — so your address and the email pass through their service.',
+      'SMTP2GO sends our emails — confirmations, password resets and notices — so your email address and the email pass through their service.',
       'Apple takes payment for plans bought on an iPhone through the App Store. We receive the plan, the price, its renewal dates and an id for the purchase, never your card or Apple Account details.',
       'PayMongo will take payment for paid plans bought elsewhere. Your card details go to them, not to us; we keep the plan, the amount and whether it is paid.',
       'PostHog receives the web usage events described above.',

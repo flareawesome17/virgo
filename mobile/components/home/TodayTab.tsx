@@ -22,6 +22,7 @@ import { cssInterop } from 'nativewind';
 import { PressableScale } from '@/components/PressableScale';
 import { EmptyState } from '@/components/EmptyState';
 import { FirstSteps } from '@/components/home/FirstSteps';
+import { FinishSetupBanner } from '@/components/home/FinishSetupBanner';
 import { Skeleton } from '@/components/Skeleton';
 import { WorkspaceCover } from '@/components/WorkspaceCover';
 import { LoadFailed } from '@/components/LoadFailed';
@@ -218,6 +219,8 @@ export function TodayTab() {
   return (
     <View className="px-5 pt-5 gap-7">
       {/* First, for a new account: the steps to a first delivery (board 269). */}
+      {/* Above Get started: what the job board and Nearby need comes first. */}
+      <FinishSetupBanner />
       <FirstSteps />
 
       {/* ── Next up ── */}

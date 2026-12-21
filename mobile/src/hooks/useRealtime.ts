@@ -262,16 +262,16 @@ export function useRealtime(enabled: boolean): void {
           const active = AppState.currentState === 'active';
           noteLiveMessage();
           if (!active) break;
-          // Sound whenever somebody else writes, including while their thread
-          // is open. It sat inside the `!looking` guard below and was silent
-          // for exactly the case people test first — sitting in a chat waiting
-          // for a reply. Still nothing for your own message: you know you sent
-          // it.
-          if (!mine && !quiet) playAlert('chat');
-
+          // Nothing for the chat you are reading: the message appears in front
+          // of you, and a chime and a buzz on every line of a conversation
+          // you are in the middle of is noise (board 305). Nothing for your
+          // own message either: you know you sent it. Any other chat, open
+          // app: a chime and a buzz, as the push would have given.
+          if (mine || looking || quiet) break;
+          playAlert('chat');
           // The push notification covers a backgrounded app; this is the
           // foreground case, where no system notification is produced.
-          if (!mine && !looking && !quiet) void buzzForMessage();
+          void buzzForMessage();
           break;
         }
         case 'message-deleted':

@@ -7,7 +7,7 @@
  * is that photograph cropped, turned and warped. Every point goes through the
  * mapping the engine draws with, so a handle sits on what it moves.
  */
-import { Fragment, useMemo, useRef, useState, type ReactElement } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Svg, { Circle, Line, Path, Polygon, Polyline } from 'react-native-svg';
@@ -142,6 +142,22 @@ export function MaskOverlay({
   const drag = useRef<Drag | null>(null);
   // The part as last drafted, for a handle drag's commit.
   const drafted = useRef<MaskPart | null>(null);
+  // While a finger moves, the photo is redrawn at most once a frame (board 305):
+  // a brush or a handle can report far more often than a frame, and each draft
+  // redraws the whole photo. Points are still all kept; only the drafts wait.
+  const frame = useRef<number | null>(null);
+  const pendingShape = useRef<MaskPart | null>(null);
+  const pendingFinger = useRef<[number, number] | null>(null);
+  /** Drops whatever was waiting for the next frame. */
+  const cancelFrame = () => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    pendingShape.current = null;
+    pendingFinger.current = null;
+  };
+  const cancelRef = useRef(cancelFrame);
+  // Gone mid-drag: nothing is drafted after it has gone.
+  useEffect(() => () => cancelRef.current(), []);
 
   const gesture = useMemo(() => {
     /** A touch, in the photograph's pixels. */
@@ -150,9 +166,28 @@ export function MaskOverlay({
       const [sx, sy] = sourcePoint(m, x / Math.max(1, d.width), y / Math.max(1, d.height));
       return [sx * w, sy * h];
     };
+    const flushFrame = () => {
+      frame.current = null;
+      const finger = pendingFinger.current;
+      const next = pendingShape.current;
+      pendingFinger.current = null;
+      pendingShape.current = null;
+      if (finger) setFinger(finger);
+      if (next) latest.current.onShape(next, 'draft');
+    };
+    const nextFrame = () => {
+      if (frame.current === null) frame.current = requestAnimationFrame(flushFrame);
+    };
+    /** A draft, sent with the next frame; the latest one wins. */
     const shape = (next: MaskPart) => {
       drafted.current = next;
-      latest.current.onShape(next, 'draft');
+      pendingShape.current = next;
+      nextFrame();
+    };
+    /** The brush ring under the finger, moved with the next frame. */
+    const fingerAt = (at: [number, number]) => {
+      pendingFinger.current = at;
+      nextFrame();
     };
 
     const tap = Gesture.Tap()
@@ -216,8 +251,12 @@ export function MaskOverlay({
           };
           const points = [round(point[0]), round(point[1])];
           drag.current = { what: 'brush', part: base, stroke, points, last: [event.x, event.y] };
+          // The first dab shows at once.
+          cancelRef.current();
           setFinger([event.x, event.y]);
-          shape(withStroke(base, stroke, points));
+          const first = withStroke(base, stroke, points);
+          drafted.current = first;
+          latest.current.onShape(first, 'draft');
         } else if (chosen?.kind === 'linear' && line?.a && line.b) {
           const midway: [number, number] = [(line.a[0] + line.b[0]) / 2, (line.a[1] + line.b[1]) / 2];
           // Across the middle line, anywhere along it.
@@ -287,7 +326,7 @@ export function MaskOverlay({
             shape(movedLasso(d.part, (px - d.from[0]) / w, (py - d.from[1]) / h));
             return;
           case 'brush': {
-            setFinger([event.x, event.y]);
+            fingerAt([event.x, event.y]);
             const r = Math.max(1, d.stroke.size * l * s);
             if (Math.hypot(event.x - d.last[0], event.y - d.last[1]) < Math.max(2, r * 0.15)) return;
             d.last = [event.x, event.y];
@@ -338,6 +377,8 @@ export function MaskOverlay({
       .onFinalize(() => {
         const d = drag.current;
         drag.current = null;
+        // A draft still waiting would land after the commit below.
+        cancelRef.current();
         setFinger(null);
         if (!d) return;
         const { W: w, H: h, long: l, scale: s, onShape: commit } = latest.current;

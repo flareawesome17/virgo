@@ -7,7 +7,16 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { useApplyToJob, useJob, useReportJob, useTheme, useWithdrawApplication } from '@/src/hooks';
+import {
+  useApplyToJob,
+  useAuth,
+  useJob,
+  useProfileWork,
+  usePublicProfile,
+  useReportJob,
+  useTheme,
+  useWithdrawApplication,
+} from '@/src/hooks';
 import { useStartCrewChat } from '@/src/hooks/useChatCrew';
 import { goToTab } from '@/src/lib/navigation';
 import {
@@ -23,7 +32,7 @@ import {
 } from '@/src/api';
 import { APPLICATION_LABEL, jobDate, postedAgo } from '@/src/lib/jobs-format';
 import {
-  ArrowLeftIcon, BriefcaseIcon, CheckIcon, MapPinIcon,
+  ArrowLeftIcon, BriefcaseIcon, CheckIcon, ChevronRightIcon, MapPinIcon,
   SendIcon, EllipsisIcon, Share2Icon, UsersIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
@@ -34,6 +43,7 @@ import { ReportSheet } from '@/components/ReportSheet';
 import { firstName, safetyError, usePersonSafety } from '@/components/PersonSafetySheet';
 import { groupError } from '@/components/chat/chat-words';
 import { alertError, toast } from '@/src/lib/toast';
+import { openFinishSetup } from '@/src/lib/finish-setup';
 import { PALETTES } from '@/theme';
 
 for (const Icon of [
@@ -96,6 +106,7 @@ export default function JobDetailScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const job = useJob(slug);
   const apply = useApplyToJob();
+  const { profile } = useAuth();
   const withdraw = useWithdrawApplication();
   const report = useReportJob();
   const startCrew = useStartCrewChat();
@@ -152,7 +163,7 @@ export default function JobDetailScreen() {
    * accept you. The post itself now says you applied, as what, and offers to
    * take it back.
    */
-  const submit = () => {
+  const send = () => {
     apply.mutate(
       { slug: slug as string, role: choosing ? role : (left[0] ?? null) },
       {
@@ -160,6 +171,15 @@ export default function JobDetailScreen() {
         onError: (error: Error) => alertError("Couldn't apply", error),
       },
     );
+  };
+  // An account with no roles yet says what it does first, in the Finish
+  // setting up sheet, then the application goes (board 312).
+  const submit = () => {
+    if ((profile?.roles ?? []).length + (profile?.customRoles ?? []).length === 0) {
+      openFinishSetup({ step: 'roles', saveLabel: 'Save and apply', onSaved: send });
+      return;
+    }
+    send();
   };
 
   /** Your applications on this post that have not been answered yet. */
@@ -276,21 +296,16 @@ export default function JobDetailScreen() {
             <Text accessibilityRole="header" className="text-foreground text-title leading-[30px] font-bold tracking-tight">
               {post.title}
             </Text>
-            <View className="flex-row items-center gap-2.5">
-              <RemoteImage
-                source={{ uri: post.postedBy.avatarUrl ?? PLACEHOLDER_IMAGE }}
-                style={{ width: 36, height: 36, borderRadius: 18 }}
-              />
-              <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
-                  {post.postedBy.displayName}
-                </Text>
-                <Text className="text-muted-foreground text-meta leading-[18px]">
-                  Posted {postedAgo(post.createdAt)}
-                  {post.applicantCount > 0 ? ` · ${post.applicantCount} applied` : ''}
-                </Text>
-              </View>
-            </View>
+            <Text className="text-muted-foreground text-meta leading-[18px]">
+              Posted {postedAgo(post.createdAt)}
+              {post.applicantCount > 0 ? ` · ${post.applicantCount} applied` : ''}
+            </Text>
+            <PosterCard
+              name={post.postedBy.displayName}
+              avatarUrl={post.postedBy.avatarUrl}
+              handle={post.postedBy.handle}
+              mine={post.isMine}
+            />
           </View>
 
           {/* When, what it pays, where: the three things a decision needs,
@@ -597,5 +612,66 @@ export default function JobDetailScreen() {
       />
       {poster.sheets}
     </SafeAreaView>
+  );
+}
+
+/**
+ * Who posted the job, as a card that opens their profile (board 298): their
+ * face, name, what they do and how much they have posted, so their work is a
+ * tap away before applying. It was a name in plain text.
+ *
+ * A job carries only the poster's name, face and handle. What they do and
+ * how many posts they have come from their public profile, and appear once it
+ * has loaded — the same two requests their profile makes, so opening it
+ * afterwards is instant. Without a published profile there is nowhere to go,
+ * and the card is a card, not a button.
+ */
+function PosterCard({
+  name,
+  avatarUrl,
+  handle,
+  mine,
+}: {
+  name: string;
+  avatarUrl: string | null;
+  handle: string | null;
+  mine: boolean;
+}) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const lookup = handle ?? undefined;
+  const { profile } = usePublicProfile(lookup);
+  const work = useProfileWork(lookup);
+  const total = work.data?.pages[0]?.total ?? 0;
+  const what = profile ? profile.title?.trim() || profile.roles.slice(0, 2).join(', ') : '';
+  const line = [what, total > 0 ? `${total} ${total === 1 ? 'post' : 'posts'}` : ''].filter(Boolean).join(' · ');
+  const open = mine ? () => router.push('/profile') : handle ? () => router.push(`/u/${handle}`) : undefined;
+
+  return (
+    <Pressable
+      onPress={open}
+      disabled={!open}
+      accessibilityRole={open ? 'button' : undefined}
+      accessibilityLabel={`Posted by ${mine ? 'you' : name}${line ? `. ${line}` : ''}`}
+      accessibilityHint={open ? 'Opens their profile' : undefined}
+      className="min-h-[68px] flex-row items-center gap-3 px-3.5 py-3 rounded-2xl bg-card border border-border/40 active:opacity-60"
+    >
+      <RemoteImage
+        source={{ uri: avatarUrl ?? PLACEHOLDER_IMAGE }}
+        style={{ width: 44, height: 44, borderRadius: 22 }}
+      />
+      <View className="flex-1 min-w-0">
+        <Text className="text-muted-foreground text-meta leading-[18px]">Posted by</Text>
+        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+          {mine ? 'You' : name}
+        </Text>
+        {line ? (
+          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
+            {line}
+          </Text>
+        ) : null}
+      </View>
+      {open ? <ChevronRightIcon size={18} color={palette.mutedForeground} /> : null}
+    </Pressable>
   );
 }

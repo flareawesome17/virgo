@@ -18,7 +18,7 @@ import { forgetUploadQueue } from '@/src/lib/upload-queue-storage';
 import { stopNativeUploads } from '@/src/lib/native-uploads';
 import { readLastAccount } from '@/src/lib/last-account';
 import { useEffect, useMemo } from 'react';
-import { setAppleFinishing, setGoogleFinishing, type AppleProof } from '@/src/lib/apple-sign-in';
+import type { AppleProof } from '@/src/lib/apple-sign-in';
 import {
   useIsRestoring,
   useMutation,
@@ -325,10 +325,8 @@ export function useAuth() {
     },
     onSuccess: (result) => {
       if ('twoFactorRequired' in result) return;
-      // Before the session: the signed-in layout reads this as it mounts.
-      const owes =
-        (result.user.roles ?? []).length + (result.user.customRoles ?? []).length === 0;
-      setAppleFinishing(result.isNew && owes);
+      // A new account opens Home; what it still owes is asked there, by
+      // Finish setting up (Round 6), not by an "Almost there" wall.
       queryClient.setQueryData(queryKeys.auth.session, result.user);
     },
   });
@@ -348,10 +346,6 @@ export function useAuth() {
     },
     onSuccess: (result) => {
       if ('twoFactorRequired' in result) return;
-      // Before the session: the signed-in layout reads this as it mounts.
-      const owes =
-        (result.user.roles ?? []).length + (result.user.customRoles ?? []).length === 0;
-      setGoogleFinishing(result.isNew && owes);
       queryClient.setQueryData(queryKeys.auth.session, result.user);
     },
   });
@@ -471,10 +465,7 @@ export function useAuth() {
     // Settled, not success. logout clears the tokens whether or not the
     // server heard it, then rethrows a network failure — so offline, the
     // tokens were gone but the UI stayed signed in until a second tap.
-    onSettled: () => {
-      setAppleFinishing(false);
-      return forgetSession(queryClient);
-    },
+    onSettled: () => forgetSession(queryClient),
   });
 
   /**

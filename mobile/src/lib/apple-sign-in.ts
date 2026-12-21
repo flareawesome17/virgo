@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
@@ -96,47 +95,4 @@ async function sheet(
     if ((error as { code?: string })?.code === 'ERR_REQUEST_CANCELED') return null;
     throw error;
   }
-}
-
-/*
- * An account Apple or Google has just made still owes what every sign-up is
- * asked: what they do and where they work. This remembers that, and which of
- * the two made it, for as long as the app stays open, so the signed-in layout
- * can send them to the "Almost there" steps. Not kept on disk: if the app is
- * closed halfway, the roles prompt every account without roles already gets
- * takes over.
- */
-export type FinishingProvider = 'apple' | 'google';
-let finishing: FinishingProvider | null = null;
-const listeners = new Set<() => void>();
-
-function setFinishing(value: FinishingProvider | null) {
-  if (finishing === value) return;
-  finishing = value;
-  listeners.forEach((listener) => listener());
-}
-
-/** False also ends a Google account's steps: there is only ever one. */
-export function setAppleFinishing(value: boolean) {
-  setFinishing(value ? 'apple' : null);
-}
-
-export function setGoogleFinishing(value: boolean) {
-  setFinishing(value ? 'google' : null);
-}
-
-/** Which made the account still owing its steps, or null when none is. */
-export function useFinishingProvider(): FinishingProvider | null {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => finishing,
-    () => null,
-  );
-}
-
-export function useAppleFinishing(): boolean {
-  return useFinishingProvider() !== null;
 }

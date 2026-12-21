@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { CalendarDays, Check, FolderDown, X } from 'lucide-react';
+import { FinishSetupBanner } from '@/components/finish-setup';
 import { ErrorState } from '@/components/states';
 import { Skeleton } from '@/components/ui/skeleton';
 import { summarize } from '@/components/upload/upload-dock-state';
@@ -55,6 +56,8 @@ export function DesktopHome({ home }: { home: HomeData }) {
         <h1 className="text-xl font-bold leading-7 tracking-tight">{home.greeting}</h1>
         <p className="text-muted-foreground">{home.dateLine}</p>
       </div>
+
+      <FinishSetupBanner />
 
       <div className="grid items-start gap-5 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
         <Column title="Today">

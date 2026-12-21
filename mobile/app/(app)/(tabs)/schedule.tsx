@@ -30,6 +30,7 @@ import {
   todayKey, isEventUpcoming, eventTypeLabel, dateToKey } from '@/src/lib/calendar';
 import { PALETTES } from '@/theme';
 import { alertError } from '@/src/lib/toast';
+import { useMinuteClock } from '@/src/lib/minute-clock';
 
 for (const Icon of [
   CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, BellIcon, BellOffIcon, CheckCircleIcon, CircleIcon,
@@ -55,7 +56,16 @@ export default function ScheduleScreen() {
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [refreshing, setRefreshing] = useState(false);
 
+  /*
+   * The clock this screen reads. It was taken once, when the tab first drew,
+   * so a reminder whose time came while the tab sat open never moved to
+   * Overdue, and today's ring stayed on yesterday past midnight (board 305).
+   * Now the screen draws again when the minute turns over or the app comes
+   * back to the front.
+   */
+  useMinuteClock();
   const today = new Date();
+  const todayStr = todayKey();
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [selectedDate, setSelectedDate] = useState(todayKey);
@@ -73,11 +83,12 @@ export default function ScheduleScreen() {
     monthWeeks[0]?.[0]?.key,
     monthWeeks[monthWeeks.length - 1]?.[6]?.key,
   );
-  const [soonWindow] = useState(() => {
-    const end = new Date();
+  // From today, whichever day that now is.
+  const soonWindow = useMemo(() => {
+    const end = parseDateKey(todayStr);
     end.setDate(end.getDate() + 60);
-    return { from: todayKey(), to: dateToKey(end) };
-  });
+    return { from: todayStr, to: dateToKey(end) };
+  }, [todayStr]);
   const { events: soonEvents, refetch: refetchSoon, loadFailed: soonFailed } = useScheduleEventRange(
     soonWindow.from,
     soonWindow.to,
@@ -123,7 +134,7 @@ export default function ScheduleScreen() {
   const upcomingEvents = soonEvents
     .filter((e) => isEventUpcoming(e.event_date, e.event_time) && e.event_date !== selectedDate)
     .slice(0, 3);
-  const [now] = useState(() => Date.now());
+  const now = Date.now();
   const overdueReminders = reminders.filter((r) => !r.is_completed && Date.parse(r.reminder_time) < now);
   const activeReminders = reminders.filter((r) => !r.is_completed && Date.parse(r.reminder_time) >= now);
 

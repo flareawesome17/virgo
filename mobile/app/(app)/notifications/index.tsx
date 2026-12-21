@@ -32,6 +32,7 @@ import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
 import { destination } from '@/src/lib/notification-topics';
 import { openHref } from '@/src/lib/navigation';
 import { NotificationIcon } from '@/components/NotificationIcon';
+import { FinishSetupPinned } from '@/components/home/FinishSetupBanner';
 import type { AppNotification, NotificationCategory } from '@/src/api';
 import {
   CATEGORY_LABELS,
@@ -329,6 +330,10 @@ export default function NotificationsScreen() {
           )}
         </ScrollView>
       </View>
+
+      {/* Pinned above the list and outside it, so no filter, swipe or Mark all
+          read can move it: finishing is what clears it (board 311). */}
+      <FinishSetupPinned />
 
       {isLoading && notifications.length === 0 ? (
         <ActivityIndicator color={palette.primary} className="mt-10" />

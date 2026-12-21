@@ -518,6 +518,30 @@ describe('MessagesService reads across a block', () => {
     expect(select.sql).toMatch(/ub\.blocked_id = m\.sender_id/);
   });
 
+  it('says which inbox rows end on your own line', async () => {
+    const base = {
+      is_group: false, title: null, other_name: 'Ana', other_avatar: null, other_id: OTHER,
+      participant_count: '2', last_body: 'hi', last_at: new Date(), last_sender: 'Mia',
+      unread: '0', match_body: null, muted_until: null, other_blocked: false,
+    };
+    const h = harness({
+      answer: (sql) =>
+        /as other_blocked/.test(sql)
+          ? [
+              { ...base, id: 'c-mine', last_from_me: true },
+              { ...base, id: 'c-theirs', last_from_me: false },
+              { ...base, id: 'c-empty', last_body: null, last_sender: null, last_from_me: null },
+            ]
+          : undefined,
+    });
+
+    const list = await h.service.conversations(ME);
+
+    expect(list.map((c) => c.lastFromMe)).toEqual([true, false, false]);
+    const [select] = h.ran(/as other_blocked/);
+    expect(select.sql).toMatch(/m\.sender_id = \$1\) as from_me/);
+  });
+
   it('leaves blocked senders out of the tab badge', async () => {
     const h = harness();
 

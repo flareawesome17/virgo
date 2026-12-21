@@ -10,7 +10,7 @@ import { FormHeader } from '@/components/FormHeader';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InsetFrame } from '@/components/InsetFrame';
 import { LoadFailed } from '@/components/LoadFailed';
-import { ChoiceSheet } from '@/components/WorkspaceBits';
+import { AlbumUploadToSheet } from '@/components/AlbumUploadToSheet';
 import { useUploadPicker, type UploadSource } from '@/components/upload/useUploadPicker';
 import { PALETTES } from '@/theme';
 
@@ -29,10 +29,11 @@ function canUploadTo(access: string | null | undefined): boolean {
  *
  * Inside an album there is no screen for this at all: Upload opens a short
  * sheet and the phone's picker, and the files start (UploadSourceSheet). This
- * page is for the places that have no album yet to add to, a workspace's
- * Upload or a showcase post, where the album has to be said before anything
- * else can be. Once the files are handed over it goes to that album, which is
- * where their progress is shown.
+ * page is for the places that have no album yet to add to, such as a showcase
+ * post, where the album has to be said before anything else can be. (A
+ * workspace's Upload asks among its own albums, without this page.) Once the
+ * files are handed over it goes to that album, which is where their progress
+ * is shown.
  *
  * It was the whole of uploading: a list of the chosen files by name, a button
  * to start them, and the running queue underneath. The queue is a sheet over
@@ -55,6 +56,11 @@ export default function UploadScreen() {
   // without one is what produced files that used quota and showed in no album.
   const [pickedAlbumId, setPickedAlbumId] = useState<string | null>(null);
   const [choosingAlbum, setChoosingAlbum] = useState(false);
+  // The album tapped in the sheet, held until the sheet has gone: iOS will
+  // not present the photo picker over a sheet that is still leaving.
+  const chosenInSheet = useRef<string | null>(null);
+  // Bumped to open the picker once the chosen album has reached the picker.
+  const [pickAsked, setPickAsked] = useState(0);
   const albumId = routeAlbumId ?? pickedAlbumId ?? undefined;
 
   const { data: album } = useAlbum(albumId);
@@ -95,6 +101,18 @@ export default function UploadScreen() {
     void add(kind);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, routeAlbumId]);
+
+  /*
+   * Choosing the album opens the phone's picker straight away (Round 5,
+   * board 295). It went back to this page, where "Photos and videos" had to
+   * be tapped a second time for what had plainly been asked already. A
+   * render after the choice, so the picker is the chosen album's.
+   */
+  useEffect(() => {
+    if (!pickAsked || !albumId) return;
+    void add(kind === 'audio' ? 'audio' : 'media');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickAsked]);
 
   const free = storageLimitBytes != null ? Math.max(storageLimitBytes - storageUsedBytes, 0) : null;
 
@@ -182,14 +200,24 @@ export default function UploadScreen() {
         ) : null}
       </ScrollView>
 
-      <ChoiceSheet
+      <AlbumUploadToSheet
         visible={choosingAlbum}
-        title="Album"
-        hint="The files go into one of your albums."
-        options={albums.map((a) => ({ value: a.id, label: a.name }))}
-        value={pickedAlbumId}
-        onChoose={setPickedAlbumId}
+        albums={albums}
+        onChoose={(chosen) => {
+          chosenInSheet.current = chosen.id;
+          setPickedAlbumId(chosen.id);
+          setChoosingAlbum(false);
+        }}
+        onNewAlbum={() => {
+          setChoosingAlbum(false);
+          router.push('/albums/create');
+        }}
         onClose={() => setChoosingAlbum(false)}
+        onClosed={() => {
+          if (!chosenInSheet.current) return;
+          chosenInSheet.current = null;
+          setPickAsked((n) => n + 1);
+        }}
       />
     </InsetFrame>
   );

@@ -380,26 +380,17 @@ export interface UpdateProfileInput {
   roles?: string[];
 
   /**
-   * The address. Not nullable, for the same reason roles are not: signup
-   * requires the city, province and country, so letting the edit screen clear
-   * them would be a way around that. The street alone takes null, to empty it:
-   * signup no longer asks for it. Omit the keys to leave the address alone —
-   * which is also how an account that predates the address saves the rest of
-   * its profile.
+   * Where they work. Not nullable: once given, a city and province can be
+   * changed but not emptied, since Nearby and the job board run on them.
+   * Omit the keys to leave them alone, which is also how an account with no
+   * city yet saves the rest of its profile. No street, line two or postal
+   * code since Round 6: the API no longer keeps them.
    */
-  addressLine1?: string | null;
   addressCity?: string;
   addressProvince?: string;
   addressCountry?: string;
 
-  /**
-   * Genuinely optional, so `null` clears them.
-   *
-   * The current screens no longer ask for a second address line; they fold
-   * an existing one into the street address and send null here.
-   */
-  addressLine2?: string | null;
-  addressPostal?: string | null;
+  /** Genuinely optional, so `null` clears them. */
   studioName?: string | null;
   socialHandle?: string | null;
 

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Loader2, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { RolesRequiredDialog } from '@/components/roles-required';
+import { FinishSetupDialog } from '@/components/finish-setup';
 import { DesktopTitleBar } from '@/components/desktop-title-bar';
 import { useAuth } from '@/hooks/useAuth';
 import { IS_DESKTOP } from '@/lib/desktop';
@@ -91,9 +91,9 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   return (
     <>
-      {/* Here rather than in a page, so an account with no roles is asked
-          wherever it lands rather than only if it happens to open Profile. */}
-      <RolesRequiredDialog />
+      {/* Here rather than in a page, so Finish setting up opens from
+          wherever it is asked for (the Home banner, Settings). */}
+      <FinishSetupDialog />
       {children}
     </>
   );

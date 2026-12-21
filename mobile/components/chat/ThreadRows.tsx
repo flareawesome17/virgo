@@ -33,7 +33,9 @@ import { ChatCard } from './cards/ChatCard';
 import type { HeldRect } from './HoldOverlay';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { openChatLink } from './links';
+import { NotSentFrame, notSentOutline } from './NotSent';
 import { ReactionPills } from './ReactionPills';
+import { ChatAvatar } from './ChatAvatar';
 
 for (const Icon of [AlertCircleIcon, CheckCheckIcon, CheckIcon, ClockIcon, ForwardIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -54,7 +56,22 @@ export type Delivery = 'sending' | 'failed' | 'sent' | 'delivered' | 'read';
  * which an inverted list draws above it.
  */
 export type ThreadRow =
-  | { kind: 'message'; key: string; message: ConversationMessage; showName: boolean }
+  | {
+      kind: 'message';
+      key: string;
+      message: ConversationMessage;
+      /** In a group, the sender's name over the first of their run. */
+      showName: boolean;
+      /**
+       * In a group, somebody else's message keeps a column on its left for
+       * their photo, so a run of theirs lines up (board 300).
+       */
+      gutter: boolean;
+      /** The photo itself, beside the last (newest) message of the run. */
+      showAvatar: boolean;
+      /** Your newest message: "Seen by N" goes under this one only. */
+      seenLine: boolean;
+    }
   | { kind: 'outgoing'; key: string; item: OutboxItem }
   // Photos, a file or a voice note of yours whose message hasn't reached the chat yet.
   | { kind: 'uploading'; key: string; upload: UploadJob }
@@ -101,6 +118,7 @@ export function buildThreadRows({
   lastReadAt,
   meId,
   isGroup,
+  markSeen = true,
 }: {
   messages: readonly ConversationMessage[];
   outbox: readonly OutboxItem[];
@@ -109,6 +127,11 @@ export function buildThreadRows({
   lastReadAt: string | null;
   meId: string | undefined;
   isGroup: boolean;
+  /**
+   * Whether your newest message gets the "Seen by" line. Off for a window
+   * opened around a search match or a pin, whose newest is not the chat's.
+   */
+  markSeen?: boolean;
 }): ThreadRow[] {
   type Entry =
     | { kind: 'message'; at: string; message: ConversationMessage }
@@ -148,6 +171,37 @@ export function buildThreadRows({
     });
   }
 
+  /*
+   * Whether entry i carries on the run of the one older than it: the same
+   * person, the same day, no unread divider between them, and neither a
+   * centred card nor a notice in the way.
+   */
+  const joinsOlder = (i: number): boolean => {
+    const entry = entries[i];
+    const older = entries[i + 1];
+    return (
+      entry?.kind === 'message' &&
+      older?.kind === 'message' &&
+      dayKey(older.at) === dayKey(entry.at) &&
+      i !== firstUnread &&
+      older.message.sender_id === entry.message.sender_id &&
+      !isCentredCard(older.message.kind) &&
+      // After "Jo joined", Jo's first line still says who it is.
+      !isNotice(older.message)
+    );
+  };
+
+  // Your newest message that can be seen: not a notice, not deleted.
+  let seenLineId: string | null = null;
+  if (markSeen && meId) {
+    for (const e of entries) {
+      if (e.kind === 'message' && e.message.sender_id === meId && !isNotice(e.message) && !e.message.deleted_at) {
+        seenLineId = e.message.id;
+        break;
+      }
+    }
+  }
+
   const now = new Date();
   const rows: ThreadRow[] = [];
   entries.forEach((entry, i) => {
@@ -161,21 +215,28 @@ export function buildThreadRows({
       rows.push({ kind: 'uploading', key: `up-${entry.upload.clientId}`, upload: entry.upload });
     } else {
       const m = entry.message;
+      const theirs = isGroup && m.sender_id !== meId;
       // A name over the first of a run from one person, in a group. The
       // unread divider and a new day both start a fresh run.
-      const continues =
-        !dayEnds &&
-        i !== firstUnread &&
-        older?.kind === 'message' &&
-        older.message.sender_id === m.sender_id &&
-        !isCentredCard(older.message.kind) &&
-        // After "Jo joined", Jo's first line still says who it is.
-        !isNotice(older.message);
+      const continues = joinsOlder(i);
+      // A photo beside the last (newest) of the run: this one, unless the
+      // message after it carries the run on as a bubble of its own.
+      const newer = entries[i - 1];
+      const runGoesOn =
+        i > 0 &&
+        joinsOlder(i - 1) &&
+        newer?.kind === 'message' &&
+        !isCentredCard(newer.message.kind) &&
+        !isNotice(newer.message);
+      const gutter = theirs && !isNotice(m) && !isCentredCard(m.kind);
       rows.push({
         kind: 'message',
         key: m.id,
         message: m,
-        showName: isGroup && m.sender_id !== meId && !continues,
+        showName: theirs && !continues,
+        gutter,
+        showAvatar: gutter && !runGoesOn,
+        seenLine: m.id === seenLineId,
       });
     }
     if (i === firstUnread) rows.push({ kind: 'divider', key: 'divider' });
@@ -417,7 +478,16 @@ interface MessageBubbleProps {
   state: Delivery;
   /** In a group, how many have read it. */
   seenBy: number;
+  /** A group: your messages' time line opens who has seen it. */
   showSeenBy: boolean;
+  /** Your newest message in a group: "Seen by N" under it (board 300). */
+  seenLine?: boolean;
+  /** Somebody else's, in a group: a column for their photo on the left. */
+  gutter?: boolean;
+  /** Their photo in that column: the last message of their run. */
+  showAvatar?: boolean;
+  /** Their photograph, from the chat's members; their initials without one. */
+  avatarUrl?: string | null;
   matcher: MentionMatcher;
   isDark: boolean;
   /** With where the bubble sits on screen, so the hold can lift it in place. */
@@ -467,14 +537,68 @@ function replyLineOf(message: ConversationMessage, quoted: ConversationMessage |
   return message.reply_to_body != null ? quoteFromBody(message.reply_to_body) : 'Message unavailable';
 }
 
+/** The photo beside somebody's run of messages in a group. */
+const RUN_AVATAR = 28;
+
 /**
  * One message.
  *
  * Memoised, with the composer's draft held elsewhere: every keystroke used to
  * re-render every visible bubble, and its mention regex with it, which is
  * what made typing lag in a long thread.
+ *
+ * In a group (board 300), somebody else's messages sit beside a column with
+ * their 28pt photo by the last of each run, the name still over the first, so
+ * people are told apart by face and not by small grey names alone; and only
+ * your newest message says "Seen by N", under it, rather than every one.
  */
-export const MessageBubble = memo(function MessageBubble({
+export const MessageBubble = memo(function MessageBubble(props: MessageBubbleProps) {
+  const { message, mine, showSeenBy, seenBy, seenLine = false, gutter = false, showAvatar = false } = props;
+
+  let node = <BubbleBody {...props} />;
+
+  if (gutter) {
+    node = (
+      <View className="flex-row items-end" style={{ gap: 8 }}>
+        {/* Decoration: the name over the run and each bubble's label already say who. */}
+        <View style={{ width: RUN_AVATAR }} accessible={false} importantForAccessibility="no-hide-descendants">
+          {showAvatar ? (
+            <ChatAvatar
+              name={message.sender_name ?? '?'}
+              url={props.avatarUrl ?? null}
+              size={RUN_AVATAR}
+              initials={2}
+            />
+          ) : null}
+        </View>
+        <View className="flex-1 min-w-0">{node}</View>
+      </View>
+    );
+  }
+
+  if (seenLine && mine && showSeenBy && seenBy > 0) {
+    node = (
+      <View>
+        {node}
+        <Pressable
+          onPress={() => props.onShowSeenBy(message)}
+          hitSlop={{ top: 12, bottom: 12, left: 16, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={`Seen by ${seenBy}`}
+          accessibilityHint="Shows who has seen it"
+          className="self-end mt-1 mr-1 active:opacity-60"
+        >
+          <Text className="text-muted-foreground text-meta">Seen by {seenBy}</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return node;
+});
+
+/** What MessageBubble draws inside the photo column and over the "Seen by" line. */
+function BubbleBody({
   message,
   mine,
   showName,
@@ -598,12 +722,8 @@ export const MessageBubble = memo(function MessageBubble({
   // Photos, a PDF or a voice note from somebody's phone: the grid, the file
   // or the player, then the caption if there is one.
   if (isFilesMessage(message)) {
-    const seen =
-      state === 'read'
-        ? 'Seen'
-        : showSeenBy && seenBy > 0
-          ? `Seen by ${seenBy}`
-          : DELIVERY_WORDS[state];
+    // "Seen by N" goes under your newest message alone (MessageBubble).
+    const seen = state === 'read' ? 'Seen' : DELIVERY_WORDS[state];
     return (
       <FilesMessage
         message={message}
@@ -641,12 +761,8 @@ export const MessageBubble = memo(function MessageBubble({
   // A Virgo thing shared here: album photos, a booking, a job post, a post,
   // a package or a date. Held and reacted to like any message.
   if (isCardKind(message.kind)) {
-    const seen =
-      state === 'read'
-        ? 'Seen'
-        : showSeenBy && seenBy > 0
-          ? `Seen by ${seenBy}`
-          : DELIVERY_WORDS[state];
+    // "Seen by N" goes under your newest message alone (MessageBubble).
+    const seen = state === 'read' ? 'Seen' : DELIVERY_WORDS[state];
     return band(
       <ChatCard
         kind={message.kind}
@@ -694,9 +810,6 @@ export const MessageBubble = memo(function MessageBubble({
         {waiting ? ' · Waiting for a connection' : edited ? ' · Edited' : ''}
       </Text>
       {mine && <DeliveryMark state={state} />}
-      {mine && showSeenBy && seenBy > 0 && (
-        <Text className="text-action-foreground text-meta">Seen by {seenBy}</Text>
-      )}
     </>
   );
 
@@ -817,13 +930,16 @@ export const MessageBubble = memo(function MessageBubble({
       {pills}
     </View>
   );
-});
+}
 
 interface OutgoingBubbleProps {
   item: OutboxItem;
   isOffline: boolean;
+  /** Sends it again: the round button on a failed one, a tap on a waiting one. */
   onPress: (item: OutboxItem) => void;
+  /** Try again, copy or discard. */
   onLongPress: (item: OutboxItem) => void;
+  isDark: boolean;
 }
 
 /** A message still on its way out, or one that has not made it yet. */
@@ -832,27 +948,62 @@ export const OutgoingBubble = memo(function OutgoingBubble({
   isOffline,
   onPress,
   onLongPress,
+  isDark,
 }: OutgoingBubbleProps) {
   const failed = item.status === 'failed';
   const refused = item.status === 'refused';
   const waiting = item.status === 'waiting';
-  const status = refused
-    ? 'Not sent'
-    : failed
-      ? 'Not sent — tap to retry'
-      : waiting
-        ? isOffline
-          ? 'Waiting for connection'
-          : 'Not sent yet — tap to retry'
-        : 'Sending…';
-  const tappable = failed || waiting;
+
+  /*
+   * Didn't go (board 300): a dashed destructive outline, "Not sent" under it,
+   * and a round retry button beside it, unless the server turned it down
+   * (it would only be turned down again). A tap on the bubble offers Try
+   * again, Copy or Discard, as holding it always did.
+   */
+  if (failed || refused) {
+    const palette = isDark ? PALETTES.dark : PALETTES.light;
+    return (
+      <NotSentFrame onRetry={failed ? () => onPress(item) : undefined}>
+        <Pressable
+          onPress={() => onLongPress(item)}
+          onLongPress={() => onLongPress(item)}
+          accessibilityRole="button"
+          accessibilityLabel={`You: ${item.body}, not sent`}
+          accessibilityHint={failed ? 'Shows try again and discard' : 'Shows copy and discard'}
+          className="rounded-[20px] px-3.5 py-2.5 bg-background active:opacity-60"
+          style={notSentOutline(isDark)}
+        >
+          {item.replyToBody != null && (
+            <View
+              className="rounded-lg px-2 py-1.5 mb-1.5 bg-muted"
+              style={{ borderLeftWidth: 2, borderLeftColor: palette.destructive }}
+            >
+              <Text className="text-foreground text-eyebrow font-bold" numberOfLines={1}>
+                {item.replyToSender}
+              </Text>
+              <Text className="text-muted-foreground text-meta" numberOfLines={1}>
+                {item.replyToBody}
+              </Text>
+            </View>
+          )}
+          <Text className="text-body leading-5 text-foreground">{item.body}</Text>
+        </Pressable>
+      </NotSentFrame>
+    );
+  }
+
+  const status = waiting
+    ? isOffline
+      ? 'Waiting for connection'
+      : 'Not sent yet — tap to retry'
+    : 'Sending…';
 
   return (
     <View className="items-end">
       <Pressable
-        onPress={tappable ? () => onPress(item) : undefined}
-        onLongPress={failed || refused || waiting ? () => onLongPress(item) : undefined}
-        accessibilityRole={tappable ? 'button' : undefined}
+        onPress={waiting ? () => onPress(item) : undefined}
+        onLongPress={waiting ? () => onLongPress(item) : undefined}
+        accessibilityRole={waiting ? 'button' : undefined}
         accessibilityLabel={`You: ${item.body}, ${status}`}
         className="rounded-[20px] px-3.5 py-2.5 bg-action active:opacity-60"
         style={{ maxWidth: '80%' }}
@@ -873,7 +1024,7 @@ export const OutgoingBubble = memo(function OutgoingBubble({
         <Text className="text-body leading-5 text-action-foreground">{item.body}</Text>
         <View className="flex-row items-center gap-1 mt-1 self-end">
           <Text className="text-meta text-action-foreground">{status}</Text>
-          <DeliveryMark state={failed || refused ? 'failed' : 'sending'} />
+          <DeliveryMark state="sending" />
         </View>
       </Pressable>
     </View>

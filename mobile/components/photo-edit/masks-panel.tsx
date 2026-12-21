@@ -66,6 +66,7 @@ import {
 } from '@/src/lib/photo-edit/masks';
 import { formatSliderValue } from '@/src/lib/photo-edit/recipe';
 import { EditSlider } from './EditSlider';
+import { OTHER_TIPS, maskTip } from './slider-tips';
 import { Chip, ChipRow, Note, PanelHead, SmallButton } from './bits';
 import { MaskGrading, MaskMixer, MaskSwatch } from './mask-colour';
 import type { BrushSettings, Creating } from './mask-overlay';
@@ -526,6 +527,7 @@ export function MasksPanel(props: MasksPanelProps) {
           step={spec.step}
           format={(v) => formatSliderValue(spec, v)}
           track={spec.key === 'temp' ? TRACKS.temp : spec.key === 'tint' ? TRACKS.tint : spec.key === 'hue' ? TRACKS.hue : undefined}
+          tip={maskTip(spec.key)}
           onDraft={(v) => props.onAdjustDraft(spec.key, v)}
           onCommit={() => props.onCommit(`${mask.name} ${spec.label}`)}
         />
@@ -543,6 +545,7 @@ export function MasksPanel(props: MasksPanelProps) {
         step={1}
         start={100}
         format={(v) => `${Math.round(v)}%`}
+        tip={OTHER_TIPS.maskAmount}
         onDraft={(v) => props.onMaskDraft({ ...mask, amount: Math.round(v) })}
         onCommit={() => props.onCommit(`${mask.name} amount`)}
       />
@@ -592,7 +595,7 @@ function BrushControls({ brush, onBrush }: { brush: BrushSettings; onBrush: (bru
         onCommit={() => {}}
       />
       <EditSlider label="Feather" value={brush.feather} min={0} max={100} step={1} start={60} format={(v) => String(Math.round(v))} onDraft={(v) => onBrush({ ...brush, feather: Math.round(v) })} onCommit={() => {}} />
-      <EditSlider label="Flow" value={brush.flow} min={1} max={100} step={1} start={60} format={(v) => String(Math.round(v))} onDraft={(v) => onBrush({ ...brush, flow: Math.round(v) })} onCommit={() => {}} />
+      <EditSlider label="Flow" value={brush.flow} min={1} max={100} step={1} start={60} format={(v) => String(Math.round(v))} tip={OTHER_TIPS.brushFlow} onDraft={(v) => onBrush({ ...brush, flow: Math.round(v) })} onCommit={() => {}} />
       <EditSlider
         label="Density"
         value={brush.density}
@@ -601,6 +604,7 @@ function BrushControls({ brush, onBrush }: { brush: BrushSettings; onBrush: (bru
         step={1}
         start={100}
         format={(v) => String(Math.round(v))}
+        tip={OTHER_TIPS.brushDensity}
         onDraft={(v) => onBrush({ ...brush, density: Math.round(v) })}
         onCommit={() => {}}
       />
@@ -704,15 +708,15 @@ function PartControls({
           <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 6 }}>
             {part.samples.length} of {MAX_SAMPLES} colours. Tap the photo to add another.
           </Text>
-          <EditSlider label="Refine" value={part.refine} min={0} max={100} step={1} start={50} format={(v) => String(Math.round(v))} onDraft={(v) => onDraft({ ...part, refine: Math.round(v) })} onCommit={() => onCommit('Colour range refine')} />
+          <EditSlider label="Refine" value={part.refine} min={0} max={100} step={1} start={50} format={(v) => String(Math.round(v))} tip={OTHER_TIPS.colourRefine} onDraft={(v) => onDraft({ ...part, refine: Math.round(v) })} onCommit={() => onCommit('Colour range refine')} />
         </View>
       );
     case 'brightness':
       return (
         <View>
           {title}
-          <EditSlider label="Darkest" value={part.lo} min={0} max={100} step={1} start={0} format={(v) => String(Math.round(v))} onDraft={(v) => onDraft({ ...part, lo: Math.min(Math.round(v), part.hi) })} onCommit={() => onCommit('Brightness range')} />
-          <EditSlider label="Lightest" value={part.hi} min={0} max={100} step={1} start={100} format={(v) => String(Math.round(v))} onDraft={(v) => onDraft({ ...part, hi: Math.max(Math.round(v), part.lo) })} onCommit={() => onCommit('Brightness range')} />
+          <EditSlider label="Darkest" value={part.lo} min={0} max={100} step={1} start={0} ceiling={part.hi} format={(v) => String(Math.round(v))} onDraft={(v) => onDraft({ ...part, lo: Math.min(Math.round(v), part.hi) })} onCommit={() => onCommit('Brightness range')} />
+          <EditSlider label="Lightest" value={part.hi} min={0} max={100} step={1} start={100} floor={part.lo} format={(v) => String(Math.round(v))} onDraft={(v) => onDraft({ ...part, hi: Math.max(Math.round(v), part.lo) })} onCommit={() => onCommit('Brightness range')} />
           <EditSlider label="Smoothness" value={part.smooth} min={0} max={100} step={1} start={30} format={(v) => String(Math.round(v))} onDraft={(v) => onDraft({ ...part, smooth: Math.round(v) })} onCommit={() => onCommit('Brightness range smoothness')} />
         </View>
       );

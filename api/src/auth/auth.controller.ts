@@ -78,12 +78,11 @@ export class AuthController {
       dto.roles,
       {
         customRoles: dto.customRoles,
-        addressLine1: dto.addressLine1,
-        addressLine2: dto.addressLine2,
+        // No street, line two or postal code: accepted from older apps and
+        // not kept (RegisterDto). A city alone is in the Philippines.
         addressCity: dto.addressCity,
         addressProvince: dto.addressProvince,
-        addressPostal: dto.addressPostal,
-        addressCountry: dto.addressCountry,
+        addressCountry: dto.addressCountry ?? (dto.addressCity ? 'PH' : undefined),
         studioName: dto.studioName,
         socialHandle: dto.socialHandle,
       },

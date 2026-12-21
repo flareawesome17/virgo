@@ -7,7 +7,7 @@
  * point goes through the mapping the engine draws with, and through the
  * zoom (`tile`), so a circle sits on what it covers.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Svg, { Circle, G, Line, Polyline } from 'react-native-svg';
@@ -79,9 +79,38 @@ export function SpotOverlay({
   const latest = useRef({ spots, selected, shown, size, toScreen, toSource, radiusOf, onMake, onSelect, onSpot });
   latest.current = { spots, selected, shown, size, toScreen, toSource, radiusOf, onMake, onSelect, onSpot };
   const drag = useRef<Drag | null>(null);
+  // While a finger moves, the trail and a moved spot are drawn at most once a
+  // frame (board 305); every point is still kept. Whatever waits is dropped
+  // before a commit, so nothing lands after it.
+  const frame = useRef<number | null>(null);
+  const pendingTrail = useRef<[number, number][] | null>(null);
+  const pendingSpot = useRef<Spot | null>(null);
+  const cancelFrame = useRef(() => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    pendingTrail.current = null;
+    pendingSpot.current = null;
+  }).current;
+  useEffect(() => cancelFrame, [cancelFrame]);
 
-  const gesture = useMemo(
-    () =>
+  const gesture = useMemo(() => {
+    const flushFrame = () => {
+      frame.current = null;
+      const trailNow = pendingTrail.current;
+      const spotNow = pendingSpot.current;
+      pendingTrail.current = null;
+      pendingSpot.current = null;
+      if (trailNow) setTrail(trailNow);
+      if (spotNow) latest.current.onSpot(spotNow, 'draft');
+    };
+    const nextFrame = () => {
+      if (frame.current === null) frame.current = requestAnimationFrame(flushFrame);
+    };
+    const draftSpot = (spot: Spot) => {
+      pendingSpot.current = spot;
+      nextFrame();
+    };
+    return (
       Gesture.Pan()
         .runOnJS(true)
         .minDistance(0)
@@ -89,6 +118,7 @@ export function SpotOverlay({
         // A second finger is a pinch to zoom: whatever this finger began is dropped.
         .onTouchesDown((event) => {
           if (event.numberOfTouches > 1 && drag.current) {
+            cancelFrame();
             const was = drag.current;
             if (was.what !== 'paint') latest.current.onSpot(was.spot, 'draft');
             drag.current = null;
@@ -127,28 +157,30 @@ export function SpotOverlay({
         .onUpdate((event) => {
           const now = drag.current;
           if (!now) return;
-          const { toSource, onSpot } = latest.current;
+          const { toSource } = latest.current;
           const [x, y] = toSource(event.x, event.y);
           if (now.what === 'paint') {
             const last = now.trail[now.trail.length - 1];
             if (Math.hypot(event.x - last[0], event.y - last[1]) < 2) return;
             now.points.push(x, y);
             now.trail.push([event.x, event.y]);
-            setTrail(now.trail.slice());
+            pendingTrail.current = now.trail.slice();
+            nextFrame();
           } else if (now.what === 'spot') {
             if (Math.hypot(event.translationX, event.translationY) < TAP && !now.moved) return;
             now.moved = true;
-            onSpot(moveSpot(now.spot, x - now.from[0], y - now.from[1], true), 'draft');
+            draftSpot(moveSpot(now.spot, x - now.from[0], y - now.from[1], true));
           } else {
             const dx = x - now.from[0];
             const dy = y - now.from[1];
             const clamp = (v: number) => Math.max(-1, Math.min(1, v));
-            onSpot({ ...now.spot, dx: Number(clamp(now.spot.dx + dx).toFixed(5)), dy: Number(clamp(now.spot.dy + dy).toFixed(5)) }, 'draft');
+            draftSpot({ ...now.spot, dx: Number(clamp(now.spot.dx + dx).toFixed(5)), dy: Number(clamp(now.spot.dy + dy).toFixed(5)) });
           }
         })
         .onFinalize((event) => {
           const now = drag.current;
           drag.current = null;
+          cancelFrame();
           setTrail(null);
           if (!now) return;
           const { onMake, onSelect, onSpot, toSource } = latest.current;
@@ -166,9 +198,9 @@ export function SpotOverlay({
             const clamp = (v: number) => Math.max(-1, Math.min(1, v));
             onSpot({ ...now.spot, dx: Number(clamp(now.spot.dx + x - now.from[0]).toFixed(5)), dy: Number(clamp(now.spot.dy + y - now.from[1]).toFixed(5)) }, 'commit');
           }
-        }),
-    [],
-  );
+        })
+    );
+  }, [cancelFrame]);
 
   const drawn = shown ? spots : spots.filter((spot) => spot.id === selected);
   return (

@@ -10,7 +10,7 @@ export {
   AttendeeSummary,
 } from '@/components/EventInvites'
 export { RolePicker } from '@/components/RolePicker'
-export { RolesRequiredSheet } from '@/components/RolesRequired'
+export { FinishSetupSheets } from '@/components/FinishSetupSheets'
 export { VerifyEmailBanner } from '@/components/VerifyEmailBanner'
 export { RemoteImage, stableCacheKey } from '@/components/RemoteImage'
 export { RateTicket } from '@/components/RateTicket'

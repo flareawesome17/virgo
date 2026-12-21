@@ -330,12 +330,9 @@ export class AuthService {
       this.logger.log('Signup used a referral code that matches no account');
     }
 
-    // From the list, in their own words, or both; but something. Checked
-    // here and not in the DTO because it is a rule about the two together.
+    // From the list, in their own words, both, or (since Round 6) none yet:
+    // roles are asked once somebody is in, by Finish setting up.
     const chosen = splitRoles(roles, details.customRoles);
-    if (chosen.roles.length + chosen.customRoles.length === 0) {
-      throw new BadRequestException('Choose at least one role');
-    }
 
     const rounds = Number(this.config.get('BCRYPT_ROUNDS', '12'));
     const passwordHash = await bcrypt.hash(password, rounds);
@@ -360,6 +357,8 @@ export class AuthService {
         location: addressLocation(details.addressCity, details.addressProvince),
       },
     );
+    // An older app still sends a role and a city with the sign-up.
+    await this.users.markSetUp(user.id);
 
     /*
      * No tokens. Registering is not signing in.
@@ -1010,8 +1009,8 @@ export class AuthService {
       customRoles?: string[];
       // Not nullable, like roles: signup requires these, so accepting null
       // here would make the edit screen a way around that. Omit to leave the
-      // address as it is. The street alone may be emptied: signup no longer
-      // asks for it.
+      // address as it is. The street, line two and postal code are accepted
+      // from older apps and not kept: Virgo no longer stores a street.
       addressLine1?: string | null;
       addressCity?: string;
       addressProvince?: string;
@@ -1066,11 +1065,8 @@ export class AuthService {
       location: input.location,
       bio: input.bio,
       discoverable: input.discoverable,
-      address_line1: input.addressLine1,
-      address_line2: input.addressLine2,
       address_city: input.addressCity,
       address_province: input.addressProvince,
-      address_postal: input.addressPostal,
       address_country: input.addressCountry,
       studio_name: input.studioName,
       social_handle: input.socialHandle,
@@ -1080,6 +1076,9 @@ export class AuthService {
       ...(addressSent ? this.placeAddress(input, before) : {}),
     });
     if (!user) throw new UnauthorizedException();
+    if (input.roles !== undefined || input.customRoles !== undefined || addressSent) {
+      await this.users.markSetUp(userId);
+    }
 
     if (previousAvatar && previousAvatar !== user.avatar_url) {
       await this.discardAvatar(userId, previousAvatar);

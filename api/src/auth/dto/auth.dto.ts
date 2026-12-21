@@ -89,31 +89,38 @@ export class RegisterDto {
    *
    * Private: never returned on a public profile, never shown to another user.
    *
-   * The street is optional (2026-12-18): nothing reads it — Nearby and the
-   * country counts run on the city, province and country — and asking for it
-   * before somebody has seen a single screen lost people at the door. The
-   * phone no longer asks; the web form still may, and both are accepted.
+   * Round 6 (2026-12-21): sign-up asks for a name, an email and a password,
+   * and nothing else. What somebody does and where they work are asked once
+   * they are in, by the Finish setting up banner, so the city, province and
+   * country are optional here too. Older apps still send all of them, and a
+   * city they send is still saved.
+   *
+   * The street, line two and the postal code are accepted, so an older app's
+   * sign-up is not refused for sending them, and then thrown away: nothing
+   * read them, and Virgo no longer keeps a street. The columns go a release
+   * after this one.
    */
   @IsOptional()
   @IsString()
-  @MinLength(4, { message: 'Give a street address' })
   @MaxLength(200)
-  addressLine1!: string;
+  addressLine1?: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(200)
   addressLine2?: string;
 
+  @IsOptional()
   @IsString()
   @MinLength(2, { message: 'Give a city or municipality' })
   @MaxLength(120)
-  addressCity!: string;
+  addressCity?: string;
 
+  @IsOptional()
   @IsString()
   @MinLength(2, { message: 'Give a province or region' })
   @MaxLength(120)
-  addressProvince!: string;
+  addressProvince?: string;
 
   @IsOptional()
   @IsString()
@@ -131,9 +138,10 @@ export class RegisterDto {
   @Transform(({ value }) =>
     typeof value === 'string' ? value.trim().toUpperCase() : value,
   )
+  @IsOptional()
   @IsString()
   @Length(2, 2, { message: 'Use a two-letter country code' })
-  addressCountry!: string;
+  addressCountry?: string;
 
   /** What they trade as, if that is not their own name. */
   @IsOptional()
