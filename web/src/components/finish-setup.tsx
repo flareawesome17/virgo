@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Briefcase, ChevronRight, Loader2, MapPin, User, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RolePicker } from '@/components/role-picker';
 import { LocationField } from '@/components/location-field';
+import type { AuthUser } from '@/api/types';
 import { useAuth } from '@/hooks/useAuth';
 import { LATER_DAYS, setupLeft, setupLeftLine, type SetupStep } from '@/lib/setup-left';
 
@@ -25,10 +26,19 @@ import { LATER_DAYS, setupLeft, setupLeftLine, type SetupStep } from '@/lib/setu
 const LATER_MS = LATER_DAYS * 24 * 60 * 60 * 1000;
 const laterKey = (userId: string) => `virgo.finishSetup.later.${userId}`;
 
-// The dialog, opened from the banner or anywhere else.
+// The dialog, opened from the banner or anywhere else. `opens` counts the
+// openings, so the steps start afresh each time (they remount on it).
 let dialogOpen = false;
+let opens = 0;
 const dialogListeners = new Set<() => void>();
+function subscribeDialog(listener: () => void) {
+  dialogListeners.add(listener);
+  return () => {
+    dialogListeners.delete(listener);
+  };
+}
 export function openFinishSetup() {
+  if (!dialogOpen) opens += 1;
   dialogOpen = true;
   dialogListeners.forEach((listener) => listener());
 }
@@ -37,13 +47,40 @@ function closeFinishSetup() {
   dialogListeners.forEach((listener) => listener());
 }
 function useDialogOpen() {
+  return useSyncExternalStore(subscribeDialog, () => dialogOpen, () => false);
+}
+function useDialogOpens() {
+  return useSyncExternalStore(subscribeDialog, () => opens, () => 0);
+}
+
+// Later, kept in localStorage and read as a store, so the banner updates the
+// moment it is pressed or undone, and in other tabs through `storage`.
+const laterListeners = new Set<() => void>();
+function subscribeLater(listener: () => void) {
+  laterListeners.add(listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    laterListeners.delete(listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+function notifyLater() {
+  laterListeners.forEach((listener) => listener());
+}
+function isLaterActive(userId: string): boolean {
+  const until = readLater(userId);
+  return until !== null && until > Date.now();
+}
+/**
+ * Whether Later is hiding the banner; undefined while the page renders on
+ * the server, where there is no localStorage, so the banner never flashes in
+ * and out during hydration.
+ */
+function useLaterActive(userId: string | null): boolean | undefined {
   return useSyncExternalStore(
-    (listener) => {
-      dialogListeners.add(listener);
-      return () => dialogListeners.delete(listener);
-    },
-    () => dialogOpen,
-    () => false,
+    subscribeLater,
+    () => (userId ? isLaterActive(userId) : false),
+    () => undefined,
   );
 }
 
@@ -70,34 +107,25 @@ function writeLater(userId: string, until: number | null) {
 export function FinishSetupBanner() {
   const { profile } = useAuth();
   const userId = profile?.id ?? null;
-  // Read after mounting: localStorage is not there while the page renders on
-  // the server, and a banner that flashed in and out would be worse than one
-  // that arrives a beat late.
-  const [until, setUntil] = useState<number | null | undefined>(undefined);
-  useEffect(() => {
-    setUntil(userId ? readLater(userId) : null);
-  }, [userId]);
+  const laterActive = useLaterActive(userId);
 
   const later = useCallback(() => {
     if (!userId) return;
-    const next = Date.now() + LATER_MS;
-    writeLater(userId, next);
-    setUntil(next);
+    writeLater(userId, Date.now() + LATER_MS);
+    notifyLater();
     toast(`We’ll remind you in ${LATER_DAYS} days.`, {
       action: {
         label: 'Undo',
         onClick: () => {
           writeLater(userId, null);
-          setUntil(null);
+          notifyLater();
         },
       },
     });
   }, [userId]);
 
   const left = setupLeft(profile);
-  if (!profile || left.length === 0 || until === undefined || (until !== null && until > Date.now())) {
-    return null;
-  }
+  if (!profile || left.length === 0 || laterActive !== false) return null;
 
   return (
     <section
@@ -128,28 +156,31 @@ const ROWS: Record<SetupStep, { title: string; body: string; Icon: typeof User }
 /** The steps, as one dialog that moves from the list to each step and back. */
 export function FinishSetupDialog() {
   const open = useDialogOpen();
-  const { profile, updateProfile } = useAuth();
+  const openings = useDialogOpens();
+  const { profile } = useAuth();
+  if (!profile) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next ? openFinishSetup() : closeFinishSetup())}>
+      <DialogContent className="sm:max-w-md">
+        {/* Remounted on each opening, so the steps start from the profile as
+            it is then; a refresh while typing does not reset them. */}
+        <FinishSetupSteps key={openings} profile={profile} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function FinishSetupSteps({ profile }: { profile: AuthUser }) {
+  const { updateProfile } = useAuth();
   const left = setupLeft(profile);
   const total = left.includes('name') ? 3 : 2;
 
-  const [view, setView] = useState<'list' | SetupStep>('list');
-  const [name, setName] = useState('');
-  const [roles, setRoles] = useState<string[]>([]);
-  const [city, setCity] = useState('');
-  const [province, setProvince] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    setView(left.length === 1 ? left[0] : 'list');
-    setName(profile?.displayName ?? '');
-    setRoles(profile?.roles ?? []);
-    setCity(profile?.addressCity ?? '');
-    setProvince(profile?.addressProvince ?? '');
-    // Only as it opens: typing must not be reset by a profile refresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  if (!profile) return null;
+  const [view, setView] = useState<'list' | SetupStep>(() => (left.length === 1 ? left[0] : 'list'));
+  const [name, setName] = useState(profile.displayName ?? '');
+  const [roles, setRoles] = useState<string[]>(profile.roles ?? []);
+  const [city, setCity] = useState(profile.addressCity ?? '');
+  const [province, setProvince] = useState(profile.addressProvince ?? '');
 
   const ready =
     view === 'name'
@@ -190,8 +221,7 @@ export function FinishSetupDialog() {
   );
 
   return (
-    <Dialog open={open} onOpenChange={(next) => (next ? openFinishSetup() : closeFinishSetup())}>
-      <DialogContent className="sm:max-w-md">
+    <>
         {view === 'list' ? (
           <>
             <DialogHeader>
@@ -269,7 +299,6 @@ export function FinishSetupDialog() {
             {saveButton('city')}
           </div>
         ) : null}
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }
