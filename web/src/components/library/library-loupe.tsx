@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Reac
 import { Flag, ImageOff, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { LibraryPhoto } from '@/lib/library/types';
-import { exposureText } from '@/lib/library/view';
+import { exposureText, sizeText, takenText } from '@/lib/library/view';
 import { useEditedPreview } from './edited-previews';
 import { previewUrl, thumbUrl } from './library-api';
 import styles from './library.module.css';
@@ -217,11 +217,14 @@ export function LibraryLoupe({
   zoom,
   onZoom,
   flash,
+  info = 'basic',
 }: {
   photo: LibraryPhoto;
   zoom: Zoom;
   onZoom: (zoom: Zoom) => void;
   flash: { text: string; key: number } | null;
+  /** I: the name and exposure, everything known about the photo, or nothing. */
+  info?: 'basic' | 'full' | 'none';
 }) {
   const exposure = exposureText(photo);
   // Some cameras keep only a small preview in the RAW (Sony: 1616 px): zooming
@@ -230,10 +233,20 @@ export function LibraryLoupe({
   return (
     <div className="relative flex min-h-0 flex-1 p-4">
       <PhotoView photo={photo} zoom={zoom} onZoom={onZoom} className="flex-1" />
-      <div className="pointer-events-none absolute left-7 top-7 flex gap-1.5">
-        <Pill>{photo.name}</Pill>
-        {exposure && <Pill>{exposure}</Pill>}
-      </div>
+      {info === 'basic' && (
+        <div className="pointer-events-none absolute left-7 top-7 flex gap-1.5">
+          <Pill>{photo.name}</Pill>
+          {exposure && <Pill>{exposure}</Pill>}
+        </div>
+      )}
+      {info === 'full' && (
+        <div className="pointer-events-none absolute left-7 top-7 flex max-w-[340px] flex-col gap-0.5 rounded-lg bg-black/65 px-3 py-2 text-xs leading-5 text-[#ECEAE7] backdrop-blur-sm">
+          <span className="font-semibold">{photo.name}</span>
+          {[takenText(photo.taken), photo.camera, photo.lens, exposure, sizeText(photo)].filter(Boolean).map((line) => (
+            <span key={line} className="truncate text-[#C9C5BF]">{line}</span>
+          ))}
+        </div>
+      )}
       <div className="pointer-events-none absolute right-7 top-7">
         <Pill>
           <Search size={11} strokeWidth={2.6} aria-hidden />

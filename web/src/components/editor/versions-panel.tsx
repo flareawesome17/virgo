@@ -38,7 +38,10 @@ export function VersionsPanel({
   fileKey,
   recipe,
   onChoose,
+  askNew = 0,
 }: {
+  /** Counts up each time Ctrl N asks for a new version, which opens the naming field. */
+  askNew?: number;
   fileKey: string;
   /** The edit as it stands, committed. */
   recipe: Recipe;
@@ -53,6 +56,12 @@ export function VersionsPanel({
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   });
   const [adding, setAdding] = useState(false);
+  // Ctrl N: the naming field opens, as the + button opens it.
+  const [seenAsk, setSeenAsk] = useState(askNew);
+  if (askNew !== seenAsk) {
+    setSeenAsk(askNew);
+    setAdding(true);
+  }
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);

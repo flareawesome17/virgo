@@ -105,7 +105,10 @@ import {
   type Spot,
   type SpotKind,
 } from '@/lib/photo-edit/spots';
-import { FIT } from '@/lib/photo-edit/stage-zoom';
+import { FIT, zoomAround } from '@/lib/photo-edit/stage-zoom';
+import { isKey, isMac, keyHint, pressedDigit, pressedKey, shortcut, shownKeys, whichKey, type ShortcutId } from '@/lib/keymap';
+import { LABELS } from '@/lib/library/xmp';
+import { useKeyScope, useOpenKeys } from '@/components/keyboard/keyboard-sheet';
 import { cn } from '@/lib/utils';
 import { CropOverlay } from './crop-overlay';
 import { useStageZoom } from './use-stage-zoom';
@@ -256,6 +259,9 @@ export interface Cull {
   flags: ReadonlyMap<string, -1 | 0 | 1>;
   flag: (key: string, flag: -1 | 0 | 1) => void;
   rate: (key: string, stars: number) => void;
+  /** Colour labels by photo key, for 6–9 to put one on or take it off. */
+  labels?: ReadonlyMap<string, string | null>;
+  label?: (key: string, label: string | null) => void;
 }
 
 export function PhotoEditor(props: PhotoEditorProps) {
@@ -271,6 +277,8 @@ export function PhotoEditor(props: PhotoEditorProps) {
   });
   const setPresetUi = useCallback((change: (ui: PresetUi) => PresetUi) => setPresetUiState(change), []);
   const [autoSync, setAutoSync] = useState(false);
+  // The ? sheet opens on the editor's keys, with the Library's cull keys when opened from there.
+  useKeyScope('editor', { library: !!props.cull });
 
   // Which photos carry an edit, for the filmstrip's marks: asked once, then
   // kept up to date by what happens here.
@@ -467,6 +475,7 @@ function Shell({
   picks?: Set<string> | null;
   onPick?: (index: number, run: boolean) => void;
 }) {
+  const openKeys = useOpenKeys();
   return (
     <>
       {/* Over the window's own title bar, as the photo viewer is: its empty space moves the window. */}
@@ -517,6 +526,13 @@ function Shell({
             {text}
           </span>
         ))}
+        <button
+          type="button"
+          onClick={() => openKeys('editor')}
+          className={cn('flex items-center gap-1.5 rounded font-semibold text-[#ECEAE7] hover:text-white', FOCUS)}
+        >
+          <kbd className="rounded bg-[#3A3A3A] px-1.5 py-px font-sans text-[11px] font-semibold text-[#ECEAE7]">?</kbd>All keys
+        </button>
         <span className="flex-1" />
         {status}
       </footer>
@@ -758,6 +774,12 @@ function Workbench({
   const [anchor, setAnchor] = useState<number | null>(null);
   const [chosen, setChosen] = useState<Set<GroupKey>>(() => new Set());
   const [pastingBusy, setPastingBusy] = useState(false);
+  // By key: the pins hidden (H), the photo's details (I), a new version asked for (Ctrl N).
+  const [pinsHidden, setPinsHidden] = useState(false);
+  const [infoShown, setInfoShown] = useState(false);
+  const [versionAsk, setVersionAsk] = useState(0);
+  // The crop's shape before A unlocked it, for A to lock it again.
+  const lastAspect = useRef<CropAspect>('original');
   const [picking, setPicking] = useState<Picking>(null);
   const [mixerUi, setMixerUi] = useState<MixerUi>({ mode: 'hue', colour: 'Orange' });
   // The Masks tool: the chosen mask and part, a part being made, the overlay and the brush.
@@ -1602,12 +1624,17 @@ function Workbench({
     },
     [history, original],
   );
-  const onTurn = useCallback(() => {
+  /** A quarter turn: 1 to the right, as the Turn button does, -1 to the left. */
+  const turnBy = useCallback((by: 1 | -1) => {
     const current = history.recipe;
-    const turns = ((current.turns + 1) % 4) as QuarterTurns;
+    const turns = ((current.turns + by + 4) % 4) as QuarterTurns;
     const size = turnedSize(original.width, original.height, turns);
-    history.commit({ ...current, turns, crop: fitCrop(turnCrop(current.crop), current.angle, size.width, size.height) }, 'Turn');
+    // A turn to the left is three to the right.
+    let crop = current.crop;
+    for (let i = 0; i < (by === 1 ? 1 : 3); i += 1) crop = turnCrop(crop);
+    history.commit({ ...current, turns, crop: fitCrop(crop, current.angle, size.width, size.height) }, by === 1 ? 'Turn' : 'Turn left');
   }, [history, original]);
+  const onTurn = useCallback(() => turnBy(1), [turnBy]);
   const onFlip = useCallback(() => {
     const current = history.recipe;
     // Mirrored, a picture levelled one way needs levelling the other.
@@ -1767,17 +1794,44 @@ function Workbench({
     commitDraft();
     const groups = clip?.groups ?? new Set(changedGroups(history.recipe).filter((key) => key !== 'crop' && key !== 'spots'));
     setClip({ from: file.originalName, key: file.key, recipe: history.recipe, groups });
-    toast.success(`Copied the edits of ${file.originalName}`, { description: 'Ctrl V pastes them onto another photo.' });
+    toast.success(`Copied the edits of ${file.originalName}`, { description: `${keyHint('ed.paste')} pastes them onto another photo.` });
   }, [clip?.groups, commitDraft, file.key, file.originalName, history.recipe, setClip]);
 
   const pasteHere = useCallback(() => {
     if (!clip) {
-      toast('Nothing copied yet', { description: 'Ctrl C copies this photo’s edits.' });
+      toast('Nothing copied yet', { description: `${keyHint('ed.copy')} copies this photo’s edits.` });
       return;
     }
     commitDraft();
     history.commit(fitted(pasteGroups(history.recipe, clip.recipe, clip.groups)), `Paste from ${clip.from}`);
   }, [clip, commitDraft, fitted, history]);
+
+  /** Ctrl Alt V: the photo before's edit, as it is now, without copying it first. Crop and spots stay. */
+  const pastePrevious = useCallback(async () => {
+    const prev = index > 0 ? files[index - 1] : null;
+    if (!prev) {
+      toast('This is the first photo, so there is no photo before it.');
+      return;
+    }
+    commitDraft();
+    // Edited here, its steps are in the session; otherwise as saved.
+    const steps = store.get(prev.key);
+    let source = steps ? steps.steps[steps.at]?.recipe ?? null : null;
+    if (!source) {
+      try {
+        const [edit] = await editStore.lookup([prev.key]);
+        source = edit?.recipe ? normaliseRecipe(edit.recipe) : null;
+      } catch {
+        source = null;
+      }
+    }
+    if (!source || !changedGroups(source).length) {
+      toast(`${prev.originalName} has no edit to paste.`);
+      return;
+    }
+    const groups = new Set(changedGroups(source).filter((key) => key !== 'crop' && key !== 'spots'));
+    history.commit(fitted(pasteGroups(history.recipe, source, groups)), `Paste from ${prev.originalName}`);
+  }, [commitDraft, editStore, files, fitted, history, index, store]);
 
   const startPasting = useCallback(
     (next: Pasting, only?: readonly GroupKey[], picked?: Iterable<string>) => {
@@ -2137,129 +2191,180 @@ function Workbench({
   );
 
   // ---- keys ----
+  // Every key is in lib/keymap, which the ? sheet reads too.
+  const zoomBy = useCallback((factor: number) => {
+    if (!loaded || problem || cropping) return;
+    setZoom(zoomAround(zoom, factor, { x: 0, y: 0 }, Infinity));
+  }, [cropping, loaded, problem, setZoom, zoom]);
+
+  /** . and , : the panel's next or previous slider takes focus, for the arrow keys to move. */
+  const cycleSlider = useCallback((by: 1 | -1) => {
+    const root = stageRef.current?.closest('[role=dialog]');
+    const sliders = [...(root?.querySelectorAll<HTMLInputElement>('aside input[type=range]') ?? [])].filter((el) => el.offsetParent !== null && !el.disabled);
+    if (!sliders.length) return;
+    const at = sliders.indexOf(document.activeElement as HTMLInputElement);
+    const next = at < 0 ? (by > 0 ? 0 : sliders.length - 1) : (at + by + sliders.length) % sliders.length;
+    sliders[next].focus();
+    sliders[next].scrollIntoView({ block: 'nearest' });
+  }, []);
+
+  const toggleRatio = useCallback(() => {
+    const current = history.recipe;
+    if (current.aspect !== 'free') {
+      lastAspect.current = current.aspect;
+      onAspect('free');
+      toast('Ratio unlocked', { duration: 1200 });
+    } else {
+      onAspect(lastAspect.current);
+      toast(`Ratio locked: ${ASPECTS.find((a) => a.value === lastAspect.current)?.label ?? lastAspect.current}`, { duration: 1200 });
+    }
+  }, [history, onAspect]);
+
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
-      if (dialogOpen) return;
+      if (dialogOpen || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       const typing = !!target?.matches('input:not([type=range]):not([type=checkbox]),select,textarea,[contenteditable="true"]');
-      const mod = event.ctrlKey || event.metaKey;
-      const key = event.key.toLowerCase();
-      if (mod && key === 'z' && !typing) {
+      const is = (id: ShortcutId) => isKey(event, id);
+      const run = (fn: () => void) => {
         event.preventDefault();
-        commitDraft();
-        if (event.shiftKey) history.redo();
-        else history.undo();
-        return;
+        fn();
+      };
+
+      // ---- with Ctrl (⌘ on a Mac)
+      if (!typing) {
+        if (is('ed.undo')) return run(() => {
+          commitDraft();
+          history.undo();
+        });
+        if (is('ed.redo')) return run(() => {
+          commitDraft();
+          history.redo();
+        });
+        if (is('ed.copy') && !window.getSelection()?.toString()) return run(copyEdits);
+        if (is('ed.paste')) return run(pasteHere);
+        if (is('ed.pasteMany')) {
+          return run(() => startPasting(clip ? { kind: 'edits', from: clip.from, fromKey: clip.key, source: clip.recipe } : { kind: 'edits', from: file.originalName, fromKey: file.key, source: history.recipe }));
+        }
+        if (is('ed.pastePrevious')) return run(() => void pastePrevious());
+        if (is('ed.auto')) return run(() => {
+          commitDraft();
+          auto();
+        });
+        if (is('ed.resetAll')) return run(() => {
+          commitDraft();
+          resetAll();
+        });
+        if (is('ed.resetCrop')) return run(onResetCrop);
+        if (is('ed.turn') && !pasting) return run(() => turnBy(whichKey(event, 'ed.turn') === 1 ? 1 : -1));
+        if (is('ed.zoomInOut')) return run(() => zoomBy(whichKey(event, 'ed.zoomInOut') === 0 ? 1.25 : 0.8));
+        if (is('ed.fit')) return run(() => setZoom(FIT));
+        if (is('ed.newVersion')) {
+          return run(() => {
+            if (!keepsEdits || !loaded) return;
+            if (tool !== 'edit') chooseTool('edit');
+            setVersionAsk((n) => n + 1);
+          });
+        }
       }
-      if (mod && key === 'y' && !typing) {
-        event.preventDefault();
-        history.redo();
-        return;
-      }
-      if (mod && event.shiftKey && key === 's' && selection) {
+      if (is('ed.sync') && selection) {
         // Sync settings: this photo's edits onto the photos chosen in the Library.
-        event.preventDefault();
-        const others = selection.filter((key) => key !== file.key);
-        if (!others.length) toast('Choose photos in the Library first, then sync this photo’s edits onto them.');
-        else startPasting({ kind: 'edits', from: file.originalName, fromKey: file.key, source: history.recipe }, undefined, others);
-        return;
+        return run(() => {
+          const others = selection.filter((key) => key !== file.key);
+          if (!others.length) toast('Choose photos in the Library first, then sync this photo’s edits onto them.');
+          else startPasting({ kind: 'edits', from: file.originalName, fromKey: file.key, source: history.recipe }, undefined, others);
+        });
       }
-      if (mod && key === 's') {
-        event.preventDefault();
-        if (editStore.id !== 'album') saveNow();
-        else if (loaded) setSaveOpen(true);
-        return;
+      if (is('ed.save') || is('ed.sync')) {
+        return run(() => {
+          if (editStore.id !== 'album') saveNow();
+          else if (loaded) setSaveOpen(true);
+        });
       }
-      if (mod && event.shiftKey && key === 'n') {
-        event.preventDefault();
-        if (presets.status !== 'off') setNewPresetOpen(true);
-        return;
-      }
-      if (mod && event.shiftKey && key === 'i') {
-        event.preventDefault();
-        if (presets.status !== 'off') setImportOpen(true);
-        return;
-      }
-      if (mod && key === 'c' && !typing && !window.getSelection()?.toString()) {
-        event.preventDefault();
-        copyEdits();
-        return;
-      }
-      if (mod && key === 'v' && !typing) {
-        event.preventDefault();
-        if (event.shiftKey) startPasting(clip ? { kind: 'edits', from: clip.from, fromKey: clip.key, source: clip.recipe } : { kind: 'edits', from: file.originalName, fromKey: file.key, source: history.recipe });
-        else pasteHere();
-        return;
-      }
-      if (mod || event.altKey) return;
+      if (is('ed.newPreset')) return run(() => presets.status !== 'off' && setNewPresetOpen(true));
+      if (is('ed.importPresets')) return run(() => presets.status !== 'off' && setImportOpen(true));
+
+      // ---- plain keys (Shift allowed)
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (typing) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        if (picking) setPicking(null);
-        else if (pasting) setPasting(null);
-        else if (creating) setCreating(null);
-        else if (removeTool && spotSel) setSpotSel(null);
-        else if (cropping || presetsTool || masksTool || removeTool) chooseTool('edit');
-        else finish();
-        return;
+      if (is('ed.leave')) {
+        return run(() => {
+          if (picking) setPicking(null);
+          else if (pasting) setPasting(null);
+          else if (creating) setCreating(null);
+          else if (removeTool && spotSel) setSpotSel(null);
+          else if (cropping || presetsTool || masksTool || removeTool) chooseTool('edit');
+          else finish();
+        });
       }
-      if (event.key === '\\') {
-        event.preventDefault();
-        setBefore((value) => !value);
-        return;
-      }
+      if (is('ed.beforeOnly')) return run(() => setBefore((value) => !value));
       // The Library's cull keys, as in its grid; X stays portrait or landscape while cropping.
       // Before the slider check: a slider keeps focus after a drag, and it takes no letters or digits.
       if (cull && !pasting && !creating) {
+        const digit = pressedDigit(event);
         const culled =
-          key === 'p' ? () => cull.flag(file.key, 1)
-          : key === 'x' && !cropping ? () => cull.flag(file.key, -1)
-          : key === 'u' ? () => cull.flag(file.key, 0)
-          : /^[0-5]$/.test(event.key) ? () => cull.rate(file.key, Number(event.key))
-          : key === 'g' ? finish
+          is('ed.pick') ? () => cull.flag(file.key, 1)
+          : is('ed.reject') && !cropping ? () => cull.flag(file.key, -1)
+          : is('ed.unflag') ? () => cull.flag(file.key, 0)
+          : is('ed.stars') && digit !== null ? () => cull.rate(file.key, digit)
+          : is('ed.label') && digit !== null && cull.label ? () => {
+            const label = LABELS[digit - 6];
+            cull.label?.(file.key, cull.labels?.get(file.key) === label ? null : label);
+          }
+          : is('ed.grid') ? finish
           : null;
-        if (culled) {
-          event.preventDefault();
-          culled();
-          return;
-        }
+        if (culled) return run(culled);
       }
+      if (is('ed.sliders')) return run(() => cycleSlider(pressedKey(event) === '.' ? 1 : -1));
       if (target?.matches('input[type=range]')) return;
-      if (key === 'y') setSplit((value) => (value === null ? 0.5 : null));
-      else if (event.key === 'ArrowRight' && !pasting) step(1);
-      else if (event.key === 'ArrowLeft' && !pasting) step(-1);
-      else if (key === 'r' && !pasting) chooseTool(cropping ? 'edit' : 'crop');
-      else if (key === 'p' && !pasting) chooseTool(presetsTool ? 'edit' : 'presets');
-      else if (key === 'q' && !pasting) chooseTool(removeTool ? 'edit' : 'remove');
-      else if (event.key === '/' && removeTool) {
-        event.preventDefault();
-        newSource();
-      } else if ((event.key === 'Delete' || event.key === 'Backspace') && removeTool && spotSel) deleteSpot(spotSel);
-      else if ((event.key === '[' || event.key === ']') && removeTool) {
+      let handled = true;
+      if (is('ed.split')) setSplit((value) => (value === null ? 0.5 : null));
+      else if (is('ed.step') && !pasting) step(event.key === 'ArrowRight' ? 1 : -1);
+      else if (is('ed.crop') && !pasting) chooseTool(cropping ? 'edit' : 'crop');
+      else if (is('ed.presets') && !pasting) chooseTool(presetsTool ? 'edit' : 'presets');
+      else if (is('ed.remove') && !pasting) chooseTool(removeTool ? 'edit' : 'remove');
+      else if (is('ed.newSource') && removeTool) newSource();
+      else if (is('ed.deletePart') && removeTool && spotSel) deleteSpot(spotSel);
+      else if (is('ed.feather') && (removeTool || masksTool)) {
+        const by = pressedKey(event) === ']' ? 10 : -10;
+        const feather = (f: number) => Math.max(0, Math.min(100, f + by));
+        if (removeTool) setRemoveBrush((b) => ({ ...b, feather: feather(b.feather) }));
+        else setBrush((b) => ({ ...b, feather: feather(b.feather) }));
+      } else if (is('ed.brushSize') && removeTool) {
         setRemoveBrush((b) => ({ ...b, size: Number(sizeFromSteps(Math.max(1, Math.min(100, stepsFromSize(b.size) + (event.key === ']' ? 5 : -5)))).toFixed(5)) }));
       }
-      else if (key === 'w' && !cropping && !presetsTool && !masksTool && !removeTool && !pasting) setPicking((value) => (value === 'whiteBalance' ? null : 'whiteBalance'));
-      else if (key === 't' && !cropping && !presetsTool && !masksTool && !removeTool && !pasting) setPicking((value) => (value === 'mixer' ? null : 'mixer'));
-      else if (key === 'x' && cropping) onSwap();
-      else if (key === 'm' && !pasting) startCreating(event.shiftKey ? 'radial' : 'linear');
-      else if (key === 'k' && !pasting) startCreating('brush');
-      else if (key === 'l' && !pasting) startCreating('lasso');
-      else if (key === 'a' && masksTool && !pasting) {
+      else if (is('ed.whiteBalance') && !cropping && !presetsTool && !masksTool && !removeTool && !pasting) setPicking((value) => (value === 'whiteBalance' ? null : 'whiteBalance'));
+      else if (is('ed.mixer') && !cropping && !presetsTool && !masksTool && !removeTool && !pasting) setPicking((value) => (value === 'mixer' ? null : 'mixer'));
+      else if (is('ed.cropSwap') && cropping) onSwap();
+      else if (is('ed.ratioLock') && cropping) toggleRatio();
+      else if (is('ed.linear') && !pasting) startCreating('linear');
+      else if (is('ed.radial') && !pasting) startCreating('radial');
+      else if (is('ed.brush') && !pasting) startCreating('brush');
+      else if (is('ed.lasso') && !pasting) startCreating('lasso');
+      else if (is('ed.autoMask') && masksTool && !pasting) {
         toast(brush.auto ? 'Auto Mask off' : 'Auto Mask on', { duration: 1200 });
         setBrush((b) => ({ ...b, auto: !b.auto }));
       }
-      else if (key === 's' && event.shiftKey && !pasting) startCreating('subject');
-      else if (key === 'o' && masksTool) setOverlayOn((on) => !on);
-      else if ((event.key === 'Delete' || event.key === 'Backspace') && masksTool && !creating) removeChosen();
-      else if ((event.key === '[' || event.key === ']') && masksTool) {
+      else if (is('ed.subject') && !pasting) startCreating('subject');
+      else if (is('ed.overlay') && masksTool) setOverlayOn((on) => !on);
+      else if (is('ed.pins') && (masksTool || removeTool)) setPinsHidden((h) => !h);
+      else if (is('ed.deletePart') && masksTool && !creating) removeChosen();
+      else if (is('ed.brushSize') && masksTool) {
         setBrush((b) => ({ ...b, size: brushSlider.toSize(Math.max(0, Math.min(100, brushSlider.fromSize(b.size) + (event.key === ']' ? 5 : -5)))) }));
       }
-      else if (event.key === 'Enter' && cropping) chooseTool('edit');
-      else if (key === 'z' && !pasting) toggleZoom();
+      else if (is('ed.cropDone') && cropping) chooseTool('edit');
+      else if (is('ed.mono') && !pasting) {
+        commitDraft();
+        history.commit({ ...history.recipe, mono: !history.recipe.mono }, history.recipe.mono ? 'Colour' : 'Black and white');
+      }
+      else if (is('ed.info')) setInfoShown((v) => !v);
+      else if (is('ed.zoom') && !pasting) toggleZoom();
+      else handled = false;
+      if (handled) event.preventDefault();
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [brush.auto, chooseTool, clip, commitDraft, copyEdits, creating, cropping, cull, deleteSpot, dialogOpen, editStore.id, file.key, file.originalName, finish, history, loaded, masksTool, newSource, onSwap, pasteHere, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, saveNow, selection, spotSel, startCreating, startPasting, step, toggleZoom]);
+  }, [auto, brush.auto, chooseTool, clip, commitDraft, copyEdits, creating, cropping, cull, cycleSlider, deleteSpot, dialogOpen, editStore.id, file.key, file.originalName, finish, history, keepsEdits, loaded, masksTool, newSource, onResetCrop, onSwap, pasteHere, pastePrevious, pasting, picking, presets.status, presetsTool, removeChosen, removeTool, resetAll, saveNow, selection, setZoom, spotSel, startCreating, startPasting, step, toggleRatio, toggleZoom, tool, turnBy, zoomBy]);
 
   // ---- what the bars say ----
   const shownSize = outputSize(recipe, original.width, original.height);
@@ -2294,10 +2399,10 @@ function Workbench({
     </>
   ) : (
     <>
-      <QuietButton label="Undo" title="Undo (Ctrl Z)" onClick={history.undo} disabled={!history.canUndo} className="w-7 px-0">
+      <QuietButton label="Undo" title={`Undo (${keyHint('ed.undo')})`} onClick={history.undo} disabled={!history.canUndo} className="w-7 px-0">
         <Undo2 size={14} aria-hidden />
       </QuietButton>
-      <QuietButton label="Redo" title="Redo (Ctrl Shift Z)" onClick={history.redo} disabled={!history.canRedo} className="w-7 px-0">
+      <QuietButton label="Redo" title={`Redo (${keyHint('ed.redo')})`} onClick={history.redo} disabled={!history.canRedo} className="w-7 px-0">
         <Redo2 size={14} aria-hidden />
       </QuietButton>
       <QuietButton pressed={before} onClick={() => setBefore((value) => !value)} title="Before and after (\). Y shows them side by side.">
@@ -2306,13 +2411,13 @@ function Workbench({
       </QuietButton>
       {/* Saving a copy goes into an album; the Library's photos go there by Send to Virgo. */}
       {editStore.id === 'album' ? (
-        <QuietButton onClick={() => setSaveOpen(true)} disabled={!loaded} title="Save (Ctrl S)">
+        <QuietButton onClick={() => setSaveOpen(true)} disabled={!loaded} title={`Save (${keyHint('ed.save')})`}>
           Save…
         </QuietButton>
       ) : (
         keepsEdits && (
           // The Library keeps every change by itself: this says where that stands, and saves now when pressed.
-          <QuietButton onClick={saveNow} title={`${status[saveState]} (Ctrl S saves now)`} className={saveState === 'failed' ? 'text-[#E09A6A]' : undefined}>
+          <QuietButton onClick={saveNow} title={`${status[saveState]} (${keyHint('ed.save')} saves now)`} className={saveState === 'failed' ? 'text-[#E09A6A]' : undefined}>
             {saveState === 'saving' || saveState === 'pending' ? (
               <Loader2 size={14} className="animate-spin" aria-hidden />
             ) : (
@@ -2338,16 +2443,16 @@ function Workbench({
         : masksTool && creating
           ? CREATING_HINTS[creating.kind]
           : removeTool
-            ? [['Click', 'A spot to remove'], ['Paint', 'Over a stray thing'], ['Q', 'Back to Edit'], ['[ ]', 'Brush size'], ['/', 'New source'], ['Del', 'Delete the selected spot'], ['Ctrl Z', 'Undo']]
+            ? [['Click', 'A spot to remove'], ['Paint', 'Over a stray thing'], ['Q', 'Back to Edit'], ['[ ]', 'Brush size'], [keyHint('ed.feather'), 'Feather'], ['/', 'New source'], ['Del', 'Delete the selected spot'], ['H', 'Hide the spots'], [keyHint('ed.undo'), 'Undo']]
           : masksTool
-            ? [['M', 'Linear'], ['Shift M', 'Radial'], ['K', 'Brush'], ['O', 'Overlay'], ['[ ]', 'Brush size'], ['Delete', 'Remove the chosen part'], ['Ctrl Z', 'Undo'], ['Z · Ctrl wheel', 'Zoom'], ['Esc', 'Back to Edit']]
+            ? [['M', 'Linear'], [keyHint('ed.radial'), 'Radial'], ['K', 'Brush'], ['O', 'Overlay'], ['[ ]', 'Brush size'], [keyHint('ed.feather'), 'Feather'], ['H', 'Hide the pins'], ['Delete', 'Remove the chosen part'], [keyHint('ed.undo'), 'Undo'], ['Z', 'Zoom'], [keyHint('ed.leave'), 'Back to Edit']]
         : cropping
-      ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['Enter', 'Done']]
+      ? [['R', 'Back to Edit'], ['X', 'Portrait or landscape'], ['A', 'Lock the ratio'], [shownKeys(shortcut('ed.turn'), isMac()).join(' '), 'Turn left, right'], [keyHint('ed.resetCrop'), 'Reset'], [keyHint('ed.cropDone'), 'Done']]
       : presetsTool
-        ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], ['Ctrl Shift N', 'Save these edits as a preset'], ['Ctrl Shift I', 'Import presets'], cull ? ['Esc', 'Back to Edit'] : ['P', 'Back to Edit']]
+        ? [['Hover', 'Preview a preset'], ['Click', 'Apply'], [keyHint('ed.newPreset'), 'Save these edits as a preset'], [keyHint('ed.importPresets'), 'Import presets'], cull ? [keyHint('ed.leave'), 'Back to Edit'] : ['P', 'Back to Edit']]
         : cull
-          ? [['\\', 'Before and after'], ['Ctrl Z', 'Undo'], ['Z · Ctrl wheel', 'Zoom'], ['← →', 'Next photo'], ['P · X', 'Pick, reject'], ['1–5', 'Stars'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ...(selection?.length ? [['Ctrl Shift S', 'Sync settings'] as [string, string]] : []), ['G', 'Back to the grid']]
-          : [['\\', 'Before and after'], ['Y', 'Side by side'], ['Ctrl Z', 'Undo'], ['Z · Ctrl wheel', 'Zoom'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], ['Ctrl C · Ctrl V', 'Copy and paste edits'], ['Ctrl Shift V', 'Paste to many'], ['Ctrl S', 'Save']];
+          ? [['\\', 'Before only'], [keyHint('ed.undo'), 'Undo'], ['Z', 'Zoom'], ['← →', 'Next photo'], ['P · X', 'Pick, reject'], ['1–5', 'Stars'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], [`${keyHint('ed.copy')} · ${keyHint('ed.paste')}`, 'Copy and paste edits'], ...(selection?.length ? [[keyHint('ed.sync'), 'Sync settings'] as [string, string]] : []), ['G', 'Back to the grid']]
+          : [['\\', 'Before only'], ['Y', 'Before and after'], [keyHint('ed.undo'), 'Undo'], ['Z', 'Zoom'], ['← →', 'Next photo'], ['R', 'Crop'], ['Q', 'Remove'], ['M · K', 'Masks'], ['P', 'Presets'], ['W', 'White balance picker'], ['T', 'Drag a colour'], [`${keyHint('ed.copy')} · ${keyHint('ed.paste')}`, 'Copy and paste edits'], [keyHint('ed.pasteMany'), 'Paste to many'], [keyHint('ed.save'), 'Save']];
 
   const steps = [...history.steps].reverse();
   const stepValue = (label: string) => {
@@ -2422,6 +2527,7 @@ function Workbench({
           <aside aria-label="History" className="hidden w-[220px] shrink-0 flex-col border-r border-[#303030] lg:flex">
             {keepsEdits && loaded && (
               <VersionsPanel
+                askNew={versionAsk}
                 fileKey={file.key}
                 recipe={history.recipe}
                 onChoose={(chosen, label) => {
@@ -2537,6 +2643,7 @@ function Workbench({
                 }}
                 onMake={makeSpotAt}
                 onChange={changeSpot}
+                pinsHidden={pinsHidden}
               />
             )}
             {masksTool && loaded && !problem && !before && !pasting && (
@@ -2551,6 +2658,7 @@ function Workbench({
                 brush={brush}
                 onShape={placePart}
                 onPick={pickRange}
+                pinsHidden={pinsHidden}
               />
             )}
           </div>
@@ -2561,6 +2669,14 @@ function Workbench({
             className="absolute inset-0 z-[5] cursor-grab touch-none select-none active:cursor-grabbing"
             {...panHandlers}
           />
+        )}
+        {infoShown && loaded && (
+          <div className="pointer-events-none absolute left-3 top-3 z-[6] flex max-w-[360px] flex-col gap-0.5 rounded-lg bg-[#141414]/90 px-3 py-2 text-xs leading-5">
+            <span className="truncate font-semibold">{file.originalName}</span>
+            <span className="text-[#C9C5BF]">
+              {[`${original.width} × ${original.height}`, formatBytes(file.sizeBytes), new Date(file.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })].join(' · ')}
+            </span>
+          </div>
         )}
         {zoom.scale > 1 && (
           <div className="absolute bottom-3 left-3 z-[6] flex items-center gap-1 rounded-full bg-[#141414]/90 py-1 pl-2.5 pr-1 text-xs tabular-nums">

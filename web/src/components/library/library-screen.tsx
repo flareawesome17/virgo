@@ -41,15 +41,28 @@ import { RoundTripBar } from './round-trip-bar';
 import { useCameraFitting, type Fitting } from './camera-fitting';
 import { phoneEditsSeen, usePhoneSync, wakePhoneSync } from './phone-sync';
 import { PhoneBanner, PhoneEditSection, phoneLabel, PhonePanel, PhoneStartDialog } from './phone-dialogs';
+import { inField, isKey, isMac, keyHint, pressedDigit, shortcut, shownKeys, type ShortcutId } from '@/lib/keymap';
+import { useKeyScope } from '@/components/keyboard/keyboard-sheet';
 
 type View = 'grid' | 'loupe' | 'compare';
 
 const THUMB_KEY = 'virgo.library.thumb';
 const SOURCE_KEY = 'virgo.library.source';
 
-function typing(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+const THUMB_MIN = 90;
+const THUMB_MAX = 320;
+
+/** The flag after `from`, for ` (none → pick → reject → none) and Ctrl ↑ ↓. */
+function nextFlag(from: Flag, how: 'cycle' | 'up' | 'down'): Flag {
+  if (how === 'cycle') return from === 0 ? 1 : from === 1 ? -1 : 0;
+  if (how === 'up') return Math.min(1, from + 1) as Flag;
+  return Math.max(-1, from - 1) as Flag;
+}
+
+function toggleFullScreen() {
+  // The app turns a page's full screen into the window's (see lib.rs).
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  else void document.documentElement.requestFullscreen?.().catch(() => toast('Full screen isn’t available here.'));
 }
 
 export function LibraryScreen() {
@@ -78,8 +91,16 @@ export function LibraryScreen() {
   // the server's render (a spinner) never differs from the page's.
   const [thumb, setThumb] = useState(() => {
     const t = typeof window === 'undefined' ? 0 : Number(localStorage.getItem(THUMB_KEY));
-    return t >= 90 && t <= 320 ? t : 150;
+    return t >= THUMB_MIN && t <= THUMB_MAX ? t : 150;
   });
+  // What the screen shows, by key: photo details (I), the side panels (Tab),
+  // the lights (L), the filter bar (\).
+  const [info, setInfo] = useState<'basic' | 'full' | 'none'>('basic');
+  const [panelsHidden, setPanelsHidden] = useState(false);
+  const [lights, setLights] = useState<0 | 1 | 2>(0);
+  const [filtersShown, setFiltersShown] = useState(true);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const openKeys = useKeyScope('library');
   const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
   const [flash, setFlash] = useState<{ text: string; key: number } | null>(null);
   const [capsLock, setCapsLock] = useState(false);
@@ -318,8 +339,8 @@ export function LibraryScreen() {
     }
   }, [capsLock, lib, showFlash, step, stepBurst, targets, view]);
 
-  const setFlag = useCallback((flag: Flag, ids?: number[]) => {
-    cull({ flag }, flag === 1 ? 'Picked' : flag === -1 ? 'Rejected' : 'Unflagged', ids);
+  const setFlag = useCallback((flag: Flag, ids?: number[], advance?: boolean) => {
+    cull({ flag }, flag === 1 ? 'Picked' : flag === -1 ? 'Rejected' : 'Unflagged', ids, advance === undefined ? undefined : { advance });
   }, [cull]);
 
   const keepOne = useCallback(() => {
@@ -351,6 +372,10 @@ export function LibraryScreen() {
     () => (developing ? new Map(all.map((p) => [localKey(p.id), p.flag])) : new Map<string, Flag>()),
     [all, developing],
   );
+  const labelsByKey = useMemo(
+    () => (developing ? new Map(all.map((p) => [localKey(p.id), p.label])) : new Map<string, string | null>()),
+    [all, developing],
+  );
   const editorCull = useMemo<Cull>(() => ({
     flags: flagsByKey,
     flag: (key, flag) => {
@@ -363,7 +388,12 @@ export function LibraryScreen() {
       lib.change([{ ids: [localId(key)], patch: { rating: stars } }], label);
       toast(label, { id: 'library-cull', duration: 1200 });
     },
-  }), [flagsByKey, lib]);
+    labels: labelsByKey,
+    label: (key, colour) => {
+      lib.change([{ ids: [localId(key)], patch: { label: colour } }], colour ?? 'No label');
+      toast(colour ?? 'No label', { id: 'library-cull', duration: 1200 });
+    },
+  }), [flagsByKey, labelsByKey, lib]);
 
   const closeEditor = useCallback(() => {
     if (!developing) return;
@@ -381,52 +411,106 @@ export function LibraryScreen() {
   const dialogOpen = !!adding || !!removing || !!menu || sendOpen || exportOpen || showSending || !!phoneOpen;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      setCapsLock(e.getModifierState?.('CapsLock') ?? false);
-      if (dialogOpen || developing || typing(e.target) || e.altKey) return;
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
-      let handled = true;
-      if (mod) {
-        if (key === 'z' && !e.shiftKey) undo();
-        else if (key === 'a' && view === 'grid') setSelected(new Set(visible.map((p) => p.id)));
-        else if (key === 'd' && view === 'grid') setSelected(current ? new Set([current.id]) : new Set());
-        else if (key === 'e' && e.shiftKey && roots.length) setExportOpen(true);
-        else if (key === 'f' && e.shiftKey) {
-          setSource({ kind: 'client' });
-          setView('grid');
-        } else handled = false;
-      } else if (key === 'p') setFlag(1);
-      else if (key === 'x') setFlag(-1);
-      else if (key === 'u') setFlag(0);
-      else if (/^[0-5]$/.test(key)) cull({ rating: Number(key) }, key === '0' ? 'No stars' : `${key} star${key === '1' ? '' : 's'}`);
-      else if (/^[6-9]$/.test(key)) {
-        const label = LABELS[Number(key) - 6];
+      const caps = e.getModifierState?.('CapsLock') ?? false;
+      setCapsLock(caps);
+      if (e.defaultPrevented || dialogOpen || developing || inField(e.target, e.key)) return;
+      const is = (id: ShortcutId, anyShift = false) => isKey(e, id, { anyShift });
+      // Shift with a cull key moves on, as Caps Lock does for every one.
+      const advance = caps || e.shiftKey;
+      const label6 = (n: number) => {
+        const label = LABELS[n - 6];
         const off = current?.label === label;
-        cull({ label: off ? null : label }, off ? 'No label' : label, undefined, { advance: false });
-      } else if (key === 'g' || (key === 'escape' && view !== 'grid')) {
+        cull({ label: off ? null : label }, off ? 'No label' : label, undefined, { advance });
+      };
+      const zoomToggle = () => setZoom((z) => (z.on ? NO_ZOOM : { on: true, x: 0.5, y: 0.5 }));
+      const toGrid = () => {
         setView('grid');
         setZoom(NO_ZOOM);
-      } else if (key === 'escape') setSelected(current ? new Set([current.id]) : new Set());
-      else if ((key === 'e' || key === 'enter') && current) {
+      };
+      const toLoupe = () => {
+        if (!current) return;
         setView('loupe');
         setZoom(NO_ZOOM);
-      } else if (key === 'c' && current) openCompare();
-      else if (key === 'd' && current) openEditor();
-      else if (key === 'z' && view !== 'grid') setZoom((z) => (z.on ? NO_ZOOM : { on: true, x: 0.5, y: 0.5 }));
-      else if (key === 'arrowright' || key === 'arrowleft') {
-        const by = key === 'arrowright' ? 1 : -1;
+      };
+      const onPhotos = document.activeElement === document.body || !!(e.target as HTMLElement | null)?.closest?.('[role=grid]');
+      let handled = true;
+      // ---- choosing, undo, export
+      if (is('lib.undo')) undo();
+      else if (is('lib.all') && view === 'grid') setSelected(new Set(visible.map((p) => p.id)));
+      else if (is('lib.none') && view === 'grid') setSelected(new Set());
+      else if (is('lib.only') && view === 'grid') setSelected(current ? new Set([current.id]) : new Set());
+      else if (is('lib.export') && roots.length) setExportOpen(true);
+      else if (is('lib.clientPicks')) {
+        setSource({ kind: 'client' });
+        toGrid();
+      } else if (is('lib.search')) {
+        toGrid();
+        setFiltersShown(true);
+        requestAnimationFrame(() => searchRef.current?.focus());
+      } else if (is('app.library')) toGrid();
+      else if (is('app.editor') && current) openEditor();
+      // ---- culling
+      else if (is('lib.pick', true)) setFlag(1, undefined, advance);
+      else if (is('lib.reject', true)) setFlag(-1, undefined, advance);
+      else if (is('lib.unflag', true)) setFlag(0, undefined, advance);
+      else if (is('lib.cycleFlag') && current) setFlag(nextFlag(current.flag, 'cycle'), undefined, false);
+      else if (is('lib.flagStep') && current) setFlag(nextFlag(current.flag, e.key === 'ArrowUp' ? 'up' : 'down'), undefined, false);
+      else if (is('lib.stars', true) || is('lib.noStars', true)) {
+        const n = pressedDigit(e) ?? 0;
+        cull({ rating: n }, n ? `${n} star${n === 1 ? '' : 's'}` : 'No stars', undefined, { advance });
+      } else if (is('lib.starStep') && current) {
+        const n = Math.max(0, Math.min(5, current.rating + (e.key === ']' ? 1 : -1)));
+        cull({ rating: n }, n ? `${n} star${n === 1 ? '' : 's'}` : 'No stars', undefined, { advance: false });
+      } else if (is('lib.label', true)) label6(pressedDigit(e) ?? 6);
+      // ---- compare
+      else if (view === 'compare' && is('lib.keeper')) {
+        if (!candidate) handled = false;
+        else {
+          setKeeperId(candidate.id);
+          stepBurst(1);
+        }
+      } else if (view === 'compare' && is('lib.swap')) {
+        if (!candidate || !keeper) handled = false;
+        else {
+          setKeeperId(candidate.id);
+          setCurrentId(keeper.id);
+        }
+      }
+      // ---- seeing
+      else if (is('lib.grid')) toGrid();
+      else if (is('lib.escape')) {
+        if (view !== 'grid') toGrid();
+        else setSelected(current ? new Set([current.id]) : new Set());
+      } else if (is('lib.loupe')) toLoupe();
+      else if (is('lib.space')) {
+        if (view === 'grid') toLoupe();
+        else zoomToggle();
+      } else if (is('lib.compare') && current) openCompare();
+      else if (is('lib.edit') && current) openEditor();
+      else if (is('lib.zoom') && view !== 'grid') zoomToggle();
+      else if (is('lib.info')) setInfo((i) => (i === 'basic' ? 'full' : i === 'full' ? 'none' : 'basic'));
+      else if (is('lib.fullScreen')) toggleFullScreen();
+      else if (is('lib.panels') && onPhotos) setPanelsHidden((h) => !h);
+      else if (is('lib.lights')) setLights((l) => ((l + 1) % 3) as 0 | 1 | 2);
+      // ---- moving
+      else if (is('lib.prevNext') || (is('lib.extend') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) {
+        const by = e.key === 'ArrowRight' ? 1 : -1;
         if (view === 'compare') stepBurst(by);
         else step(by, { extend: e.shiftKey && view === 'grid' });
+      } else if ((is('lib.firstLast') || (is('lib.extend') && (e.key === 'Home' || e.key === 'End'))) && view !== 'compare' && visible.length) {
+        go(visible[e.key === 'Home' ? 0 : visible.length - 1].id, { extend: e.shiftKey && view === 'grid' });
+      } else if ((is('lib.rows') || is('lib.extend')) && view === 'grid') step(e.key === 'ArrowDown' ? columns : -columns, { extend: e.shiftKey });
+      else if (is('lib.leaveOut') && current && selected.size > 1 && selected.has(current.id)) {
+        // Out of the choice, and on to the next photo still in it.
+        const rest = visible.filter((p) => selected.has(p.id) && p.id !== current.id);
+        const after = rest.find((p) => (indexOf.get(p.id) ?? 0) > currentIndex) ?? rest[rest.length - 1];
+        setSelected(new Set(rest.map((p) => p.id)));
+        if (after) setCurrentId(after.id);
       }
-      else if ((key === 'home' || key === 'end') && view !== 'compare' && visible.length) {
-        go(visible[key === 'home' ? 0 : visible.length - 1].id, { extend: e.shiftKey && view === 'grid' });
-      }
-      else if (key === 'arrowdown' && view === 'grid') step(columns, { extend: e.shiftKey });
-      else if (key === 'arrowup' && view === 'grid') step(-columns, { extend: e.shiftKey });
-      else if (key === 'arrowup' && view === 'compare' && candidate) {
-        setKeeperId(candidate.id);
-        stepBurst(1);
-      } else handled = false;
+      // ---- the Library
+      else if (is('lib.thumbs') && view === 'grid') setThumb((t) => Math.max(THUMB_MIN, Math.min(THUMB_MAX, t + (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract' ? -20 : 20))));
+      else if (is('lib.filters') && view === 'grid') setFiltersShown((s) => !s);
+      else handled = false;
       if (handled) e.preventDefault();
     };
     const onCaps = (e: KeyboardEvent) => setCapsLock(e.getModifierState?.('CapsLock') ?? false);
@@ -436,7 +520,7 @@ export function LibraryScreen() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onCaps);
     };
-  }, [candidate, columns, cull, current, developing, dialogOpen, go, openCompare, openEditor, roots.length, setFlag, step, stepBurst, undo, view, visible]);
+  }, [candidate, columns, cull, current, currentIndex, developing, dialogOpen, go, indexOf, keeper, openCompare, openEditor, roots.length, selected, setCurrentId, setFlag, step, stepBurst, undo, view, visible]);
 
   // The next photos' previews, so moving on is instant.
   const ahead = useMemo(
@@ -532,11 +616,15 @@ export function LibraryScreen() {
     );
   }
 
-  const hints: [string, string][] = view === 'grid'
-    ? [['P', 'Pick'], ['X', 'Reject'], ['U', 'Unflag'], ['1–5', 'Stars'], ['6–9', 'Colour'], ['Caps Lock', `Move on after each${capsLock ? ': on' : ''}`], ['E', 'Loupe'], ['C', 'Compare'], ['D', 'Edit'], ['Ctrl Z', 'Undo']]
+  // The footer's reminders, written from the keymap so they say what the keys do.
+  const caps: [ShortcutId, string] = ['lib.capsLock', `Move on after each${capsLock ? ': on' : ''}`];
+  const hintIds: [ShortcutId, string][] = view === 'grid'
+    ? [['lib.pick', 'Pick'], ['lib.reject', 'Reject'], ['lib.unflag', 'Unflag'], ['lib.stars', 'Stars'], ['lib.label', 'Colour'], caps, ['lib.loupe', 'Loupe'], ['lib.compare', 'Compare'], ['lib.edit', 'Edit'], ['lib.undo', 'Undo']]
     : view === 'loupe'
-      ? [['P', 'Pick'], ['X', 'Reject'], ['U', 'Unflag'], ['1–5', 'Stars'], ['Caps Lock', `Move on after each${capsLock ? ': on' : ''}`], ['Z', 'Zoom to 100%'], ['← →', 'Previous, next'], ['D', 'Edit'], ['G', 'Grid']]
-      : [['← →', 'Next in the burst'], ['↑', 'Make this the keeper'], ['P', 'Pick'], ['X', 'Reject'], ['Z', 'Zoom both to 100%'], ['Esc', 'Back to the grid']];
+      ? [['lib.pick', 'Pick'], ['lib.reject', 'Reject'], ['lib.unflag', 'Unflag'], ['lib.stars', 'Stars'], caps, ['lib.zoom', 'Zoom to 100%'], ['lib.prevNext', 'Previous, next'], ['lib.edit', 'Edit'], ['lib.grid', 'Grid']]
+      : [['lib.prevNext', 'Next in the burst'], ['lib.keeper', 'Make this the keeper'], ['lib.swap', 'Swap'], ['lib.pick', 'Pick'], ['lib.reject', 'Reject'], ['lib.zoom', 'Zoom both to 100%'], ['lib.escape', 'Back to the grid']];
+  const mac = isMac();
+  const hints = hintIds.map(([id, label]) => [shownKeys(shortcut(id), mac)[0] ?? '', label] as const);
 
   return (
     <Shell>
@@ -575,12 +663,12 @@ export function LibraryScreen() {
         <QuietButton onClick={openEditor} disabled={!current} title="Edit this photo (D)">
           <SlidersHorizontal size={14} aria-hidden />Edit
         </QuietButton>
-        <QuietButton onClick={undo} label="Undo (Ctrl Z)"><Undo2 size={14} aria-hidden /></QuietButton>
+        <QuietButton onClick={undo} label={`Undo (${keyHint('lib.undo')})`}><Undo2 size={14} aria-hidden /></QuietButton>
         <QuietButton onClick={() => void startAdd()}><Plus size={14} aria-hidden />Add photos</QuietButton>
         <QuietButton
           onClick={() => setExportOpen(true)}
           disabled={roots.length === 0 || exporting.running}
-          title="Export JPEGs with their edits to a folder (Ctrl Shift E)"
+          title={`Export JPEGs with their edits to a folder (${keyHint('lib.export')})`}
         >
           {exporting.running ? <Loader2 size={14} className="animate-spin text-[#E09A6A]" aria-hidden /> : <FolderDown size={14} aria-hidden />}
           {exporting.running ? `Exporting ${Math.min(exporting.done + exporting.failed + 1, exporting.total)} of ${exporting.total}` : 'Export'}
@@ -627,8 +715,8 @@ export function LibraryScreen() {
         </div>
       )}
 
-      {view === 'grid' && roots.length > 0 && (
-        <FilterBar filters={filters} counts={counts} onFilters={setFilters} />
+      {view === 'grid' && roots.length > 0 && filtersShown && (
+        <FilterBar filters={filters} counts={counts} onFilters={setFilters} searchRef={searchRef} />
       )}
       {view === 'grid' && roots.length > 0 && !showSending && phoneShoot && phoneShoot.unseen > 0 && phone.account && (
         <PhoneBanner
@@ -655,7 +743,7 @@ export function LibraryScreen() {
       )}
 
       <div className="relative flex min-h-0 flex-1">
-        {view !== 'compare' && (
+        {view !== 'compare' && !panelsHidden && (
           <aside className="w-60 flex-none overflow-y-auto border-r border-[#303030]">
             <SourcesPanel
               roots={roots}
@@ -677,7 +765,7 @@ export function LibraryScreen() {
           </aside>
         )}
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className={cn('flex min-w-0 flex-1 flex-col', lights > 0 && 'relative z-[26]')}>
           {showSending ? (
             <SendingView
               onBack={() => setShowSending(false)}
@@ -722,7 +810,7 @@ export function LibraryScreen() {
             )
           ) : current && view === 'loupe' ? (
             <>
-              <LibraryLoupe photo={current} zoom={zoom} onZoom={setZoom} flash={flash} />
+              <LibraryLoupe photo={current} zoom={zoom} onZoom={setZoom} flash={flash} info={info} />
               <Filmstrip photos={visible} currentId={current.id} onGo={(id) => go(id)} />
             </>
           ) : current && keeper ? (
@@ -751,7 +839,7 @@ export function LibraryScreen() {
           )}
         </main>
 
-        {view !== 'compare' && roots.length > 0 && (
+        {view !== 'compare' && roots.length > 0 && !panelsHidden && (
           <aside className="w-[280px] flex-none overflow-y-auto border-l border-[#303030] bg-[#212121]">
             <PhotoPanel
               photo={current}
@@ -844,6 +932,13 @@ export function LibraryScreen() {
             <kbd className="rounded bg-[#2A2A2A] px-1.5 py-px font-sans text-[11px] font-semibold text-[#C9C5BF]">{k}</kbd>{label}
           </span>
         ))}
+        <button
+          type="button"
+          onClick={openKeys}
+          className={cn('flex items-center gap-1.5 rounded font-semibold text-[#ECEAE7] hover:text-white', FOCUS)}
+        >
+          <kbd className="rounded bg-[#3A3A3A] px-1.5 py-px font-sans text-[11px] font-semibold text-[#ECEAE7]">?</kbd>All keys
+        </button>
         <span className="flex-1" />
         <span>
           {sendState?.tone === 'going'
@@ -856,6 +951,15 @@ export function LibraryScreen() {
           {picks ? ` · ${countText(picks)} pick${picks === 1 ? '' : 's'} here` : ''}
         </span>
       </footer>
+
+      {lights > 0 && (
+        <div
+          aria-hidden
+          onMouseDown={() => setLights(0)}
+          className="fixed inset-0 z-[25] transition-colors duration-300"
+          style={{ background: lights === 1 ? 'rgba(0,0,0,.72)' : '#000' }}
+        />
+      )}
 
       {developing && developFiles[developAt] && (
         <EditStoreProvider store={localEditStore}>
@@ -887,11 +991,12 @@ function Shell({ children }: { children: React.ReactNode }) {
 const FLAG_CHIPS: [FlagFilter, string][] = [['all', 'All'], ['picks', 'Picks'], ['unflagged', 'Unflagged'], ['rejected', 'Rejected']];
 
 function FilterBar({
-  filters, counts, onFilters,
+  filters, counts, onFilters, searchRef,
 }: {
   filters: Filters;
   counts: Record<FlagFilter, number>;
   onFilters: (f: Filters) => void;
+  searchRef: React.RefObject<HTMLInputElement | null>;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 border-b border-[#303030] px-3.5 py-2.5">
@@ -921,10 +1026,11 @@ function FilterBar({
       <label className="flex h-7 w-[220px] items-center gap-2 rounded-[7px] bg-[#2A2A2A] px-2.5 text-[#A19D97] focus-within:ring-2 focus-within:ring-[#E09A6A]/70">
         <Search size={14} aria-hidden />
         <input
+          ref={searchRef}
           value={filters.search}
           onChange={(e) => onFilters({ ...filters, search: e.target.value })}
           onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget.blur(), onFilters({ ...filters, search: '' }))}
-          placeholder="Find by name, camera, lens"
+          placeholder={`Find by name, camera, lens (${keyHint('lib.search')})`}
           aria-label="Find by name, camera or lens"
           className="min-w-0 flex-1 bg-transparent text-[#ECEAE7] outline-none placeholder:text-[#A19D97]"
         />

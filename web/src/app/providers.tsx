@@ -15,6 +15,7 @@ import { AnalyticsBridge } from '@/components/analytics-bridge';
 import { DiscardPrompt } from '@/components/discard-prompt';
 import dynamic from 'next/dynamic';
 import { IS_DESKTOP } from '@/lib/desktop';
+import { KeyboardSheetHost } from '@/components/keyboard/keyboard-sheet';
 
 // Send to Virgo's queue (the desktop Library, L3): loaded only in the desktop app.
 const LibrarySender = IS_DESKTOP ? dynamic(() => import('@/components/library/sender-mount'), { ssr: false }) : null;
@@ -52,7 +53,7 @@ export function Providers({ children }: { children: ReactNode }) {
           <RealtimeBridge />
           <AnalyticsBridge />
           {LibrarySender && <LibrarySender />}
-          {children}
+          <KeyboardSheetHost>{children}</KeyboardSheetHost>
           <DiscardPrompt />
           <Toaster position="bottom-right" richColors closeButton />
         </TooltipProvider>
