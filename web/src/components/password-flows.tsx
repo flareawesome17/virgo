@@ -5,7 +5,9 @@ import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, MailCheck, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Mail, MailCheck, XCircle } from 'lucide-react';
+import { toast } from 'sonner';
+import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -65,6 +67,50 @@ function AuthShell({
  * account — the API answers identically, and a UI that said "no such account"
  * would undo that.
  */
+/**
+ * Under a "Your Virgo password" field (board 315): an account Apple or Google
+ * made has a password nobody was ever told. This says so and sends the reset
+ * email, which is how a password is made. Only where the server says the
+ * account never chose one; an older server leaves hasPassword out and nothing
+ * shows. Making it signs every device out, as any reset does.
+ */
+export function NoPasswordNote() {
+  const { profile } = useAuth();
+  const send = useMutation({
+    mutationFn: (address: string) => authApi.forgotPassword(address),
+    onSuccess: (_r, address) => toast.success(`Link sent to ${address}.`),
+    onError: () => toast.error("Couldn't send the link. Try again."),
+  });
+  if (!profile || profile.hasPassword !== false) return null;
+  const via = profile.signsInWithApple ? 'Apple' : profile.signsInWithGoogle ? 'Google' : null;
+  if (!via) return null;
+  return (
+    <div className="mt-3 grid gap-2.5 rounded-xl border bg-card p-3.5">
+      <div className="flex gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+          <KeyRound className="size-4" aria-hidden />
+        </span>
+        <div>
+          <p className="text-sm font-semibold">You sign in with {via}</p>
+          <p className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">
+            So you don&rsquo;t have a Virgo password yet. We&rsquo;ll email you a link to make one.
+            Making it signs you out everywhere, so sign back in with {via}, then come back here.
+          </p>
+        </div>
+      </div>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={send.isPending}
+        onClick={() => send.mutate(profile.email)}
+      >
+        {send.isPending ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />}
+        Email me a link
+      </Button>
+    </div>
+  );
+}
+
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader, Screen } from '@/components/app-shell';
+import { NoPasswordNote } from '@/components/password-flows';
 import { CenteredSpinner } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -321,6 +322,7 @@ function DisabledState({
             placeholder="Your Virgo password"
             autoComplete="current-password"
           />
+          <NoPasswordNote />
           <Button type="submit" disabled={!password || pending} className="mt-2">
             {pending && <Loader2 className="size-4 animate-spin" />}
             {pending ? 'Sending code…' : 'Send verification code'}

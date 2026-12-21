@@ -22,7 +22,7 @@ import { useAuth, useFeed, useTheme } from '@/src/hooks';
 import { useChrome, useChromeScroll } from '@/src/providers/ChromeProvider';
 import type { FeedItem } from '@/src/api';
 import { onFeedTop } from '@/src/lib/feed-top';
-import { createFilmTurn } from '@/src/lib/film-turn';
+import { createFilmTurn, nextFilmTurn } from '@/src/lib/film-turn';
 import { PALETTES } from '@/theme';
 
 for (const Icon of [CheckIcon, ImageIcon]) {
@@ -134,7 +134,12 @@ function FeedList({
     ({ viewableItems }: { viewableItems: ViewToken<FeedItem>[] }) =>
       // `item` is typed non-null but arrives null for a row that has just been
       // removed, and this runs during that frame.
-      filmTurn.set({ id: viewableItems[0]?.item?.id ?? null }),
+      filmTurn.set({
+        id: nextFilmTurn(
+          filmTurn.current(),
+          viewableItems.flatMap((token) => (token.item?.id ? [token.item.id] : [])),
+        ),
+      }),
   ).current;
 
   /**

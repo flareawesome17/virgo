@@ -136,17 +136,24 @@ async function written(jpeg: Uint8Array, name: string): Promise<string> {
   return target;
 }
 
-/** Exports each photo into Photos, beside its original. Answers how many went and why any didn't. */
+/**
+ * Saves a new edited copy of each photo into Photos; the originals stay as
+ * they are. Answers how many went and why any didn't. A cancel stops before
+ * the next photo is saved, so nothing lands after Cancel is tapped.
+ */
 export async function exportPhonePhotos(
   photos: readonly { id: string; filename: string }[],
   options: ExportOptions,
   onProgress: (done: number, share: number) => void,
+  signal?: AbortSignal,
 ): Promise<{ saved: number; problems: string[] }> {
   let saved = 0;
   const problems: string[] = [];
   for (const [index, photo] of photos.entries()) {
+    if (signal?.aborted) break;
     try {
       const jpeg = await drawPhonePhoto(photo.id, options, undefined, (share) => onProgress(index, share));
+      if (signal?.aborted) break;
       const target = await written(jpeg, `${stemOf(photo.filename)}-edit.jpg`);
       await MediaLibrary.saveToLibraryAsync(target);
       await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});

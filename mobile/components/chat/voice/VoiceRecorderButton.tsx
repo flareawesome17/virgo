@@ -12,13 +12,27 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronLeftIcon, ChevronUpIcon, LockIcon, MicIcon, SendIcon, Trash2Icon } from 'lucide-react-native';
+import * as FileSystem from 'expo-file-system/legacy';
+import {
+  ChevronLeftIcon,
+  ChevronUpIcon,
+  LockIcon,
+  MicIcon,
+  PauseIcon,
+  PlayIcon,
+  SendIcon,
+  SquareIcon,
+  Trash2Icon,
+} from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { MAX_VOICE_MS, voiceClock, type ConversationMessage } from '@/src/api';
-import { sendVoiceNote, useVoiceRecorder, type VoiceStart } from '@/src/lib/voice-recorder';
+import { sendVoiceNote, useVoiceRecorder, type VoiceStart, type VoiceTake } from '@/src/lib/voice-recorder';
+import { pauseVoice, playVoice, stopVoice, useVoicePlayback } from '@/src/lib/voice-player';
 import { alertTurnedOff, quoteLine } from '../files/files-words';
+import { useTheme } from '@/src/hooks';
+import { PALETTES } from '@/theme';
 
-for (const Icon of [ChevronLeftIcon, ChevronUpIcon, LockIcon, MicIcon, SendIcon, Trash2Icon]) {
+for (const Icon of [ChevronLeftIcon, ChevronUpIcon, LockIcon, MicIcon, PauseIcon, PlayIcon, SendIcon, SquareIcon, Trash2Icon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -54,9 +68,10 @@ const HOLD_HINT = 'Hold to record, let go to send';
  * - starting: held, and the microphone is being switched on.
  * - holding: recording while the finger stays down.
  * - locked: recording hands-free, after a slide up.
+ * - review: stopped, to listen to before it goes (board 323).
  * - busy: stopping, and sending or throwing it away.
  */
-type Phase = 'idle' | 'starting' | 'holding' | 'locked' | 'busy';
+type Phase = 'idle' | 'starting' | 'holding' | 'locked' | 'review' | 'busy';
 
 function buzz(kind: 'light' | 'medium' | 'warning'): void {
   if (Platform.OS === 'web') return;
@@ -115,12 +130,34 @@ export function VoiceRecorderButton({
 }) {
   const queryClient = useQueryClient();
   const recorder = useVoiceRecorder();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [phase, setPhaseState] = useState<Phase>('idle');
   const phaseRef = useRef<Phase>('idle');
   const setPhase = (next: Phase) => {
     phaseRef.current = next;
     setPhaseState(next);
   };
+
+  /** Stopped and kept, to listen to before sending (board 323). */
+  const [take, setTakeState] = useState<VoiceTake | null>(null);
+  const takeRef = useRef<VoiceTake | null>(null);
+  const setTake = (next: VoiceTake | null) => {
+    takeRef.current = next;
+    setTakeState(next);
+  };
+  const takeId = take ? `voice-take:${take.uri}` : null;
+  const playback = useVoicePlayback(takeId);
+  // Leaving the chat while listening back stops it, and the take goes with it.
+  useEffect(
+    () => () => {
+      const kept = takeRef.current;
+      if (!kept) return;
+      stopVoice();
+      void FileSystem.deleteAsync(kept.uri, { idempotent: true }).catch(() => undefined);
+    },
+    [],
+  );
 
   /** The finger lifted while the microphone was still switching on: a tap, not a hold. */
   const released = useRef(false);
@@ -213,21 +250,55 @@ export function VoiceRecorderButton({
 
   const cancelNow = async () => {
     const p = phaseRef.current;
-    if (p !== 'holding' && p !== 'locked') return;
+    if (p !== 'holding' && p !== 'locked' && p !== 'review') return;
     setPhase('busy');
     drag.setValue({ x: 0, y: 0 });
-    await latest.current.recorder.cancel().catch(() => undefined);
+    if (p === 'review') {
+      const kept = takeRef.current;
+      stopVoice();
+      setTake(null);
+      if (kept) void FileSystem.deleteAsync(kept.uri, { idempotent: true }).catch(() => undefined);
+    } else {
+      await latest.current.recorder.cancel().catch(() => undefined);
+    }
     // The microphone is off again, so this one is felt.
     buzz('warning');
     if (mounted.current) setPhase('idle');
   };
 
+  /**
+   * Stop, and listen before it goes (board 323): a locked recording used to
+   * have only the bin and send, so a note was sent unheard or thrown away.
+   */
+  const stopNow = async () => {
+    if (phaseRef.current !== 'locked') return;
+    setPhase('busy');
+    const kept = await latest.current.recorder.finish().catch(() => null);
+    if (!mounted.current) return;
+    if (!kept) {
+      setPhase('idle');
+      showHint(HOLD_HINT);
+      return;
+    }
+    buzz('light');
+    setTake(kept);
+    setPhase('review');
+    AccessibilityInfo.announceForAccessibility('Stopped. Play it, then send it or throw it away.');
+  };
+
   const sendNow = async () => {
     const p = phaseRef.current;
-    if (p !== 'holding' && p !== 'locked') return;
+    if (p !== 'holding' && p !== 'locked' && p !== 'review') return;
     setPhase('busy');
     drag.setValue({ x: 0, y: 0 });
-    const take = await latest.current.recorder.finish().catch(() => null);
+    let take: VoiceTake | null;
+    if (p === 'review') {
+      take = takeRef.current;
+      stopVoice();
+      setTake(null);
+    } else {
+      take = await latest.current.recorder.finish().catch(() => null);
+    }
     if (!mounted.current) return;
     if (!take) {
       // Under a second: a slip of the thumb, not a voice note.
@@ -261,7 +332,7 @@ export function VoiceRecorderButton({
     gesture.current = null;
     const p = phaseRef.current;
     if (kind === 'tap-locked') {
-      if (!terminated && p === 'locked') void sendNow();
+      if (!terminated && (p === 'locked' || p === 'review')) void sendNow();
       return;
     }
     if (p === 'starting') {
@@ -287,7 +358,7 @@ export function VoiceRecorderButton({
         // Held, nothing else takes the touch: the hold is the recording.
         onPanResponderTerminationRequest: () => phaseRef.current !== 'holding' && phaseRef.current !== 'starting',
         onPanResponderGrant: () => {
-          gesture.current = phaseRef.current === 'locked' ? 'tap-locked' : 'hold';
+          gesture.current = phaseRef.current === 'locked' || phaseRef.current === 'review' ? 'tap-locked' : 'hold';
           if (gesture.current === 'hold') void act.current.begin(false);
         },
         onPanResponderMove: (_e, g) => {
@@ -318,7 +389,10 @@ export function VoiceRecorderButton({
 
   const holding = phase === 'holding';
   const locked = phase === 'locked';
+  const reviewing = phase === 'review' && take !== null;
   const recording = holding || locked;
+  /** The recorder's row is up: recording, or listening back. */
+  const open = recording || reviewing;
 
   // Two minutes is the most a voice note can be: it goes by itself there.
   useEffect(() => {
@@ -337,18 +411,30 @@ export function VoiceRecorderButton({
     if (e.nativeEvent.actionName !== 'activate') return;
     // A hold can't be done with a screen reader: it starts hands-free instead.
     if (phaseRef.current === 'idle') void begin(true);
-    else if (phaseRef.current === 'locked') void sendNow();
+    else if (phaseRef.current === 'locked' || phaseRef.current === 'review') void sendNow();
   };
 
   const clock = voiceClock(recorder.durationMs);
   // Under the recorder when there is room in the row's foot, otherwise just above the row.
   const footRoom = bottomPad >= 22;
-  const footLine = holding ? 'Let go to send · up to 2 minutes' : "Tap send when you're done · up to 2 minutes";
+  const footLine = holding
+    ? 'Let go to send · up to 2 minutes'
+    : reviewing
+      ? 'Listen, then send it or throw it away'
+      : 'Stop to listen first, or tap send · up to 2 minutes';
+  /** Listening back: how far in, of how long. */
+  const reviewMs = take?.durationMs ?? 0;
+  const heardMs = playback.id ? playback.positionMs : 0;
+  const playTake = () => {
+    if (!take || !takeId) return;
+    if (playback.playing) pauseVoice();
+    else void playVoice({ id: takeId, url: take.uri, durationMs: take.durationMs, freshUrl: async () => take.uri });
+  };
 
   return (
     <>
-      {/* Recording: the composer row becomes the recorder. */}
-      {recording ? (
+      {/* Recording or listening back: the composer row becomes the recorder. */}
+      {open ? (
         <View className="absolute left-0 right-0 top-0 bottom-0 bg-card border-t border-border/50">
           <View
             className="flex-row items-center pl-4"
@@ -360,7 +446,7 @@ export function VoiceRecorderButton({
               paddingRight: 12 + SLOT + (holding ? (RAISED - SLOT) / 2 + 8 : 10),
             }}
           >
-            {locked ? (
+            {locked || reviewing ? (
               <Pressable
                 onPress={() => void cancelNow()}
                 accessibilityRole="button"
@@ -370,6 +456,36 @@ export function VoiceRecorderButton({
                 <Trash2Icon size={20} className="text-destructive" />
               </Pressable>
             ) : null}
+            {reviewing ? (
+              <>
+                <Pressable
+                  onPress={playTake}
+                  accessibilityRole="button"
+                  accessibilityLabel={playback.playing ? 'Pause' : 'Play your voice note'}
+                  className="w-9 h-9 rounded-full bg-primary/10 items-center justify-center active:opacity-60"
+                >
+                  {playback.playing ? (
+                    <PauseIcon size={16} className="text-primary" />
+                  ) : (
+                    <PlayIcon size={16} className="text-primary" />
+                  )}
+                </Pressable>
+                <View className="flex-1 h-1 rounded-full bg-muted overflow-hidden">
+                  <View
+                    className="h-full bg-primary rounded-full"
+                    style={{ width: `${reviewMs > 0 ? Math.min(100, (heardMs / reviewMs) * 100) : 0}%` }}
+                  />
+                </View>
+                <Text
+                  className="text-foreground text-body font-bold"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  accessibilityLabel={`${voiceClock(heardMs > 0 ? heardMs : reviewMs)} of ${voiceClock(reviewMs)}`}
+                >
+                  {voiceClock(heardMs > 0 ? heardMs : reviewMs)}
+                </Text>
+              </>
+            ) : (
+              <>
             <View className="w-2.5 h-2.5 rounded-full bg-destructive" />
             <Text
               className="text-foreground text-body font-bold"
@@ -402,6 +518,18 @@ export function VoiceRecorderButton({
                 <LiveBars levels={recorder.levels.slice(-lockedBars)} />
               </View>
             )}
+            {locked ? (
+              <Pressable
+                onPress={() => void stopNow()}
+                accessibilityRole="button"
+                accessibilityLabel="Stop, to listen before sending"
+                className="w-11 h-11 rounded-full bg-muted items-center justify-center active:opacity-60"
+              >
+                <SquareIcon size={15} color={palette.foreground} fill={palette.foreground} />
+              </Pressable>
+            ) : null}
+              </>
+            )}
           </View>
           {footRoom ? (
             <Text
@@ -414,7 +542,7 @@ export function VoiceRecorderButton({
           ) : null}
         </View>
       ) : null}
-      {recording && !footRoom ? (
+      {open && !footRoom ? (
         <Text
           pointerEvents="none"
           className="absolute left-4 text-muted-foreground text-meta leading-4"
@@ -430,18 +558,18 @@ export function VoiceRecorderButton({
         accessible
         accessibilityRole="button"
         accessibilityLabel={
-          holding ? 'Recording. Let go to send' : locked ? 'Send voice note' : 'Hold to record a voice note'
+          holding ? 'Recording. Let go to send' : locked || reviewing ? 'Send voice note' : 'Hold to record a voice note'
         }
-        accessibilityHint={locked || holding ? undefined : 'Or double-tap to record hands-free'}
+        accessibilityHint={locked || holding || reviewing ? undefined : 'Or double-tap to record hands-free'}
         accessibilityActions={
-          locked
+          locked || reviewing
             ? [{ name: 'activate', label: 'Send voice note' }]
             : holding
               ? []
               : [{ name: 'activate', label: 'Record hands-free' }]
         }
         onAccessibilityAction={onAccessibilityAction}
-        style={{ width: SLOT, height: SLOT, display: hidden && !recording ? 'none' : 'flex' }}
+        style={{ width: SLOT, height: SLOT, display: hidden && !open ? 'none' : 'flex' }}
       >
         {holding ? (
           // Raised over the row, with a soft ring, and following the finger.
@@ -469,7 +597,7 @@ export function VoiceRecorderButton({
               phase === 'starting' ? 'scale-[0.94]' : phase === 'busy' ? 'opacity-60' : ''
             }`}
           >
-            {locked ? (
+            {locked || reviewing ? (
               <SendIcon size={17} className="text-action-foreground" />
             ) : (
               <MicIcon size={20} className="text-action-foreground" />

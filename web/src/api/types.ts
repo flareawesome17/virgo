@@ -334,6 +334,13 @@ export interface AuthUser {
    * Absent from an older API, and from a saved session: read it as false.
    */
   signsInWithGoogle?: boolean;
+  /**
+   * Whether the owner ever chose a password. False on an account Apple or
+   * Google made, until a reset makes one: the screens that ask for the
+   * password then offer that email (NoPasswordNote). Absent from an older
+   * API: show nothing.
+   */
+  hasPassword?: boolean;
   createdAt: string;
   /*
    * The three below are optional: an older API leaves them out, and so does a

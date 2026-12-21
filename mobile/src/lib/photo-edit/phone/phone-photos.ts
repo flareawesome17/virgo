@@ -5,6 +5,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat, type ImageRef } from 'expo-image-manipulator';
 import type { StoredFile } from '@/src/api';
+import { heicDetailsAsJpeg } from '../heic-exif';
 
 /**
  * The phone's own photos, for the Photo editor tab (boards 221–226): read
@@ -114,12 +115,18 @@ export async function phoneCopy(assetId: string): Promise<Uint8Array> {
   return (await phoneJpeg(assetId, EDIT_EDGE)).bytes;
 }
 
-/** The original file's bytes, for its camera details: only a JPEG's can be read. */
+/**
+ * The original file's bytes, for its camera details, as a JPEG: a JPEG as it
+ * is, and a HEIC's details wrapped as one (heic-exif.ts, board 317).
+ */
 export async function phoneOriginalBytes(assetId: string): Promise<Uint8Array | null> {
   const uri = await localUriOf(assetId);
-  if (!/\.jpe?g$/i.test(uri.split('?')[0])) return null;
+  const path = uri.split('?')[0];
+  const jpeg = /\.jpe?g$/i.test(path);
+  if (!jpeg && !/\.hei[cf]$/i.test(path)) return null;
   try {
-    return await new File(uri).bytes();
+    const bytes = await new File(uri).bytes();
+    return jpeg ? bytes : heicDetailsAsJpeg(bytes);
   } catch {
     return null;
   }

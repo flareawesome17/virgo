@@ -139,7 +139,9 @@ export function TypingIndicator({
   if (names.length === 0) return null;
 
   return (
-    <View className="flex-row items-center gap-2 px-5 py-2">
+    // No side padding of its own: the list already gives 16, and the dots
+    // sat 20pt further in than the bubbles (board 318).
+    <View className="flex-row items-center gap-2 py-2">
       <View className="flex-row items-center gap-1 bg-muted rounded-2xl px-3.5 py-2.5">
         <Dot delay={0} />
         <Dot delay={140} />

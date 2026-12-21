@@ -42,6 +42,7 @@ import { LoadFailed } from '@/components/LoadFailed';
 import { errorLine } from '@/src/lib/say-error';
 import { FormFooter, usePlaceholderColor } from '@/components/Form';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { NoPasswordNote } from '@/components/NoPasswordNote';
 import { PALETTES } from '@/theme';
 
 for (const Icon of [
@@ -344,6 +345,7 @@ function DisabledState({
         placeholderTextColor={placeholder}
         className="min-h-14 bg-card border border-input rounded-xl px-4 text-foreground text-control"
       />
+      <NoPasswordNote />
       <Pressable
         onPress={onSubmit}
         disabled={!password || pending}

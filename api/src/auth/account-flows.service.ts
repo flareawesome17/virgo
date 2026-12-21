@@ -213,7 +213,7 @@ export class AccountFlowsService {
     const passwordHash = await bcrypt.hash(newPassword, rounds);
 
     await this.db.transaction(async (client) => {
-      await client.query('update users set password_hash = $2 where id = $1', [
+      await client.query('update users set password_hash = $2, password_set_at = now() where id = $1', [
         userId,
         passwordHash,
       ]);
@@ -289,7 +289,7 @@ export class AccountFlowsService {
     const passwordHash = await bcrypt.hash(newPassword, rounds);
 
     await this.db.transaction(async (client) => {
-      await client.query('update users set password_hash = $2 where id = $1', [
+      await client.query('update users set password_hash = $2, password_set_at = now() where id = $1', [
         userId,
         passwordHash,
       ]);

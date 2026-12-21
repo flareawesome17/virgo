@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useAuth } from '@/hooks/useAuth';
+import { NoPasswordNote } from '@/components/password-flows';
 import { useOpeningKey } from '@/lib/discard-guard';
 
 /** The same floor and bcrypt ceiling the API enforces. */
@@ -288,6 +289,7 @@ function ChangeEmailForm({ onDone }: { onDone: () => void }) {
           autoComplete="current-password"
           placeholder="To confirm it is you"
         />
+        <NoPasswordNote />
       </div>
 
       {(problem || error) && (

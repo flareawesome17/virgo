@@ -2466,16 +2466,16 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
           visible={exportOpen}
           count={1}
           onClose={() => setExportOpen(false)}
-          run={async (options, onProgress) => {
+          run={async (options, onProgress, signal) => {
             const stem = file.originalName.replace(/.[^.]+$/, '') || 'photo';
             const folder = `${FileSystem.cacheDirectory}photo-edit-${Date.now()}/`;
             try {
               const jpeg = await drawPhonePhoto(assetIdOf(file.key), options, historyRef.current.recipe, (share) => onProgress(0, share));
+              if (signal.aborted) return { saved: 0, problems: [] };
               await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
               const target = `${folder}${stem}-edit.jpg`;
               new File(target).write(jpeg);
               await MediaLibrary.saveToLibraryAsync(target);
-              say('Exported to Photos');
               void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               return { saved: 1, problems: [] };
             } finally {

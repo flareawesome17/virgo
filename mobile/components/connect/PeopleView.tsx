@@ -2,7 +2,7 @@ import { PressableScale } from '@/components/PressableScale';
 import {
   View,
   Text,
-  ScrollView,
+  FlatList,
   RefreshControl,
   Pressable,
   TextInput,
@@ -300,9 +300,43 @@ export function PeopleView() {
   const otherEnquiries = hire.enquiries.length - pendingEnquiries.length;
   const border = palette.border;
 
+  /*
+   * Connections draw as the list scrolls (board 322): a few hundred rendered
+   * at once, each with its own presence and chat hooks, and People took
+   * seconds to open. Everything above them is the list's header.
+   */
+  const listed = !searching && !connections.loading ? connections.friends : [];
+  const renderConnection = ({ item, index }: { item: Friend; index: number }) => {
+    const first = index === 0;
+    const last = index === listed.length - 1;
+    return (
+      <View
+        className="mx-5 bg-card overflow-hidden border-border/30"
+        style={{
+          borderLeftWidth: 1,
+          borderRightWidth: 1,
+          borderTopWidth: first ? 1 : 0,
+          borderBottomWidth: last ? 1 : 0,
+          borderTopLeftRadius: first ? 16 : 0,
+          borderTopRightRadius: first ? 16 : 0,
+          borderBottomLeftRadius: last ? 16 : 0,
+          borderBottomRightRadius: last ? 16 : 0,
+          marginBottom: last ? 16 : 0,
+        }}
+      >
+        <FriendRow friend={item} borderColor={border} cardColor={palette.card} last={last} onMore={onMoreFriend} />
+      </View>
+    );
+  };
+
   return (
     <View className="flex-1">
-      <ScrollView
+      <FlatList
+        data={listed}
+        keyExtractor={(f) => f.id}
+        renderItem={renderConnection}
+        initialNumToRender={12}
+        windowSize={9}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         keyboardDismissMode="on-drag"
@@ -312,7 +346,8 @@ export function PeopleView() {
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
         }
-      >
+        ListHeaderComponent={
+          <>
         {/* Search, and Nearby beside it: the other way in to people you do
             not know by name yet. Only here, on People — it sat over Messages
             too, unlabelled. */}
@@ -501,8 +536,9 @@ export function PeopleView() {
               </View>
             )}
 
-            <View className="px-5 pb-4">
+            <View className={listed.length > 0 ? 'px-5' : 'px-5 pb-4'}>
               <SectionTitle title="Connections" count={connections.friends.length} />
+              {listed.length > 0 ? null : (
               <View className="bg-card rounded-2xl overflow-hidden border border-border/30">
                 {connections.loading ? (
                   <View className="py-6 items-center">
@@ -517,23 +553,15 @@ export function PeopleView() {
                       Search for someone above, or see who works near you.
                     </Text>
                   </View>
-                ) : (
-                  connections.friends.map((f, i) => (
-                    <FriendRow
-                      key={f.id}
-                      friend={f}
-                      borderColor={border}
-                      cardColor={palette.card}
-                      last={i === connections.friends.length - 1}
-                      onMore={onMoreFriend}
-                    />
-                  ))
-                )}
+                ) : null}
               </View>
+              )}
             </View>
           </>
         )}
-      </ScrollView>
+          </>
+        }
+      />
 
       {/* By account id, which a request carries and a legacy free-text row
           does not — those rows get no button. A block deletes the request on

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { toast } from '@/src/lib/toast';
+import { toast, type ToastAction } from '@/src/lib/toast';
 
 /**
  * A brief word over the foot of the screen — "Forwarded to 2 chats".
@@ -12,6 +12,10 @@ import { toast } from '@/src/lib/toast';
  * `element` is kept, as null, so the screens that render it need not change.
  */
 export function useChatToast(bottom: number) {
-  const show = useCallback((next: string) => toast({ text: next, icon: 'none', bottom }), [bottom]);
+  // A failure can bring its own way out: "Couldn't delete it. It's back." with Try again.
+  const show = useCallback(
+    (next: string, action?: ToastAction) => toast({ text: next, icon: action ? 'failed' : 'none', action, bottom }),
+    [bottom],
+  );
   return { show, element: null };
 }

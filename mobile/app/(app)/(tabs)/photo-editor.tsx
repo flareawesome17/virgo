@@ -445,7 +445,9 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
           setExporting(false);
           setSelected(null);
         }}
-        run={(options, onProgress) => exportPhonePhotos(chosen.map((asset) => ({ id: asset.id, filename: asset.filename })), options, onProgress)}
+        run={(options, onProgress, signal) =>
+          exportPhonePhotos(chosen.map((asset) => ({ id: asset.id, filename: asset.filename })), options, onProgress, signal)
+        }
       />
       <AlbumPickSheet visible={picking} busyId={null} onClose={() => setPicking(false)} onPick={(album) => void sendTo(album)} />
     </View>

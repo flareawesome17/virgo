@@ -35,30 +35,49 @@ function PinTile({ message }: { message: ConversationMessage }) {
  */
 export function PinnedStrip({
   pins,
-  onPress,
+  onJump,
+  onAll,
 }: {
   pins: readonly ConversationMessage[];
-  onPress: () => void;
+  /** The newest pin tapped: the thread goes to it (board 318). */
+  onJump: (message: ConversationMessage) => void;
+  /** Every pin, in the sheet. Offered when there is more than one. */
+  onAll: () => void;
 }) {
   const newest = pins[0];
   if (!newest) return null;
+  // One 44pt line: two lines pushed the thread down by 52 on every chat with
+  // a pin, and a tap opened the list when the pin itself was what you wanted.
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Pinned, ${pins.length}. ${pinLine(newest)}`}
-      accessibilityHint="Shows the pinned messages"
-      className="min-h-[52px] flex-row items-center gap-3 pl-4 pr-3 py-1.5 bg-card border-b border-border/50 active:opacity-60"
-    >
-      <PinIcon size={18} className="text-primary" />
-      <View className="flex-1 min-w-0">
-        <Text className="text-primary text-meta leading-4 font-bold">Pinned · {pins.length}</Text>
-        <Text className="text-foreground text-body leading-5" numberOfLines={1}>
+    <View className="min-h-[44px] flex-row items-center bg-card border-b border-border/50">
+      <Pressable
+        onPress={() => onJump(newest)}
+        accessibilityRole="button"
+        accessibilityLabel={`Pinned: ${pinLine(newest)}`}
+        accessibilityHint="Goes to the message"
+        className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-2.5 pl-4 pr-2 active:opacity-60"
+      >
+        <PinIcon size={16} className="text-primary" />
+        <Text className="flex-1 text-foreground text-body leading-5" numberOfLines={1}>
           {pinLine(newest)}
         </Text>
-      </View>
-      <ChevronRightIcon size={18} className="text-muted-foreground" />
-    </Pressable>
+      </Pressable>
+      {pins.length > 1 ? (
+        <Pressable
+          onPress={onAll}
+          accessibilityRole="button"
+          accessibilityLabel={`All ${pins.length} pinned messages`}
+          className="min-h-[44px] flex-row items-center gap-0.5 pl-2 pr-3 active:opacity-60"
+        >
+          <Text className="text-primary text-meta font-bold">{pins.length} pins</Text>
+          <ChevronRightIcon size={16} className="text-muted-foreground" />
+        </Pressable>
+      ) : (
+        <View className="pr-3">
+          <ChevronRightIcon size={16} className="text-muted-foreground" />
+        </View>
+      )}
+    </View>
   );
 }
 
