@@ -6,6 +6,7 @@ import { useTheme } from '@/src/hooks';
 import { suggestLocations } from '@/src/lib/ph-locations';
 import { usePlaceholderColor } from '@/components/Form';
 import { useKeyboardReveal } from '@/components/KeyboardForm';
+import { PALETTES } from '@/theme';
 
 cssInterop(MapPinIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -41,7 +42,7 @@ export function LocationField({
       <View
         className={
           form
-            ? `bg-card rounded-[14px] px-4 min-h-[52px] flex-row items-center gap-2.5 ${focused ? 'border-[1.5px] border-primary' : 'border border-border'}`
+            ? `bg-card rounded-[14px] px-4 min-h-[52px] flex-row items-center gap-2.5 ${focused ? 'border-[1.5px] border-primary' : 'border border-input'}`
             : 'bg-card rounded-xl px-3.5 flex-row items-center gap-2'
         }
       >
@@ -50,7 +51,7 @@ export function LocationField({
           value={value}
           onChangeText={onChange}
           placeholder={placeholder}
-          placeholderTextColor={form ? quiet : '#9ca3af'}
+          placeholderTextColor={quiet}
           maxLength={120}
           onFocus={(event) => {
             setFocused(true);
@@ -60,7 +61,7 @@ export function LocationField({
           // blurs the input first, and closing at once meant the tap landed on
           // nothing. Without it the list stayed open over the form below.
           onBlur={() => setTimeout(() => setFocused(false), 200)}
-          className={form ? 'text-foreground text-[16px] flex-1 py-3' : 'text-foreground text-sm flex-1 py-3'}
+          className={form ? 'text-foreground text-control flex-1 py-3' : 'text-foreground text-body flex-1 py-3'}
         />
       </View>
 
@@ -96,6 +97,7 @@ export function CitySuggestions({
   limit?: number;
 }) {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const suggestions = visible ? suggestLocations(query, limit) : [];
   if (suggestions.length === 0) return null;
 
@@ -104,7 +106,7 @@ export function CitySuggestions({
       className="bg-card rounded-xl mt-1 overflow-hidden"
       style={{
         borderWidth: 1,
-        borderColor: isDark ? '#2A2522' : '#F0E8E2',
+        borderColor: palette.muted,
       }}
     >
       {suggestions.map((city, i) => (
@@ -112,18 +114,18 @@ export function CitySuggestions({
           key={city}
           onPress={() => onPick(city)}
           accessibilityRole="button"
-          className="px-3.5 py-2.5 flex-row items-center gap-2 active:bg-muted/40"
+          className="px-3.5 py-2.5 flex-row items-center gap-2 active:opacity-60"
           style={
             i < suggestions.length - 1
               ? {
                   borderBottomWidth: 1,
-                  borderBottomColor: isDark ? '#2A2522' : '#F0E8E2',
+                  borderBottomColor: palette.muted,
                 }
               : undefined
           }
         >
           <MapPinIcon size={12} className="text-muted-foreground" />
-          <Text className="text-foreground text-[13px]">{city}</Text>
+          <Text className="text-foreground text-meta">{city}</Text>
         </Pressable>
       ))}
     </View>

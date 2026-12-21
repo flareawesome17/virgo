@@ -71,7 +71,7 @@ export function CommentsSheet({
             accessibilityLabel={
               count === 1 ? '1 comment' : count > 0 ? `${count} comments` : 'Comments'
             }
-            className="text-foreground text-[18px] leading-[26px] font-bold"
+            className="text-foreground text-heading leading-[26px] font-bold"
           >
             Comments
             {count > 0 ? (
@@ -83,7 +83,7 @@ export function CommentsSheet({
             accessibilityRole="button"
             accessibilityLabel="Close the comments"
             hitSlop={4}
-            className="w-9 h-9 rounded-full bg-muted items-center justify-center active:opacity-70"
+            className="w-9 h-9 rounded-full bg-muted items-center justify-center active:opacity-60"
           >
             <XIcon size={16} className="text-foreground" />
           </Pressable>

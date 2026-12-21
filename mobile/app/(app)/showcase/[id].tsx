@@ -12,10 +12,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams, type ErrorBoundaryProps } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
-import { ArrowLeftIcon, EllipsisIcon, Maximize2Icon } from 'lucide-react-native';
+import { EllipsisIcon, Maximize2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { CommentThread } from '@/components/CommentThread';
-import { goBackOr } from '@/components/ScreenHeader';
+import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
 import { ShowcaseCard } from '@/components/ShowcaseCard';
 import { useShowcaseCardHost } from '@/components/ShowcaseCardHost';
 import { feedFrameAspect } from '@/components/ShowcaseMedia';
@@ -26,9 +26,7 @@ import { makerOf, showcaseStatus } from '@/src/api';
 import { measureScreenTop } from '@/src/lib/keyboard';
 import { KeyboardLift } from '@/components/KeyboardForm';
 
-for (const Icon of [ArrowLeftIcon, EllipsisIcon, Maximize2Icon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(Maximize2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * What this screen does instead of taking the app down with it.
@@ -46,17 +44,17 @@ for (const Icon of [ArrowLeftIcon, EllipsisIcon, Maximize2Icon]) {
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background px-8 justify-center">
-      <Text className="text-foreground text-[17px] leading-6 font-bold">This showcase would not open</Text>
-      <Text className="text-muted-foreground text-[15px] leading-[22px] mt-2">
+      <Text className="text-foreground text-heading leading-6 font-bold">This showcase would not open</Text>
+      <Text className="text-muted-foreground text-body leading-[22px] mt-2">
         Something went wrong drawing it. Nothing is lost — the post is still there, and
         everything else in the app still works.
       </Text>
 
       <View className="mt-5 rounded-2xl border border-border/40 bg-card p-4">
-        <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">
+        <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">
           What went wrong
         </Text>
-        <Text className="text-muted-foreground text-[12px] leading-4 mt-1.5" selectable>
+        <Text className="text-muted-foreground text-meta leading-4 mt-1.5" selectable>
           {error.message || 'No message'}
         </Text>
       </View>
@@ -65,16 +63,16 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         <Pressable
           onPress={() => void retry()}
           accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-action items-center justify-center active:opacity-90"
+          className="flex-1 h-11 rounded-[14px] bg-action items-center justify-center active:opacity-60"
         >
-          <Text className="text-action-foreground text-[15px] font-semibold">Try again</Text>
+          <Text className="text-action-foreground text-body font-semibold">Try again</Text>
         </Pressable>
         <Pressable
           onPress={() => router.back()}
           accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-70"
+          className="flex-1 h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
         >
-          <Text className="text-foreground text-[15px] font-semibold">Go back</Text>
+          <Text className="text-foreground text-body font-semibold">Go back</Text>
         </Pressable>
       </View>
     </SafeAreaView>
@@ -169,38 +167,19 @@ export default function ShowcaseScreen() {
       className="flex-1 bg-background"
       onLayout={() => measureScreenTop(rootRef.current, setScreenTop)}
     >
-      <View className="min-h-[52px] flex-row items-center gap-1 px-2 py-1">
-        <Pressable
-          // Home, when a link opened this on a cold start and there is nothing
-          // to go back to.
-          onPress={() => goBackOr()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <ArrowLeftIcon size={22} className="text-foreground" />
-        </Pressable>
-        <View className="flex-1 min-w-0">
-          <Text
-            accessibilityRole="header"
-            className="text-foreground text-[16px] leading-5 font-bold"
-            numberOfLines={1}
-          >
-            {showcase.title ?? 'Showcase'}
-          </Text>
-          <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
-            by {maker.displayName}
-          </Text>
-        </View>
-        <Pressable
-          onPress={() => host.actions.options(showcase, mine)}
-          accessibilityRole="button"
-          accessibilityLabel="More options for this post"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <EllipsisIcon size={20} className="text-foreground" />
-        </Pressable>
-      </View>
+      {/* Its back button goes home when a link opened this on a cold start
+          and there is nothing to go back to. */}
+      <ScreenHeader
+        title={showcase.title ?? 'Showcase'}
+        subtitle={`by ${maker.displayName}`}
+        right={
+          <HeaderIconButton
+            icon={EllipsisIcon}
+            label="More options for this post"
+            onPress={() => host.actions.options(showcase, mine)}
+          />
+        }
+      />
 
       {/* Moves the comment box out from under the keyboard. Android does
           not resize the window for it: the app draws edge to edge. */}
@@ -246,15 +225,15 @@ export default function ShowcaseScreen() {
               onPress={() => setViewing(0)}
               accessibilityRole="button"
               accessibilityHint="Opens the pieces full screen, where you can zoom."
-              className="h-11 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 active:opacity-70"
+              className="h-11 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 active:opacity-60"
             >
               <Maximize2Icon size={16} className="text-foreground" />
-              <Text className="text-foreground text-[15px] font-semibold">View full screen</Text>
+              <Text className="text-foreground text-body font-semibold">View full screen</Text>
             </Pressable>
           </View>
 
           {showcase.keptCount > 0 && (
-            <Text className="text-muted-foreground text-[13px] leading-[18px] px-5 pt-3.5">
+            <Text className="text-muted-foreground text-meta leading-[18px] px-5 pt-3.5">
               Kept by {showcase.keptCount} {showcase.keptCount === 1 ? 'person' : 'people'}
             </Text>
           )}
@@ -304,17 +283,17 @@ function StatusBanner({
   if (status === 'removed') {
     return (
       <View className="mx-5 mt-2 mb-3 rounded-2xl bg-destructive/10 p-4">
-        <Text className="text-destructive text-[15px] leading-5 font-semibold">Virgo took this down</Text>
-        <Text className="text-foreground text-[13px] leading-[18px] mt-1">
+        <Text className="text-destructive text-body leading-5 font-semibold">Virgo took this down</Text>
+        <Text className="text-foreground text-meta leading-[18px] mt-1">
           It was reported and reviewed, and only you can see it now. If you think that was a
           mistake, tell us.
         </Text>
         <Pressable
           onPress={() => router.push('/support')}
           accessibilityRole="link"
-          className="self-start h-11 px-4 mt-3 rounded-[14px] bg-background items-center justify-center active:opacity-70"
+          className="self-start h-11 px-4 mt-3 rounded-[14px] bg-background items-center justify-center active:opacity-60"
         >
-          <Text className="text-foreground text-[15px] font-semibold">Contact support</Text>
+          <Text className="text-foreground text-body font-semibold">Contact support</Text>
         </Pressable>
       </View>
     );
@@ -322,8 +301,8 @@ function StatusBanner({
   return (
     <View className="mx-5 mt-2 mb-3 rounded-2xl border border-border/40 bg-card p-4 flex-row items-center gap-3">
       <View className="flex-1">
-        <Text className="text-foreground text-[15px] leading-5 font-semibold">Private</Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">
+        <Text className="text-foreground text-body leading-5 font-semibold">Private</Text>
+        <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
           Only you can see it.
         </Text>
       </View>
@@ -331,10 +310,10 @@ function StatusBanner({
         onPress={onRestore}
         disabled={pending}
         accessibilityRole="button"
-        className="h-11 px-4 rounded-[14px] bg-action items-center justify-center active:opacity-90"
+        className="h-11 px-4 rounded-[14px] bg-action items-center justify-center active:opacity-60"
         style={{ opacity: pending ? 0.6 : 1 }}
       >
-        <Text className="text-action-foreground text-[15px] font-semibold">Make public</Text>
+        <Text className="text-action-foreground text-body font-semibold">Make public</Text>
       </Pressable>
     </View>
   );

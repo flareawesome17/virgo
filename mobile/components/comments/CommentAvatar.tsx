@@ -23,7 +23,7 @@ export function CommentAvatar({
       {url ? (
         <RemoteImage source={{ uri: url }} style={{ width: size, height: size }} />
       ) : (
-        <Text className="text-primary text-[12px] leading-4 font-bold">
+        <Text className="text-primary text-meta leading-4 font-bold">
           {(name.trim().charAt(0) || '?').toUpperCase()}
         </Text>
       )}

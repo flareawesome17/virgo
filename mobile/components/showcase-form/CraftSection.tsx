@@ -8,7 +8,7 @@ cssInterop(PlusIcon, { className: { target: 'style', nativeStyleToProp: { color:
 /** How much of a field's room is used, beside its label or under it. */
 export function Count({ used, of }: { used: number; of: string }) {
   return (
-    <Text className="text-muted-foreground text-[12px] leading-4">
+    <Text className="text-muted-foreground text-meta leading-4">
       {used.toLocaleString('en-US')} of {of}
     </Text>
   );
@@ -53,11 +53,11 @@ export function CraftSection({
         <View className="gap-0.5">
           <Text
             accessibilityRole="header"
-            className="text-foreground text-[17px] leading-6 font-bold tracking-[-0.2px]"
+            className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]"
           >
             How it was made
           </Text>
-          <Text className="text-muted-foreground text-[13px] leading-[18px]">
+          <Text className="text-muted-foreground text-meta leading-[18px]">
             One thing another photographer could use. This is what turns a scroll into
             something worth keeping.
           </Text>
@@ -113,13 +113,13 @@ export function CraftSection({
             accessibilityLabel="Add this tag"
             accessibilityState={{ disabled: cannotAdd }}
             hitSlop={8}
-            className="absolute right-2 top-2 w-9 h-9 rounded-[10px] bg-muted items-center justify-center active:opacity-70"
+            className="absolute right-2 top-2 w-9 h-9 rounded-[10px] bg-muted items-center justify-center active:opacity-60"
             style={{ opacity: cannotAdd ? 0.45 : 1 }}
           >
             <PlusIcon size={18} className="text-foreground" />
           </Pressable>
         </View>
-        <Text className="text-muted-foreground text-[12px] leading-4">
+        <Text className="text-muted-foreground text-meta leading-4">
           Typed by you, never read off the file. What your camera recorded about where you
           were stays private.
         </Text>

@@ -58,10 +58,10 @@ export function PayPickSheet({
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <View className="flex-row items-baseline justify-between px-5">
-        <Text className="text-foreground text-[18px] font-bold" accessibilityRole="header">
+        <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
           {title}
         </Text>
-        <Text className="text-muted-foreground text-[13px]">{hint}</Text>
+        <Text className="text-muted-foreground text-meta">{hint}</Text>
       </View>
 
       {loading && payMethods.length === 0 ? (
@@ -76,7 +76,7 @@ export function PayPickSheet({
             onPress={() => onPick(m)}
             accessibilityRole="button"
             accessibilityLabel={`Show ${payMethodName(m)}${i === 0 ? ', your main way to pay' : ''}`}
-            className={`rounded-[20px] p-3.5 gap-2.5 active:opacity-70 ${
+            className={`rounded-[20px] p-3.5 gap-2.5 active:opacity-60 ${
               i === 0 ? 'border-[1.5px] border-foreground' : 'border border-border'
             }`}
             style={{ width: tile }}
@@ -86,17 +86,17 @@ export function PayPickSheet({
             </View>
             <View>
               <View className="flex-row items-center gap-1.5">
-                <Text className="text-foreground text-[15px] font-bold" numberOfLines={1}>
+                <Text className="text-foreground text-body font-bold" numberOfLines={1}>
                   {payMethodName(m)}
                 </Text>
                 {i === 0 ? (
                   <View className="rounded-full bg-action/10 px-1.5 py-px">
-                    <Text className="text-action text-[10px] font-bold uppercase tracking-[0.8px]">Main</Text>
+                    <Text className="text-action text-eyebrow font-bold uppercase tracking-[0.8px]">Main</Text>
                   </View>
                 ) : null}
               </View>
               {endingOf(m) ? (
-                <Text className="text-muted-foreground text-[13px]" numberOfLines={1}>
+                <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                   {endingOf(m)}
                 </Text>
               ) : null}
@@ -106,7 +106,7 @@ export function PayPickSheet({
       </View>
 
       <View className="flex-row items-center justify-between px-5 pt-3">
-        <Text className="flex-1 text-muted-foreground text-[12px] leading-4 pr-3">
+        <Text className="flex-1 text-muted-foreground text-meta leading-4 pr-3">
           {footnote}
         </Text>
         <Pressable
@@ -114,7 +114,7 @@ export function PayPickSheet({
           accessibilityRole="button"
           className="h-11 flex-row items-center gap-1 active:opacity-60"
         >
-          <Text className="text-action text-[14px] font-semibold">Edit ways to pay</Text>
+          <Text className="text-action text-body font-semibold">Edit ways to pay</Text>
           <ChevronRightIcon size={15} className="text-action" />
         </Pressable>
       </View>

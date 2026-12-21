@@ -1,7 +1,7 @@
 import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { ArrowLeftIcon, CheckIcon, InfoIcon } from 'lucide-react-native';
+import { CheckIcon, InfoIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { Linking } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
@@ -15,6 +15,7 @@ import {
   useRefreshBilling,
   useSettlePendingCheckout,
   useSubscribe,
+  useTheme,
   useUsage,
 } from '@/src/hooks';
 import { formatMoney, planCurrency, planPrice } from '@/src/api';
@@ -32,9 +33,10 @@ import {
   useAppleProducts,
 } from '@/src/lib/apple-purchases';
 import { LoadFailed } from '@/components/LoadFailed';
+import { ScreenHeader } from '@/components/ScreenHeader';
 import { alertError, toast } from '@/src/lib/toast';
+import { PALETTES } from '@/theme';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(InfoIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -121,6 +123,8 @@ function dateLabel(iso: string | null): string {
  * what the server says afterwards.
  */
 export default function PlansScreen() {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { plans, isLoading, loadFailed: plansFailed, refetch: refetchPlans } = usePlans();
   const { usage } = useUsage();
   const { billing } = useBilling();
@@ -191,7 +195,7 @@ export default function PlansScreen() {
         await Linking.openURL(checkoutUrl);
       },
       onError: (err: any) =>
-        alertError('Could not start checkout', err),
+        alertError('Couldn’t start checkout', err),
       onSettled: () => setStarting(null),
     });
   };
@@ -232,7 +236,7 @@ export default function PlansScreen() {
       // the server grants it to this account and no other.
       result = await appleStore.purchase(product.id, user.id);
     } catch (err: any) {
-      alertError('Could not start the purchase', err);
+      alertError('Couldn’t start the purchase', err);
       setStarting(null);
       return;
     }
@@ -258,7 +262,7 @@ export default function PlansScreen() {
       // stays unfinished, and the next launch sends it again.
       Alert.alert(
         'Almost done',
-        'Apple took the payment, but Virgo could not confirm it yet. Your plan is added on its own the next time Virgo opens with a connection.',
+        'Apple took the payment, but Virgo couldn’t confirm it yet. Your plan is added on its own the next time Virgo opens with a connection.',
       );
     } finally {
       setStarting(null);
@@ -285,7 +289,7 @@ export default function PlansScreen() {
         toast(`Restored — you’re on ${label}`);
       }
     } catch (err: any) {
-      alertError('Could not restore', err);
+      alertError('Couldn’t restore', err);
     } finally {
       setRestoring(false);
     }
@@ -317,7 +321,7 @@ export default function PlansScreen() {
           onPress: () =>
             cancelPlan.mutate('other', {
               onError: (err: any) =>
-                alertError('Could not cancel', err),
+                alertError('Couldn’t cancel', err),
             }),
         },
       ],
@@ -340,7 +344,7 @@ export default function PlansScreen() {
     const until = dateLabel(subscription.currentPeriodEnd);
     if (billedByApple) {
       if (subscription.status === 'past_due') {
-        return 'Apple could not charge your payment method. Update it in Settings → your name → Payment & Shipping to keep your plan.';
+        return 'Apple couldn’t charge your payment method. Update it in Settings → your name → Payment & Shipping to keep your plan.';
       }
       if (subscription.cancelledAt) return `Cancelled — your plan runs until ${until}.`;
       const next = plans.find((p) => p.name === subscription.renewsToPlan)?.label;
@@ -363,7 +367,7 @@ export default function PlansScreen() {
       // The phone's screen is titled "Your plan" already.
       return comparing ? (
         <View className="mt-4 rounded-xl py-3 items-center bg-muted">
-          <Text className="text-muted-foreground text-sm font-bold">Your plan</Text>
+          <Text className="text-muted-foreground text-meta font-bold">Your plan</Text>
         </View>
       ) : null;
     }
@@ -388,7 +392,7 @@ export default function PlansScreen() {
             canPay ? 'bg-action' : 'bg-muted'
           }`}
         >
-          <Text className={`text-sm font-bold ${canPay ? 'text-white' : 'text-muted-foreground'}`}>
+          <Text className={`text-meta font-bold ${canPay ? 'text-action-foreground' : 'text-muted-foreground'}`}>
             {!canPay
               ? 'Purchases are turned off on this iPhone'
               : starting === plan.name
@@ -405,7 +409,7 @@ export default function PlansScreen() {
     if (plan.comingSoon) {
       return (
         <View className="mt-4 rounded-xl py-3 items-center bg-muted">
-          <Text className="text-muted-foreground text-sm font-bold">Not available yet</Text>
+          <Text className="text-muted-foreground text-meta font-bold">Not available yet</Text>
         </View>
       );
     }
@@ -414,13 +418,14 @@ export default function PlansScreen() {
       <Pressable
         onPress={() => upgrade(plan)}
         disabled={starting !== null || billing?.paymentsEnabled === false}
+        accessibilityRole="button"
         className={`mt-4 rounded-xl py-3 items-center active:scale-[0.97] ${
           billing?.paymentsEnabled === false ? 'bg-muted' : 'bg-action'
         }`}
       >
         <Text
-          className={`text-sm font-bold ${
-            billing?.paymentsEnabled === false ? 'text-muted-foreground' : 'text-white'
+          className={`text-meta font-bold ${
+            billing?.paymentsEnabled === false ? 'text-muted-foreground' : 'text-action-foreground'
           }`}
         >
           {billing?.paymentsEnabled === false
@@ -440,27 +445,16 @@ export default function PlansScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 60 }}
       >
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={cardShadow}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-foreground text-[22px] font-bold tracking-tight">
-              {comparing ? 'Plans' : 'Your plan'}
-            </Text>
-            <Text className="text-muted-foreground text-sm mt-0.5">
-              {appleSells
-                ? 'Billed through your Apple Account. Cancel any time.'
-                : SELLS_PLANS_HERE
-                  ? 'Billed monthly. Cancel any time.'
-                  : 'What your plan includes.'}
-            </Text>
-          </View>
-        </View>
+        <ScreenHeader
+          title={comparing ? 'Plans' : 'Your plan'}
+          subtitle={
+            appleSells
+              ? 'Billed through your Apple Account. Cancel any time.'
+              : SELLS_PLANS_HERE
+                ? 'Billed monthly. Cancel any time.'
+                : 'What your plan includes.'
+          }
+        />
 
         {/* What they are on, when it renews, and how to change it. A PayMongo
             plan stays here after cancelling, to say when access ends; Apple
@@ -469,9 +463,9 @@ export default function PlansScreen() {
           (billedByApple ? live : subscription.status !== 'incomplete') && (
           <View
             className="mx-5 mt-5 rounded-2xl p-4 bg-card"
-            style={{ ...cardShadow, borderWidth: 1, borderColor: '#B66A4033' }}
+            style={{ ...cardShadow, borderWidth: 1, borderColor: `${palette.primary}33` }}
           >
-            <Text className="text-foreground text-sm font-bold">
+            <Text className="text-foreground text-body font-bold">
               {plans.find((p) => p.name === subscription.planName)?.label ??
                 subscription.planName}
               <Text className="text-muted-foreground font-normal">
@@ -479,7 +473,7 @@ export default function PlansScreen() {
                 {formatMoney(subscription.amountMinor, subscription.currency)} a month
               </Text>
             </Text>
-            <Text className="text-muted-foreground text-xs mt-1 leading-4">{periodLine()}</Text>
+            <Text className="text-muted-foreground text-meta mt-1 leading-4">{periodLine()}</Text>
 
             {billedByApple ? (
               // Only Apple can change or cancel it, and only on the iPhone.
@@ -489,10 +483,10 @@ export default function PlansScreen() {
                   accessibilityRole="button"
                   className="mt-3 rounded-xl py-2.5 items-center bg-muted active:scale-[0.97]"
                 >
-                  <Text className="text-foreground text-xs font-bold">Manage subscription</Text>
+                  <Text className="text-foreground text-meta font-bold">Manage subscription</Text>
                 </Pressable>
               ) : (
-                <Text className="text-muted-foreground text-xs mt-2 leading-4">
+                <Text className="text-muted-foreground text-meta mt-2 leading-4">
                   Billed by Apple. Change or cancel it on your iPhone: {APPLE_SETTINGS_PATH}.
                 </Text>
               )
@@ -502,9 +496,10 @@ export default function PlansScreen() {
                 <Pressable
                   onPress={confirmCancel}
                   disabled={cancelPlan.isPending}
+                  accessibilityRole="button"
                   className="mt-3 rounded-xl py-2.5 items-center bg-muted active:scale-[0.97]"
                 >
-                  <Text className="text-foreground text-xs font-bold">
+                  <Text className="text-foreground text-meta font-bold">
                     {cancelPlan.isPending ? 'Cancelling…' : 'Cancel plan'}
                   </Text>
                 </Pressable>
@@ -515,7 +510,7 @@ export default function PlansScreen() {
 
         {isLoading && plans.length === 0 ? (
           <View className="pt-16 items-center">
-            <ActivityIndicator size="small" color="#B66A40" />
+            <ActivityIndicator size="small" color={palette.primary} />
           </View>
         ) : plansFailed && plans.length === 0 ? (
           // Not an empty screen with only the footnote on it.
@@ -537,7 +532,7 @@ export default function PlansScreen() {
                   key={plan.name}
                   className={`rounded-2xl p-5 border-2 ${
                     isCurrent
-                      ? 'border-[#6B8E4E] bg-card'
+                      ? 'border-success bg-card'
                       : highlight
                         ? 'border-primary bg-card'
                         : 'border-transparent bg-card'
@@ -547,12 +542,12 @@ export default function PlansScreen() {
                   <View className="flex-row items-start justify-between">
                     <View className="flex-1 min-w-0">
                       <View className="flex-row items-center gap-2">
-                        <Text className="text-foreground text-base font-bold">
+                        <Text className="text-foreground text-control font-bold">
                           {plan.label}
                         </Text>
                         {isCurrent && (
-                          <View className="rounded-full px-2 py-0.5" style={{ backgroundColor: '#6B8E4E18' }}>
-                            <Text style={{ color: '#6B8E4E', fontSize: 10, fontWeight: '700' }}>
+                          <View className="rounded-full px-2 py-0.5 bg-success/10">
+                            <Text className="text-success text-eyebrow font-bold">
                               CURRENT
                             </Text>
                           </View>
@@ -562,13 +557,13 @@ export default function PlansScreen() {
                             iPhone, which lists only what Apple sells. */}
                         {SELLS_PLANS_HERE && plan.comingSoon && !isCurrent && (
                           <View className="rounded-full px-2 py-0.5 bg-muted">
-                            <Text className="text-muted-foreground text-[10px] font-bold">
+                            <Text className="text-muted-foreground text-eyebrow font-bold">
                               COMING SOON
                             </Text>
                           </View>
                         )}
                       </View>
-                      <Text className="text-muted-foreground text-xs mt-1">
+                      <Text className="text-muted-foreground text-meta mt-1">
                         {storageLabel(plan.storageBytes)} cloud storage
                       </Text>
                     </View>
@@ -576,21 +571,21 @@ export default function PlansScreen() {
                     {/* No prices where they cannot be paid: see SELLS_PLANS_HERE. */}
                     {product ? (
                       <View className="items-end">
-                        <Text className="text-foreground text-2xl font-extrabold">
+                        <Text className="text-foreground text-title font-extrabold">
                           {product.displayPrice}
                         </Text>
-                        <Text className="text-muted-foreground text-[11px]">
+                        <Text className="text-muted-foreground text-meta">
                           /{product.periodUnit ?? 'month'}
                         </Text>
                       </View>
                     ) : (
                       SELLS_PLANS_HERE && (
                         <View className="items-end">
-                          <Text className="text-foreground text-2xl font-extrabold">
+                          <Text className="text-foreground text-title font-extrabold">
                             {plan.comingSoon ? '—' : priceLabel(plan)}
                           </Text>
                           {(planPrice(plan) ?? 0) > 0 && !plan.comingSoon && (
-                            <Text className="text-muted-foreground text-[11px]">/month</Text>
+                            <Text className="text-muted-foreground text-meta">/month</Text>
                           )}
                         </View>
                       )
@@ -604,9 +599,9 @@ export default function PlansScreen() {
                       <View key={f} className="flex-row items-center gap-2">
                         <CheckIcon
                           size={13}
-                          className={highlight ? 'text-primary' : 'text-[#6B8E4E]'}
+                          className={highlight ? 'text-primary' : 'text-success'}
                         />
-                        <Text className="text-muted-foreground text-xs flex-1">{f}</Text>
+                        <Text className="text-muted-foreground text-meta flex-1">{f}</Text>
                       </View>
                     ))}
                   </View>
@@ -623,7 +618,7 @@ export default function PlansScreen() {
           // to cancel, the terms and privacy policy, and Restore.
           <View className="mx-5 mt-5 gap-3">
             {appleSells && (
-              <Text className="text-muted-foreground text-[11px] leading-4">
+              <Text className="text-muted-foreground text-meta leading-4">
                 Payment is charged to your Apple Account when you confirm. A plan renews
                 automatically each month unless it is cancelled at least 24 hours before the
                 end of the period, and the renewal is charged in the 24 hours before then.
@@ -631,16 +626,16 @@ export default function PlansScreen() {
               </Text>
             )}
             <View className="flex-row flex-wrap items-center gap-x-4 gap-y-2">
-              <Pressable onPress={() => void restore()} disabled={restoring} accessibilityRole="button">
-                <Text className="text-primary text-xs font-semibold">
+              <Pressable onPress={() => void restore()} disabled={restoring} accessibilityRole="button" hitSlop={12}>
+                <Text className="text-primary text-meta font-semibold">
                   {restoring ? 'Restoring…' : 'Restore purchases'}
                 </Text>
               </Pressable>
-              <Pressable onPress={() => router.push('/legal')} accessibilityRole="link">
-                <Text className="text-primary text-xs font-semibold">Terms of Use</Text>
+              <Pressable onPress={() => router.push('/legal')} accessibilityRole="link" hitSlop={12}>
+                <Text className="text-primary text-meta font-semibold">Terms of Use</Text>
               </Pressable>
-              <Pressable onPress={() => router.push('/legal?tab=privacy')} accessibilityRole="link">
-                <Text className="text-primary text-xs font-semibold">Privacy Policy</Text>
+              <Pressable onPress={() => router.push('/legal?tab=privacy')} accessibilityRole="link" hitSlop={12}>
+                <Text className="text-primary text-meta font-semibold">Privacy Policy</Text>
               </Pressable>
             </View>
           </View>
@@ -651,7 +646,7 @@ export default function PlansScreen() {
           style={cardShadow}
         >
           <InfoIcon size={14} className="text-muted-foreground" />
-          <Text className="text-muted-foreground text-xs flex-1 leading-5">
+          <Text className="text-muted-foreground text-meta flex-1 leading-5">
             Album limits are per workspace. Storage counts every photo, video and
             audio file you have uploaded, across all workspaces.
           </Text>

@@ -1,16 +1,14 @@
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { BookmarkIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { EmptyState } from '@/components/EmptyState';
 import { KeptGrid } from '@/components/KeptGrid';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ShelfBar, ShelfHeading } from '@/components/shelves/ShelfHeading';
 import { useAllKept, useShelfActions, useTheme } from '@/src/hooks';
 import { queryKeys, shelvesApi } from '@/src/api';
 import { PALETTES } from '@/theme';
-
-cssInterop(BookmarkIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * Everything you have kept, whichever shelf it is on, newest first and once
@@ -67,16 +65,11 @@ export default function AllKeptScreen() {
       ) : loadFailed && entries.length === 0 ? (
         <LoadFailed what="what you have kept" onRetry={() => refetch()} />
       ) : entries.length === 0 ? (
-        <View className="items-center px-10 mt-12">
-          <View className="w-16 h-16 rounded-full bg-primary/10 items-center justify-center mb-4">
-            <BookmarkIcon size={24} className="text-primary" />
-          </View>
-          <Text className="text-foreground text-[15px] font-bold">Nothing kept yet</Text>
-          <Text className="text-muted-foreground text-[13px] text-center mt-2 leading-5">
-            Tap the bookmark on a post in the feed to keep it. Whatever shelf it goes on, it
-            shows up here too.
-          </Text>
-        </View>
+        <EmptyState
+          icon={BookmarkIcon}
+          title="Nothing kept yet"
+          body="Tap the bookmark on a post in the feed to keep it. Whatever shelf it goes on, it shows up here too."
+        />
       ) : (
         <KeptGrid
           entries={entries}

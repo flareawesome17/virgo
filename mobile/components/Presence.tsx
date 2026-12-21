@@ -31,7 +31,8 @@ export function PresenceDot({
   borderColor?: string;
 }) {
   const { isDark } = useTheme();
-  const ring = borderColor ?? (isDark ? PALETTES.dark : PALETTES.light).background;
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const ring = borderColor ?? palette.background;
   const { online } = usePresence(userId);
   if (!userId || !online) return null;
 
@@ -44,7 +45,7 @@ export function PresenceDot({
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: '#6B8E4E',
+        backgroundColor: palette.success,
         borderWidth: 2,
         borderColor: ring,
       }}
@@ -61,17 +62,14 @@ export function PresenceLine({
   fallback?: string;
 }) {
   const { online, lastSeenAt } = usePresence(userId);
-  if (!userId) return <Text className="text-muted-foreground text-xs">{fallback}</Text>;
+  if (!userId) return <Text className="text-muted-foreground text-meta">{fallback}</Text>;
 
   return (
-    <Text
-      className="text-xs"
-      style={online ? { color: '#6B8E4E', fontWeight: '600' } : undefined}
-    >
+    <Text className={online ? 'text-meta text-success font-semibold' : 'text-meta'}>
       {online ? (
         'Online'
       ) : (
-        <Text className="text-muted-foreground text-xs">{lastSeenLabel(lastSeenAt)}</Text>
+        <Text className="text-muted-foreground text-meta">{lastSeenLabel(lastSeenAt)}</Text>
       )}
     </Text>
   );
@@ -79,6 +77,8 @@ export function PresenceLine({
 
 /** One dot of the typing bubble, pulsing on its own offset. */
 function Dot({ delay }: { delay: number }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const value = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -112,7 +112,7 @@ function Dot({ delay }: { delay: number }) {
         width: 6,
         height: 6,
         borderRadius: 3,
-        backgroundColor: '#948278',
+        backgroundColor: palette.mutedForeground,
         opacity: value.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
         transform: [
           { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [0, -3] }) },
@@ -145,7 +145,7 @@ export function TypingIndicator({
         <Dot delay={140} />
         <Dot delay={280} />
       </View>
-      <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta" numberOfLines={1}>
         {typingLabel(names)}
       </Text>
     </View>
@@ -171,7 +171,7 @@ export function TypingPreview({
   if (names.length === 0) return null;
 
   return (
-    <Text className="text-primary text-xs font-medium flex-1" numberOfLines={1}>
+    <Text className="text-primary text-meta font-medium flex-1" numberOfLines={1}>
       {isGroup ? typingLabel(names) : 'typing…'}
     </Text>
   );

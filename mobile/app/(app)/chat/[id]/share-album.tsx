@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeftIcon, ChevronRightIcon, ImagesIcon, MusicIcon, PlayIcon } from 'lucide-react-native';
+import { ChevronRightIcon, ImagesIcon, MusicIcon, PlayIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   describeAlbumCount,
@@ -33,12 +33,13 @@ import {
 import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
 import { RemoteImage } from '@/components/RemoteImage';
+import { ScreenHeader } from '@/components/ScreenHeader';
 import { firstNameOf } from '@/components/chat/chat-words';
 import { useChatToast } from '@/components/chat/ChatToast';
 import { useCardSender } from '@/components/chat/cards/useCardSender';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [ArrowLeftIcon, ChevronRightIcon, ImagesIcon, MusicIcon, PlayIcon]) {
+for (const Icon of [ChevronRightIcon, ImagesIcon, MusicIcon, PlayIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -108,44 +109,6 @@ export default function ShareAlbumScreen() {
   );
 }
 
-function Header({
-  title,
-  subtitle,
-  backLabel,
-  onBack,
-  right,
-}: {
-  title: string;
-  subtitle?: string;
-  backLabel: string;
-  onBack: () => void;
-  right?: ReactNode;
-}) {
-  return (
-    <View className="min-h-14 flex-row items-center gap-1 px-1">
-      <Pressable
-        onPress={onBack}
-        accessibilityRole="button"
-        accessibilityLabel={backLabel}
-        className="w-11 h-11 items-center justify-center active:opacity-60"
-      >
-        <ArrowLeftIcon size={22} className="text-foreground" />
-      </Pressable>
-      <View className="flex-1 min-w-0">
-        <Text accessibilityRole="header" className="text-foreground text-[16px] leading-5 font-bold" numberOfLines={1}>
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
-            {subtitle}
-          </Text>
-        ) : null}
-      </View>
-      {right}
-    </View>
-  );
-}
-
 // ─── Choosing the album ──────────────────────────────────────────────────────
 
 /** Only albums you own or manage: the server makes a client link for no one else. */
@@ -178,7 +141,7 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
           accessibilityRole="button"
           accessibilityLabel={`${item.name}, ${counts}`}
           accessibilityHint="Choose photos from it"
-          className="min-h-[72px] px-5 py-2.5 flex-row items-center gap-3 active:bg-muted/60"
+          className="min-h-[72px] px-5 py-2.5 flex-row items-center gap-3 active:opacity-60"
         >
           <View className="w-14 h-14 rounded-xl bg-muted overflow-hidden items-center justify-center">
             {item.cover_url ? (
@@ -188,10 +151,10 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
             )}
           </View>
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+            <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
               {item.name}
             </Text>
-            <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
               {counts}
             </Text>
           </View>
@@ -231,7 +194,7 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
         onEndReachedThreshold={0.5}
         contentContainerStyle={{ paddingBottom: 24 }}
         ListHeaderComponent={
-          <Text className="text-muted-foreground text-[13px] leading-[18px] px-5 pb-2">
+          <Text className="text-muted-foreground text-meta leading-[18px] px-5 pb-2">
             {"Albums you own or manage. Their photos go as a link, so your storage doesn't change."}
           </Text>
         }
@@ -248,7 +211,7 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
 
   return (
     <View className="flex-1">
-      <Header title="Album photos" subtitle="Choose an album" backLabel="Back to the chat" onBack={() => router.back()} />
+      <ScreenHeader title="Album photos" subtitle="Choose an album" />
       {body}
     </View>
   );
@@ -414,10 +377,9 @@ function PhotoPicker({
 
   return (
     <View className="flex-1">
-      <Header
+      <ScreenHeader
         title={album.name}
         subtitle={audience ? `Choose what ${audience} sees` : 'Choose what everyone here sees'}
-        backLabel="Back to albums"
         onBack={onBack}
         right={
           shown.length > 0 ? (
@@ -429,7 +391,7 @@ function PhotoPicker({
               className="h-11 px-3 flex-row items-center justify-center gap-1.5 active:opacity-60"
             >
               {gathering ? <ActivityIndicator size="small" color={palette.primary} /> : null}
-              <Text className="text-primary text-[15px] font-semibold">{allShownChosen ? 'Clear' : 'Select all'}</Text>
+              <Text className="text-primary text-body font-semibold">{allShownChosen ? 'Clear' : 'Select all'}</Text>
             </Pressable>
           ) : null
         }
@@ -455,7 +417,7 @@ function PhotoPicker({
                   className={`h-11 justify-center ${active ? 'border-b-2 border-primary' : 'border-b-2 border-transparent'}`}
                 >
                   <Text
-                    className={`text-[15px] ${active ? 'text-foreground font-bold' : 'text-muted-foreground font-medium'}`}
+                    className={`text-body ${active ? 'text-foreground font-bold' : 'text-muted-foreground font-medium'}`}
                     numberOfLines={1}
                   >
                     {t.name}
@@ -477,10 +439,10 @@ function PhotoPicker({
         style={{ paddingBottom: Math.max(insets.bottom, 12) }}
       >
         <View>
-          <Text className="text-foreground text-[15px] leading-5 font-semibold" accessibilityLiveRegion="polite">
+          <Text className="text-foreground text-body leading-5 font-semibold" accessibilityLiveRegion="polite">
             {n > 0 ? `${n} chosen` : 'Nothing chosen yet'}
           </Text>
-          <Text className="text-muted-foreground text-[13px] leading-[18px]">
+          <Text className="text-muted-foreground text-meta leading-[18px]">
             {`${audience ? `${audience} gets` : 'Everyone here gets'} a link to just these. Nothing is copied, so your storage doesn't change.`}
           </Text>
         </View>
@@ -490,11 +452,11 @@ function PhotoPicker({
           accessibilityRole="button"
           accessibilityState={{ disabled: n === 0, busy: sender.isPending }}
           className={`h-[52px] rounded-[14px] flex-row items-center justify-center gap-2 ${
-            n === 0 ? 'bg-muted' : 'bg-action active:opacity-85'
+            n === 0 ? 'bg-muted' : 'bg-action active:opacity-60'
           }`}
         >
           {sender.isPending ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
-          <Text className={`text-[15px] font-semibold ${n === 0 ? 'text-muted-foreground' : 'text-action-foreground'}`}>
+          <Text className={`text-body font-semibold ${n === 0 ? 'text-muted-foreground' : 'text-action-foreground'}`}>
             {n === 0 ? 'Send' : `Send ${words}`}
           </Text>
         </Pressable>
@@ -529,7 +491,7 @@ function PickTile({
       accessibilityRole="checkbox"
       accessibilityState={{ checked: chosen }}
       accessibilityLabel={`${what} ${index + 1}${chosen ? `, chosen, number ${position + 1}` : ''}`}
-      className="bg-muted overflow-hidden items-center justify-center active:opacity-80"
+      className="bg-muted overflow-hidden items-center justify-center active:opacity-60"
       style={{ width: size, height: size }}
     >
       {still ? (
@@ -562,7 +524,7 @@ function PickTile({
         style={chosen ? undefined : { backgroundColor: RING_EMPTY }}
       >
         {chosen ? (
-          <Text className="text-action-foreground text-[12px] font-bold" allowFontScaling={false}>
+          <Text className="text-action-foreground text-meta font-bold" maxFontSizeMultiplier={1.3}>
             {position + 1}
           </Text>
         ) : null}

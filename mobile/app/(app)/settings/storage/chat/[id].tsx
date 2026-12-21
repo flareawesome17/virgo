@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View, useWindowDimensio
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
-import { CheckIcon, ImageIcon, MicIcon, Trash2Icon } from 'lucide-react-native';
+import { CheckIcon, ImageIcon, MicIcon, PaperclipIcon, Trash2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   chatFileSize,
@@ -18,6 +18,7 @@ import { useTheme } from '@/src/hooks';
 import { useMediaAutoLoad } from '@/src/hooks/useConnectionQuality';
 import { useChatFilesUsage, useSentFiles, useUnsendFiles } from '@/src/hooks/useChatFiles';
 import { BottomSheet } from '@/components/BottomSheet';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { chatError, momentLabel } from '@/components/chat/chat-words';
@@ -110,11 +111,12 @@ export default function WhatYouSentScreen() {
     body = <LoadFailed what="what you sent" onRetry={() => void refetch()} />;
   } else if (live.length === 0) {
     body = (
-      <View className="flex-1 items-center justify-center px-10">
-        <Text className="text-foreground text-[15px] font-bold text-center">Nothing left here</Text>
-        <Text className="text-muted-foreground text-[13px] text-center mt-1.5 leading-5">
-          {"Photos, files and voice notes you send in this chat from your phone show here, with what they use."}
-        </Text>
+      <View className="flex-1 justify-center">
+        <EmptyState
+          icon={PaperclipIcon}
+          title="Nothing left here"
+          body="Photos, files and voice notes you send in this chat from your phone show here, with what they use."
+        />
       </View>
     );
   } else {
@@ -122,18 +124,18 @@ export default function WhatYouSentScreen() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: SIDE, paddingBottom: 140, gap: 16 }}>
         {left ? (
           <View className="rounded-2xl bg-muted px-4 py-3">
-            <Text className="text-secondary-foreground text-[13px] leading-[18px]">
+            <Text className="text-secondary-foreground text-meta leading-[18px]">
               {"You've left this chat. What you sent still counts until you delete it."}
             </Text>
           </View>
         ) : null}
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">
+        <Text className="text-muted-foreground text-meta leading-[18px]">
           Tap the ones to take back. Others in the chat stop seeing them, and the room they use is yours again.
         </Text>
 
         {photos.length > 0 ? (
           <View>
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">Photos</Text>
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">Photos</Text>
             <View className="flex-row flex-wrap" style={{ gap: GAP }}>
               {photos.map((m) => {
                 const first = m.attachments?.find((a) => a.status === 'ready') ?? m.attachments?.[0];
@@ -164,11 +166,11 @@ export default function WhatYouSentScreen() {
                     )}
                     {n > 1 ? (
                       <View className="absolute top-1.5 left-1.5 rounded-full px-1.5" style={{ backgroundColor: SCRIM }}>
-                        <Text className="text-action-foreground text-[11px] font-bold">{n}</Text>
+                        <Text className="text-action-foreground text-eyebrow font-bold">{n}</Text>
                       </View>
                     ) : null}
                     <View className="absolute bottom-0 left-0 right-0 px-1.5 py-1" style={{ backgroundColor: SCRIM }}>
-                      <Text className="text-action-foreground text-[11px] font-semibold">{chatFileSize(bytesOf(m))}</Text>
+                      <Text className="text-action-foreground text-eyebrow font-semibold">{chatFileSize(bytesOf(m))}</Text>
                     </View>
                     <Tick on={on} floating />
                   </Pressable>
@@ -180,7 +182,7 @@ export default function WhatYouSentScreen() {
 
         {files.length > 0 ? (
           <View>
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">Files</Text>
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">Files</Text>
             <View className="bg-card rounded-2xl overflow-hidden">
               {files.map((m, i) => {
                 const a = m.attachments?.[0];
@@ -195,13 +197,13 @@ export default function WhatYouSentScreen() {
                   >
                     <Tick on={on} />
                     <View className="w-9 h-11 rounded-lg bg-destructive/10 items-center justify-end pb-1.5">
-                      <Text className="text-destructive text-[9px] font-extrabold">PDF</Text>
+                      <Text className="text-destructive text-eyebrow font-extrabold">PDF</Text>
                     </View>
                     <View className="flex-1 min-w-0">
-                      <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+                      <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                         {a?.name ?? 'File'}
                       </Text>
-                      <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+                      <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                         {a ? fileDetailLine(a) : ''} · {momentLabel(m.created_at)}
                       </Text>
                     </View>
@@ -214,7 +216,7 @@ export default function WhatYouSentScreen() {
 
         {voices.length > 0 ? (
           <View>
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">Voice notes</Text>
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">Voice notes</Text>
             <View className="bg-card rounded-2xl overflow-hidden">
               {voices.map((m, i) => {
                 const a = voiceAttachment(m) ?? m.attachments?.[0];
@@ -236,10 +238,10 @@ export default function WhatYouSentScreen() {
                       <MicIcon size={18} className="text-primary" />
                     </View>
                     <View className="flex-1 min-w-0">
-                      <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+                      <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                         {length ? `Voice note · ${length}` : 'Voice note'}
                       </Text>
-                      <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+                      <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                         {uses} · {when}
                       </Text>
                     </View>
@@ -251,7 +253,7 @@ export default function WhatYouSentScreen() {
         ) : null}
 
         {data && data.total > messages.length ? (
-          <Text className="text-muted-foreground text-xs text-center">
+          <Text className="text-muted-foreground text-meta text-center">
             The newest {messages.length} are here. Delete some to see older ones.
           </Text>
         ) : null}
@@ -278,10 +280,10 @@ export default function WhatYouSentScreen() {
               accessibilityRole="button"
               accessibilityLabel={`Delete for everyone, ${count} picked, ${size}`}
               accessibilityState={{ busy: unsend.isPending }}
-              className="min-h-12 flex-row items-center justify-center gap-2 rounded-xl bg-destructive-solid active:opacity-90"
+              className="min-h-12 flex-row items-center justify-center gap-2 rounded-xl bg-destructive-solid active:opacity-60"
             >
               <Trash2Icon size={16} className="text-destructive-foreground" />
-              <Text className="text-destructive-foreground text-[14px] font-bold">
+              <Text className="text-destructive-foreground text-body font-bold">
                 Delete for everyone · {size}
               </Text>
             </Pressable>
@@ -291,10 +293,10 @@ export default function WhatYouSentScreen() {
 
       <BottomSheet visible={asking} onClose={() => setAsking(false)} dismissible={!unsend.isPending}>
         <View className="px-5 gap-2">
-          <Text className="text-foreground text-[18px] leading-[26px] font-bold" accessibilityRole="header">
+          <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
             Delete for everyone?
           </Text>
-          <Text className="text-secondary-foreground text-[15px] leading-[21px]">
+          <Text className="text-secondary-foreground text-body leading-[21px]">
             {`This takes them back for everyone in ${title} and frees ${size}. It can't be undone.`}
           </Text>
           <View className="flex-row gap-2.5 pt-3 pb-1">
@@ -302,9 +304,9 @@ export default function WhatYouSentScreen() {
               onPress={() => setAsking(false)}
               disabled={unsend.isPending}
               accessibilityRole="button"
-              className="flex-1 min-h-12 rounded-xl bg-muted items-center justify-center active:opacity-80"
+              className="flex-1 min-h-12 rounded-xl bg-muted items-center justify-center active:opacity-60"
             >
-              <Text className="text-foreground text-[15px] font-semibold">Cancel</Text>
+              <Text className="text-foreground text-body font-semibold">Cancel</Text>
             </Pressable>
             <Pressable
               onPress={deleteForEveryone}
@@ -312,12 +314,12 @@ export default function WhatYouSentScreen() {
               accessibilityRole="button"
               accessibilityState={{ busy: unsend.isPending }}
               accessibilityLabel="Delete them for everyone"
-              className="flex-1 min-h-12 rounded-xl bg-destructive-solid flex-row items-center justify-center gap-2 active:opacity-90"
+              className="flex-1 min-h-12 rounded-xl bg-destructive-solid flex-row items-center justify-center gap-2 active:opacity-60"
             >
               {unsend.isPending ? (
                 <ActivityIndicator size="small" color={palette.destructiveForeground} />
               ) : null}
-              <Text className="text-destructive-foreground text-[15px] font-bold">Delete for everyone</Text>
+              <Text className="text-destructive-foreground text-body font-bold">Delete for everyone</Text>
             </Pressable>
           </View>
         </View>

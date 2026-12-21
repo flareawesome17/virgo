@@ -40,10 +40,10 @@ export function DashboardMark({ reveal }: { reveal: SharedValue<number> }) {
             />
           ) : (
             <View className="w-7 h-7 rounded-full bg-primary/15 items-center justify-center">
-              <Text className="text-primary text-[13px] font-bold">{name.charAt(0).toUpperCase()}</Text>
+              <Text className="text-primary text-meta font-bold">{name.charAt(0).toUpperCase()}</Text>
             </View>
           )}
-          <Text className="flex-1 text-foreground text-[18px] font-bold tracking-tight" numberOfLines={1}>
+          <Text className="flex-1 text-foreground text-heading font-bold tracking-tight" numberOfLines={1}>
             {name}
           </Text>
         </View>

@@ -113,7 +113,7 @@ export function AppTopBar({
         <Text
           accessibilityRole="header"
           numberOfLines={1}
-          className={`flex-1 text-[20px] font-bold tracking-tight ${colors ? '' : 'text-foreground'}`}
+          className={`flex-1 text-title font-bold tracking-tight ${colors ? '' : 'text-foreground'}`}
           style={colors ? { color: colors.foreground } : undefined}
         >
           {title}
@@ -128,7 +128,7 @@ export function AppTopBar({
           accessibilityRole="button"
           accessibilityLabel="Create"
           accessibilityHint="Post a showcase or a job, or make a workspace, album, event or reminder"
-          className="w-11 h-11 items-center justify-center active:opacity-80"
+          className="w-11 h-11 items-center justify-center active:opacity-60"
         >
           <View className="w-[34px] h-[34px] rounded-xl bg-action items-center justify-center">
             <PlusIcon size={20} strokeWidth={2.5} className="text-action-foreground" />
@@ -141,7 +141,7 @@ export function AppTopBar({
           accessibilityLabel={
             connectAlerts > 0 ? `Messages and people, ${connectAlerts} waiting` : 'Messages and people'
           }
-          className="w-11 h-11 items-center justify-center active:opacity-70"
+          className="w-11 h-11 items-center justify-center active:opacity-60"
         >
           {colors ? (
             <MessageCircleIcon size={22} color={colors.foreground} />
@@ -167,10 +167,10 @@ export function VirgoMark() {
       accessibilityRole="button"
       accessibilityLabel="Virgo, go to Dashboard"
       hitSlop={8}
-      className="min-h-11 flex-row items-center gap-2 active:opacity-70"
+      className="min-h-11 flex-row items-center gap-2 active:opacity-60"
     >
       <Image source={LOGO} style={{ width: 26, height: 26 }} contentFit="contain" />
-      <Text className="text-foreground text-[20px] font-bold tracking-tight">Virgo</Text>
+      <Text className="text-foreground text-title font-bold tracking-tight">Virgo</Text>
     </Pressable>
   );
 }
@@ -189,7 +189,7 @@ function Dot({ count, ring }: { count: number; ring?: string }) {
       className="absolute right-1 top-1 min-w-[17px] h-[17px] items-center justify-center rounded-full bg-action border-2 border-background px-1"
       style={ring ? { borderColor: ring } : undefined}
     >
-      <Text className="text-action-foreground text-[9px] font-bold" allowFontScaling={false}>
+      <Text className="text-action-foreground text-eyebrow font-bold" maxFontSizeMultiplier={1.3}>
         {count > 99 ? '99+' : count}
       </Text>
     </View>

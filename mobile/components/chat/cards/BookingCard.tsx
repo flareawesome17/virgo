@@ -54,17 +54,17 @@ export function BookingCard({ message, mine, meta, cardRef, onHold, pills, myId 
         className="gap-1.5"
       >
         <StatusPill state={state} />
-        <Text className="text-foreground text-[16px] leading-[22px] font-bold" numberOfLines={2}>
+        <Text className="text-foreground text-control leading-[22px] font-bold" numberOfLines={2}>
           {title}
         </Text>
         {when ? (
-          <Text className="text-secondary-foreground text-[13px] leading-[18px]" numberOfLines={2}>
+          <Text className="text-secondary-foreground text-meta leading-[18px]" numberOfLines={2}>
             {when}
           </Text>
         ) : null}
         <View className="flex-row justify-between pt-1.5 mt-0.5 border-t border-border/40">
-          <Text className="text-muted-foreground text-[14px]">Rate</Text>
-          <Text className={`text-[14px] ${rate ? 'text-foreground font-bold' : 'text-muted-foreground'}`}>
+          <Text className="text-muted-foreground text-meta">Rate</Text>
+          <Text className={`text-meta ${rate ? 'text-foreground font-bold' : 'text-muted-foreground'}`}>
             {rate ?? 'Not set'}
           </Text>
         </View>
@@ -87,7 +87,7 @@ function StatusPill({ state }: { state: keyof typeof STATUS_WORDS }) {
     return (
       <View className="self-start flex-row items-center gap-1.5 rounded-full bg-success/15 px-2.5 py-[3px]">
         <CheckIcon size={13} strokeWidth={2.6} className="text-success" />
-        <Text className="text-success text-[12px] font-bold">{STATUS_WORDS.agreed}</Text>
+        <Text className="text-success text-meta font-bold">{STATUS_WORDS.agreed}</Text>
       </View>
     );
   }
@@ -95,14 +95,14 @@ function StatusPill({ state }: { state: keyof typeof STATUS_WORDS }) {
     return (
       <View className="self-start flex-row items-center gap-1.5 rounded-full bg-destructive/10 px-2.5 py-[3px]">
         <XIcon size={13} strokeWidth={2.6} className="text-destructive" />
-        <Text className="text-destructive text-[12px] font-bold">{STATUS_WORDS.cancelled}</Text>
+        <Text className="text-destructive text-meta font-bold">{STATUS_WORDS.cancelled}</Text>
       </View>
     );
   }
   return (
     <View className="flex-row items-center gap-1.5">
       <ClipboardCheckIcon size={14} className="text-muted-foreground" />
-      <Text className="text-muted-foreground text-[12px] font-bold">{STATUS_WORDS.plain}</Text>
+      <Text className="text-muted-foreground text-meta font-bold">{STATUS_WORDS.plain}</Text>
     </View>
   );
 }

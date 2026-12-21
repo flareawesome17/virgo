@@ -112,6 +112,9 @@ import { alertStorageFull, alertTurnedOff, quoteLine, tell } from '@/components/
 import { handOffPicked } from '@/components/chat/files/picked';
 import { showChatPhoto } from '@/components/chat/files/viewer-handoff';
 import { LoadFailed } from '@/components/LoadFailed';
+import { EmptyState } from '@/components/EmptyState';
+import { HeaderIconButton, goBackOr } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 import { Composer, useKeyboardUp, type ComposerHandle } from '@/components/chat/Composer';
 import { ChatAvatar, isTeamChat } from '@/components/chat/ChatAvatar';
 import { ChatSearchCount, ChatSearchFooter, ChatSearchHeader } from '@/components/chat/ChatSearch';
@@ -173,6 +176,7 @@ export default function ConversationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { user } = useAuth();
   const { isOffline } = useOffline();
   const queryClient = useQueryClient();
@@ -344,7 +348,7 @@ export default function ConversationScreen() {
     if (!blockId) return;
     askToUnblock(noticeName, () =>
       unblock.mutate(blockId, {
-        onError: (err) => Alert.alert('Could not unblock', safetyError(err)),
+        onError: (err) => Alert.alert('Couldn’t unblock', safetyError(err)),
       }),
     );
   };
@@ -630,7 +634,7 @@ export default function ConversationScreen() {
     else listRef.current?.scrollToOffset({ offset: 0, animated: true });
   }, [windowAt, focusId, backToLatest]);
 
-  // A window that could not load leaves you where you were, saying so.
+  // A window that couldn’t load leaves you where you were, saying so.
   const aroundFailed = !!windowAt && around.loadFailed && !around.data;
   useEffect(() => {
     if (!aroundFailed) return;
@@ -1057,7 +1061,7 @@ export default function ConversationScreen() {
 
   const confirmDelete = (message: ConversationMessage) => {
     const mine = message.sender_id === user?.id;
-    const onError = (err: unknown) => Alert.alert('Could not delete', chatError(err));
+    const onError = (err: unknown) => Alert.alert('Couldn’t delete', chatError(err));
     const options: Parameters<typeof Alert.alert>[2] = [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -1094,7 +1098,7 @@ export default function ConversationScreen() {
     );
   };
 
-  const border = isDark ? '#2A2522' : '#F0E8E2';
+  const border = palette.muted;
   const showSeenBy = isGroup && others.length > 1;
 
   /*
@@ -1387,13 +1391,15 @@ export default function ConversationScreen() {
             className="px-3 pt-1 pb-2 flex-row items-center gap-2 border-b border-border/50"
             style={{ borderBottomColor: border }}
           >
+            {/* ScreenHeader's back button; the rest of this header is the
+                conversation's own. */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Back"
-              onPress={() => router.back()}
-              className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
+              accessibilityLabel="Go back"
+              onPress={() => goBackOr('/(app)/(tabs)/chat')}
+              className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:scale-[0.97]"
             >
-              <ArrowLeftIcon size={22} className="text-foreground" />
+              <ArrowLeftIcon size={18} className="text-foreground" />
             </Pressable>
             {/* The whole title opens info, the way a chat header usually does. */}
             <Pressable
@@ -1401,7 +1407,7 @@ export default function ConversationScreen() {
               accessibilityRole="button"
               accessibilityLabel={`${title}${conversation?.muted ? ', muted' : ''}`}
               accessibilityHint="Opens the conversation details"
-              className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-2.5 active:opacity-70"
+              className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-2.5 active:opacity-60"
             >
               <ChatAvatar
                 name={title}
@@ -1412,14 +1418,14 @@ export default function ConversationScreen() {
               />
               <View className="flex-1 min-w-0 justify-center">
                 <View className="flex-row items-center gap-1.5">
-                  <Text className="text-foreground text-[16px] leading-5 font-bold" numberOfLines={1}>
+                  <Text className="text-foreground text-control leading-5 font-bold" numberOfLines={1}>
                     {title}
                   </Text>
                   {conversation?.muted && <BellOffIcon size={12} className="text-muted-foreground" />}
                 </View>
                 {isGroup ? (
                   // "Team chat · 6 people", "5 people · From the Santos Wedding job".
-                  <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+                  <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                     {subtitle}
                   </Text>
                 ) : canSend ? (
@@ -1432,14 +1438,11 @@ export default function ConversationScreen() {
                 ) : null}
               </View>
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Conversation details"
+            <HeaderIconButton
+              icon={InfoIcon}
+              label="Conversation details"
               onPress={() => router.push(`/chat/${id}/info`)}
-              className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            >
-              <InfoIcon size={20} className="text-foreground" />
-            </Pressable>
+            />
           </View>
         )}
 
@@ -1452,7 +1455,7 @@ export default function ConversationScreen() {
             accessibilityRole="alert"
           >
             <WifiOffIcon size={13} className="text-warning" />
-            <Text className="text-warning text-xs font-semibold text-center">
+            <Text className="text-warning text-meta font-semibold text-center">
               No connection. Messages will send when you're back online.
             </Text>
           </View>
@@ -1460,14 +1463,14 @@ export default function ConversationScreen() {
 
         {isLoading && messages.length === 0 ? (
           <View className="flex-1 items-center justify-center">
-            <ActivityIndicator size="small" color="#A85D35" />
+            <ActivityIndicator size="small" color={palette.primary} />
           </View>
         ) : threadGone ? (
           <View className="flex-1 items-center justify-center px-10">
-            <Text className="text-foreground text-[15px] font-bold text-center">
+            <Text className="text-foreground text-body font-bold text-center">
               This conversation isn't available
             </Text>
-            <Text className="text-muted-foreground text-[13px] text-center mt-1.5 leading-5">
+            <Text className="text-muted-foreground text-meta text-center mt-1.5 leading-5">
               It was deleted, or you are no longer in it.
             </Text>
           </View>
@@ -1506,7 +1509,7 @@ export default function ConversationScreen() {
               ListFooterComponent={
                 isFetchingNextPage ? (
                   <View className="py-3 items-center">
-                    <ActivityIndicator size="small" color="#A85D35" />
+                    <ActivityIndicator size="small" color={palette.primary} />
                   </View>
                 ) : isFetchNextPageError ? (
                   // A failed page used to be dropped silently, and scrolling
@@ -1516,7 +1519,7 @@ export default function ConversationScreen() {
                     accessibilityRole="button"
                     className="py-3 min-h-[44px] items-center justify-center active:opacity-60"
                   >
-                    <Text className="text-primary text-sm font-semibold">
+                    <Text className="text-primary text-body font-semibold">
                       Couldn't load older messages. Tap to try again.
                     </Text>
                   </Pressable>
@@ -1526,11 +1529,8 @@ export default function ConversationScreen() {
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
               ListEmptyComponent={
-                <View className="items-center pt-16" style={{ transform: [{ scaleY: -1 }] }}>
-                  <UsersIcon size={26} className="text-muted-foreground" />
-                  <Text className="text-muted-foreground text-sm mt-3">
-                    No messages yet. Say hello.
-                  </Text>
+                <View style={{ transform: [{ scaleY: -1 }] }}>
+                  <EmptyState icon={UsersIcon} title="No messages yet" body="Say hello." />
                 </View>
               }
             />
@@ -1540,7 +1540,7 @@ export default function ConversationScreen() {
               <Pressable
                 onPress={backToLatest}
                 accessibilityRole="button"
-                className="absolute self-center bottom-3 min-h-[44px] px-4 rounded-full bg-card flex-row items-center justify-center gap-1.5 active:scale-[0.96]"
+                className="absolute self-center bottom-3 min-h-[44px] px-4 rounded-full bg-card flex-row items-center justify-center gap-1.5 active:scale-[0.97]"
                 style={{
                   shadowColor: '#000',
                   shadowOpacity: 0.15,
@@ -1550,14 +1550,14 @@ export default function ConversationScreen() {
                 }}
               >
                 <ArrowDownIcon size={16} className="text-foreground" />
-                <Text className="text-foreground text-[14px] font-semibold">Back to the latest</Text>
+                <Text className="text-foreground text-body font-semibold">Back to the latest</Text>
               </Pressable>
             ) : null}
 
             {/* A window loading over the thread still on screen. */}
             {windowAt && !around.data && around.isFetching ? (
               <View className="absolute self-center top-3 px-3 py-2 rounded-full bg-card" pointerEvents="none">
-                <ActivityIndicator size="small" color="#A85D35" />
+                <ActivityIndicator size="small" color={palette.primary} />
               </View>
             ) : null}
 
@@ -1571,7 +1571,7 @@ export default function ConversationScreen() {
                     ? `${newWhileAway} new message${newWhileAway === 1 ? '' : 's'}. Jump to latest`
                     : 'Jump to latest message'
                 }
-                className="absolute right-4 bottom-3 min-h-[44px] min-w-[44px] px-3 rounded-full bg-card flex-row items-center justify-center gap-1.5 active:scale-[0.96]"
+                className="absolute right-4 bottom-3 min-h-[44px] min-w-[44px] px-3 rounded-full bg-card flex-row items-center justify-center gap-1.5 active:scale-[0.97]"
                 style={{
                   shadowColor: '#000',
                   shadowOpacity: 0.15,
@@ -1581,7 +1581,7 @@ export default function ConversationScreen() {
                 }}
               >
                 {newWhileAway > 0 && (
-                  <Text className="text-primary text-xs font-bold">
+                  <Text className="text-primary text-meta font-bold">
                     {newWhileAway > 99 ? '99+' : newWhileAway} new
                   </Text>
                 )}
@@ -1625,7 +1625,7 @@ export default function ConversationScreen() {
                   <Text className="text-foreground font-semibold" numberOfLines={1}>
                     You blocked {noticeName}.
                   </Text>
-                  <Text className="text-muted-foreground text-xs mt-0.5">
+                  <Text className="text-muted-foreground text-meta mt-0.5">
                     Unblock them to send messages.
                   </Text>
                 </View>

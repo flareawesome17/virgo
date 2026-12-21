@@ -22,6 +22,7 @@ import {
 import { useCreateMoneyPackage, useMoneyPackage, useUpdateMoneyPackage } from '@/src/hooks';
 import { DateTimeField } from '@/components';
 import { DetailFallback } from '@/components/DetailFallback';
+import { usePlaceholderColor } from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
 import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
@@ -50,20 +51,21 @@ function MoneyInput({
   autoFocus?: boolean;
   onFocus?: () => void;
 }) {
+  const placeholder = usePlaceholderColor();
   return (
     <View className="bg-card rounded-2xl px-4 flex-row items-center gap-2" style={CARD_SHADOW}>
-      <Text className={`font-bold text-muted-foreground ${large ? 'text-[24px]' : 'text-base'}`}>₱</Text>
+      <Text className={`font-bold text-muted-foreground ${large ? 'text-title' : 'text-control'}`}>₱</Text>
       <TextInput
         value={value}
         onChangeText={onChangeText}
         placeholder="0"
-        placeholderTextColor="#A89489"
+        placeholderTextColor={placeholder}
         keyboardType="decimal-pad"
         inputAccessoryViewID={KEYBOARD_DONE}
         autoFocus={autoFocus}
         onFocus={onFocus}
         accessibilityLabel={label}
-        className={`flex-1 min-w-0 text-foreground ${large ? 'text-[26px] font-bold py-3' : 'text-base py-3.5'}`}
+        className={`flex-1 min-w-0 text-foreground ${large ? 'text-display font-bold py-3' : 'text-control py-3.5'}`}
       />
     </View>
   );
@@ -82,6 +84,7 @@ export default function MoneyPackageForm() {
   const { edit: editId } = useLocalSearchParams<{ edit?: string }>();
   const isEdit = Boolean(editId);
   const keyboard = useKeyboardAwareScroll();
+  const placeholder = usePlaceholderColor();
   const { pkg: existing, error, loadFailed, refetch } = useMoneyPackage(editId);
 
   const [id] = useState(() => editId ?? newClientId());
@@ -230,10 +233,10 @@ export default function MoneyPackageForm() {
               value={title}
               onChangeText={setTitle}
               placeholder="e.g. Garcia–Lim wedding"
-              placeholderTextColor="#A89489"
+              placeholderTextColor={placeholder}
               maxLength={120}
               autoFocus={!isEdit}
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
               style={CARD_SHADOW}
             />
           </View>
@@ -245,9 +248,9 @@ export default function MoneyPackageForm() {
               value={client}
               onChangeText={setClient}
               placeholder="Who is paying"
-              placeholderTextColor="#A89489"
+              placeholderTextColor={placeholder}
               maxLength={120}
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
               style={CARD_SHADOW}
             />
           </View>
@@ -271,8 +274,8 @@ export default function MoneyPackageForm() {
           {!isEdit ? (
             <>
               <View className="px-5 mt-7">
-                <Text className="text-foreground text-[15px] font-bold">Payment plan</Text>
-                <Text className="text-muted-foreground text-[13px] mt-0.5 leading-[18px]">
+                <Text className="text-foreground text-body font-bold">Payment plan</Text>
+                <Text className="text-muted-foreground text-meta mt-0.5 leading-[18px]">
                   The down payment or reservation fee, and when the rest is due. You can add or
                   change payments later.
                 </Text>
@@ -290,12 +293,12 @@ export default function MoneyPackageForm() {
                       onPress={() => setDepositReceived((v) => !v)}
                       accessibilityRole="switch"
                       accessibilityState={{ checked: depositReceived }}
-                      className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:scale-[0.98]"
+                      className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:scale-[0.97]"
                       style={CARD_SHADOW}
                     >
                       <View className="flex-1">
-                        <Text className="text-foreground text-sm font-semibold">Received</Text>
-                        <Text className="text-muted-foreground text-xs mt-0.5">
+                        <Text className="text-foreground text-body font-semibold">Received</Text>
+                        <Text className="text-muted-foreground text-meta mt-0.5">
                           {depositReceived ? 'The down payment is in' : 'Still to come — due on the date below'}
                         </Text>
                       </View>
@@ -340,12 +343,12 @@ export default function MoneyPackageForm() {
               value={note}
               onChangeText={setNote}
               placeholder="What the package covers…"
-              placeholderTextColor="#A89489"
+              placeholderTextColor={placeholder}
               multiline
               numberOfLines={3}
               maxLength={1000}
               textAlignVertical="top"
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
               style={{ ...CARD_SHADOW, minHeight: 72 }}
             />
           </View>

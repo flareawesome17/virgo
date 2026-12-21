@@ -22,7 +22,7 @@ export default function ForgotPasswordScreen() {
     mutationFn: (address: string) => authApi.forgotPassword(address),
     onSuccess: () => setSent(true),
     onError: (err: any) =>
-      setErrorMsg(err?.message || 'Could not send the email. Please try again.'),
+      setErrorMsg(err?.message || 'Couldn’t send the email. Please try again.'),
   });
 
   const loading = request.isPending;
@@ -51,7 +51,7 @@ export default function ForgotPasswordScreen() {
           hitSlop={12}
           className="self-start active:opacity-60"
         >
-          <Text className="text-primary text-[15px] leading-5 font-semibold">Try a different email</Text>
+          <Text className="text-primary text-body leading-5 font-semibold">Try a different email</Text>
         </Pressable>
       </AuthFrame>
     );

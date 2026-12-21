@@ -46,12 +46,12 @@ export function SheetButton({
       accessibilityState={{ disabled: !!disabled, busy: !!busy }}
       accessibilityHint={accessibilityHint}
       className={`flex-1 h-[52px] rounded-[14px] items-center justify-center px-3 ${
-        filled ? 'bg-action active:opacity-85' : 'bg-muted active:opacity-70'
+        filled ? 'bg-action active:opacity-60' : 'bg-muted active:opacity-60'
       }`}
       style={{ opacity: disabled ? 0.5 : 1 }}
     >
       <Text
-        className={`text-[16px] font-semibold ${filled ? 'text-action-foreground' : 'text-foreground'}`}
+        className={`text-control font-semibold ${filled ? 'text-action-foreground' : 'text-foreground'}`}
         numberOfLines={1}
       >
         {label}

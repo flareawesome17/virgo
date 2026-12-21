@@ -8,7 +8,7 @@ cssInterop(CloudOffIcon, { className: { target: 'style', nativeStyleToProp: { co
 cssInterop(RotateCwIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
- * A list that could not load, said plainly.
+ * A list that couldn’t load, said plainly.
  *
  * Every list on the phone used to fall through to its empty state when the
  * query failed, so a dropped connection or an expired session read as "No open
@@ -41,10 +41,10 @@ export function LoadFailed({
       style={compact ? undefined : { paddingBottom: obstruction }}
     >
       <CloudOffIcon size={compact ? 22 : 30} className="text-muted-foreground" />
-      <Text className="text-foreground text-[15px] font-bold mt-3 text-center">
-        Could not load {what}
+      <Text className="text-foreground text-body font-bold mt-3 text-center">
+        Couldn’t load {what}
       </Text>
-      <Text className="text-muted-foreground text-[13px] text-center mt-1.5 leading-5">
+      <Text className="text-muted-foreground text-meta text-center mt-1.5 leading-5">
         Check your connection and try again.
       </Text>
       <Pressable
@@ -53,7 +53,7 @@ export function LoadFailed({
         accessibilityRole="button"
       >
         <RotateCwIcon size={14} className="text-primary" />
-        <Text className="text-primary text-[13px] font-bold">
+        <Text className="text-primary text-meta font-bold">
           Try again
         </Text>
       </Pressable>

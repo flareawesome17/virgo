@@ -39,7 +39,7 @@ export default function WelcomeScreen() {
           {/* Terms. Both used to be styled as links and were not tappable — the
               document lives outside (app) precisely so it can be read before
               signing in. */}
-          <Text className="text-muted-foreground text-[12px] leading-4 text-center mt-1">
+          <Text className="text-muted-foreground text-meta leading-4 text-center mt-1">
             By continuing you agree to the{' '}
             <Text className="text-primary font-semibold" onPress={() => router.push('/legal')}>
               Terms
@@ -72,17 +72,17 @@ export default function WelcomeScreen() {
             resizeMode="contain"
             accessibilityLabel="Virgo"
           />
-          <Text className="text-foreground text-[24px] leading-[30px] font-bold tracking-[-0.5px]">Virgo</Text>
+          <Text className="text-foreground text-title leading-[30px] font-bold tracking-[-0.5px]">Virgo</Text>
         </View>
 
         <View className="gap-2.5">
           <Text
             accessibilityRole="header"
-            className="text-foreground text-[32px] leading-[38px] font-bold tracking-[-1px]"
+            className="text-foreground text-display leading-[38px] font-bold tracking-[-1px]"
           >
             Your shoots, your clients, your money. One place.
           </Text>
-          <Text className="text-muted-foreground text-[15px] leading-[22px]">
+          <Text className="text-muted-foreground text-body leading-[22px]">
             Made for photographers and videographers in the Philippines.
           </Text>
         </View>
@@ -90,8 +90,8 @@ export default function WelcomeScreen() {
         <View className="border-y border-border/60">
           {REASONS.map((reason, i) => (
             <View key={reason.title} className={`py-3.5 gap-0.5 ${i > 0 ? 'border-t border-border/60' : ''}`}>
-              <Text className="text-foreground text-[15px] leading-5 font-semibold">{reason.title}</Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px]">{reason.line}</Text>
+              <Text className="text-foreground text-body leading-5 font-semibold">{reason.title}</Text>
+              <Text className="text-muted-foreground text-meta leading-[18px]">{reason.line}</Text>
             </View>
           ))}
         </View>

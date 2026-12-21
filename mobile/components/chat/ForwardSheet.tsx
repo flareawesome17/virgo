@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View 
 import { CheckIcon, ForwardIcon, SearchIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { usePlaceholderColor } from '@/components/Form';
 import { isStorageFull, MAX_FORWARD_TARGETS, type ConversationMessage } from '@/src/api';
 import { useTheme } from '@/src/hooks';
 import { useConversations, useForwardMessage } from '@/src/hooks/useChat';
@@ -32,7 +33,7 @@ export function ForwardSheet({
   message: ConversationMessage | null;
   conversationId: string;
   onClose: () => void;
-  /** With how many it went to, and how many could not take it. */
+  /** With how many it went to, and how many couldn’t take it. */
   onSent: (sent: number, skipped: number) => void;
 }) {
   // Not closed by a swipe or the shade while it is sending: the answer is
@@ -69,6 +70,7 @@ function ForwardContent({
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const { conversations, loadingFirst, loadFailed, refetch } = useConversations();
   const forward = useForwardMessage(conversationId);
   useEffect(() => {
@@ -118,7 +120,7 @@ function ForwardContent({
   return (
     <View style={{ flexShrink: 1 }}>
       <View className="flex-row items-center pl-5 pr-2">
-        <Text className="flex-1 text-foreground text-[17px] leading-6 font-bold" accessibilityRole="header">
+        <Text className="flex-1 text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
           Forward to
         </Text>
         <Pressable
@@ -135,7 +137,7 @@ function ForwardContent({
       {/* What is going. */}
       <View className="mx-5 mt-1 mb-3 px-3 py-2.5 rounded-[14px] bg-background flex-row items-start gap-2.5">
         <ForwardIcon size={16} className="text-muted-foreground" style={{ marginTop: 2 }} />
-        <Text className="flex-1 text-secondary-foreground text-[14px] leading-5" numberOfLines={3}>
+        <Text className="flex-1 text-secondary-foreground text-body leading-5" numberOfLines={3}>
           {quoteLine(message)}
         </Text>
       </View>
@@ -146,15 +148,15 @@ function ForwardContent({
           value={search}
           onChangeText={setSearch}
           placeholder="Search chats"
-          placeholderTextColor={palette.mutedForeground}
+          placeholderTextColor={placeholder}
           accessibilityLabel="Search chats"
           autoCorrect={false}
           returnKeyType="search"
-          className="flex-1 text-foreground text-[15px]"
+          className="flex-1 text-foreground text-body"
         />
       </View>
 
-      <Text className="px-5 pt-2.5 pb-1 text-muted-foreground text-[11px] font-bold uppercase tracking-[1px]">
+      <Text className="px-5 pt-2.5 pb-1 text-muted-foreground text-eyebrow font-bold uppercase tracking-[1px]">
         {search.trim() ? 'Chats' : 'Recent'}
       </Text>
 
@@ -165,12 +167,12 @@ function ForwardContent({
           </View>
         ) : loadFailed && chats.length === 0 ? (
           <Pressable onPress={() => refetch()} accessibilityRole="button" className="px-5 py-6 active:opacity-60">
-            <Text className="text-muted-foreground text-[15px] text-center">
+            <Text className="text-muted-foreground text-body text-center">
               {"Couldn't load your chats. Tap to try again."}
             </Text>
           </Pressable>
         ) : chats.length === 0 ? (
-          <Text className="px-5 py-6 text-muted-foreground text-[15px] text-center">
+          <Text className="px-5 py-6 text-muted-foreground text-body text-center">
             {search.trim() ? `No chats called “${search.trim()}”.` : 'No other chats yet.'}
           </Text>
         ) : (
@@ -185,15 +187,15 @@ function ForwardContent({
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: on, disabled: off }}
                 accessibilityLabel={c.isGroup ? `${c.title}, group of ${c.participantCount}` : c.title}
-                className={`min-h-[60px] px-5 flex-row items-center gap-3 active:bg-muted/40 ${off ? 'opacity-40' : ''}`}
+                className={`min-h-[60px] px-5 flex-row items-center gap-3 active:opacity-60 ${off ? 'opacity-40' : ''}`}
               >
                 <ChatAvatar name={c.title} url={c.avatarUrl} size={44} group={c.isGroup} />
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+                  <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                     {c.title}
                   </Text>
                   {c.isGroup ? (
-                    <Text className="text-muted-foreground text-[13px] leading-[18px]">
+                    <Text className="text-muted-foreground text-meta leading-[18px]">
                       {c.participantCount} people
                     </Text>
                   ) : null}
@@ -212,7 +214,7 @@ function ForwardContent({
       </ScrollView>
 
       <View className="px-5 pt-3 gap-2 border-t border-border/50">
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">
+        <Text className="text-muted-foreground text-meta leading-[18px]">
           {full
             ? `Up to ${MAX_FORWARD_TARGETS} chats at a time. Sent as your own message, marked Forwarded`
             : 'Sent as your own message, marked Forwarded'}
@@ -227,7 +229,7 @@ function ForwardContent({
           disabled={count === 0 || forward.isPending}
           accessibilityRole="button"
           accessibilityState={{ disabled: count === 0, busy: forward.isPending }}
-          className={`h-[52px] rounded-[14px] items-center justify-center active:opacity-85 ${
+          className={`h-[52px] rounded-[14px] items-center justify-center active:opacity-60 ${
             count > 0 ? 'bg-action' : 'bg-muted'
           }`}
         >
@@ -235,7 +237,7 @@ function ForwardContent({
             <ActivityIndicator size="small" color={palette.actionForeground} />
           ) : (
             <Text
-              className={`text-[15px] font-semibold ${count > 0 ? 'text-action-foreground' : 'text-muted-foreground'}`}
+              className={`text-body font-semibold ${count > 0 ? 'text-action-foreground' : 'text-muted-foreground'}`}
             >
               {count === 0 ? 'Pick a chat' : `Send to ${count} chat${count === 1 ? '' : 's'}`}
             </Text>

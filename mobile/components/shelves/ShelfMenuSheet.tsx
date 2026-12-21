@@ -56,7 +56,7 @@ export function ShelfMenuSheet({
       <View className="px-5 min-h-8 justify-center mb-1.5">
         <Text
           accessibilityRole="header"
-          className="text-foreground text-[18px] leading-[26px] font-bold"
+          className="text-foreground text-heading leading-[26px] font-bold"
           numberOfLines={1}
         >
           {name}
@@ -97,9 +97,9 @@ export function ShelfMenuSheet({
         <Pressable
           onPress={onClose}
           accessibilityRole="button"
-          className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-70"
+          className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
         >
-          <Text className="text-foreground text-[15px] font-semibold">Cancel</Text>
+          <Text className="text-foreground text-body font-semibold">Cancel</Text>
         </Pressable>
       </View>
     </BottomSheet>
@@ -125,7 +125,7 @@ function MenuRow({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={note}
-      className="flex-row items-center gap-3.5 px-5 py-2 active:opacity-70"
+      className="flex-row items-center gap-3.5 px-5 py-2 active:opacity-60"
       style={{ minHeight: note ? 64 : 56 }}
     >
       <View
@@ -137,14 +137,14 @@ function MenuRow({
       </View>
       <View className="flex-1">
         <Text
-          className={`text-[15px] leading-5 font-semibold ${
+          className={`text-body leading-5 font-semibold ${
             destructive ? 'text-destructive' : 'text-foreground'
           }`}
         >
           {label}
         </Text>
         {note ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px]">{note}</Text>
+          <Text className="text-muted-foreground text-meta leading-[18px]">{note}</Text>
         ) : null}
       </View>
     </Pressable>

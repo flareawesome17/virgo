@@ -77,7 +77,7 @@ export function SharePlusSheet({
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityHint={hint}
-        className="items-center rounded-2xl pt-2.5 pb-2 gap-2 active:bg-muted/60"
+        className="items-center rounded-2xl pt-2.5 pb-2 gap-2 active:opacity-60"
         style={{ width: tile }}
       >
         <View
@@ -86,7 +86,7 @@ export function SharePlusSheet({
           <Icon size={22} className={accent ? 'text-primary' : 'text-foreground'} />
         </View>
         <Text
-          className="text-foreground text-[13px] leading-4 font-semibold text-center"
+          className="text-foreground text-meta leading-4 font-semibold text-center"
           numberOfLines={2}
           style={{ minHeight: 32 }}
         >
@@ -98,16 +98,16 @@ export function SharePlusSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
-      <Text className="text-foreground text-[18px] leading-[26px] font-bold px-5" accessibilityRole="header">
+      <Text className="text-foreground text-heading leading-[26px] font-bold px-5" accessibilityRole="header">
         Share in this chat
       </Text>
-      <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[0.9px] px-5 pt-3.5 pb-2">
+      <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[0.9px] px-5 pt-3.5 pb-2">
         From Virgo · uses none of your storage
       </Text>
       <View className="flex-row flex-wrap pb-1" style={{ paddingHorizontal: SIDE, columnGap: GAP, rowGap: 4 }}>
         {TILES.map(tileFor)}
       </View>
-      <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[0.9px] px-5 pt-2 pb-2">
+      <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[0.9px] px-5 pt-2 pb-2">
         From your phone · uses your storage
       </Text>
       <View className="flex-row flex-wrap pb-2" style={{ paddingHorizontal: SIDE, columnGap: GAP, rowGap: 4 }}>
@@ -127,11 +127,11 @@ export function SharePlusSheet({
             <View className="w-12 h-12 rounded-[14px] items-center justify-center bg-muted opacity-60">
               <CameraIcon size={22} className="text-foreground" />
             </View>
-            <Text className="text-muted-foreground text-[13px] leading-4 font-semibold text-center" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta leading-4 font-semibold text-center" numberOfLines={1}>
               Camera
             </Text>
             <View className="rounded-full bg-primary/10 px-1.5">
-              <Text className="text-primary text-[10px] leading-[14px] font-bold" numberOfLines={1}>
+              <Text className="text-primary text-eyebrow leading-[14px] font-bold" numberOfLines={1}>
                 Next app update
               </Text>
             </View>

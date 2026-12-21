@@ -71,7 +71,7 @@ export function PageTabs<K extends string>({
             >
               <Text
                 maxFontSizeMultiplier={1.3}
-                className={`text-[15px] ${
+                className={`text-body ${
                   on ? 'text-foreground font-bold' : 'text-muted-foreground font-medium'
                 }`}
               >
@@ -79,7 +79,7 @@ export function PageTabs<K extends string>({
               </Text>
               {badge > 0 ? (
                 <View className="min-w-[18px] h-[18px] items-center justify-center rounded-full bg-action px-1">
-                  <Text allowFontScaling={false} className="text-action-foreground text-[11px] font-bold">
+                  <Text maxFontSizeMultiplier={1.3} className="text-action-foreground text-eyebrow font-bold">
                     {badge > 99 ? '99+' : badge}
                   </Text>
                 </View>

@@ -39,8 +39,8 @@ for (const Icon of [
 
 /** The one card, as on the Dashboard and the Schedule. */
 const CARD = 'bg-card rounded-[20px] border border-border/40 overflow-hidden';
-const TITLE = 'text-foreground text-[17px] leading-6 font-bold tracking-tight';
-const LINK = 'text-primary text-[14px] font-semibold';
+const TITLE = 'text-foreground text-heading leading-6 font-bold tracking-tight';
+const LINK = 'text-primary text-body font-semibold';
 
 // As a local calendar day: new Date('2027-01-10') is UTC midnight, which is
 // the day before anywhere west of Greenwich.
@@ -123,7 +123,7 @@ export default function EventDetailScreen() {
             deleteEventMutation.mutate(eventId, {
               onSuccess: () => goBackOr(),
               onError: (err: Error) =>
-                alertError('Could not delete the event', err),
+                alertError('Couldn’t delete the event', err),
             }),
         },
       ],
@@ -152,7 +152,7 @@ export default function EventDetailScreen() {
   // Undefined on a just-created event, which is always yours.
   const isOwner = event.is_owner !== false;
   /*
-   * A guest who accepted could not back out: the event sat on their calendar
+   * A guest who accepted couldn’t back out: the event sat on their calendar
    * with no way off it short of asking the organiser to remove them. The API
    * already takes a decline after an accept; this is the button for it.
    */
@@ -168,7 +168,7 @@ export default function EventDetailScreen() {
             {
               onSuccess: () => goBackOr('/(app)/(tabs)/schedule'),
               onError: (err: any) =>
-                alertError('Could not change that', err),
+                alertError('Couldn’t change that', err),
             },
           ),
       },
@@ -183,7 +183,7 @@ export default function EventDetailScreen() {
     if (!location) return;
     Linking.openURL(
       `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`,
-    ).catch(() => Alert.alert('Could not open Maps', 'Please try again.'));
+    ).catch(() => Alert.alert('Couldn’t open Maps', 'Please try again.'));
   };
 
   return (
@@ -199,9 +199,9 @@ export default function EventDetailScreen() {
           onPress={() => goBackOr()}
           accessibilityRole="button"
           accessibilityLabel="Go back"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
+          className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:opacity-60"
         >
-          <ArrowLeftIcon size={22} className="text-foreground" />
+          <ArrowLeftIcon size={18} className="text-foreground" />
         </Pressable>
         <Pressable
           onPress={() => router.push({ pathname: '/schedule/create', params: { eventId } })}
@@ -209,7 +209,7 @@ export default function EventDetailScreen() {
           accessibilityLabel="Edit event"
           className="h-11 px-4 justify-center active:opacity-60"
         >
-          <Text className="text-primary text-[15px] font-semibold">Edit</Text>
+          <Text className="text-primary text-body font-semibold">Edit</Text>
         </Pressable>
       </View>
 
@@ -219,34 +219,34 @@ export default function EventDetailScreen() {
         {/* What and when: the date tile, at its largest. */}
         <View className="flex-row items-start gap-4 px-5 pt-2">
           <View className="w-16 rounded-2xl bg-muted items-center py-2.5">
-            <Text allowFontScaling={false} className="text-muted-foreground text-[11px] leading-[14px] font-bold tracking-wider">
+            <Text maxFontSizeMultiplier={1.3} className="text-muted-foreground text-eyebrow font-bold tracking-wider">
               {day.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}
             </Text>
-            <Text allowFontScaling={false} className="text-foreground text-[28px] leading-8 font-bold tracking-tight">
+            <Text maxFontSizeMultiplier={1.3} className="text-foreground text-display font-bold tracking-tight">
               {day.getDate()}
             </Text>
-            <Text allowFontScaling={false} className="text-muted-foreground text-[11px] leading-[14px] font-semibold">
+            <Text maxFontSizeMultiplier={1.3} className="text-muted-foreground text-eyebrow font-semibold">
               {day.toLocaleDateString('en-US', { month: 'short' }).toUpperCase()}
             </Text>
           </View>
           <View className="flex-1 min-w-0 gap-1.5">
-            <Text accessibilityRole="header" className="text-foreground text-[24px] leading-[30px] font-bold tracking-tight">
+            <Text accessibilityRole="header" className="text-foreground text-title leading-[30px] font-bold tracking-tight">
               {event.title}
             </Text>
             <View className="flex-row flex-wrap items-center gap-2">
               {/* The type's colour, once, as a dot. */}
               <View className="flex-row items-center gap-1.5">
                 <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: eventColor(event.event_type) }} />
-                <Text className="text-secondary-foreground text-[14px] leading-5">{eventTypeLabel(event)}</Text>
+                <Text className="text-secondary-foreground text-body leading-5">{eventTypeLabel(event)}</Text>
               </View>
               {!isOwner && (
                 <View className="rounded-full bg-muted px-2.5 py-0.5">
-                  <Text className="text-secondary-foreground text-[12px] font-semibold">Guest</Text>
+                  <Text className="text-secondary-foreground text-meta font-semibold">Guest</Text>
                 </View>
               )}
               {countdown && (
                 <View className="rounded-full bg-action px-2.5 py-0.5">
-                  <Text className="text-action-foreground text-[12px] leading-4 font-bold">Starts {countdown}</Text>
+                  <Text className="text-action-foreground text-meta leading-4 font-bold">Starts {countdown}</Text>
                 </View>
               )}
             </View>
@@ -258,10 +258,10 @@ export default function EventDetailScreen() {
           <View className="min-h-14 flex-row items-center gap-3 px-4 py-2">
             <ClockIcon size={18} className="text-secondary-foreground" />
             <View className="flex-1 min-w-0">
-              <Text className="text-foreground text-[15px] leading-5 font-semibold">
+              <Text className="text-foreground text-body leading-5 font-semibold">
                 {event.event_time ? formatTime(event.event_time) : 'All day'}
               </Text>
-              <Text className="text-muted-foreground text-[13px] leading-[18px]">{formatDateFull(event.event_date)}</Text>
+              <Text className="text-muted-foreground text-meta leading-[18px]">{formatDateFull(event.event_date)}</Text>
             </View>
           </View>
           {location && (
@@ -269,10 +269,10 @@ export default function EventDetailScreen() {
               onPress={openMap}
               accessibilityRole="link"
               accessibilityLabel={`${location}. Open in Maps`}
-              className="min-h-14 flex-row items-center gap-3 px-4 py-2 border-t border-border/30 active:bg-muted/40"
+              className="min-h-14 flex-row items-center gap-3 px-4 py-2 border-t border-border/30 active:opacity-60"
             >
               <MapPinIcon size={18} className="text-secondary-foreground" />
-              <Text className="flex-1 text-foreground text-[15px] leading-5 font-semibold">{location}</Text>
+              <Text className="flex-1 text-foreground text-body leading-5 font-semibold">{location}</Text>
               <Text className={LINK}>Map</Text>
             </Pressable>
           )}
@@ -281,10 +281,10 @@ export default function EventDetailScreen() {
               onPress={() => router.push(`/workspaces/${workspace.id}`)}
               accessibilityRole="button"
               accessibilityLabel={`Open ${workspace.name}`}
-              className="min-h-14 flex-row items-center gap-3 pl-4 pr-3 py-2 border-t border-border/30 active:bg-muted/40"
+              className="min-h-14 flex-row items-center gap-3 pl-4 pr-3 py-2 border-t border-border/30 active:opacity-60"
             >
               <FolderIcon size={18} className="text-secondary-foreground" />
-              <Text className="flex-1 text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+              <Text className="flex-1 text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                 {workspace.name}
               </Text>
               <ChevronRightIcon size={16} className="text-muted-foreground" />
@@ -296,7 +296,7 @@ export default function EventDetailScreen() {
         {event.description ? (
           <View className="px-5 mt-7">
             <Text accessibilityRole="header" className={TITLE}>Notes</Text>
-            <Text className="text-foreground text-[15px] leading-[22px] mt-2">{event.description}</Text>
+            <Text className="text-foreground text-body leading-[22px] mt-2">{event.description}</Text>
           </View>
         ) : null}
 
@@ -334,7 +334,7 @@ export default function EventDetailScreen() {
           {reminders.length === 0 ? (
             // One row, not a block: most events have none.
             <View className={`${CARD} min-h-[60px] justify-center px-4`}>
-              <Text className="text-muted-foreground text-[15px]">No reminders set</Text>
+              <Text className="text-muted-foreground text-body">No reminders set</Text>
             </View>
           ) : (
             <View className={CARD}>
@@ -342,13 +342,13 @@ export default function EventDetailScreen() {
                 <Pressable key={rem.id} onPress={() => router.push(`/schedule/reminders/${rem.id}`)}
                   accessibilityRole="button"
                   accessibilityLabel={rem.title}
-                  className={`min-h-[60px] flex-row items-center gap-3 pl-4 pr-1 active:bg-muted/40 ${i > 0 ? 'border-t border-border/30' : ''}`}>
+                  className={`min-h-[60px] flex-row items-center gap-3 pl-4 pr-1 active:opacity-60 ${i > 0 ? 'border-t border-border/30' : ''}`}>
                   <View className="w-9 h-9 rounded-xl bg-muted items-center justify-center">
                     {rem.is_alarm_enabled ? <BellIcon size={18} className="text-secondary-foreground" /> : <BellOffIcon size={18} className="text-muted-foreground" />}
                   </View>
                   <View className="flex-1 min-w-0">
-                    <Text className={`text-[15px] leading-5 font-semibold ${rem.is_completed ? 'text-muted-foreground line-through' : 'text-foreground'}`} numberOfLines={1}>{rem.title}</Text>
-                    <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                    <Text className={`text-body leading-5 font-semibold ${rem.is_completed ? 'text-muted-foreground line-through' : 'text-foreground'}`} numberOfLines={1}>{rem.title}</Text>
+                    <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                       {new Date(rem.reminder_time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                       {' · '}
                       {new Date(rem.reminder_time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
@@ -363,7 +363,7 @@ export default function EventDetailScreen() {
                       e.stopPropagation();
                       toggleReminder(rem.id, !rem.is_completed);
                     }}
-                    className="w-11 h-11 items-center justify-center active:scale-[0.9]"
+                    className="w-11 h-11 items-center justify-center active:scale-[0.97]"
                   >
                     {rem.is_completed ? <CheckCircleIcon size={20} className="text-success" /> : <CircleIcon size={20} className="text-muted-foreground" />}
                   </Pressable>
@@ -378,7 +378,7 @@ export default function EventDetailScreen() {
             everybody's calendar. */}
         <View className="px-5 mt-7">
           {!isOwner && (
-            <Text className="text-muted-foreground text-[13px] text-center leading-[18px]">
+            <Text className="text-muted-foreground text-meta text-center leading-[18px]">
               This is not your event. The organiser and everyone going will be
               told what you change.
             </Text>
@@ -390,7 +390,7 @@ export default function EventDetailScreen() {
               accessibilityRole="button"
               className="min-h-11 items-center justify-center mt-2 active:opacity-60"
             >
-              <Text className="text-destructive text-[15px] font-semibold">
+              <Text className="text-destructive text-body font-semibold">
                 {respond.isPending ? 'Leaving…' : "Can't make it"}
               </Text>
             </Pressable>
@@ -401,7 +401,7 @@ export default function EventDetailScreen() {
               accessibilityRole="button"
               className="min-h-11 items-center justify-center active:opacity-60"
             >
-              <Text className="text-destructive text-[15px] font-semibold">Delete event</Text>
+              <Text className="text-destructive text-body font-semibold">Delete event</Text>
             </Pressable>
           )}
         </View>

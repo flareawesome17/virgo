@@ -181,12 +181,12 @@ export function PendingFiles({ uploads }: { uploads: SupportUploads }) {
                 </View>
               )}
               <View className="max-w-[150px]">
-                <Text numberOfLines={1} className="text-[12px] font-semibold text-foreground">
+                <Text numberOfLines={1} className="text-meta font-semibold text-foreground">
                   {f.name}
                 </Text>
                 <Text
                   numberOfLines={2}
-                  className={`text-[11px] ${f.error ? 'text-destructive' : 'text-muted-foreground'}`}
+                  className={`text-meta ${f.error ? 'text-destructive' : 'text-muted-foreground'}`}
                 >
                   {f.error ??
                     (f.id ? fileSizeLabel(f.size) : `Uploading… ${Math.round(f.progress * 100)}%`)}
@@ -205,7 +205,7 @@ export function PendingFiles({ uploads }: { uploads: SupportUploads }) {
           ))}
         </View>
       )}
-      {uploads.note && <Text className="text-[11px] text-muted-foreground">{uploads.note}</Text>}
+      {uploads.note && <Text className="text-meta text-muted-foreground">{uploads.note}</Text>}
     </View>
   );
 }
@@ -225,7 +225,7 @@ export function AttachFiles({ uploads, disabled }: { uploads: SupportUploads; di
           className="flex-row items-center gap-1.5 rounded-lg border border-border px-3 py-2"
         >
           <ImageIcon size={15} className="text-foreground" />
-          <Text className="text-[13px] font-semibold text-foreground">Photo</Text>
+          <Text className="text-meta font-semibold text-foreground">Photo</Text>
         </Pressable>
         <Pressable
           onPress={() => void uploads.pickPdfs()}
@@ -235,9 +235,9 @@ export function AttachFiles({ uploads, disabled }: { uploads: SupportUploads; di
           className="flex-row items-center gap-1.5 rounded-lg border border-border px-3 py-2"
         >
           <FileTextIcon size={15} className="text-foreground" />
-          <Text className="text-[13px] font-semibold text-foreground">PDF</Text>
+          <Text className="text-meta font-semibold text-foreground">PDF</Text>
         </Pressable>
-        <Text className="flex-1 text-[11px] text-muted-foreground">Up to 5, 10 MB each</Text>
+        <Text className="flex-1 text-meta text-muted-foreground">Up to 5, 10 MB each</Text>
       </View>
     </View>
   );
@@ -300,10 +300,10 @@ export function MessageFiles({ files }: { files?: SupportAttachment[] }) {
           className="flex-row items-center gap-2 self-start rounded-lg border border-border px-3 py-2"
         >
           <FileTextIcon size={16} className="text-muted-foreground" />
-          <Text numberOfLines={1} className="max-w-[190px] text-[13px] text-foreground">
+          <Text numberOfLines={1} className="max-w-[190px] text-meta text-foreground">
             {f.name}
           </Text>
-          <Text className="text-[11px] text-muted-foreground">{fileSizeLabel(f.size_bytes)}</Text>
+          <Text className="text-meta text-muted-foreground">{fileSizeLabel(f.size_bytes)}</Text>
         </Pressable>
       ))}
     </View>

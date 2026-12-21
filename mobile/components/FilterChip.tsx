@@ -21,7 +21,7 @@ export function FilterChip({
   onPress: () => void;
   accessibilityLabel?: string;
 }) {
-  // A filter can leave a list too short to scroll, which could not then bring
+  // A filter can leave a list too short to scroll, which couldn’t then bring
   // hidden bars back; so a change brings them back.
   const { reveal } = useChrome();
   return (
@@ -42,7 +42,7 @@ export function FilterChip({
     >
       <Text
         numberOfLines={1}
-        className={`text-[13px] ${on ? 'text-background font-bold' : 'text-foreground font-medium'}`}
+        className={`text-meta ${on ? 'text-background font-bold' : 'text-foreground font-medium'}`}
       >
         {label}
       </Text>

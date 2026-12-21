@@ -73,14 +73,14 @@ function AlbumList({
   } else if (albums.length === 0 && loadFailed) {
     body = (
       <Pressable onPress={() => void refetch()} accessibilityRole="button" className="px-5 py-8 active:opacity-60">
-        <Text className="text-muted-foreground text-[15px] text-center">
+        <Text className="text-muted-foreground text-body text-center">
           {"Couldn't load your albums. Tap to try again."}
         </Text>
       </Pressable>
     );
   } else if (albums.length === 0) {
     body = (
-      <Text className="px-5 py-8 text-muted-foreground text-[15px] text-center">
+      <Text className="px-5 py-8 text-muted-foreground text-body text-center">
         No albums you can add to yet. Make one, then add photos to it from here.
       </Text>
     );
@@ -98,7 +98,7 @@ function AlbumList({
               accessibilityRole="button"
               accessibilityLabel={`${album.name}, ${counts}`}
               accessibilityHint="Adds a copy here"
-              className={`min-h-[64px] px-5 py-2 flex-row items-center gap-3 active:bg-muted/60 ${busyId && !busy ? 'opacity-50' : ''}`}
+              className={`min-h-[64px] px-5 py-2 flex-row items-center gap-3 active:opacity-60 ${busyId && !busy ? 'opacity-50' : ''}`}
             >
               <View className="w-12 h-12 rounded-xl bg-muted overflow-hidden items-center justify-center">
                 {album.cover_url ? (
@@ -108,10 +108,10 @@ function AlbumList({
                 )}
               </View>
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+                <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                   {album.name}
                 </Text>
-                <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                   {counts}
                 </Text>
               </View>
@@ -125,7 +125,7 @@ function AlbumList({
           </View>
         ) : hasNextPage ? (
           <Pressable onPress={() => void fetchNextPage()} accessibilityRole="button" className="py-3 items-center active:opacity-60">
-            <Text className="text-primary text-[14px] font-semibold">Show more albums</Text>
+            <Text className="text-primary text-body font-semibold">Show more albums</Text>
           </Pressable>
         ) : null}
       </ScrollView>
@@ -135,7 +135,7 @@ function AlbumList({
   return (
     <View style={{ flexShrink: 1 }}>
       <View className="flex-row items-center pl-5 pr-2">
-        <Text className="flex-1 text-foreground text-[17px] leading-6 font-bold" accessibilityRole="header">
+        <Text className="flex-1 text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
           Add to album
         </Text>
         <Pressable
@@ -148,7 +148,7 @@ function AlbumList({
           <XIcon size={18} className="text-secondary-foreground" />
         </Pressable>
       </View>
-      <Text className="px-5 pb-2 text-muted-foreground text-[13px] leading-[18px]">
+      <Text className="px-5 pb-2 text-muted-foreground text-meta leading-[18px]">
         A copy goes into the album and counts there, like an upload.
       </Text>
       {body}

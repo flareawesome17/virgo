@@ -116,7 +116,7 @@ export function ShowcasePostSheet({
         <View className="flex-row items-center pl-5 pr-2 min-h-10">
           <Text
             accessibilityRole="header"
-            className="flex-1 text-foreground text-[18px] leading-[26px] font-bold"
+            className="flex-1 text-foreground text-heading leading-[26px] font-bold"
             numberOfLines={1}
           >
             {title ?? showcase?.title ?? 'Post'}
@@ -128,7 +128,7 @@ export function ShowcasePostSheet({
               accessibilityLabel={removeLabel}
               className="min-h-[44px] px-2 items-center justify-center active:opacity-60"
             >
-              <Text className="text-destructive text-[15px] font-semibold">Take it off</Text>
+              <Text className="text-destructive text-body font-semibold">Take it off</Text>
             </Pressable>
           ) : null}
           <Pressable
@@ -148,10 +148,10 @@ export function ShowcasePostSheet({
         >
           {note && showcase ? (
             <View className="mx-5 mt-1.5 mb-2 px-3.5 py-3 rounded-2xl bg-muted gap-0.5">
-              <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">
+              <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">
                 {noteLabel}
               </Text>
-              <Text className="text-secondary-foreground text-[15px] leading-[22px] italic">
+              <Text className="text-secondary-foreground text-body leading-[22px] italic">
                 {note}
               </Text>
             </View>
@@ -168,19 +168,19 @@ export function ShowcasePostSheet({
             // Deleted, made private or taken down since the grid was drawn.
             // Not a connection problem, and a Retry could only fail again.
             <View className="items-center px-10 pt-16">
-              <Text className="text-foreground text-[15px] font-bold text-center">
+              <Text className="text-foreground text-body font-bold text-center">
                 This post is no longer available
               </Text>
-              <Text className="text-muted-foreground text-[13px] text-center mt-2 leading-5">
+              <Text className="text-muted-foreground text-meta text-center mt-2 leading-5">
                 Whoever posted it took it down or deleted it.
               </Text>
               {onRemove ? (
                 <Pressable
                   onPress={remove}
                   accessibilityRole="button"
-                  className="mt-5 h-11 px-5 rounded-[14px] bg-secondary items-center justify-center active:opacity-80"
+                  className="mt-5 h-11 px-5 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
                 >
-                  <Text className="text-foreground text-[15px] font-semibold">
+                  <Text className="text-foreground text-body font-semibold">
                     {removeLabel}
                   </Text>
                 </Pressable>

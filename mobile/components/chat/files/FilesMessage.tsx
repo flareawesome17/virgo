@@ -167,12 +167,12 @@ export function PhotoGrid({
                 delayLongPress={300}
                 accessibilityRole={onPressTile ? 'button' : undefined}
                 accessibilityLabel={n === 1 ? 'Photo' : `Photo ${i + 1} of ${n}`}
-                className="flex-1 bg-muted overflow-hidden active:opacity-90"
+                className="flex-1 bg-muted overflow-hidden active:opacity-60"
               >
                 <TileImage tile={tile} />
                 {i === 3 && more > 0 ? (
                   <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: SCRIM }}>
-                    <Text className="text-action-foreground text-[22px] font-bold">+{more}</Text>
+                    <Text className="text-action-foreground text-title font-bold">+{more}</Text>
                   </View>
                 ) : (
                   <TileOver over={tile.over} big={n === 1} />
@@ -186,7 +186,7 @@ export function PhotoGrid({
         <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
           <View className="flex-row items-center gap-1.5 rounded-full px-3 py-1.5" style={{ backgroundColor: PILL }}>
             <ImageIcon size={14} className="text-action-foreground" />
-            <Text className="text-action-foreground text-[13px] font-semibold">Tap to load</Text>
+            <Text className="text-action-foreground text-meta font-semibold">Tap to load</Text>
           </View>
         </View>
       ) : null}
@@ -224,7 +224,7 @@ function TileOver({ over, big }: { over: Tile['over']; big: boolean }) {
     return (
       <View className="absolute inset-0 items-center justify-center gap-1 bg-muted px-2">
         <AlertCircleIcon size={18} className="text-muted-foreground" />
-        <Text className="text-muted-foreground text-[12px] font-semibold text-center">{"Didn't arrive"}</Text>
+        <Text className="text-muted-foreground text-meta font-semibold text-center">{"Didn't arrive"}</Text>
       </View>
     );
   }
@@ -244,7 +244,7 @@ function TileOver({ over, big }: { over: Tile['over']; big: boolean }) {
         ) : over.kind === 'queued' ? (
           <ClockIcon size={13} className="text-action-foreground" />
         ) : null}
-        {words ? <Text className="text-action-foreground text-[12px] font-semibold">{words}</Text> : null}
+        {words ? <Text className="text-action-foreground text-meta font-semibold">{words}</Text> : null}
       </View>
     </View>
   );
@@ -254,7 +254,7 @@ function TileOver({ over, big }: { over: Tile['over']; big: boolean }) {
 function PdfTile() {
   return (
     <View className="w-11 h-[52px] rounded-[10px] bg-destructive/10 items-center justify-end pb-2">
-      <Text className="text-destructive text-[11px] font-extrabold">PDF</Text>
+      <Text className="text-destructive text-meta font-extrabold">PDF</Text>
     </View>
   );
 }
@@ -290,17 +290,17 @@ export function FileCard({
       accessibilityRole={canOpen ? 'button' : undefined}
       accessibilityLabel={`${name}, ${detail}`}
       accessibilityHint={canOpen ? 'Opens the file' : undefined}
-      className="rounded-[20px] bg-card border border-border/40 active:opacity-90"
+      className="rounded-[20px] bg-card border border-border/40 active:opacity-60"
       style={{ width: cardWidth }}
     >
       <View className="flex-row items-center gap-3 p-2.5">
         <PdfTile />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
             {name}
           </Text>
           <Text
-            className={`text-[13px] leading-[18px] ${failed ? 'text-destructive' : 'text-muted-foreground'}`}
+            className={`text-meta leading-[18px] ${failed ? 'text-destructive' : 'text-muted-foreground'}`}
             numberOfLines={1}
           >
             {detail}
@@ -312,7 +312,7 @@ export function FileCard({
             onLongPress={onLongPress}
             accessibilityRole="button"
             accessibilityLabel={`Download ${name}`}
-            className="w-11 h-11 rounded-full bg-muted items-center justify-center active:opacity-70"
+            className="w-11 h-11 rounded-full bg-muted items-center justify-center active:opacity-60"
           >
             <DownloadIcon size={18} className="text-foreground" />
           </Pressable>
@@ -356,10 +356,10 @@ function Quote({ sender, line, mine }: { sender: string; line: string; mine: boo
       className={`rounded-xl px-2.5 py-1.5 mb-1 ${mine ? 'bg-muted' : 'bg-card border border-border/40'}`}
       style={{ borderLeftWidth: 2, borderLeftColor: PALETTES.light.primary, maxWidth: 260 }}
     >
-      <Text className="text-primary text-[11px] font-bold" numberOfLines={1}>
+      <Text className="text-primary text-meta font-bold" numberOfLines={1}>
         {sender}
       </Text>
-      <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta" numberOfLines={1}>
         {line}
       </Text>
     </View>
@@ -498,7 +498,7 @@ export const FilesMessage = memo(function FilesMessage({
           onLongPress={onHold}
         >
           {captionInCard ? (
-            <Text className="text-foreground text-[15px] leading-5 px-3 pb-2.5">{caption}</Text>
+            <Text className="text-foreground text-body leading-5 px-3 pb-2.5">{caption}</Text>
           ) : null}
         </FileCard>
       );
@@ -508,14 +508,14 @@ export const FilesMessage = memo(function FilesMessage({
   return (
     <View className={mine ? 'items-end' : 'items-start'}>
       {showName ? (
-        <Text className="text-muted-foreground text-xs mb-0.5 ml-1" numberOfLines={1}>
+        <Text className="text-muted-foreground text-meta mb-0.5 ml-1" numberOfLines={1}>
           {message.sender_name}
         </Text>
       ) : null}
       {message.forwarded ? (
         <View className="flex-row items-center gap-1 mb-1 px-1">
           <ForwardIcon size={12} className="text-muted-foreground" />
-          <Text className="text-[12px] text-muted-foreground">Forwarded</Text>
+          <Text className="text-meta text-muted-foreground">Forwarded</Text>
         </View>
       ) : null}
       {quote ? <Quote sender={quote.sender} line={quote.line} mine={mine} /> : null}
@@ -538,7 +538,7 @@ export const FilesMessage = memo(function FilesMessage({
           <View className="rounded-[20px] bg-card border border-border/40 overflow-hidden" style={{ width: width + 2 }}>
             {body}
             <Pressable onLongPress={onHold} delayLongPress={300}>
-              <Text className="text-foreground text-[15px] leading-5 px-3 pt-2 pb-2.5">{caption}</Text>
+              <Text className="text-foreground text-body leading-5 px-3 pt-2 pb-2.5">{caption}</Text>
             </Pressable>
           </View>
         ) : (
@@ -551,7 +551,7 @@ export const FilesMessage = memo(function FilesMessage({
             className="rounded-[20px] bg-action px-3.5 py-2.5"
             style={{ maxWidth: Math.max(width, Math.floor((windowWidth - 32) * 0.78)) }}
           >
-            <Text className="text-action-foreground text-[15px] leading-5">{caption}</Text>
+            <Text className="text-action-foreground text-body leading-5">{caption}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -562,10 +562,10 @@ export const FilesMessage = memo(function FilesMessage({
           hitSlop={8}
           className="mt-1 px-1 active:opacity-60"
         >
-          <Text className="text-[11px] text-primary font-semibold">{metaLine}</Text>
+          <Text className="text-meta text-primary font-semibold">{metaLine}</Text>
         </Pressable>
       ) : (
-        <Text className="mt-1 px-1 text-[11px] text-muted-foreground">{metaLine}</Text>
+        <Text className="mt-1 px-1 text-meta text-muted-foreground">{metaLine}</Text>
       )}
       {pills}
     </View>
@@ -645,12 +645,12 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
         ) : null}
         {upload.caption ? (
           <View className="rounded-[20px] bg-action px-3.5 py-2.5" style={{ maxWidth: Math.floor((windowWidth - 32) * 0.78) }}>
-            <Text className="text-action-foreground text-[15px] leading-5">{upload.caption}</Text>
+            <Text className="text-action-foreground text-body leading-5">{upload.caption}</Text>
           </View>
         ) : null}
         <View className="flex-row items-center gap-1 mt-0.5 px-1">
           {failed ? <AlertCircleIcon size={12} className="text-destructive" /> : null}
-          <Text className={`text-[11px] ${failed || tappable ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
+          <Text className={`text-meta ${failed || tappable ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
             {status}
           </Text>
         </View>

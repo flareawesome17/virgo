@@ -53,6 +53,7 @@ import { cssInterop } from 'nativewind';
 import { MediaScrubber } from '@/components/MediaScrubber';
 import { clock } from '@/src/lib/media-grid';
 import { type StoredFile } from '@/src/api';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [
   CheckIcon, ChevronDownIcon, DownloadIcon, FilmIcon, HeartIcon, Maximize2Icon, PauseIcon,
@@ -76,8 +77,10 @@ for (const Icon of [
  */
 
 const SKIP = 10;
-/** A client's pick, on black: the brand terracotta is too dark there. */
-const PICK = '#E79A6F';
+/** A client's pick, on black: the light theme's terracotta is too dark there. */
+const PICK = PALETTES.dark.primary;
+/** Saved, on black, in either theme. */
+const SAVED = PALETTES.dark.success;
 
 const SPRING = { damping: 24, stiffness: 240 };
 /** The gap between the small player and the edges of the screen. */
@@ -362,7 +365,7 @@ export function VideoPlayer({
       markSavedToDevice([key]);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {
-      Alert.alert('Could not save', 'Check your connection and try again.');
+      Alert.alert('Couldn’t save', 'Check your connection and try again.');
     } finally {
       await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
       setFetched(null);
@@ -633,12 +636,12 @@ export function VideoPlayer({
         className="flex-1 bg-black items-center justify-center px-8"
       >
         <FilmIcon size={44} color="rgba(255,255,255,.3)" strokeWidth={1.5} />
-        <Text className="text-white text-lg font-semibold text-center mt-5">
+        <Text className="text-white text-heading font-semibold text-center mt-5">
           {failed === 'stalled'
             ? 'This video is not loading'
             : 'This video cannot play on this device'}
         </Text>
-        <Text className="text-white/45 text-sm text-center mt-2 leading-5">
+        <Text className="text-white/45 text-body text-center mt-2 leading-5">
           {failed === 'stalled'
             ? 'It has been waiting a while without starting. Check your connection and try again.'
             : 'The original codec may only be supported on the device that recorded it. You can still save the file and open it elsewhere.'}
@@ -657,9 +660,10 @@ export function VideoPlayer({
                 setFailed('stalled');
               }
             }}
-            className="mt-7 bg-[#C17745] rounded-full px-6 py-3 active:opacity-85"
+            accessibilityRole="button"
+            className="mt-7 bg-action rounded-full px-6 py-3 active:opacity-60"
           >
-            <Text className="text-white font-semibold">Try again</Text>
+            <Text className="text-action-foreground font-semibold">Try again</Text>
           </Pressable>
         )}
         {/* Only for a codec failure. A file that never arrived over the network
@@ -669,19 +673,20 @@ export function VideoPlayer({
           <Pressable
             onPress={saveOriginal}
             disabled={saving}
-            className="mt-7 bg-[#C17745] rounded-full px-6 py-3 flex-row items-center gap-2 active:opacity-85"
+            accessibilityRole="button"
+            className="mt-7 bg-action rounded-full px-6 py-3 flex-row items-center gap-2 active:opacity-60"
           >
             {saving ? (
               <ActivityIndicator size="small" color="#fff" />
             ) : (
               <DownloadIcon size={17} color="#fff" />
             )}
-            <Text className="text-white font-semibold">Save the original</Text>
+            <Text className="text-action-foreground font-semibold">Save the original</Text>
           </Pressable>
         )}
         <Pressable accessibilityRole="button" accessibilityLabel="Close"
           onPress={onClose}
-          className="absolute top-12 left-4 w-11 h-11 rounded-full bg-white/10 items-center justify-center active:opacity-70"
+          className="absolute top-12 left-4 w-11 h-11 rounded-full bg-white/10 items-center justify-center active:opacity-60"
         >
           <XIcon size={19} color="#fff" />
         </Pressable>
@@ -744,7 +749,7 @@ export function VideoPlayer({
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Stop playing"
-                  className="absolute top-1.5 right-1.5 w-8 h-8 rounded-full bg-black/55 items-center justify-center active:opacity-70"
+                  className="absolute top-1.5 right-1.5 w-8 h-8 rounded-full bg-black/55 items-center justify-center active:opacity-60"
                 >
                   <XIcon size={16} color="#fff" />
                 </Pressable>
@@ -760,7 +765,7 @@ export function VideoPlayer({
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel={playing ? 'Pause' : 'Play'}
-                  className="absolute left-1.5 bottom-2.5 w-9 h-9 rounded-full bg-black/55 items-center justify-center active:opacity-70"
+                  className="absolute left-1.5 bottom-2.5 w-9 h-9 rounded-full bg-black/55 items-center justify-center active:opacity-60"
                 >
                   {/* `fill` repeats the colour: lucide-react-native gives
                       `color` to the stroke alone, so currentColor would come
@@ -805,17 +810,17 @@ export function VideoPlayer({
       {fast && (
         <View pointerEvents="none" className="absolute left-0 right-0 items-center" style={{ top: insets.top + 60 }}>
           <View className="rounded-full bg-black/60 px-3.5 py-1.5">
-            <Text className="text-white text-[13px] font-semibold">2× speed</Text>
+            <Text className="text-white text-meta font-semibold">2× speed</Text>
           </View>
         </View>
       )}
       {scrub !== null && (
         <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
           <View className="rounded-2xl bg-black/65 px-5 py-3 items-center">
-            <Text className="text-white text-[22px] font-bold" style={{ fontVariant: ['tabular-nums'] }}>
+            <Text className="text-white text-title font-bold" style={{ fontVariant: ['tabular-nums'] }}>
               {clock(scrub)}
             </Text>
-            <Text className="text-white/65 text-[12px]" style={{ fontVariant: ['tabular-nums'] }}>
+            <Text className="text-white/65 text-meta" style={{ fontVariant: ['tabular-nums'] }}>
               of {clock(duration)}
             </Text>
           </View>
@@ -875,12 +880,12 @@ export function VideoPlayer({
               <ChevronDownIcon size={26} color="#fff" />
             </Pressable>
             <View className="flex-1 min-w-0 items-center">
-              <Text className="text-white text-[15px] leading-5 font-semibold" numberOfLines={1}>
+              <Text className="text-white text-body leading-5 font-semibold" numberOfLines={1}>
                 {file.mediaTitle || file.originalName}
               </Text>
               <View className="flex-row items-center gap-1.5">
                 {file.picked ? <HeartIcon size={11} color={PICK} fill={PICK} /> : null}
-                <Text className="text-white/60 text-[12px] leading-4" numberOfLines={1}>
+                <Text className="text-white/60 text-meta leading-4" numberOfLines={1}>
                   {file.picked ? 'Picked by your client · ' : ''}
                   {dayLabel(file)}
                 </Text>
@@ -916,7 +921,7 @@ export function VideoPlayer({
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`Back ${SKIP} seconds`}
-            className="w-12 h-12 rounded-full bg-black/40 items-center justify-center active:opacity-70"
+            className="w-12 h-12 rounded-full bg-black/40 items-center justify-center active:opacity-60"
           >
             <RotateCcwIcon size={22} color="#fff" />
           </Pressable>
@@ -926,7 +931,7 @@ export function VideoPlayer({
               else player.play();
               reveal();
             }}
-            className="w-[68px] h-[68px] rounded-full bg-black/50 items-center justify-center active:opacity-70"
+            className="w-[68px] h-[68px] rounded-full bg-black/50 items-center justify-center active:opacity-60"
           >
             {playing ? (
               <PauseIcon size={28} color="#fff" fill="#fff" />
@@ -939,7 +944,7 @@ export function VideoPlayer({
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`Forward ${SKIP} seconds`}
-            className="w-12 h-12 rounded-full bg-black/40 items-center justify-center active:opacity-70"
+            className="w-12 h-12 rounded-full bg-black/40 items-center justify-center active:opacity-60"
           >
             <RotateCwIcon size={22} color="#fff" />
           </Pressable>
@@ -985,7 +990,7 @@ export function VideoPlayer({
                 {saving ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : savedHere ? (
-                  <CheckIcon size={22} color="#4ade80" />
+                  <CheckIcon size={22} color={SAVED} />
                 ) : (
                   <DownloadIcon size={22} color="#fff" />
                 )}
@@ -1025,7 +1030,7 @@ function FilmAction({
       className="flex-1 h-14 items-center justify-center gap-1 active:opacity-60"
     >
       {children}
-      <Text className="text-white/75 text-[12px] leading-4 font-medium">{label}</Text>
+      <Text className="text-white/75 text-meta leading-4 font-medium">{label}</Text>
     </Pressable>
   );
 }

@@ -4,7 +4,6 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeftIcon,
   WifiIcon,
   WifiOffIcon,
   RefreshCwIcon,
@@ -15,9 +14,11 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useOffline, useTheme } from '@/src/hooks';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [
-  ArrowLeftIcon, WifiIcon, WifiOffIcon, RefreshCwIcon, CheckIcon, XIcon,
+  WifiIcon, WifiOffIcon, RefreshCwIcon, CheckIcon, XIcon,
   ChevronRightIcon, HardDriveIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -79,6 +80,7 @@ function whenLabel(at: Date | null): string {
 
 export default function OfflineSyncScreen() {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { isOffline, lastSyncTime } = useOffline();
   const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState(false);
@@ -98,7 +100,7 @@ export default function OfflineSyncScreen() {
     }
   };
 
-  const border = isDark ? '#2A2522' : '#F0E8E2';
+  const border = palette.muted;
   const cardShadow = {
     shadowColor: '#000',
     shadowOpacity: 0.04,
@@ -114,23 +116,7 @@ export default function OfflineSyncScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 60 }}
       >
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={cardShadow}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-foreground text-[22px] font-bold tracking-tight">
-              Offline sync
-            </Text>
-            <Text className="text-muted-foreground text-sm mt-0.5">
-              What works without a connection
-            </Text>
-          </View>
-        </View>
+        <ScreenHeader title="Offline sync" subtitle="What works without a connection" />
 
         {/* Status */}
         <View className="px-5 mt-5">
@@ -138,19 +124,19 @@ export default function OfflineSyncScreen() {
             <View className="flex-row items-center gap-3">
               <View
                 className="w-11 h-11 rounded-2xl items-center justify-center"
-                style={{ backgroundColor: isOffline ? '#C76B4A18' : '#6B8E4E18' }}
+                style={{ backgroundColor: isOffline ? `${palette.destructive}18` : `${palette.success}18` }}
               >
                 {isOffline ? (
-                  <WifiOffIcon size={19} color="#C76B4A" />
+                  <WifiOffIcon size={19} color={palette.destructive} />
                 ) : (
-                  <WifiIcon size={19} color="#6B8E4E" />
+                  <WifiIcon size={19} color={palette.success} />
                 )}
               </View>
               <View className="flex-1">
-                <Text className="text-foreground text-base font-bold">
+                <Text className="text-foreground text-control font-bold">
                   {isOffline ? 'Offline' : 'Online'}
                 </Text>
-                <Text className="text-muted-foreground text-xs mt-0.5">
+                <Text className="text-muted-foreground text-meta mt-0.5">
                   Last synced {whenLabel(lastSyncTime)}
                 </Text>
               </View>
@@ -159,20 +145,22 @@ export default function OfflineSyncScreen() {
             <Pressable
               onPress={() => void syncNow()}
               disabled={syncing || isOffline}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: syncing || isOffline, busy: syncing }}
               className={`mt-4 rounded-xl py-3 flex-row items-center justify-center gap-2 active:scale-[0.97] ${
                 isOffline ? 'bg-muted' : 'bg-action'
               }`}
             >
               {syncing ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={palette.actionForeground} />
               ) : (
                 <RefreshCwIcon
                   size={15}
-                  color={isOffline ? '#A89489' : '#FFFFFF'}
+                  color={isOffline ? palette.mutedForeground : palette.actionForeground}
                 />
               )}
               <Text
-                className={`text-sm font-bold ${isOffline ? 'text-muted-foreground' : 'text-white'}`}
+                className={`text-meta font-bold ${isOffline ? 'text-muted-foreground' : 'text-action-foreground'}`}
               >
                 {syncing ? 'Syncing…' : 'Sync now'}
               </Text>
@@ -182,7 +170,7 @@ export default function OfflineSyncScreen() {
 
         {/* What works */}
         <View className="px-5 mt-6">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Without a connection
           </Text>
           <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
@@ -194,17 +182,17 @@ export default function OfflineSyncScreen() {
               >
                 <View
                   className="w-5 h-5 rounded-full items-center justify-center mt-0.5"
-                  style={{ backgroundColor: c.works ? '#6B8E4E18' : '#C76B4A18' }}
+                  style={{ backgroundColor: c.works ? `${palette.success}18` : `${palette.destructive}18` }}
                 >
                   {c.works ? (
-                    <CheckIcon size={12} color="#6B8E4E" />
+                    <CheckIcon size={12} color={palette.success} />
                   ) : (
-                    <XIcon size={12} color="#C76B4A" />
+                    <XIcon size={12} color={palette.destructive} />
                   )}
                 </View>
                 <View className="flex-1">
-                  <Text className="text-foreground text-sm font-semibold">{c.label}</Text>
-                  <Text className="text-muted-foreground text-xs mt-0.5 leading-4">
+                  <Text className="text-foreground text-body font-semibold">{c.label}</Text>
+                  <Text className="text-muted-foreground text-meta mt-0.5 leading-4">
                     {c.detail}
                   </Text>
                 </View>
@@ -216,15 +204,16 @@ export default function OfflineSyncScreen() {
         <View className="px-5 mt-6">
           <Pressable
             onPress={() => router.push('/settings/sync')}
-            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+            accessibilityRole="button"
+            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
             style={cardShadow}
           >
-            <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#8B5E3C14', alignItems: 'center', justifyContent: 'center' }}>
-              <HardDriveIcon size={15} color="#8B5E3C" />
+            <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.warning}14`, alignItems: 'center', justifyContent: 'center' }}>
+              <HardDriveIcon size={15} color={palette.warning} />
             </View>
             <View className="flex-1">
-              <Text className="text-foreground text-sm font-semibold">Sync &amp; Storage</Text>
-              <Text className="text-muted-foreground text-xs mt-0.5">
+              <Text className="text-foreground text-body font-semibold">Sync &amp; Storage</Text>
+              <Text className="text-muted-foreground text-meta mt-0.5">
                 What is stored in the cloud, and how to wipe it
               </Text>
             </View>
@@ -232,7 +221,7 @@ export default function OfflineSyncScreen() {
           </Pressable>
         </View>
 
-        <Text className="text-muted-foreground text-[11px] px-6 mt-5 leading-5">
+        <Text className="text-muted-foreground text-meta px-6 mt-5 leading-5">
           Cached data is kept on this device so the app opens with your work
           already on screen. Signing out clears it.
         </Text>

@@ -358,7 +358,7 @@ export default function MoneyEntryScreen() {
         )
         .catch((error: unknown) => {
           // Offline was ruled out above, so this is the server saying no.
-          queueMoneyEntry(input, error instanceof ApiError ? error.message : 'It could not be saved.');
+          queueMoneyEntry(input, error instanceof ApiError ? error.message : 'It couldn’t be saved.');
         });
       offerSetAside();
       leave();
@@ -379,7 +379,7 @@ export default function MoneyEntryScreen() {
       const offline = error instanceof ApiError && error.status === 0;
       queueMoneyEntry(
         input,
-        offline ? null : error instanceof ApiError ? error.message : 'It could not be saved.',
+        offline ? null : error instanceof ApiError ? error.message : 'It couldn’t be saved.',
       );
     });
     offerSetAside();
@@ -477,7 +477,7 @@ export default function MoneyEntryScreen() {
                 wrong?.field === 'amount' ? 'border-[1.5px] border-destructive' : 'border border-border/40'
               }`}
             >
-              <Text className={`text-[28px] font-bold ${income ? 'text-success' : 'text-foreground'}`}>₱</Text>
+              <Text className={`text-display font-bold ${income ? 'text-success' : 'text-foreground'}`}>₱</Text>
               <TextInput
                 onFocus={keyboard.onFocus}
                 value={amount}
@@ -491,7 +491,7 @@ export default function MoneyEntryScreen() {
                 inputAccessoryViewID={KEYBOARD_DONE}
                 autoFocus={!isEdit}
                 accessibilityLabel="Amount in pesos"
-                className="flex-1 min-w-0 text-foreground text-[30px] font-bold py-2"
+                className="flex-1 min-w-0 text-foreground text-display font-bold py-2"
               />
             </View>
             {wrong?.field === 'amount' ? (
@@ -549,11 +549,11 @@ export default function MoneyEntryScreen() {
               }}
               accessibilityRole="switch"
               accessibilityState={{ checked: paid }}
-              className="bg-card rounded-[20px] px-4 py-3.5 flex-row items-center gap-3 border border-border/40 active:opacity-80"
+              className="bg-card rounded-[20px] px-4 py-3.5 flex-row items-center gap-3 border border-border/40 active:opacity-60"
             >
               <View className="flex-1">
-                <Text className="text-foreground text-[15px] font-semibold">{paidLabel}</Text>
-                <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">{paidHint}</Text>
+                <Text className="text-foreground text-body font-semibold">{paidLabel}</Text>
+                <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">{paidHint}</Text>
               </View>
               {paid ? (
                 <ToggleRightIcon size={26} className="text-primary" />
@@ -579,7 +579,7 @@ export default function MoneyEntryScreen() {
                 accessibilityRole="button"
                 className="self-start mt-2 ml-1 min-h-[36px] justify-center active:opacity-60"
               >
-                <Text className="text-primary text-[13px] font-semibold">
+                <Text className="text-primary text-meta font-semibold">
                   {income ? 'Received on a different day?' : 'Paid on a different day?'}
                 </Text>
               </Pressable>
@@ -634,7 +634,7 @@ export default function MoneyEntryScreen() {
                   wrong?.field === 'withheld' ? 'border-[1.5px] border-destructive' : 'border border-border'
                 }`}
               >
-                <Text className="text-muted-foreground text-base font-semibold">₱</Text>
+                <Text className="text-muted-foreground text-control font-semibold">₱</Text>
                 <TextInput
                   onFocus={keyboard.onFocus}
                   value={withheld}
@@ -647,7 +647,7 @@ export default function MoneyEntryScreen() {
                   keyboardType="decimal-pad"
                   inputAccessoryViewID={KEYBOARD_DONE}
                   accessibilityLabel="Tax withheld in pesos"
-                  className="flex-1 min-w-0 text-foreground text-[16px] py-3"
+                  className="flex-1 min-w-0 text-foreground text-control py-3"
                 />
               </View>
               {wrong?.field === 'withheld' ? (
@@ -657,7 +657,7 @@ export default function MoneyEntryScreen() {
                   </FormHint>
                 </View>
               ) : null}
-              <Text className="text-muted-foreground text-xs mt-2 ml-1 leading-[17px]">
+              <Text className="text-muted-foreground text-meta mt-2 ml-1 leading-[17px]">
                 When a company client keeps part of your fee as tax and gives you a BIR Form 2307.
                 Enter the full fee above, and what they kept here.
               </Text>
@@ -688,12 +688,12 @@ export default function MoneyEntryScreen() {
                 onPress={() => setRepeat((v) => !v)}
                 accessibilityRole="switch"
                 accessibilityState={{ checked: repeat }}
-                className="bg-card rounded-[20px] px-4 py-3.5 flex-row items-center gap-3 border border-border/40 active:opacity-80"
+                className="bg-card rounded-[20px] px-4 py-3.5 flex-row items-center gap-3 border border-border/40 active:opacity-60"
               >
                 <RepeatIcon size={18} className={repeat ? 'text-primary' : 'text-muted-foreground'} />
                 <View className="flex-1">
-                  <Text className="text-foreground text-[15px] font-semibold">Repeat every month</Text>
-                  <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">
+                  <Text className="text-foreground text-body font-semibold">Repeat every month</Text>
+                  <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
                     {repeat
                       ? `Added for you on ${repeatDay} of each month, ${income ? 'as due' : 'as paid'}`
                       : 'A subscription, your rent, a retainer'}
@@ -711,12 +711,12 @@ export default function MoneyEntryScreen() {
               <Pressable
                 onPress={() => router.push('/money/recurring')}
                 accessibilityRole="button"
-                className="bg-card rounded-[20px] px-4 py-3.5 flex-row items-center gap-3 border border-border/40 active:opacity-70"
+                className="bg-card rounded-[20px] px-4 py-3.5 flex-row items-center gap-3 border border-border/40 active:opacity-60"
               >
                 <RepeatIcon size={18} className="text-primary" />
                 <View className="flex-1">
-                  <Text className="text-foreground text-[15px] font-semibold">Repeats every month</Text>
-                  <Text className="text-muted-foreground text-[13px] leading-[18px] mt-0.5">Change the amount or stop it</Text>
+                  <Text className="text-foreground text-body font-semibold">Repeats every month</Text>
+                  <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">Change the amount or stop it</Text>
                 </View>
                 <ChevronRightIcon size={16} className="text-muted-foreground" />
               </Pressable>
@@ -725,7 +725,7 @@ export default function MoneyEntryScreen() {
 
           {isEdit && existing?.booking?.cancelled ? (
             <View className="px-5 mt-6">
-              <Text className="text-muted-foreground text-[13px] leading-[19px]">
+              <Text className="text-muted-foreground text-meta leading-[19px]">
                 The booking this came from was cancelled. Keep it only if money actually moved —
                 a reservation fee you kept, say. Otherwise delete it.
               </Text>
@@ -738,10 +738,10 @@ export default function MoneyEntryScreen() {
                 onPress={confirmDelete}
                 disabled={remove.isPending}
                 accessibilityRole="button"
-                className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl active:bg-destructive/10"
+                className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-60"
               >
                 <Trash2Icon size={16} className="text-destructive" />
-                <Text className="text-destructive text-[15px] font-semibold">
+                <Text className="text-destructive text-body font-semibold">
                   {remove.isPending ? 'Deleting…' : 'Delete entry'}
                 </Text>
               </Pressable>

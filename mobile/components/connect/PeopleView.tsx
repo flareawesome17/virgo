@@ -1,3 +1,4 @@
+import { PressableScale } from '@/components/PressableScale';
 import {
   View,
   Text,
@@ -38,6 +39,7 @@ import {
   useSendFriendRequest,
   useTheme,
 } from '@/src/hooks';
+import { usePlaceholderColor } from '@/components/Form';
 import { RemoteImage } from '@/components/RemoteImage';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PersonSafetySheet } from '@/components/PersonSafetySheet';
@@ -117,7 +119,7 @@ function Avatar({ url, name, size = 44 }: { url?: string | null; name: string; s
 function SectionTitle({ title, count, action }: { title: string; count?: number; action?: React.ReactNode }) {
   return (
     <View className="flex-row items-center justify-between mb-2 ml-1 min-h-[28px]">
-      <Text accessibilityRole="header" className="text-foreground text-[13px] font-semibold">
+      <Text accessibilityRole="header" className="text-foreground text-meta font-semibold">
         {title}
         {count ? <Text className="text-muted-foreground font-normal">{`  ${count}`}</Text> : null}
       </Text>
@@ -143,6 +145,7 @@ export function PeopleView() {
   const bottomInset = useTabBottomInset();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
 
   const sendRequest = useSendFriendRequest();
   const respond = useRespondToFriendRequest();
@@ -320,12 +323,12 @@ export function PeopleView() {
               value={search}
               onChangeText={setSearch}
               placeholder="Search people"
-              placeholderTextColor={palette.mutedForeground}
+              placeholderTextColor={placeholder}
               accessibilityLabel="Search people"
               autoCorrect={false}
               autoCapitalize="none"
               returnKeyType="search"
-              className="text-foreground text-sm flex-1"
+              className="text-foreground text-body flex-1"
             />
             {search.length > 0 && (
               <Pressable
@@ -342,10 +345,10 @@ export function PeopleView() {
             onPress={() => router.push('/discover/nearby')}
             accessibilityRole="button"
             accessibilityLabel="Find people nearby"
-            className="h-12 px-3.5 rounded-xl bg-secondary flex-row items-center gap-1.5 active:opacity-70"
+            className="h-12 px-3.5 rounded-xl bg-secondary flex-row items-center gap-1.5 active:opacity-60"
           >
             <MapPinIcon size={16} className="text-primary" />
-            <Text className="text-primary text-[13px] font-bold">Nearby</Text>
+            <Text className="text-primary text-meta font-bold">Nearby</Text>
           </Pressable>
         </View>
 
@@ -379,7 +382,7 @@ export function PeopleView() {
                 ) : people.loadFailed && results.length === 0 ? (
                   <LoadFailed what="the search results" onRetry={() => people.refetch()} compact />
                 ) : results.length === 0 ? (
-                  <Text className="text-muted-foreground text-sm text-center py-5 px-4">
+                  <Text className="text-muted-foreground text-meta text-center py-5 px-4">
                     {connectionMatches.length > 0
                       ? 'Nobody else by that name.'
                       : 'Nobody found. Try a first name, a surname, an @handle, or their full email address.'}
@@ -421,7 +424,7 @@ export function PeopleView() {
                       accessibilityRole="button"
                       className="min-h-[44px] -my-2 px-2 justify-center active:opacity-60"
                     >
-                      <Text className="text-primary text-xs font-bold">See all</Text>
+                      <Text className="text-primary text-meta font-bold">See all</Text>
                     </Pressable>
                   }
                 />
@@ -437,10 +440,10 @@ export function PeopleView() {
                 <Pressable
                   onPress={() => router.push('/friends/enquiries')}
                   accessibilityRole="button"
-                  className="bg-card rounded-2xl border border-border/30 px-4 min-h-[52px] flex-row items-center gap-3 active:opacity-80"
+                  className="bg-card rounded-2xl border border-border/30 px-4 min-h-[52px] flex-row items-center gap-3 active:opacity-60"
                 >
                   <BriefcaseIcon size={16} className="text-primary" />
-                  <Text className="text-foreground text-sm font-semibold flex-1">Hire enquiries</Text>
+                  <Text className="text-foreground text-body font-semibold flex-1">Hire enquiries</Text>
                   <ChevronRightIcon size={16} className="text-muted-foreground" />
                 </Pressable>
               </View>
@@ -478,20 +481,20 @@ export function PeopleView() {
                     >
                       <Avatar url={row.friend_avatar_url} name={row.friend_name} size={40} />
                       <View className="flex-1 min-w-0">
-                        <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+                        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                           {row.friend_name}
                         </Text>
-                        <Text className="text-muted-foreground text-xs mt-0.5">Waiting for them</Text>
+                        <Text className="text-muted-foreground text-meta mt-0.5">Waiting for them</Text>
                       </View>
-                      <Pressable
+                      <PressableScale
                         onPress={() => withdraw(row)}
                         disabled={removeFriend.isPending}
                         accessibilityRole="button"
                         accessibilityLabel={`Withdraw your request to ${row.friend_name}`}
-                        className="px-3.5 min-h-[44px] justify-center rounded-xl bg-muted active:scale-[0.96]"
+                        className="px-3.5 min-h-[44px] justify-center rounded-xl bg-muted"
                       >
-                        <Text className="text-foreground text-xs font-bold">Withdraw</Text>
-                      </Pressable>
+                        <Text className="text-foreground text-meta font-bold">Withdraw</Text>
+                      </PressableScale>
                     </View>
                   ))}
                 </View>
@@ -509,8 +512,8 @@ export function PeopleView() {
                   <LoadFailed what="your connections" onRetry={() => connections.refetch()} compact />
                 ) : connections.friends.length === 0 ? (
                   <View className="py-6 px-5 items-center">
-                    <Text className="text-foreground text-sm font-semibold">No connections yet</Text>
-                    <Text className="text-muted-foreground text-xs text-center mt-1 leading-5">
+                    <Text className="text-foreground text-body font-semibold">No connections yet</Text>
+                    <Text className="text-muted-foreground text-meta text-center mt-1 leading-5">
                       Search for someone above, or see who works near you.
                     </Text>
                   </View>
@@ -571,6 +574,8 @@ const RequestRow = memo(function RequestRow({
   onDecline: () => void;
   onMore: () => void;
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const handle = request.friend_handle ?? null;
   return (
     <View
@@ -583,14 +588,14 @@ const RequestRow = memo(function RequestRow({
           disabled={!handle}
           accessibilityRole={handle ? 'button' : undefined}
           accessibilityLabel={handle ? `${request.friend_name}'s profile` : request.friend_name}
-          className="flex-1 min-w-0 flex-row items-center gap-3 active:opacity-70"
+          className="flex-1 min-w-0 flex-row items-center gap-3 active:opacity-60"
         >
           <Avatar url={request.friend_avatar_url} name={request.friend_name} />
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-[15px] font-semibold" numberOfLines={2}>
+            <Text className="text-foreground text-body font-semibold" numberOfLines={2}>
               {request.friend_name}
             </Text>
-            <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
               {handle ? `@${handle} · wants to connect` : 'Wants to connect'}
             </Text>
           </View>
@@ -616,9 +621,9 @@ const RequestRow = memo(function RequestRow({
           disabled={busy}
           accessibilityRole="button"
           accessibilityLabel={`Ignore ${request.friend_name}'s request`}
-          className="flex-1 min-h-[44px] rounded-xl bg-muted items-center justify-center active:scale-[0.98]"
+          className="flex-1 min-h-[44px] rounded-xl bg-muted items-center justify-center active:scale-[0.97]"
         >
-          <Text className="text-foreground text-sm font-bold">Ignore</Text>
+          <Text className="text-foreground text-body font-bold">Ignore</Text>
         </Pressable>
         <Pressable
           onPress={onAccept}
@@ -626,12 +631,12 @@ const RequestRow = memo(function RequestRow({
           accessibilityRole="button"
           accessibilityLabel={`Accept ${request.friend_name}'s request`}
           accessibilityState={{ busy }}
-          className="flex-1 min-h-[44px] rounded-xl bg-action items-center justify-center active:scale-[0.98]"
+          className="flex-1 min-h-[44px] rounded-xl bg-action items-center justify-center active:scale-[0.97]"
         >
           {busy ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={palette.actionForeground} />
           ) : (
-            <Text className="text-action-foreground text-sm font-bold">Accept</Text>
+            <Text className="text-action-foreground text-body font-bold">Accept</Text>
           )}
         </Pressable>
       </View>
@@ -661,6 +666,8 @@ function PersonRow({
   onAccept: (row: Friend) => void;
   accepting: boolean;
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const handle = person.handle ?? null;
   const openDirect = useOpenDirectChat();
   const message = () =>
@@ -675,24 +682,24 @@ function PersonRow({
       style={last ? undefined : { borderBottomWidth: 1, borderBottomColor: borderColor }}
     >
       {/* The row opens their profile, when they have one: search results were
-          a dead end, and a "Connected" one could not even be messaged. */}
+          a dead end, and a "Connected" one couldn’t even be messaged. */}
       <Pressable
         onPress={handle ? () => router.push(`/u/${handle}`) : undefined}
         disabled={!handle}
         accessibilityRole={handle ? 'button' : undefined}
         accessibilityLabel={handle ? `${person.name}'s profile` : person.name}
-        className="flex-1 min-w-0 flex-row items-center gap-3 active:opacity-70"
+        className="flex-1 min-w-0 flex-row items-center gap-3 active:opacity-60"
       >
         <Avatar url={person.avatarUrl} name={person.name} size={40} />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {person.name}
           </Text>
           {/* The address only comes back when it was what you searched for,
               so most rows show the handle, and an unpublished account shows
               neither. */}
           {person.email || handle ? (
-            <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
               {person.email || `@${handle}`}
             </Text>
           ) : null}
@@ -705,10 +712,10 @@ function PersonRow({
           disabled={openDirect.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Message ${person.name}`}
-          className="w-11 h-11 rounded-xl bg-primary/10 items-center justify-center active:scale-[0.96]"
+          className="w-11 h-11 rounded-xl bg-primary/10 items-center justify-center active:scale-[0.97]"
         >
           {openDirect.isPending ? (
-            <ActivityIndicator size="small" color="#A85D35" />
+            <ActivityIndicator size="small" color={palette.primary} />
           ) : (
             <MessageCircleIcon size={18} className="text-primary" />
           )}
@@ -718,35 +725,35 @@ function PersonRow({
           onPress={onWithdraw}
           accessibilityRole="button"
           accessibilityLabel={`Requested. Withdraw your request to ${person.name}`}
-          className="px-3.5 min-h-[44px] justify-center rounded-xl bg-muted active:opacity-70"
+          className="px-3.5 min-h-[44px] justify-center rounded-xl bg-muted active:opacity-60"
         >
-          <Text className="text-foreground text-xs font-bold">Requested</Text>
+          <Text className="text-foreground text-meta font-bold">Requested</Text>
         </Pressable>
       ) : person.relationship === 'pending_in' ? (
-        <Pressable
+        <PressableScale
           onPress={incomingRow ? () => onAccept(incomingRow) : undefined}
           disabled={accepting || !incomingRow}
           accessibilityRole="button"
           accessibilityLabel={`Accept ${person.name}'s request`}
-          className="px-4 min-h-[44px] justify-center rounded-xl bg-action active:scale-[0.96]"
+          className="px-4 min-h-[44px] justify-center rounded-xl bg-action"
         >
-          <Text className="text-action-foreground text-xs font-bold">Accept</Text>
-        </Pressable>
+          <Text className="text-action-foreground text-meta font-bold">Accept</Text>
+        </PressableScale>
       ) : (
-        <Pressable
+        <PressableScale
           onPress={onConnect}
           disabled={!!connecting}
           accessibilityRole="button"
           accessibilityLabel={`Connect with ${person.name}`}
-          className="px-3.5 min-h-[44px] rounded-xl bg-action flex-row items-center gap-1.5 active:scale-[0.96]"
+          className="px-3.5 min-h-[44px] rounded-xl bg-action flex-row items-center gap-1.5"
         >
           {connecting ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={palette.actionForeground} />
           ) : (
             <UserPlusIcon size={14} className="text-action-foreground" />
           )}
-          <Text className="text-action-foreground text-xs font-bold">Connect</Text>
-        </Pressable>
+          <Text className="text-action-foreground text-meta font-bold">Connect</Text>
+        </PressableScale>
       )}
     </View>
   );
@@ -772,6 +779,8 @@ const FriendRow = memo(function FriendRow({
   /** Given the row's own connection, so one function serves every row. */
   onMore: (friend: Friend) => void;
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { online, lastSeenAt } = usePresence(friend.friend_user_id);
   // A friend added by name, with no account behind them yet, can never be
   // online — so they get no dot at all rather than a grey one implying they
@@ -803,7 +812,7 @@ const FriendRow = memo(function FriendRow({
             ? `${friend.friend_name}'s profile${hasAccount ? (online ? ', active now' : '') : ''}`
             : friend.friend_name
         }
-        className="flex-1 min-w-0 flex-row items-center gap-3 min-h-[44px] active:opacity-70"
+        className="flex-1 min-w-0 flex-row items-center gap-3 min-h-[44px] active:opacity-60"
       >
         <View>
           <Avatar url={friend.friend_avatar_url} name={friend.friend_name} size={40} />
@@ -818,7 +827,7 @@ const FriendRow = memo(function FriendRow({
                 width: 12,
                 height: 12,
                 borderRadius: 6,
-                backgroundColor: online ? '#10b981' : '#9ca3af',
+                backgroundColor: online ? palette.success : palette.mutedForeground,
                 borderWidth: 2,
                 borderColor: cardColor,
               }}
@@ -826,10 +835,10 @@ const FriendRow = memo(function FriendRow({
           )}
         </View>
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {friend.friend_name}
           </Text>
-          <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
             {/* When they were last around, falling back to the address for
                 somebody with no account to be around in. */}
             {hasAccount ? (online ? 'Active now' : lastSeenLabel(lastSeenAt)) : (friend.friend_email ?? '')}
@@ -843,10 +852,10 @@ const FriendRow = memo(function FriendRow({
           disabled={openDirect.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Message ${friend.friend_name}`}
-          className="w-11 h-11 rounded-xl bg-primary/10 items-center justify-center active:scale-[0.96]"
+          className="w-11 h-11 rounded-xl bg-primary/10 items-center justify-center active:scale-[0.97]"
         >
           {openDirect.isPending ? (
-            <ActivityIndicator size="small" color="#A85D35" />
+            <ActivityIndicator size="small" color={palette.primary} />
           ) : (
             <MessageCircleIcon size={18} className="text-primary" />
           )}
@@ -871,6 +880,8 @@ const FriendRow = memo(function FriendRow({
  * ones are too.
  */
 function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const answer = useAnswerEnquiry();
   const [acting, setActing] = useState<'accept' | 'decline' | null>(null);
 
@@ -906,15 +917,15 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
         accessibilityRole="button"
         accessibilityLabel={`${enquiry.personName} wants to hire you. ${enquiry.message}`}
         accessibilityHint="Opens all your enquiries"
-        className="active:opacity-80"
+        className="active:opacity-60"
       >
         <View className="flex-row items-center gap-3">
           <Avatar url={enquiry.personAvatarUrl} name={enquiry.personName} size={40} />
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-[15px] font-semibold" numberOfLines={1}>
+            <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
               {enquiry.personName}
             </Text>
-            <Text className="text-muted-foreground text-xs mt-0.5">Wants to hire you</Text>
+            <Text className="text-muted-foreground text-meta mt-0.5">Wants to hire you</Text>
           </View>
         </View>
         {details.length > 0 && (
@@ -922,12 +933,12 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
             {details.map(({ icon: Icon, text }) => (
               <View key={text} className="flex-row items-center gap-1">
                 <Icon size={12} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-xs">{text}</Text>
+                <Text className="text-muted-foreground text-meta">{text}</Text>
               </View>
             ))}
           </View>
         )}
-        <Text className="text-foreground text-[13px] leading-5 mt-2" numberOfLines={3}>
+        <Text className="text-foreground text-meta leading-5 mt-2" numberOfLines={3}>
           {enquiry.message}
         </Text>
       </Pressable>
@@ -937,12 +948,12 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
           disabled={answer.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Decline ${enquiry.personName}'s enquiry`}
-          className="flex-1 min-h-[44px] rounded-xl bg-muted items-center justify-center active:scale-[0.98]"
+          className="flex-1 min-h-[44px] rounded-xl bg-muted items-center justify-center active:scale-[0.97]"
         >
           {acting === 'decline' ? (
-            <ActivityIndicator size="small" color="#9ca3af" />
+            <ActivityIndicator size="small" color={palette.mutedForeground} />
           ) : (
-            <Text className="text-foreground text-sm font-bold">Decline</Text>
+            <Text className="text-foreground text-body font-bold">Decline</Text>
           )}
         </Pressable>
         <Pressable
@@ -950,12 +961,12 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
           disabled={answer.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Accept ${enquiry.personName}'s enquiry`}
-          className="flex-1 min-h-[44px] rounded-xl bg-action items-center justify-center active:scale-[0.98]"
+          className="flex-1 min-h-[44px] rounded-xl bg-action items-center justify-center active:scale-[0.97]"
         >
           {acting === 'accept' ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={palette.actionForeground} />
           ) : (
-            <Text className="text-action-foreground text-sm font-bold">Accept</Text>
+            <Text className="text-action-foreground text-body font-bold">Accept</Text>
           )}
         </Pressable>
       </View>

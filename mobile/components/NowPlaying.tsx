@@ -28,6 +28,7 @@ import { MediaScrubber } from '@/components/MediaScrubber';
 import { RemoteImage } from '@/components/RemoteImage';
 import { recordedLabel } from '@/components/Recordings';
 import { useAlbumAudio } from '@/src/providers/AlbumAudioProvider';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [
   ChevronDownIcon, MusicIcon, PauseIcon, PlayIcon, Repeat1Icon, RepeatIcon,
@@ -43,10 +44,11 @@ for (const Icon of [
  * and a player is dark in either theme: the scrubber and the cover are read
  * against it, in a room that is often dim.
  */
-const GROUND = '#1E1B18';
-const INK = '#FFF8F4';
+const GROUND = PALETTES.dark.card;
+const INK = PALETTES.light.background;
 const QUIET = 'rgba(255,248,244,0.62)';
-const ON = '#E79A6F';
+/** On the dark ground the light theme's terracotta is too dark, so the dark theme's. */
+const ON = PALETTES.dark.primary;
 
 const SPRING = { damping: 22, stiffness: 220 };
 /** Playback speeds, cycled by the pill. */
@@ -162,10 +164,10 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
               <ChevronDownIcon size={26} color={INK} />
             </Pressable>
             <View className="flex-1 min-w-0 items-center">
-              <Text style={{ color: INK }} className="text-[15px] leading-5 font-semibold" numberOfLines={1}>
+              <Text style={{ color: INK }} className="text-body leading-5 font-semibold" numberOfLines={1}>
                 {audio.albumName}
               </Text>
-              <Text style={{ color: QUIET }} className="text-[12px] leading-4">
+              <Text style={{ color: QUIET }} className="text-meta leading-4">
                 {audio.currentIndex + 1} of {audio.queue.length}
               </Text>
             </View>
@@ -180,7 +182,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
               accessibilityLabel="Stop and close"
               className="h-11 px-3 items-center justify-center active:opacity-60"
             >
-              <Text style={{ color: QUIET }} className="text-[14px] font-semibold">
+              <Text style={{ color: QUIET }} className="text-body font-semibold">
                 Stop
               </Text>
             </Pressable>
@@ -218,13 +220,13 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
         <View className="px-7 pb-3">
           <Text
             style={{ color: INK }}
-            className="text-[24px] leading-[30px] font-bold tracking-[-0.5px]"
+            className="text-title leading-[30px] font-bold tracking-[-0.5px]"
             numberOfLines={1}
             accessibilityRole="header"
           >
             {file.mediaTitle || file.originalName}
           </Text>
-          <Text style={{ color: audio.unplayable ? ON : QUIET }} className="text-[14px] leading-5 mt-0.5" numberOfLines={1}>
+          <Text style={{ color: audio.unplayable ? ON : QUIET }} className="text-body leading-5 mt-0.5" numberOfLines={1}>
             {audio.unplayable ? "This file can't be played" : file.mediaArtist || recordedLabel(file)}
           </Text>
 
@@ -261,7 +263,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
               accessibilityRole="button"
               accessibilityLabel={audio.playing ? 'Pause' : 'Play'}
               style={{ backgroundColor: INK }}
-              className="w-[68px] h-[68px] rounded-full items-center justify-center active:scale-[0.94]"
+              className="w-[68px] h-[68px] rounded-full items-center justify-center active:scale-[0.97]"
             >
               {audio.loading ? (
                 <ActivityIndicator color={GROUND} />
@@ -306,7 +308,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
               className="h-11 flex-row items-center gap-1.5 active:opacity-60"
             >
               <RotateCcwIcon size={18} color={QUIET} />
-              <Text style={{ color: QUIET }} className="text-[14px] font-medium">
+              <Text style={{ color: QUIET }} className="text-body font-medium">
                 {SEEK} s
               </Text>
             </Pressable>
@@ -314,10 +316,11 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
               onPress={nextRate}
               accessibilityRole="button"
               accessibilityLabel={`Playback speed, ${audio.rate} times`}
+              hitSlop={4}
               style={{ backgroundColor: 'rgba(255,248,244,0.12)' }}
               className="h-9 px-3.5 rounded-full items-center justify-center active:opacity-60"
             >
-              <Text style={{ color: INK }} className="text-[14px] font-semibold">
+              <Text style={{ color: INK }} className="text-body font-semibold">
                 {audio.rate}× speed
               </Text>
             </Pressable>
@@ -327,7 +330,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
               accessibilityLabel={`Forward ${SEEK} seconds`}
               className="h-11 flex-row items-center gap-1.5 active:opacity-60"
             >
-              <Text style={{ color: QUIET }} className="text-[14px] font-medium">
+              <Text style={{ color: QUIET }} className="text-body font-medium">
                 {SEEK} s
               </Text>
               <RotateCwIcon size={18} color={QUIET} />

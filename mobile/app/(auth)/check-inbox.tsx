@@ -65,7 +65,7 @@ export default function CheckInboxScreen() {
   const resendNote = resend.isError
     ? resend.error instanceof Error && resend.error.message
       ? resend.error.message
-      : 'Could not send it. Try again in a moment.'
+      : 'Couldn’t send it. Try again in a moment.'
     : sent
       ? 'Sent. It can take a minute, and it sometimes lands in Spam or Promotions.'
       : null;
@@ -170,7 +170,7 @@ export default function CheckInboxScreen() {
       <View className="gap-3">
         <FormCard>
           <View className="min-h-[52px] flex-row items-center justify-between gap-3 px-4">
-            <Text className="text-foreground text-[15px] font-medium">Nothing arrived?</Text>
+            <Text className="text-foreground text-body font-medium">Nothing arrived?</Text>
             <Pressable
               onPress={handleResend}
               disabled={resendOff}
@@ -179,7 +179,7 @@ export default function CheckInboxScreen() {
               hitSlop={12}
               className="active:opacity-60"
             >
-              <Text className={`text-[15px] font-semibold ${resendOff ? 'text-muted-foreground' : 'text-primary'}`}>
+              <Text className={`text-body font-semibold ${resendOff ? 'text-muted-foreground' : 'text-primary'}`}>
                 {resending
                   ? 'Sending…'
                   : wait > 0
@@ -191,9 +191,9 @@ export default function CheckInboxScreen() {
             </Pressable>
           </View>
           <View className="min-h-[52px] flex-row items-center justify-between gap-3 px-4 border-t border-border/40">
-            <Text className="text-foreground text-[15px] font-medium">Wrong address?</Text>
+            <Text className="text-foreground text-body font-medium">Wrong address?</Text>
             <Pressable onPress={changeAddress} accessibilityRole="button" hitSlop={12} className="active:opacity-60">
-              <Text className="text-primary text-[15px] font-semibold">Change it</Text>
+              <Text className="text-primary text-body font-semibold">Change it</Text>
             </Pressable>
           </View>
         </FormCard>
@@ -201,7 +201,7 @@ export default function CheckInboxScreen() {
         {resend.isError ? (
           <FormHint wrong>{resendNote}</FormHint>
         ) : (
-          <Text accessibilityLiveRegion="polite" className="text-muted-foreground text-[12px] leading-4">
+          <Text accessibilityLiveRegion="polite" className="text-muted-foreground text-meta leading-4">
             {resendNote ?? 'It can take a minute, and it sometimes lands in Spam or Promotions.'}
           </Text>
         )}
@@ -284,10 +284,10 @@ function ChangeAddressSheet({
     <BottomSheet visible={visible} onClose={onClose} surface="background" closeLabel="Keep this address">
       <View className="px-6 pt-1 pb-8 gap-4">
         <View>
-          <Text accessibilityRole="header" className="text-foreground text-[20px] leading-[26px] font-bold">
+          <Text accessibilityRole="header" className="text-foreground text-title leading-[26px] font-bold">
             Send it to a different address
           </Text>
-          <Text className="text-muted-foreground text-[14px] leading-5 mt-1.5">
+          <Text className="text-muted-foreground text-meta leading-5 mt-1.5">
             Everything else you filled in stays as it is.
           </Text>
         </View>

@@ -145,7 +145,7 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
               testID={options.tabBarButtonTestID}
               // The lozenge behind the selected tab is how iOS 26 marks it —
               // tint alone is easy to miss on a bar this light.
-              className={`flex-1 items-center justify-center rounded-full active:opacity-70 ${
+              className={`flex-1 items-center justify-center rounded-full active:opacity-60 ${
                 focused ? 'bg-foreground/10' : ''
               }`}
             >
@@ -162,7 +162,7 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                     className="absolute h-[18px] min-w-[18px] items-center justify-center rounded-full bg-action px-[5px]"
                     style={{ top: -6, left: 16 }}
                   >
-                    <Text allowFontScaling={false} className="text-action-foreground text-[11px] font-bold">
+                    <Text maxFontSizeMultiplier={1.3} className="text-action-foreground text-eyebrow font-bold">
                       {badge}
                     </Text>
                   </View>

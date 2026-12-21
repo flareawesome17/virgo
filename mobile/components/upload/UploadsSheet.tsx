@@ -72,7 +72,7 @@ export function UploadsSheet() {
     <BottomSheet visible={visible} onClose={uploadsSheet.close}>
       <View className="px-5 pt-1">
         <View className="flex-row items-baseline justify-between gap-3">
-          <Text className="flex-1 text-foreground text-[18px] leading-[26px] font-bold" accessibilityRole="header" accessibilityLiveRegion="polite">
+          <Text className="flex-1 text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header" accessibilityLiveRegion="polite">
             {title}
           </Text>
           {running.length > 1 ? (
@@ -88,7 +88,7 @@ export function UploadsSheet() {
               hitSlop={10}
               className="active:opacity-60"
             >
-              <Text className="text-destructive text-[14px] font-semibold">Stop all</Text>
+              <Text className="text-destructive text-body font-semibold">Stop all</Text>
             </Pressable>
           ) : failed.length > 1 ? (
             <Pressable
@@ -97,11 +97,11 @@ export function UploadsSheet() {
               hitSlop={10}
               className="active:opacity-60"
             >
-              <Text className="text-primary text-[14px] font-semibold">Retry all</Text>
+              <Text className="text-primary text-body font-semibold">Retry all</Text>
             </Pressable>
           ) : done > 0 && !active ? (
             <Pressable onPress={clearFinished} accessibilityRole="button" hitSlop={10} className="active:opacity-60">
-              <Text className="text-muted-foreground text-[14px] font-semibold">Clear</Text>
+              <Text className="text-muted-foreground text-meta font-semibold">Clear</Text>
             </Pressable>
           ) : null}
         </View>
@@ -114,7 +114,7 @@ export function UploadsSheet() {
                 style={{ width: `${Math.round(Math.min(active ? overall : 1, 1) * 100)}%` }}
               />
             </View>
-            <Text className="text-muted-foreground text-[13px] leading-[18px]">
+            <Text className="text-muted-foreground text-meta leading-[18px]">
               {active
                 ? `${formatBytes(sentBytes)} of ${formatBytes(totalBytes)}. It carries on if you leave.`
                 : failed.length > 0
@@ -136,7 +136,7 @@ export function UploadsSheet() {
         alwaysBounceVertical={false}
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 12 }}
         ListEmptyComponent={
-          <Text className="text-muted-foreground text-[14px] leading-5 py-6">
+          <Text className="text-muted-foreground text-meta leading-5 py-6">
             Files you add to an album show here while they upload.
           </Text>
         }
@@ -173,11 +173,11 @@ const Row = memo(function Row({
         {failed ? <View className="absolute inset-0 bg-destructive/25" /> : null}
       </View>
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
           {task.name}
         </Text>
         <Text
-          className={`text-[13px] leading-[18px] ${failed ? 'text-destructive' : 'text-muted-foreground'}`}
+          className={`text-meta leading-[18px] ${failed ? 'text-destructive' : 'text-muted-foreground'}`}
           numberOfLines={failed ? 3 : 1}
         >
           {failed
@@ -202,7 +202,7 @@ const Row = memo(function Row({
       ) : (
         <View className="flex-row items-center">
           {going ? (
-            <Text className="text-secondary-foreground text-[13px] font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+            <Text className="text-secondary-foreground text-meta font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
               {Math.round(task.progress * 100)}%
             </Text>
           ) : null}
@@ -211,10 +211,11 @@ const Row = memo(function Row({
               onPress={() => onRetry(task.id)}
               accessibilityRole="button"
               accessibilityLabel={`Try ${task.name} again`}
-              className="h-9 px-3 rounded-full bg-muted flex-row items-center gap-1.5 active:opacity-70"
+              hitSlop={4}
+              className="h-9 px-3 rounded-full bg-muted flex-row items-center gap-1.5 active:opacity-60"
             >
               <RotateCwIcon size={13} className="text-foreground" />
-              <Text className="text-foreground text-[13px] font-semibold">Retry</Text>
+              <Text className="text-foreground text-meta font-semibold">Retry</Text>
             </Pressable>
           ) : null}
           <Pressable

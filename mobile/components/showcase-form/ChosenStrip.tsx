@@ -48,7 +48,7 @@ export function ChosenStrip({
         onPress={() => onArrange(i)}
         accessibilityRole="button"
         accessibilityLabel={`Chosen, number ${i + 1}${i === 0 ? ', the cover' : ''}${bad ? ', cannot be posted' : ''}. Arrange.`}
-        className="bg-muted active:opacity-80"
+        className="bg-muted active:opacity-60"
         style={{
           width: 64,
           height: 64,
@@ -70,12 +70,12 @@ export function ChosenStrip({
             className="absolute left-1 top-1 h-[18px] min-w-[18px] px-1 rounded-full items-center justify-center"
             style={{ backgroundColor: ON_PHOTO }}
           >
-            <Text className="text-[11px] font-bold" style={{ color: '#FFFFFF' }}>{i + 1}</Text>
+            <Text className="text-eyebrow font-bold" style={{ color: '#FFFFFF' }}>{i + 1}</Text>
           </View>
         ) : null}
         {numbered && i === 0 ? (
           <View className="absolute left-0 right-0 bottom-0 py-0.5" style={{ backgroundColor: ON_PHOTO }}>
-            <Text className="text-[10px] font-bold text-center" style={{ color: '#FFFFFF' }}>Cover</Text>
+            <Text className="text-eyebrow font-bold text-center" style={{ color: '#FFFFFF' }}>Cover</Text>
           </View>
         ) : null}
         {!numbered && film ? <FilmMark durationMs={about[key]?.durationMs} /> : null}
@@ -93,11 +93,11 @@ export function ChosenStrip({
       <View className="px-5 flex-row items-baseline justify-between">
         <Text
           accessibilityRole="header"
-          className="text-foreground text-[17px] leading-6 font-bold tracking-[-0.2px]"
+          className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]"
         >
           Chosen
         </Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">
+        <Text className="text-muted-foreground text-meta leading-[18px]">
           {filmAlone ? 'One film' : `${picked.length} of ${MAX_SHOWCASE_ITEMS}`}
         </Text>
       </View>
@@ -106,11 +106,11 @@ export function ChosenStrip({
         <View className="px-5 flex-row items-center gap-3">
           {thumb(picked[0], 0, false)}
           <View className="flex-1 min-w-0">
-            <Text numberOfLines={1} className="text-foreground text-[15px] leading-5 font-semibold">
+            <Text numberOfLines={1} className="text-foreground text-body leading-5 font-semibold">
               {about[picked[0]]?.name ?? 'A film'}
             </Text>
             {pieceLine(about[picked[0]], true) ? (
-              <Text numberOfLines={1} className="text-muted-foreground text-[13px] leading-[18px]">
+              <Text numberOfLines={1} className="text-muted-foreground text-meta leading-[18px]">
                 {pieceLine(about[picked[0]], true)}
               </Text>
             ) : null}
@@ -125,7 +125,7 @@ export function ChosenStrip({
           >
             {picked.map((key, i) => thumb(key, i, true))}
           </ScrollView>
-          <Text className="px-5 text-muted-foreground text-[13px] leading-[18px]">
+          <Text className="px-5 text-muted-foreground text-meta leading-[18px]">
             The first is the cover. Tap one to move it or take it out.
           </Text>
         </>

@@ -254,12 +254,12 @@ function ChatPhotoViewer({
         ) : item.status === 'failed' ? (
           <View className="items-center gap-2 px-10">
             <AlertCircleIcon size={26} className="text-white/70" />
-            <Text className="text-white/80 text-[15px] text-center">{"This photo didn't arrive."}</Text>
+            <Text className="text-white/80 text-body text-center">{"This photo didn't arrive."}</Text>
           </View>
         ) : (
           <View className="items-center gap-2 px-10">
             <ClockIcon size={26} className="text-white/70" />
-            <Text className="text-white/80 text-[15px] text-center">Still on its way.</Text>
+            <Text className="text-white/80 text-body text-center">Still on its way.</Text>
           </View>
         )}
       </View>
@@ -281,15 +281,15 @@ function ChatPhotoViewer({
           <XIcon size={22} className="text-white" />
         </Pressable>
         <View className="flex-1 min-w-0">
-          <Text className="text-white text-[16px] leading-5 font-bold" numberOfLines={1}>
+          <Text className="text-white text-control leading-5 font-bold" numberOfLines={1}>
             {who}
           </Text>
-          <Text className="text-white/70 text-[12px] leading-4" numberOfLines={1}>
+          <Text className="text-white/70 text-meta leading-4" numberOfLines={1}>
             {when}
           </Text>
         </View>
         {photos.length > 1 ? (
-          <Text className="text-white/80 text-[14px] font-bold" accessibilityLabel={`Photo ${page + 1} of ${photos.length}`}>
+          <Text className="text-white/80 text-body font-bold" accessibilityLabel={`Photo ${page + 1} of ${photos.length}`}>
             {page + 1} of {photos.length}
           </Text>
         ) : null}
@@ -298,7 +298,7 @@ function ChatPhotoViewer({
       <View className="flex-1" onLayout={onLayout}>
         {gone ? (
           <View className="flex-1 items-center justify-center px-10">
-            <Text className="text-white/80 text-[15px] text-center">{"This photo isn't here any more."}</Text>
+            <Text className="text-white/80 text-body text-center">{"This photo isn't here any more."}</Text>
           </View>
         ) : pageSize.height > 0 ? (
           <FlatList
@@ -325,7 +325,7 @@ function ChatPhotoViewer({
       </View>
 
       {caption ? (
-        <Text className="text-white text-[15px] leading-[21px] px-4 pt-3" numberOfLines={4}>
+        <Text className="text-white text-body leading-[21px] px-4 pt-3" numberOfLines={4}>
           {caption}
         </Text>
       ) : null}
@@ -393,7 +393,7 @@ function BarButton({
       style={{ opacity: disabled ? 0.4 : 1 }}
     >
       {busy ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Icon size={20} className="text-white" />}
-      <Text className="text-white text-[12px] leading-4 font-bold">{label}</Text>
+      <Text className="text-white text-meta leading-4 font-bold">{label}</Text>
     </Pressable>
   );
 }

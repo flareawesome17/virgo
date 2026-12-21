@@ -67,7 +67,7 @@ export function KeptGrid({
         onPress={() => setOpen(entry)}
         accessibilityRole="button"
         accessibilityLabel={`${entry.title ?? 'A showcase'} by ${makerOf(entry).displayName}. Open the post.`}
-        className="bg-muted active:opacity-80"
+        className="bg-muted active:opacity-60"
         style={{ width: tile, height: tileHeight }}
       >
         <RemoteImage

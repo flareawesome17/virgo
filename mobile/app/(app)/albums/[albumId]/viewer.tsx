@@ -63,14 +63,19 @@ import {
   type StoredFile,
 } from '@/src/api';
 import { alertError } from '@/src/lib/toast';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [CheckIcon, DownloadIcon, HeartIcon, InfoIcon, Share2Icon, SlidersHorizontalIcon, Trash2Icon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
 const SPRING = { damping: 22, stiffness: 220 };
-/** The tick on Save once a photo is on this phone; green-400, read on black. */
-const SAVED = '#4ade80';
+/**
+ * The tick on Save once a photo is on this phone. The viewer is black in
+ * either theme, so its colours come from the dark palette, made to be read
+ * on near-black.
+ */
+const SAVED = PALETTES.dark.success;
 const MAX_SCALE = 4;
 
 /**
@@ -101,10 +106,10 @@ const THUMB = 46;
 const TAP_SLOP = 12;
 /** Upward travel that opens Info. Shorter than closing: it undoes with a flick. */
 const INFO_AT = 56;
-/** A client's pick, and Remove, on black: the brand colours are too dark there. */
-const PICK = '#E79A6F';
-const REMOVE = '#F2A9A0';
-const SHEET = '#1C1917';
+/** A client's pick, and Remove, on black: the light theme's are too dark there. */
+const PICK = PALETTES.dark.primary;
+const REMOVE = PALETTES.dark.destructive;
+const SHEET = PALETTES.dark.card;
 
 /**
  * One photo, zoomable, inside a paged carousel.
@@ -184,7 +189,7 @@ function ZoomablePhoto({
    * But beginning is what counts: on iOS a recogniser that has begun stops
    * the carousel's own scroll from ever starting, which needs ten points, and
    * in the race below it also cancelled the drag that closes the photo. So a
-   * resting photo could not be swiped to the next one, nor dragged away. The
+   * resting photo couldn’t be swiped to the next one, nor dragged away. The
    * pan now exists only while there is something for it to move.
    */
   const [isZoomed, setIsZoomed] = useState(false);
@@ -712,7 +717,7 @@ export default function PhotoViewerScreen() {
       // Cancelling the sheet rejects on some platforms, which is not a failure
       // worth interrupting anybody over. A real one is.
       if (error instanceof Error && !/cancel/i.test(error.message)) {
-        Alert.alert('Could not share', 'Check your connection and try again.');
+        Alert.alert('Couldn’t share', 'Check your connection and try again.');
       }
     } finally {
       await FileSystem.deleteAsync(local, { idempotent: true }).catch(() => {});
@@ -760,7 +765,7 @@ export default function PhotoViewerScreen() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {
       // Not the native message, which names the media library's internals.
-      Alert.alert('Could not save', 'Check your connection and try again.');
+      Alert.alert('Couldn’t save', 'Check your connection and try again.');
     } finally {
       await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
       setFetched(null);
@@ -772,12 +777,12 @@ export default function PhotoViewerScreen() {
   const deletePhoto = () => {
     if (!photo) return;
     Alert.alert(
-      'Remove photo?',
-      'This permanently removes the original and its thumbnail.',
+      'Delete photo?',
+      'This permanently deletes the original and its thumbnail.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove',
+          text: 'Delete',
           style: 'destructive',
           onPress: async () => {
             const at = photos.findIndex((p) => p.key === photo.key);
@@ -803,7 +808,7 @@ export default function PhotoViewerScreen() {
               void queryClient.invalidateQueries({ queryKey: ['storage', 'breakdown'] });
               if (!neighbour) router.back();
             } catch (error) {
-              alertError('Could not remove photo', error);
+              alertError('Couldn’t remove photo', error);
             }
           },
         },
@@ -817,7 +822,7 @@ export default function PhotoViewerScreen() {
       { id: albumId, cover_key: photo.key },
       {
         onSuccess: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
-        onError: () => Alert.alert('Could not set the cover', 'Please try again.'),
+        onError: () => Alert.alert('Couldn’t set the cover', 'Please try again.'),
       },
     );
   };
@@ -842,11 +847,11 @@ export default function PhotoViewerScreen() {
           <ActivityIndicator color="#FFFFFF" />
         ) : (
           <>
-            <Text className="text-white text-lg font-semibold text-center">
+            <Text className="text-white text-heading font-semibold text-center">
               {failed ? "Couldn't load these photos" : 'No photos yet'}
             </Text>
             {failed && (
-              <Text className="text-white/70 text-sm text-center mt-2">
+              <Text className="text-white/70 text-body text-center mt-2">
                 Check your connection and try again.
               </Text>
             )}
@@ -855,7 +860,7 @@ export default function PhotoViewerScreen() {
                 <Pressable
                   onPress={() => void filesQuery.refetch()}
                   accessibilityRole="button"
-                  className="bg-white rounded-full px-6 py-3 active:opacity-70"
+                  className="bg-white rounded-full px-6 py-3 active:opacity-60"
                 >
                   <Text className="text-black font-semibold">Try again</Text>
                 </Pressable>
@@ -863,7 +868,7 @@ export default function PhotoViewerScreen() {
               <Pressable
                 onPress={() => router.back()}
                 accessibilityRole="button"
-                className="bg-white/10 rounded-full px-6 py-3 active:opacity-70"
+                className="bg-white/10 rounded-full px-6 py-3 active:opacity-60"
               >
                 <Text className="text-white font-semibold">Go back</Text>
               </Pressable>
@@ -960,10 +965,10 @@ export default function PhotoViewerScreen() {
               <XIcon size={24} color="#fff" />
             </Pressable>
             <View className="flex-1 min-w-0 items-center">
-              <Text className="text-white text-[15px] leading-5 font-semibold" numberOfLines={1}>
+              <Text className="text-white text-body leading-5 font-semibold" numberOfLines={1}>
                 {whenLabel(photo)}
               </Text>
-              <Text className="text-white/60 text-[12px] leading-4">
+              <Text className="text-white/60 text-meta leading-4">
                 {currentIndex + 1} of {filesQuery.counts.image}
                 {photoEdited ? ' · Edited' : ''}
               </Text>
@@ -993,13 +998,13 @@ export default function PhotoViewerScreen() {
             <GestureDetector gesture={closeInfo}>
               <View className="px-5 pt-2.5" accessibilityViewIsModal>
                 <View className="self-center w-9 h-1 rounded-full bg-white/25 mb-3.5" />
-                <Text className="text-white text-[17px] leading-6 font-bold" numberOfLines={2}>
+                <Text className="text-white text-heading leading-6 font-bold" numberOfLines={2}>
                   {photo.originalName}
                 </Text>
                 {photo.picked ? (
                   <View className="flex-row items-center gap-1.5 mt-0.5">
                     <HeartIcon size={12} color={PICK} fill={PICK} />
-                    <Text style={{ color: PICK }} className="text-[13px] leading-[18px]">
+                    <Text style={{ color: PICK }} className="text-meta leading-[18px]">
                       Picked by your client
                     </Text>
                   </View>
@@ -1121,7 +1126,7 @@ export default function PhotoViewerScreen() {
               <InfoIcon size={22} color="#fff" />
             </Action>
             {photo.capabilities.delete && (
-              <Action onPress={deletePhoto} label="Remove">
+              <Action onPress={deletePhoto} label="Delete">
                 <Trash2Icon size={22} color={REMOVE} />
               </Action>
             )}
@@ -1166,7 +1171,7 @@ function Action({
       className="flex-1 h-14 items-center justify-center gap-1 active:opacity-60"
     >
       {children}
-      <Text className={`text-[12px] leading-4 font-medium ${active ? 'text-white' : 'text-white/75'}`}>
+      <Text className={`text-meta leading-4 font-medium ${active ? 'text-white' : 'text-white/75'}`}>
         {label}
       </Text>
     </Pressable>
@@ -1212,8 +1217,8 @@ function takenLabel(takenAt: string): string {
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <View className="min-h-[44px] flex-row items-center justify-between gap-4 border-t border-white/10">
-      <Text className="text-white/60 text-[14px]">{label}</Text>
-      <Text className="text-white text-[14px] font-medium flex-shrink text-right">{value}</Text>
+      <Text className="text-white/60 text-body">{label}</Text>
+      <Text className="text-white text-body font-medium flex-shrink text-right">{value}</Text>
     </View>
   );
 }

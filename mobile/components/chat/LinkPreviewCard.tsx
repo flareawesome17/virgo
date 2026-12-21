@@ -101,7 +101,7 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
     return (
       <Pressable
         {...common}
-        className={`mt-2 rounded-2xl overflow-hidden ${surface} active:opacity-80`}
+        className={`mt-2 rounded-2xl overflow-hidden ${surface} active:opacity-60`}
         style={{ width: width }}
       >
         {image && showPicture ? (
@@ -112,11 +112,11 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
           </View>
         ) : null}
         <View className="px-3 pt-2.5 pb-3">
-          <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
             {preview.title}
           </Text>
           {subtitle ? (
-            <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
               {subtitle}
             </Text>
           ) : null}
@@ -125,11 +125,11 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
               onPress={() => setAsked(true)}
               accessibilityRole="button"
               accessibilityLabel="Load the picture"
-              hitSlop={{ top: 8, bottom: 8 }}
+              hitSlop={{ top: 13, bottom: 13 }}
               className="mt-2 self-start flex-row items-center gap-1.5 active:opacity-60"
             >
               <ImageIcon size={14} className="text-primary" />
-              <Text className="text-primary text-[13px] leading-[18px] font-semibold">
+              <Text className="text-primary text-meta leading-[18px] font-semibold">
                 Tap to load picture
               </Text>
             </Pressable>
@@ -150,7 +150,7 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
   return (
     <Pressable
       {...common}
-      className={`mt-2 rounded-[14px] p-2.5 flex-row items-center gap-2.5 ${surface} active:opacity-80`}
+      className={`mt-2 rounded-[14px] p-2.5 flex-row items-center gap-2.5 ${surface} active:opacity-60`}
       style={{ width: width }}
     >
       {preview.kind === 'profile' ? (
@@ -170,11 +170,11 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
         </View>
       )}
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
           {preview.kind === 'statement' ? 'Package statement' : preview.title}
         </Text>
         {subtitle ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}

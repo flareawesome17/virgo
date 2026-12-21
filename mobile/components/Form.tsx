@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  Switch,
   Text,
   TextInput,
   View,
@@ -11,6 +10,7 @@ import {
 import { ChevronRightIcon, CircleAlertIcon, CloudOffIcon, RotateCwIcon, type LucideIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useTheme } from '@/src/hooks';
+import { AppSwitch } from '@/components/AppSwitch';
 import { PALETTES } from '@/theme';
 import { useFooterInset, useKeyboardReveal } from '@/components/KeyboardForm';
 import { announce } from '@/src/lib/announce';
@@ -37,12 +37,12 @@ cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: 
 /** Placeholder text, in the theme's quiet ink. One grey, not three. */
 export function usePlaceholderColor(): string {
   const { isDark } = useTheme();
-  return isDark ? '#8A7A70' : '#A08D82';
+  return (isDark ? PALETTES.dark : PALETTES.light).placeholder;
 }
 
 export function FormLabel({ children, optional }: { children: ReactNode; optional?: boolean }) {
   return (
-    <Text className="text-foreground text-[15px] leading-5 font-semibold">
+    <Text className="text-foreground text-body leading-5 font-semibold">
       {children}
       {optional ? <Text className="text-muted-foreground font-normal"> optional</Text> : null}
     </Text>
@@ -64,7 +64,7 @@ export function FormHint({ children, wrong, field }: { children: ReactNode; wron
   return (
     <View className="flex-row items-start gap-1.5">
       {wrong ? <WrongMark /> : null}
-      <Text className={`flex-1 text-[13px] leading-[18px] ${wrong ? 'text-destructive' : 'text-muted-foreground'}`}>{children}</Text>
+      <Text className={`flex-1 text-meta leading-[18px] ${wrong ? 'text-destructive' : 'text-muted-foreground'}`}>{children}</Text>
     </View>
   );
 }
@@ -138,7 +138,7 @@ export function FormInput({
   return (
     <View
       className={`flex-row gap-2.5 px-4 rounded-[14px] bg-card ${multiline ? 'items-start' : 'items-center'} ${
-        wrong ? 'border-[1.5px] border-destructive' : focused ? 'border-[1.5px] border-primary' : 'border border-border'
+        wrong ? 'border-[1.5px] border-destructive' : focused ? 'border-[1.5px] border-primary' : 'border border-input'
       }`}
       style={{ minHeight: multiline ? minHeight : 52 }}
     >
@@ -162,7 +162,7 @@ export function FormInput({
           if (multiline && focused) keyboard.onGrow?.();
           onContentSizeChange?.(event);
         }}
-        className="flex-1 min-w-0 text-foreground text-[16px] leading-[22px]"
+        className="flex-1 min-w-0 text-foreground text-control leading-[22px]"
         style={[{ paddingVertical: multiline ? 14 : 0, minHeight: multiline ? minHeight - 2 : 50 }, style]}
       />
     </View>
@@ -196,12 +196,12 @@ export function ChoiceChip({
       onPress={onPress}
       accessibilityRole={multiple ? 'checkbox' : 'radio'}
       accessibilityState={{ checked: selected }}
-      className={`h-10 px-4 rounded-full flex-row items-center gap-1.5 active:opacity-80 ${
+      className={`h-10 px-4 rounded-full flex-row items-center gap-1.5 active:opacity-60 ${
         selected ? 'bg-foreground' : 'bg-muted'
       }`}
     >
       {Icon ? <Icon size={15} color={selected ? palette.background : palette.foreground} /> : null}
-      <Text className={`text-[14px] font-semibold ${selected ? 'text-background' : 'text-foreground'}`}>{label}</Text>
+      <Text className={`text-body font-semibold ${selected ? 'text-background' : 'text-foreground'}`}>{label}</Text>
     </Pressable>
   );
 }
@@ -251,12 +251,12 @@ export function FormRow({
       accessibilityRole={onPress ? 'button' : 'text'}
       accessibilityLabel={`${label}${value ? `, ${value}` : ''}`}
       accessibilityHint={accessibilityHint}
-      className={`${ROW} active:opacity-70 ${first ? '' : 'border-t border-border/40'}`}
+      className={`${ROW} active:opacity-60 ${first ? '' : 'border-t border-border/40'}`}
     >
       {Icon ? <Icon size={19} color={palette.secondaryForeground} /> : null}
-      <Text className="text-foreground text-[15px] font-medium">{label}</Text>
+      <Text className="text-foreground text-body font-medium">{label}</Text>
       <Text
-        className={`flex-1 text-right text-[15px] ${empty ? 'text-muted-foreground' : 'text-foreground font-semibold'}`}
+        className={`flex-1 text-right text-body ${empty ? 'text-muted-foreground' : 'text-foreground font-semibold'}`}
         numberOfLines={1}
       >
         {value}
@@ -287,13 +287,12 @@ export function FormSwitchRow({
   return (
     <View className={`${ROW} ${first ? '' : 'border-t border-border/40'}`}>
       {Icon ? <Icon size={19} color={palette.secondaryForeground} /> : null}
-      <Text className="flex-1 text-foreground text-[15px] font-medium">{label}</Text>
-      <Switch
+      <Text className="flex-1 text-foreground text-body font-medium">{label}</Text>
+      <AppSwitch
         value={value}
         onValueChange={onValueChange}
         disabled={disabled}
         accessibilityLabel={label}
-        trackColor={{ true: palette.action }}
       />
     </View>
   );
@@ -332,16 +331,16 @@ export function FormNotice({
       >
         {Icon ? <Icon size={20} color={palette.destructive} /> : null}
         <View className="flex-1 gap-0.5">
-          <Text className="text-foreground text-[15px] leading-5 font-bold">{title}</Text>
-          <Text className="text-secondary-foreground text-[14px] leading-5">{body}</Text>
+          <Text className="text-foreground text-body leading-5 font-bold">{title}</Text>
+          <Text className="text-secondary-foreground text-body leading-5">{body}</Text>
           {action ? (
             <Pressable
               onPress={action.onPress}
               accessibilityRole="button"
-              className="self-start mt-2 h-9 px-3.5 rounded-[10px] bg-card border border-destructive/30 flex-row items-center gap-1.5 active:opacity-70"
+              className="self-start mt-2 h-9 px-3.5 rounded-[10px] bg-card border border-destructive/30 flex-row items-center gap-1.5 active:opacity-60"
             >
               {ActionIcon ? <ActionIcon size={16} color={palette.foreground} /> : null}
-              <Text className="text-foreground text-[14px] font-semibold">{action.label}</Text>
+              <Text className="text-foreground text-body font-semibold">{action.label}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -357,12 +356,12 @@ export function FormNotice({
     >
       {Icon ? <Icon size={20} color={palette.primary} /> : null}
       <View className="flex-1 gap-0.5">
-        <Text className="text-foreground text-[14px] leading-5 font-semibold">{title}</Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">{body}</Text>
+        <Text className="text-foreground text-body leading-5 font-semibold">{title}</Text>
+        <Text className="text-muted-foreground text-meta leading-[18px]">{body}</Text>
       </View>
       {action ? (
         <Pressable onPress={action.onPress} accessibilityRole="button" hitSlop={10} className="active:opacity-60">
-          <Text className="text-primary text-[14px] font-semibold">{action.label}</Text>
+          <Text className="text-primary text-body font-semibold">{action.label}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -428,7 +427,7 @@ export function FormSaveError({
 export function FormSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View className="gap-2.5">
-      <Text className="text-foreground text-[17px] leading-6 font-bold tracking-[-0.2px]" accessibilityRole="header">
+      <Text className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]" accessibilityRole="header">
         {title}
       </Text>
       {children}
@@ -469,18 +468,18 @@ export function FormFooter({
       style={{ paddingBottom: Math.max(bottomInset, 12) }}
     >
       {notice}
-      {note ? <Text className="text-muted-foreground text-[13px] leading-[18px] text-center">{note}</Text> : null}
+      {note ? <Text className="text-muted-foreground text-meta leading-[18px] text-center">{note}</Text> : null}
       <Pressable
         onPress={onPress}
         disabled={off}
         accessibilityRole="button"
         accessibilityState={{ disabled: !!off, busy: !!busy }}
         className={`h-[52px] rounded-[14px] flex-row items-center justify-center gap-2 ${
-          disabled ? 'bg-muted' : 'bg-action active:opacity-85'
+          disabled ? 'bg-muted' : 'bg-action active:opacity-60'
         }`}
       >
         {busy ? <ActivityIndicator size="small" color={PALETTES.light.actionForeground} /> : null}
-        <Text className={`text-[16px] font-semibold ${disabled ? 'text-muted-foreground' : 'text-action-foreground'}`}>
+        <Text className={`text-control font-semibold ${disabled ? 'text-muted-foreground' : 'text-action-foreground'}`}>
           {label}
         </Text>
       </Pressable>

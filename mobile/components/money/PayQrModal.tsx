@@ -64,7 +64,7 @@ export function PayQrModal({
           >
             <XIcon size={22} className="text-foreground" />
           </Pressable>
-          <Text className="flex-1 text-center text-muted-foreground text-[15px] font-semibold" numberOfLines={1}>
+          <Text className="flex-1 text-center text-muted-foreground text-body font-semibold" numberOfLines={1}>
             {title}
           </Text>
           <View className="w-11" />
@@ -77,14 +77,14 @@ export function PayQrModal({
             radius={method.qr?.url ? 26 : 20}
             label="No QR saved"
           />
-          <Text className="text-muted-foreground text-[14px] font-bold mt-4">{payMethodName(method)}</Text>
+          <Text className="text-muted-foreground text-meta font-bold mt-4">{payMethodName(method)}</Text>
           {method.accountName ? (
-            <Text className="text-foreground text-[22px] font-bold mt-1 text-center">{method.accountName}</Text>
+            <Text className="text-foreground text-title font-bold mt-1 text-center">{method.accountName}</Text>
           ) : null}
           {method.accountNumber ? (
             <Text
               selectable
-              className="text-foreground text-[20px] font-semibold mt-0.5 text-center"
+              className="text-foreground text-title font-semibold mt-0.5 text-center"
               style={{ fontVariant: ['tabular-nums'], letterSpacing: 0.8 }}
             >
               {method.accountNumber}
@@ -93,13 +93,13 @@ export function PayQrModal({
           {method.accountName ? (
             <View className="flex-row gap-2 mt-3 px-2">
               <ShieldCheckIcon size={15} className="text-muted-foreground mt-0.5" />
-              <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">
+              <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">
                 Before you send, check that your app shows the name {method.accountName}.
               </Text>
             </View>
           ) : null}
           {method.qr?.url ? (
-            <Text className="text-muted-foreground text-[13px] leading-[18px] text-center mt-3 px-4">
+            <Text className="text-muted-foreground text-meta leading-[18px] text-center mt-3 px-4">
               Paying from this phone? Save the QR, then in GCash, Maya or your bank app tap Scan and choose it.
             </Text>
           ) : null}
@@ -126,12 +126,12 @@ function ModalButton({ icon: Icon, label, onPress }: { icon: typeof CopyIcon; la
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className="w-[104px] items-center gap-1.5 active:opacity-70"
+      className="w-[104px] items-center gap-1.5 active:opacity-60"
     >
       <View className="w-14 h-14 rounded-[18px] bg-secondary items-center justify-center">
         <Icon size={22} className="text-foreground" />
       </View>
-      <Text className="text-muted-foreground text-[12px] font-medium text-center">{label}</Text>
+      <Text className="text-muted-foreground text-meta font-medium text-center">{label}</Text>
     </Pressable>
   );
 }

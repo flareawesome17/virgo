@@ -2,7 +2,6 @@ import { View, Text, ScrollView, Pressable, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, type Href } from 'expo-router';
 import {
-  ArrowLeftIcon,
   MailIcon,
   UserIcon,
   CalendarDaysIcon,
@@ -14,8 +13,9 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useAuth, useTheme } from '@/src/hooks';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(MailIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(UserIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CalendarDaysIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -43,6 +43,7 @@ interface Row {
  */
 export default function AccountSettingsScreen() {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { user, session, signOut } = useAuth();
 
   const createdAt = session?.user?.createdAt
@@ -74,26 +75,26 @@ export default function AccountSettingsScreen() {
       icon: MailIcon,
       label: 'Email',
       value: user?.email ?? '—',
-      color: '#B66A40',
+      color: palette.primary,
       route: '/settings/email',
     },
     {
       icon: UserIcon,
       label: 'Display name',
       value: session?.user?.displayName || 'Not set',
-      color: '#C17745',
+      color: palette.accent,
     },
     ...(createdAt
-      ? [{ icon: CalendarDaysIcon, label: 'Member since', value: createdAt, color: '#8B5E3C' }]
+      ? [{ icon: CalendarDaysIcon, label: 'Member since', value: createdAt, color: palette.warning }]
       : []),
   ];
 
   const security: Row[] = [
-    { icon: KeyRoundIcon, label: 'Change password', color: '#B66A40', route: '/settings/password' },
+    { icon: KeyRoundIcon, label: 'Change password', color: palette.primary, route: '/settings/password' },
     {
       icon: ShieldCheckIcon,
       label: 'Two-factor authentication',
-      color: '#6B8E4E',
+      color: palette.success,
       route: '/settings/two-factor',
     },
     // Here as well as under Privacy: this is where people, and app reviewers,
@@ -101,7 +102,7 @@ export default function AccountSettingsScreen() {
     {
       icon: UserXIcon,
       label: 'Pause or delete account',
-      color: '#C76B4A',
+      color: palette.destructive,
       route: '/settings/privacy',
     },
   ];
@@ -124,9 +125,9 @@ export default function AccountSettingsScreen() {
             >
               <Icon size={15} color={row.color} />
             </View>
-            <Text className="text-foreground text-sm font-semibold flex-1">{row.label}</Text>
+            <Text className="text-foreground text-body font-semibold flex-1">{row.label}</Text>
             {row.value ? (
-              <Text className="text-muted-foreground text-xs flex-shrink" numberOfLines={1}>
+              <Text className="text-muted-foreground text-meta flex-shrink" numberOfLines={1}>
                 {row.value}
               </Text>
             ) : null}
@@ -135,7 +136,7 @@ export default function AccountSettingsScreen() {
         );
         const style =
           i < rows.length - 1
-            ? { borderBottomWidth: 1, borderBottomColor: isDark ? '#2A2522' : '#F0E8E2' }
+            ? { borderBottomWidth: 1, borderBottomColor: palette.muted }
             : undefined;
         return row.route ? (
           <Pressable
@@ -143,7 +144,7 @@ export default function AccountSettingsScreen() {
             onPress={() => router.push(row.route!)}
             accessibilityRole="button"
             accessibilityLabel={row.value ? `${row.label}, ${row.value}` : row.label}
-            className="flex-row items-center gap-3 px-4 py-3.5 min-h-14 active:opacity-70"
+            className="flex-row items-center gap-3 px-4 py-3.5 min-h-14 active:opacity-60"
             style={style}
           >
             {content}
@@ -164,24 +165,12 @@ export default function AccountSettingsScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable
-            onPress={() => router.back()}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            hitSlop={4}
-            className="w-10 h-10 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <Text className="text-foreground text-[22px] font-bold tracking-tight">Account</Text>
-        </View>
+        <ScreenHeader title="Account" />
 
         <View className="px-5 mt-5">{card(details)}</View>
 
         <View className="px-5 mt-6">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 px-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 px-1">
             Security
           </Text>
           {card(security)}
@@ -192,11 +181,11 @@ export default function AccountSettingsScreen() {
             onPress={handleSignOut}
             disabled={signOut.isPending}
             accessibilityRole="button"
-            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center justify-center gap-2 active:scale-[0.98]"
+            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center justify-center gap-2 active:scale-[0.97]"
             style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
           >
-            <LogOutIcon size={16} className="text-[#C76B4A]" />
-            <Text className="text-[#C76B4A] text-sm font-bold">
+            <LogOutIcon size={16} className="text-destructive" />
+            <Text className="text-destructive text-body font-bold">
               {signOut.isPending ? 'Signing out...' : 'Sign out'}
             </Text>
           </Pressable>

@@ -30,7 +30,7 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
   if (entries.length > 0) {
     return (
       <View className="gap-2">
-        <Text className="text-muted-foreground text-[12px] font-bold uppercase tracking-[1.5px] ml-1">
+        <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] ml-1">
           In your Money
         </Text>
         <View>
@@ -57,7 +57,7 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
           ))}
         </View>
         {cancelled ? (
-          <Text className="text-muted-foreground text-[12px] leading-5 ml-1">
+          <Text className="text-muted-foreground text-meta leading-5 ml-1">
             This booking was cancelled. Keep these only for money that actually moved — a
             reservation fee you kept, say.
           </Text>
@@ -77,10 +77,10 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
           <WalletIcon size={17} className={income ? 'text-success' : 'text-primary'} />
         </View>
         <View className="flex-1">
-          <Text className="text-foreground text-[15px] font-bold">
+          <Text className="text-foreground text-body font-bold">
             {income ? 'Record this fee in Money' : 'Record this cost in Money'}
           </Text>
-          <Text className="text-muted-foreground text-[13px] mt-0.5 leading-[18px]">
+          <Text className="text-muted-foreground text-meta mt-0.5 leading-[18px]">
             {income
               ? `${amount ? `${amount} from ${suggestion.counterparty}` : `From ${suggestion.counterparty}`} — so you know what this shoot really earned.`
               : `${amount ? `${amount} to ${suggestion.counterparty}` : `What you pay ${suggestion.counterparty}`} — so you know what this shoot really cost.`}
@@ -91,18 +91,18 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
         <Pressable
           onPress={() => router.push(`/money/new?booking=${suggestion.bookingId}`)}
           accessibilityRole="button"
-          className="flex-1 min-h-11 items-center justify-center rounded-xl bg-action active:opacity-85"
+          className="flex-1 min-h-11 items-center justify-center rounded-xl bg-action active:opacity-60"
         >
-          <Text className="text-action-foreground text-[14px] font-bold">Record</Text>
+          <Text className="text-action-foreground text-body font-bold">Record</Text>
         </Pressable>
         <Pressable
           onPress={() => dismiss.mutate(suggestion.bookingId)}
           disabled={dismiss.isPending}
           accessibilityRole="button"
           accessibilityLabel="Not this — don't offer this booking again"
-          className="min-h-11 px-4 items-center justify-center rounded-xl active:bg-muted"
+          className="min-h-11 px-4 items-center justify-center rounded-xl active:opacity-60"
         >
-          <Text className="text-muted-foreground text-[14px] font-semibold">Not this</Text>
+          <Text className="text-muted-foreground text-meta font-semibold">Not this</Text>
         </Pressable>
       </View>
     </View>

@@ -103,7 +103,7 @@ function AmountField({
   const placeholder = usePlaceholderColor();
   return (
     <View className="flex-row items-center gap-2 rounded-[14px] border border-border bg-background px-4 min-h-[56px]">
-      <Text className="text-muted-foreground text-[20px] font-semibold">₱</Text>
+      <Text className="text-muted-foreground text-title font-semibold">₱</Text>
       <TextInput
         value={value}
         onChangeText={onChange}
@@ -113,7 +113,7 @@ function AmountField({
         inputAccessoryViewID={KEYBOARD_DONE}
         autoFocus={autoFocus}
         accessibilityLabel={label}
-        className="flex-1 min-w-0 text-foreground text-[26px] leading-8 font-bold"
+        className="flex-1 min-w-0 text-foreground text-display font-bold"
         style={{ fontVariant: ['tabular-nums'], paddingVertical: 8 }}
       />
     </View>
@@ -174,16 +174,16 @@ export function SavingMoveSheet({
     <BottomSheet visible={direction !== null} onClose={onClose}>
       <View className="px-5 pt-1 pb-3 gap-4">
         <View className="gap-0.5">
-          <Text className="text-foreground text-[18px] leading-[26px] font-bold" accessibilityRole="header">
+          <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
             {out ? 'Take money out' : 'Add money'}
           </Text>
-          <Text className="text-muted-foreground text-[14px] leading-5" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-5" numberOfLines={1}>
             {saving.name} holds {formatMoney(saving.balanceMinor)}
           </Text>
         </View>
         <AmountField value={amount} onChange={setAmount} autoFocus label="Amount in pesos" />
         {tooMuch ? (
-          <Text className="text-destructive text-[13px] leading-[18px] -mt-2" accessibilityLiveRegion="polite">
+          <Text className="text-destructive text-meta leading-[18px] -mt-2" accessibilityLiveRegion="polite">
             That is more than it holds.
           </Text>
         ) : null}
@@ -194,16 +194,16 @@ export function SavingMoveSheet({
           placeholderTextColor={placeholder}
           maxLength={200}
           returnKeyType="done"
-          className="min-h-[52px] rounded-[14px] border border-border bg-background px-4 text-foreground text-[16px]"
+          className="min-h-[52px] rounded-[14px] border border-input bg-background px-4 text-foreground text-control"
         />
         <Pressable
           onPress={submit}
           disabled={!ready || move.isPending}
           accessibilityRole="button"
           accessibilityState={{ disabled: !ready || move.isPending, busy: move.isPending }}
-          className={`h-[52px] rounded-[14px] items-center justify-center ${ready ? 'bg-action active:opacity-85' : 'bg-muted'}`}
+          className={`h-[52px] rounded-[14px] items-center justify-center ${ready ? 'bg-action active:opacity-60' : 'bg-muted'}`}
         >
-          <Text className={`text-[16px] font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
+          <Text className={`text-control font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
             {move.isPending
               ? 'Saving…'
               : minor && ready
@@ -298,10 +298,10 @@ export function SetAsideSheet({
     <BottomSheet visible={offer !== null} onClose={onClose}>
       <View className="px-5 pt-1 pb-3 gap-4">
         <View className="gap-0.5">
-          <Text className="text-foreground text-[18px] leading-[26px] font-bold" accessibilityRole="header">
+          <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
             Set some of it aside?
           </Text>
-          <Text className="text-muted-foreground text-[14px] leading-5" numberOfLines={2}>
+          <Text className="text-muted-foreground text-meta leading-5" numberOfLines={2}>
             You just recorded {formatMoney(offered)}
             {offer?.from ? ` from ${offer.from}` : ''}.
           </Text>
@@ -309,7 +309,7 @@ export function SetAsideSheet({
 
         <View className="flex-row items-center justify-between gap-3">
           <Text
-            className="text-foreground text-[26px] leading-8 font-bold tracking-tight"
+            className="text-foreground text-display font-bold tracking-tight"
             style={{ fontVariant: ['tabular-nums'] }}
             accessibilityLiveRegion="polite"
           >
@@ -323,7 +323,7 @@ export function SetAsideSheet({
         </View>
 
         <View className="gap-2">
-          <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">Into</Text>
+          <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">Into</Text>
           <View className="rounded-[20px] border border-border/40 bg-background overflow-hidden">
             {savings.map((saving, at) => {
               const on = chosen.includes(saving.id);
@@ -337,18 +337,18 @@ export function SetAsideSheet({
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: on }}
                   accessibilityLabel={`${saving.name}${part ? `, ${formatMoney(part.amountMinor)}` : ''}`}
-                  className={`min-h-[52px] flex-row items-center gap-3 px-4 active:opacity-70 ${at > 0 ? 'border-t border-border/40' : ''}`}
+                  className={`min-h-[52px] flex-row items-center gap-3 px-4 active:opacity-60 ${at > 0 ? 'border-t border-border/40' : ''}`}
                 >
                   <View
                     className={`w-5 h-5 rounded-md items-center justify-center ${on ? 'bg-action' : 'border-2 border-muted-foreground/40'}`}
                   >
                     {on ? <CheckIcon size={13} className="text-action-foreground" strokeWidth={3} /> : null}
                   </View>
-                  <Text className="flex-1 text-foreground text-[15px] font-semibold" numberOfLines={1}>
+                  <Text className="flex-1 text-foreground text-body font-semibold" numberOfLines={1}>
                     {saving.name}
                   </Text>
                   {part ? (
-                    <Text className="text-foreground text-[15px] font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+                    <Text className="text-foreground text-body font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
                       {formatMoney(part.amountMinor)}
                     </Text>
                   ) : null}
@@ -364,14 +364,14 @@ export function SetAsideSheet({
             disabled={!ready}
             accessibilityRole="button"
             accessibilityState={{ disabled: !ready, busy }}
-            className={`h-[52px] rounded-[14px] items-center justify-center ${ready ? 'bg-action active:opacity-85' : 'bg-muted'}`}
+            className={`h-[52px] rounded-[14px] items-center justify-center ${ready ? 'bg-action active:opacity-60' : 'bg-muted'}`}
           >
-            <Text className={`text-[16px] font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
+            <Text className={`text-control font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
               {busy ? 'Setting it aside…' : ready ? `Set aside ${formatMoney(total)}` : 'Choose where it goes'}
             </Text>
           </Pressable>
           <Pressable onPress={onClose} accessibilityRole="button" className="h-11 items-center justify-center active:opacity-60">
-            <Text className="text-muted-foreground text-[15px] font-semibold">Not this time</Text>
+            <Text className="text-muted-foreground text-body font-semibold">Not this time</Text>
           </Pressable>
         </View>
       </View>

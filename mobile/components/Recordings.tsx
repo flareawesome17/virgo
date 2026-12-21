@@ -118,7 +118,7 @@ export function RecordingRow({
       accessibilityState={selecting ? { checked: !!selected } : { selected: active }}
       accessibilityLabel={`Recording ${number}, ${name}${file.picked ? ', picked by your client' : ''}`}
       accessibilityHint={selecting ? undefined : 'Hold for more'}
-      className={`min-h-[60px] flex-row items-center gap-3 pl-2.5 pr-4 bg-card border-x border-border/40 active:opacity-70 ${
+      className={`min-h-[60px] flex-row items-center gap-3 pl-2.5 pr-4 bg-card border-x border-border/40 active:opacity-60 ${
         first ? 'rounded-t-[20px] border-t' : 'border-t'
       } ${last ? 'rounded-b-[20px] border-b' : ''}`}
     >
@@ -138,22 +138,22 @@ export function RecordingRow({
         ) : active ? (
           <PlayingBars playing={playing} color={palette.primary} />
         ) : (
-          <Text className="text-muted-foreground text-[14px] font-semibold">{number}</Text>
+          <Text className="text-muted-foreground text-meta font-semibold">{number}</Text>
         )}
       </View>
       <View className="flex-1 min-w-0">
         <Text
-          className={`text-[15px] leading-5 font-semibold ${active && !selecting ? 'text-primary' : 'text-foreground'}`}
+          className={`text-body leading-5 font-semibold ${active && !selecting ? 'text-primary' : 'text-foreground'}`}
           numberOfLines={1}
         >
           {name}
         </Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+        <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
           {file.mediaArtist || recordedLabel(file)}
         </Text>
       </View>
       {file.picked ? <HeartIcon size={14} color={palette.primary} fill={palette.primary} /> : null}
-      <Text className="text-secondary-foreground text-[13px] font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+      <Text className="text-secondary-foreground text-meta font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
         {file.durationMs ? clock(file.durationMs / 1000) : file.processingStatus === 'pending' ? '…' : '--:--'}
       </Text>
     </Pressable>
@@ -183,7 +183,7 @@ export function PlayAllBar({
         onPress={onPlay}
         accessibilityRole="button"
         accessibilityLabel={playing ? 'Pause' : 'Play all'}
-        className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-85"
+        className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
       >
         {loading ? (
           <ActivityIndicator size="small" color={PALETTES.light.actionForeground} />
@@ -192,14 +192,14 @@ export function PlayAllBar({
         ) : (
           <PlayIcon size={15} color={PALETTES.light.actionForeground} fill={PALETTES.light.actionForeground} />
         )}
-        <Text className="text-action-foreground text-[15px] font-semibold">{playing ? 'Pause' : 'Play all'}</Text>
+        <Text className="text-action-foreground text-body font-semibold">{playing ? 'Pause' : 'Play all'}</Text>
       </Pressable>
       <Pressable
         onPress={onShuffle}
         accessibilityRole="switch"
         accessibilityState={{ checked: shuffle }}
         accessibilityLabel="Shuffle"
-        className={`w-11 h-11 rounded-[14px] items-center justify-center active:opacity-70 ${
+        className={`w-11 h-11 rounded-[14px] items-center justify-center active:opacity-60 ${
           shuffle ? 'bg-primary/15' : 'bg-muted'
         }`}
       >

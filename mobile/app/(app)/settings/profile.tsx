@@ -1,11 +1,16 @@
 import {
-  View, Text, Pressable, TextInput, Alert, Switch, useWindowDimensions,
+  View,
+  Text,
+  Pressable,
+  TextInput,
+  Alert,
+  useWindowDimensions,
 } from 'react-native';
+import { AppSwitch } from '@/components/AppSwitch';
 import { KeyboardFrame, KeyboardScroll, useFooterInset } from '@/components/KeyboardForm';
 import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
 import { RemoteImage } from '@/components/RemoteImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -17,15 +22,16 @@ import { CitySuggestions } from '@/components/LocationField';
 import { useAvatarEditor, useCoverEditor } from '@/components/ProfilePhotoEditors';
 import { profileActionMessage } from '@/src/lib/profile-media';
 import { CHART_COLORS, PALETTES, type Palette } from '@/theme';
+import { usePlaceholderColor } from '@/components/Form';
+import { ScreenHeader } from '@/components/ScreenHeader';
 import {
-  ArrowLeftIcon, CameraIcon, UserIcon, MailIcon, BriefcaseIcon, PhoneIcon,
+  CameraIcon, UserIcon, MailIcon, BriefcaseIcon, PhoneIcon,
   GlobeIcon, MapPinIcon, ChevronRightIcon, CheckIcon, LockIcon, HashIcon,
   Building2Icon, AtSignIcon,
   type LucideIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CameraIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(UserIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(MailIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -45,6 +51,7 @@ export default function ProfileSettingsScreen() {
   const { width } = useWindowDimensions();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholderColor = usePlaceholderColor();
   const queryClient = useQueryClient();
   const { user, profile, updateProfile } = useAuth();
   // The photo and the cover each upload and save on their own, so neither
@@ -239,7 +246,7 @@ export default function ProfileSettingsScreen() {
           setSaved(true);
           setTimeout(() => setSaved(false), 2000);
         },
-        onError: (err) => Alert.alert('Could not save', profileActionMessage(err, 'setting')),
+        onError: (err) => Alert.alert('Couldn’t save', profileActionMessage(err, 'setting')),
       },
     );
   };
@@ -301,21 +308,12 @@ export default function ProfileSettingsScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {/* Header */}
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <Text className="text-foreground text-[22px] font-bold tracking-tight">Edit profile</Text>
-        </View>
+        <ScreenHeader title="Edit profile" />
 
         {/* Cover. Chosen and framed on the phone — the crop is baked in
             before upload, so what shows here is exactly what visitors get. */}
         <View className="px-5 mt-4">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Cover photo
           </Text>
           <View
@@ -330,7 +328,7 @@ export default function ProfileSettingsScreen() {
               />
             ) : (
               <View className="flex-1 items-center justify-center px-6">
-                <Text className="text-muted-foreground text-xs text-center">
+                <Text className="text-muted-foreground text-meta text-center">
                   No cover yet. Your work shows here instead.
                 </Text>
               </View>
@@ -342,11 +340,11 @@ export default function ProfileSettingsScreen() {
               disabled={cover.busy}
               accessibilityRole="button"
               accessibilityState={{ busy: cover.busy, disabled: cover.busy }}
-              className="bg-muted rounded-xl px-4 py-2.5 flex-row items-center gap-2 active:opacity-80"
+              className="bg-muted rounded-xl px-4 py-2.5 flex-row items-center gap-2 active:opacity-60"
               style={{ opacity: cover.busy ? 0.6 : 1 }}
             >
               <CameraIcon size={14} className="text-foreground" />
-              <Text className="text-foreground text-[13px] font-semibold">
+              <Text className="text-foreground text-meta font-semibold">
                 {cover.busy ? 'Uploading…' : coverUrl ? 'Change cover' : 'Add cover'}
               </Text>
             </Pressable>
@@ -359,7 +357,7 @@ export default function ProfileSettingsScreen() {
                 hitSlop={13}
                 style={{ opacity: cover.busy ? 0.6 : 1 }}
               >
-                <Text className="text-destructive text-[13px] font-semibold">Remove</Text>
+                <Text className="text-destructive text-meta font-semibold">Remove</Text>
               </Pressable>
             )}
           </View>
@@ -387,20 +385,20 @@ export default function ProfileSettingsScreen() {
               disabled={busy}
               accessibilityRole="button"
               accessibilityLabel="Change profile photo"
-              className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-action items-center justify-center active:scale-[0.90]"
+              className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-action items-center justify-center active:scale-[0.97]"
               style={{ shadowColor: palette.primary, shadowOpacity: 0.3, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 4 }}
             >
               <CameraIcon size={14} className="text-action-foreground" />
             </Pressable>
           </View>
-          <Text className="text-muted-foreground text-xs mt-3">
+          <Text className="text-muted-foreground text-meta mt-3">
             {avatar.busy ? 'Uploading…' : 'Tap to change photo'}
           </Text>
         </View>
 
         {/* Form fields */}
         <View className="px-5 gap-4">
-          <FieldRow icon={UserIcon} label="Name" value={name} onChange={setName} color="#B66A40" maxLength={120} />
+          <FieldRow icon={UserIcon} label="Name" value={name} onChange={setName} color={palette.primary} maxLength={120} />
           {/* Typing takes ownership: it stops tracking the roles from here. */}
           <FieldRow
             icon={BriefcaseIcon}
@@ -411,34 +409,34 @@ export default function ProfileSettingsScreen() {
               setTitle(v);
             }}
             placeholder={derivedTitle || 'Wedding photographer'}
-            color="#C17745"
+            color={palette.accent}
             maxLength={160}
           />
           {/* Read-only: changing the login address needs a verification flow
               that does not exist yet, so editing it here would be a lie. */}
           <View>
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">Email</Text>
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">Email</Text>
             <View className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3" style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-              <MailIcon size={15} color="#8B5E3C" />
-              <Text className="text-muted-foreground text-base flex-1">{user?.email ?? ''}</Text>
+              <MailIcon size={15} color={palette.warning} />
+              <Text className="text-muted-foreground text-control flex-1">{user?.email ?? ''}</Text>
             </View>
           </View>
-          <FieldRow icon={PhoneIcon} label="Phone" value={phone} onChange={setPhone} color="#6B8E4E" keyboardType="phone-pad" maxLength={40} />
-          <FieldRow icon={GlobeIcon} label="Website" value={website} onChange={setWebsite} color="#5B7B9A" maxLength={255} autoCapitalize="none" keyboardType="url" />
+          <FieldRow icon={PhoneIcon} label="Phone" value={phone} onChange={setPhone} color={palette.success} keyboardType="phone-pad" maxLength={40} />
+          <FieldRow icon={GlobeIcon} label="Website" value={website} onChange={setWebsite} color={palette.info} maxLength={255} autoCapitalize="none" keyboardType="url" />
           {/* Both collected at sign-up and both optional there, so they are
               optional here too — plenty of people freelance under the name on
               their passport. */}
           <View>
             <FieldRow icon={Building2Icon} label="Studio name" value={studioName} onChange={setStudioName} color={CHART_COLORS.brown} maxLength={120} />
-            <Text className="text-muted-foreground text-xs ml-1 mt-1.5">
+            <Text className="text-muted-foreground text-meta ml-1 mt-1.5">
               Private unless Show studio on profile is on.
             </Text>
           </View>
-          <FieldRow icon={AtSignIcon} label="Social" value={socialHandle} onChange={setSocialHandle} color="#5B7B9A" maxLength={200} autoCapitalize="none" />
+          <FieldRow icon={AtSignIcon} label="Social" value={socialHandle} onChange={setSocialHandle} color={palette.info} maxLength={200} autoCapitalize="none" />
 
           {/* Bio */}
           <View>
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">Bio</Text>
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">Bio</Text>
             <TextInput
               value={bio}
               onChangeText={setBio}
@@ -447,19 +445,19 @@ export default function ProfileSettingsScreen() {
               numberOfLines={4}
               textAlignVertical="top"
               placeholder="Tell us about yourself..."
-              placeholderTextColor="#A89489"
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-sm"
+              placeholderTextColor={placeholderColor}
+              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-body"
               style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2, minHeight: 100 }}
             />
           </View>
 
           {/* Roles */}
           <View>
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-1 ml-1">
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-1 ml-1">
               What you do{' '}
-              <Text style={{ color: '#C4776A' }}>· required</Text>
+              <Text className="text-destructive">· required</Text>
             </Text>
-            <Text className="text-muted-foreground text-xs mb-2.5 ml-1 leading-4">
+            <Text className="text-muted-foreground text-meta mb-2.5 ml-1 leading-4">
               This is what people search for in Nearby. Somebody looking to hire
               a photographer finds you by this and nothing else, so an account
               with none is invisible to them.
@@ -474,7 +472,7 @@ export default function ProfileSettingsScreen() {
               />
             </View>
             {noRoles && (
-              <Text style={{ color: '#C4776A' }} className="text-xs font-semibold mt-2 ml-1">
+              <Text className="text-destructive text-meta font-semibold mt-2 ml-1">
                 Choose at least one.
               </Text>
             )}
@@ -484,7 +482,7 @@ export default function ProfileSettingsScreen() {
               form: an older API refuses a key it does not know with a 400,
               and inside Save that would lose every other field with it. */}
           <View className="gap-2.5">
-            <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] ml-1">
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] ml-1">
               On your profile
             </Text>
             <FlagCard
@@ -520,21 +518,21 @@ export default function ProfileSettingsScreen() {
             <View className="h-px bg-border mb-4" />
             <View className="flex-row items-center gap-2 ml-1">
               <LockIcon size={13} className="text-muted-foreground" />
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px]">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px]">
                 Address
               </Text>
               <View className="bg-muted rounded-full px-2 py-0.5">
-                <Text className="text-muted-foreground text-[10px] font-bold">Street kept private</Text>
+                <Text className="text-muted-foreground text-eyebrow font-bold">Street kept private</Text>
               </View>
             </View>
-            <Text className="text-muted-foreground text-xs mt-1.5 ml-1 leading-4">
+            <Text className="text-muted-foreground text-meta mt-1.5 ml-1 leading-4">
               Your street is never shown to anyone. Your city and province
               show as your location, and place you in Nearby — you can hide
               from Nearby in Privacy.
             </Text>
           </View>
 
-          <FieldRow icon={MapPinIcon} label="Street (optional)" value={line1} onChange={setLine1} color="#C17745" maxLength={200} />
+          <FieldRow icon={MapPinIcon} label="Street (optional)" value={line1} onChange={setLine1} color={palette.accent} maxLength={200} />
           {/* Suggestions so the city is spelt the way Nearby knows it, but
               still free text: a municipality the list lacks is placed by
               its province instead. */}
@@ -544,7 +542,7 @@ export default function ProfileSettingsScreen() {
               label="City or municipality"
               value={city}
               onChange={setCity}
-              color="#C17745"
+              color={palette.accent}
               maxLength={120}
               onFocus={() => setCityFocused(true)}
               onBlur={() => setTimeout(() => setCityFocused(false), 200)}
@@ -559,21 +557,21 @@ export default function ProfileSettingsScreen() {
             />
             {nearbyHint && (
               <Text
-                className="text-xs ml-1 mt-1.5 leading-4"
-                style={{ color: nearbyHint.warn ? '#C4776A' : palette.mutedForeground }}
+                className="text-meta ml-1 mt-1.5 leading-4"
+                style={{ color: nearbyHint.warn ? palette.destructive : palette.mutedForeground }}
               >
                 {nearbyHint.text}
               </Text>
             )}
           </View>
-          <FieldRow icon={MapPinIcon} label="Province" value={province} onChange={setProvince} color="#C17745" maxLength={120} />
+          <FieldRow icon={MapPinIcon} label="Province" value={province} onChange={setProvince} color={palette.accent} maxLength={120} />
           {/* Optional on purpose, as at sign-up: plenty of Philippine
               addresses have no ZIP. */}
-          <FieldRow icon={HashIcon} label="Postal Code · optional" value={postal} onChange={setPostal} color="#6B8E4E" keyboardType="number-pad" maxLength={20} />
-          <FieldRow icon={GlobeIcon} label="Country" value={country} onChange={(v) => setCountry(v.toUpperCase())} color="#5B7B9A" maxLength={2} autoCapitalize="characters" />
+          <FieldRow icon={HashIcon} label="Postal Code · optional" value={postal} onChange={setPostal} color={palette.success} keyboardType="number-pad" maxLength={20} />
+          <FieldRow icon={GlobeIcon} label="Country" value={country} onChange={(v) => setCountry(v.toUpperCase())} color={palette.info} maxLength={2} autoCapitalize="characters" />
 
           {addressMissing.length > 0 && (
-            <Text style={{ color: '#C4776A' }} className="text-xs ml-1 leading-4">
+            <Text className="text-destructive text-meta ml-1 leading-4">
               The address still needs {addressMissing.join(', ')}.
             </Text>
           )}
@@ -589,13 +587,15 @@ export default function ProfileSettingsScreen() {
           // would fail at the API anyway — better to say so before the round
           // trip than to bounce a save back with a validation error.
           disabled={busy || noRoles || addressMissing.length > 0}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy || noRoles || addressMissing.length > 0 }}
           className={`rounded-2xl py-3.5 items-center active:scale-[0.97] ${
-            blocked ? 'bg-muted' : saved ? 'bg-[#6B8E4E]' : 'bg-action'
+            blocked ? 'bg-muted' : saved ? 'bg-success' : 'bg-action'
           }`}
         >
           <Text
-            className={`text-base font-bold ${
-              blocked ? 'text-muted-foreground' : 'text-white'
+            className={`text-control font-bold ${
+              blocked ? 'text-muted-foreground' : saved ? 'text-background' : 'text-action-foreground'
             }`}
           >
             {noRoles
@@ -633,16 +633,14 @@ function FlagCard({
       style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
     >
       <View className="flex-1">
-        <Text className="text-foreground text-sm font-semibold">{title}</Text>
-        <Text className="text-muted-foreground text-xs leading-4 mt-0.5">{detail}</Text>
+        <Text className="text-foreground text-body font-semibold">{title}</Text>
+        <Text className="text-muted-foreground text-meta leading-4 mt-0.5">{detail}</Text>
       </View>
-      <Switch
+      <AppSwitch
         value={value}
         onValueChange={onChange}
         disabled={disabled}
         accessibilityLabel={title}
-        trackColor={{ true: palette.primary, false: palette.muted }}
-        ios_backgroundColor={palette.muted}
       />
     </View>
   );
@@ -670,9 +668,10 @@ function FieldRow({
   onFocus?: () => void;
   onBlur?: () => void;
 }) {
+  const placeholderColor = usePlaceholderColor();
   return (
     <View>
-      <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+      <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
         {label}
       </Text>
       <View
@@ -686,8 +685,8 @@ function FieldRow({
           value={value}
           onChangeText={onChange}
           placeholder={placeholder}
-          placeholderTextColor="#A89489"
-          className="text-foreground text-sm flex-1"
+          placeholderTextColor={placeholderColor}
+          className="text-foreground text-body flex-1"
           keyboardType={keyboardType as any}
           // The phone and number pads have no return key on iOS.
           inputAccessoryViewID={keyboardType === 'number-pad' || keyboardType === 'phone-pad' ? KEYBOARD_DONE : undefined}

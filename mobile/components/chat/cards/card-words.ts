@@ -24,7 +24,7 @@ export function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** What a thing that could not be shared is called, for "That … isn't …". */
+/** What a thing that couldn’t be shared is called, for "That … isn't …". */
 const GONE: Record<CardKind | 'pay-card', string> = {
   'album-photos': "That album isn't yours to share any more.",
   booking: "That booking isn't here any more.",

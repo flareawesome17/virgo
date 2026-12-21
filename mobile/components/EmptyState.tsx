@@ -54,11 +54,11 @@ export function EmptyState({
       <View className="w-16 h-16 rounded-full bg-primary/10 items-center justify-center">
         <Icon size={26} className="text-primary" />
       </View>
-      <Text accessibilityRole="header" className="text-foreground text-[17px] font-bold text-center mt-4">
+      <Text accessibilityRole="header" className="text-foreground text-heading font-bold text-center mt-4">
         {title}
       </Text>
       {body ? (
-        <Text className="text-muted-foreground text-[14px] leading-5 text-center mt-1.5">{body}</Text>
+        <Text className="text-muted-foreground text-meta leading-5 text-center mt-1.5">{body}</Text>
       ) : null}
       {action ? (
         <PressableScale
@@ -68,7 +68,7 @@ export function EmptyState({
           className="min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-action px-6"
         >
           {ActionIcon ? <ActionIcon size={16} className="text-action-foreground" /> : null}
-          <Text className="text-action-foreground text-[14px] font-bold">{action.label}</Text>
+          <Text className="text-action-foreground text-body font-bold">{action.label}</Text>
         </PressableScale>
       ) : null}
       {secondary ? (
@@ -78,7 +78,7 @@ export function EmptyState({
           hitSlop={8}
           className="mt-3 min-h-11 justify-center active:opacity-60"
         >
-          <Text className="text-primary text-[14px] font-semibold">{secondary.label}</Text>
+          <Text className="text-primary text-body font-semibold">{secondary.label}</Text>
         </Pressable>
       ) : null}
     </View>

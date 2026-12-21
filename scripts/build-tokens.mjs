@@ -55,7 +55,12 @@ const MOBILE_KEYS = [
   ['warning', 'warning'],
   ['info', 'info'],
   ['border', 'border'],
-  ['input', 'input'],
+  // Fields and checkboxes on the phone get their own border, about 3:1 against
+  // the page (#D9C2B7 was 1.62:1 light, 1.30:1 dark, so an empty field was hard
+  // to find). Dividers and card edges keep `border`; the web keeps `input`.
+  ['input', 'fieldBorder'],
+  // Placeholder text in fields, one grey in each theme.
+  ['placeholder', 'placeholder'],
   ['ring', 'ring'],
 ];
 

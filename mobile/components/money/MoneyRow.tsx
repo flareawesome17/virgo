@@ -106,7 +106,7 @@ export const MoneyRow = memo(function MoneyRow({
         disabled={!onPress}
         accessibilityRole="button"
         accessibilityLabel={`${title}, ${signedAmount(row.kind, row.amountMinor)}${unpaid ? ', not paid yet' : ''}`}
-        className="flex-1 flex-row items-center gap-3 py-3 min-h-[64px] active:opacity-70"
+        className="flex-1 flex-row items-center gap-3 py-3 min-h-[64px] active:opacity-60"
       >
         <View
           className="w-10 h-10 rounded-xl bg-muted items-center justify-center"
@@ -119,7 +119,7 @@ export const MoneyRow = memo(function MoneyRow({
         </View>
         <View className="flex-1 min-w-0">
           <View className="flex-row items-center gap-1.5">
-            <Text className="text-foreground text-[15px] font-semibold flex-shrink" numberOfLines={1}>
+            <Text className="text-foreground text-body font-semibold flex-shrink" numberOfLines={1}>
               {title}
             </Text>
             {row.repeats ? <RepeatIcon size={12} className="text-muted-foreground" /> : null}
@@ -128,14 +128,14 @@ export const MoneyRow = memo(function MoneyRow({
           {detail ? (
             <Text
               numberOfLines={1}
-              className={`text-[13px] mt-0.5 ${refused || overdue || row.bookingCancelled ? 'text-destructive' : 'text-muted-foreground'}`}
+              className={`text-meta mt-0.5 ${refused || overdue || row.bookingCancelled ? 'text-destructive' : 'text-muted-foreground'}`}
             >
               {detail}
             </Text>
           ) : null}
         </View>
         <Text
-          className={`text-[15px] font-semibold ${income ? 'text-success' : 'text-foreground'}`}
+          className={`text-body font-semibold ${income ? 'text-success' : 'text-foreground'}`}
           style={{ fontVariant: ['tabular-nums'] }}
         >
           {income ? signedAmount(row.kind, row.amountMinor) : formatMoney(row.amountMinor)}
@@ -146,9 +146,9 @@ export const MoneyRow = memo(function MoneyRow({
           onPress={onMarkPaid}
           accessibilityRole="button"
           accessibilityLabel={income ? `Mark ${title} as received` : `Mark ${title} as paid`}
-          className="min-h-[36px] rounded-full bg-secondary px-3.5 justify-center active:opacity-70"
+          className="min-h-[36px] rounded-full bg-secondary px-3.5 justify-center active:opacity-60"
         >
-          <Text className="text-foreground text-[13px] font-semibold">{income ? 'Got it' : 'Paid'}</Text>
+          <Text className="text-foreground text-meta font-semibold">{income ? 'Got it' : 'Paid'}</Text>
         </Pressable>
       ) : null}
     </View>

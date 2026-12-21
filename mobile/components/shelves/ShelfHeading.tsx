@@ -24,7 +24,7 @@ export function ShelfBar({ title, right }: { title: string; right?: ReactNode })
       >
         <ArrowLeftIcon size={22} className="text-foreground" />
       </Pressable>
-      <Text className="flex-1 min-w-0 text-foreground text-[16px] leading-5 font-bold" numberOfLines={1}>
+      <Text className="flex-1 min-w-0 text-foreground text-control leading-5 font-bold" numberOfLines={1}>
         {title}
       </Text>
       {right}
@@ -51,14 +51,14 @@ export function ShelfHeading({
     <View className="px-5 pt-2 pb-4 gap-1">
       <Text
         accessibilityRole="header"
-        className="text-foreground text-[24px] leading-[30px] font-bold tracking-[-0.4px]"
+        className="text-foreground text-title leading-[30px] font-bold tracking-[-0.4px]"
       >
         {name}
       </Text>
       {meta ? (
         <View className="flex-row items-center gap-[5px]">
           {Icon ? <Icon size={13} className="text-muted-foreground" /> : null}
-          <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">{meta}</Text>
+          <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">{meta}</Text>
         </View>
       ) : null}
     </View>

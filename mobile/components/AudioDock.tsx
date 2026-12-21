@@ -76,9 +76,10 @@ export function AudioDock({ children }: { children: ReactNode }) {
   const leanStyle = useAnimatedStyle(() => ({ transform: [{ translateX: lean.value }] }));
 
   const file = audio.current;
-  // On the dark card of the light theme the terracotta is too dark to read;
-  // on the cream card of the dark theme it is right.
-  const progress = isDark ? palette.primary : '#E79A6F';
+  // On the dark card of the light theme the light theme's terracotta is too
+  // dark to read, so it borrows the dark theme's; on the cream card of the
+  // dark theme its own is right.
+  const progress = isDark ? palette.primary : PALETTES.dark.primary;
 
   return (
     <View className="flex-1">
@@ -96,7 +97,7 @@ export function AudioDock({ children }: { children: ReactNode }) {
               <Animated.View style={[{ flex: 1, minWidth: 0, height: '100%' }, leanStyle]}>
               <Pressable
                 onPress={expand}
-                className="flex-1 flex-row items-center gap-3 pl-3 active:opacity-80"
+                className="flex-1 flex-row items-center gap-3 pl-3 active:opacity-60"
                 accessibilityRole="button"
                 accessibilityLabel={`${file.mediaTitle || file.originalName}. Open the player`}
                 accessibilityHint="Swipe sideways for the next or the previous recording"
@@ -105,11 +106,11 @@ export function AudioDock({ children }: { children: ReactNode }) {
                   <MusicIcon size={18} color={palette.background} />
                 </View>
                 <View className="flex-1 min-w-0">
-                  <Text className="text-background text-[15px] leading-5 font-semibold" numberOfLines={1}>
+                  <Text className="text-background text-body leading-5 font-semibold" numberOfLines={1}>
                     {file.mediaTitle || file.originalName}
                   </Text>
                   <Text
-                    className="text-background/65 text-[12px] leading-4"
+                    className="text-background/65 text-meta leading-4"
                     numberOfLines={1}
                     style={{ fontVariant: ['tabular-nums'] }}
                   >

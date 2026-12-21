@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { View, Text } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { clock } from '@/src/lib/media-grid';
+import { PALETTES } from '@/theme';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -29,7 +30,8 @@ export function MediaScrubber({
   position,
   duration,
   onSeek,
-  accent = '#D89566',
+  // Drawn over film and the dark player in either theme.
+  accent = PALETTES.dark.primary,
   showTimes = true,
 }: {
   position: number;
@@ -127,10 +129,10 @@ export function MediaScrubber({
       </GestureDetector>
       {showTimes && (
         <View className="flex-row justify-between mt-1">
-          <Text className="text-white/50 text-[11px] font-mono">
+          <Text className="text-white/50 text-meta font-mono">
             {clock(shown)}
           </Text>
-          <Text className="text-white/35 text-[11px] font-mono">
+          <Text className="text-white/35 text-meta font-mono">
             {duration > 0 ? `-${clock(Math.max(duration - shown, 0))}` : '--:--'}
           </Text>
         </View>

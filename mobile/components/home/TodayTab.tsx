@@ -20,6 +20,7 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { PressableScale } from '@/components/PressableScale';
+import { EmptyState } from '@/components/EmptyState';
 import { FirstSteps } from '@/components/home/FirstSteps';
 import { Skeleton } from '@/components/Skeleton';
 import { WorkspaceCover } from '@/components/WorkspaceCover';
@@ -246,8 +247,8 @@ export function TodayTab() {
             <CalendarIcon size={20} className="text-secondary-foreground" />
           </View>
           <View className="flex-1">
-            <Text className="text-foreground text-[15px] font-semibold">Your schedule is clear</Text>
-            <Text className="text-muted-foreground text-[13px] mt-0.5">Add a shoot, review, or deadline</Text>
+            <Text className="text-foreground text-body font-semibold">Your schedule is clear</Text>
+            <Text className="text-muted-foreground text-meta mt-0.5">Add a shoot, review, or deadline</Text>
           </View>
           <ChevronRightIcon size={16} className="text-muted-foreground" />
         </PressableScale>
@@ -272,36 +273,36 @@ export function TodayTab() {
                   onPress={() => router.push(`/schedule/${event.id}`)}
                   accessibilityRole="button"
                   accessibilityLabel={`${event.title}, ${formatDate(event.event_date)}`}
-                  className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-4 py-2.5 active:bg-muted/40 ${
+                  className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-4 py-2.5 active:opacity-60 ${
                     i > 0 ? 'border-t border-border/30' : ''
                   }`}
                 >
                   <View className="w-11 h-11 rounded-xl bg-muted items-center justify-center">
                     <Text
-                      allowFontScaling={false}
-                      className="text-muted-foreground text-[10px] leading-[12px] font-bold tracking-wider"
+                      maxFontSizeMultiplier={1.3}
+                      className="text-muted-foreground text-eyebrow font-bold tracking-wider"
                     >
                       {date.weekday}
                     </Text>
-                    <Text allowFontScaling={false} className="text-foreground text-[17px] leading-5 font-bold">
+                    <Text maxFontSizeMultiplier={1.3} className="text-foreground text-heading leading-5 font-bold">
                       {date.day}
                     </Text>
                   </View>
                   <View className="flex-1 min-w-0">
-                    <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+                    <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                       {event.title}
                     </Text>
                     <View className="flex-row items-center gap-1.5 mt-0.5">
                       <View
                         style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: eventColor(event.event_type) }}
                       />
-                      <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                      <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                         {[eventTypeLabel(event), workspace].filter(Boolean).join(' · ')}
                       </Text>
                     </View>
                   </View>
                   {event.event_time ? (
-                    <Text className="text-secondary-foreground text-[13px] font-semibold">
+                    <Text className="text-secondary-foreground text-meta font-semibold">
                       {formatTime(event.event_time)}
                     </Text>
                   ) : null}
@@ -322,11 +323,11 @@ export function TodayTab() {
             <Pressable
               onPress={() => refetchMoney()}
               accessibilityRole="button"
-              accessibilityLabel="Could not load your money. Try again"
-              className={`${CARD} flex-1 min-h-[156px] p-4 justify-center active:opacity-80`}
+              accessibilityLabel="Couldn’t load your money. Try again"
+              className={`${CARD} flex-1 min-h-[156px] p-4 justify-center active:opacity-60`}
             >
-              <Text className="text-foreground text-[14px] font-semibold">Could not load your money</Text>
-              <Text className="text-primary text-[13px] font-semibold mt-1">Try again</Text>
+              <Text className="text-foreground text-body font-semibold">Couldn’t load your money</Text>
+              <Text className="text-primary text-meta font-semibold mt-1">Try again</Text>
             </Pressable>
           ) : (
             <Skeleton className="flex-1 rounded-[20px]" style={{ height: 156 }} />
@@ -359,18 +360,15 @@ export function TodayTab() {
             <LoadFailed what="your workspaces" onRetry={() => refetchWorkspaces()} compact />
           </View>
         ) : workspaces.length === 0 ? (
-          <View className={`${CARD} p-6 items-center gap-3`}>
-            <View className="w-12 h-12 rounded-full bg-muted items-center justify-center">
-              <FolderPlusIcon size={22} className="text-muted-foreground" />
-            </View>
-            <Text className="text-muted-foreground text-sm font-medium">No workspaces yet</Text>
-            <Pressable
-              onPress={guardWorkspaceCreate(() => router.push('/workspaces/create'))}
-              accessibilityRole="button"
-              className="min-h-11 bg-action rounded-[14px] px-4 py-2 items-center justify-center active:opacity-90"
-            >
-              <Text className="text-action-foreground text-sm font-semibold">Create your first workspace</Text>
-            </Pressable>
+          <View className={CARD}>
+            <EmptyState
+              icon={FolderPlusIcon}
+              title="No workspaces yet"
+              action={{
+                label: 'Create your first workspace',
+                onPress: guardWorkspaceCreate(() => router.push('/workspaces/create')),
+              }}
+            />
           </View>
         ) : (
           // Out to the screen's edges, so the row runs off the side and says
@@ -404,12 +402,12 @@ function SectionHeader({
   return (
     <View className="flex-row items-center justify-between mb-2.5">
       <View className="flex-row items-center gap-2">
-        <Text accessibilityRole="header" className="text-foreground text-[17px] leading-6 font-bold tracking-tight">
+        <Text accessibilityRole="header" className="text-foreground text-heading leading-6 font-bold tracking-tight">
           {title}
         </Text>
         {count ? (
           <View className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary items-center justify-center">
-            <Text allowFontScaling={false} className="text-primary-foreground text-[12px] font-bold">
+            <Text maxFontSizeMultiplier={1.3} className="text-primary-foreground text-meta font-bold">
               {count}
             </Text>
           </View>
@@ -422,7 +420,7 @@ function SectionHeader({
           hitSlop={12}
           className="active:opacity-60"
         >
-          <Text className="text-primary text-[14px] font-semibold">{link.label}</Text>
+          <Text className="text-primary text-body font-semibold">{link.label}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -454,11 +452,11 @@ function NextUp({ event, workspace }: { event: ScheduleEvent; workspace?: string
       className="bg-foreground rounded-3xl p-5"
     >
       <View className="flex-row items-center justify-between">
-        <Text style={{ color: quiet }} className="text-[13px] leading-[18px] font-semibold">
+        <Text style={{ color: quiet }} className="text-meta leading-[18px] font-semibold">
           Next up
         </Text>
         <View style={{ backgroundColor: on.primary }} className="rounded-full px-2.5 py-1">
-          <Text style={{ color: on.primaryForeground }} className="text-[12px] leading-4 font-bold">
+          <Text style={{ color: on.primaryForeground }} className="text-meta leading-4 font-bold">
             {countdown ? `Starts ${countdown}` : formatDate(event.event_date)}
           </Text>
         </View>
@@ -467,16 +465,16 @@ function NextUp({ event, workspace }: { event: ScheduleEvent; workspace?: string
       <View className="flex-row items-start gap-4 mt-4">
         <View className="w-14 rounded-[14px] bg-background/10 items-center pt-2 pb-2.5">
           <Text
-            allowFontScaling={false}
+            maxFontSizeMultiplier={1.3}
             style={{ color: on.warning }}
-            className="text-[11px] leading-[14px] font-bold tracking-wider"
+            className="text-eyebrow font-bold tracking-wider"
           >
             {date.weekday}
           </Text>
           <Text
-            allowFontScaling={false}
+            maxFontSizeMultiplier={1.3}
             style={{ color: palette.background }}
-            className="text-[24px] leading-7 font-bold tracking-tight"
+            className="text-title leading-7 font-bold tracking-tight"
           >
             {date.day}
           </Text>
@@ -484,7 +482,7 @@ function NextUp({ event, workspace }: { event: ScheduleEvent; workspace?: string
         <View className="flex-1 min-w-0 gap-1.5">
           <Text
             style={{ color: palette.background }}
-            className="text-[20px] leading-[26px] font-bold tracking-tight"
+            className="text-title leading-[26px] font-bold tracking-tight"
             numberOfLines={2}
           >
             {event.title}
@@ -492,7 +490,7 @@ function NextUp({ event, workspace }: { event: ScheduleEvent; workspace?: string
           {time ? (
             <View className="flex-row items-center gap-1.5">
               <ClockIcon size={15} color={quiet} />
-              <Text style={{ color: quiet }} className="text-[14px] leading-5">
+              <Text style={{ color: quiet }} className="text-body leading-5">
                 {time}
               </Text>
             </View>
@@ -500,13 +498,13 @@ function NextUp({ event, workspace }: { event: ScheduleEvent; workspace?: string
           {location ? (
             <View className="flex-row items-center gap-1.5">
               <MapPinIcon size={15} color={quiet} />
-              <Text style={{ color: quiet }} className="flex-1 text-[14px] leading-5" numberOfLines={1}>
+              <Text style={{ color: quiet }} className="flex-1 text-body leading-5" numberOfLines={1}>
                 {location}
               </Text>
             </View>
           ) : null}
           {!time && !location ? (
-            <Text style={{ color: quiet }} className="text-[14px] leading-5">
+            <Text style={{ color: quiet }} className="text-body leading-5">
               {eventTypeLabel(event)}
             </Text>
           ) : null}
@@ -516,12 +514,12 @@ function NextUp({ event, workspace }: { event: ScheduleEvent; workspace?: string
       <View className="flex-row items-center justify-between gap-3 border-t border-background/10 mt-4 pt-3">
         <View className="flex-1 min-w-0 flex-row items-center gap-1.5">
           <FolderIcon size={15} color={quiet} />
-          <Text style={{ color: quiet }} className="flex-1 text-[13px] leading-[18px]" numberOfLines={1}>
+          <Text style={{ color: quiet }} className="flex-1 text-meta leading-[18px]" numberOfLines={1}>
             {workspace || eventTypeLabel(event)}
           </Text>
         </View>
         <View className="flex-row items-center gap-1">
-          <Text style={{ color: palette.background }} className="text-[13px] leading-[18px] font-semibold">
+          <Text style={{ color: palette.background }} className="text-meta leading-[18px] font-semibold">
             Open
           </Text>
           <ArrowUpRightIcon size={15} color={palette.background} />
@@ -674,7 +672,7 @@ function NeedsYou() {
               }}
               accessibilityRole="button"
               accessibilityLabel={`${need.text}. Opens ${need.where}`}
-              className={`min-h-[60px] flex-row items-center gap-3 px-4 py-2.5 active:bg-muted/40 ${
+              className={`min-h-[60px] flex-row items-center gap-3 px-4 py-2.5 active:opacity-60 ${
                 i > 0 ? 'border-t border-border/30' : ''
               }`}
             >
@@ -686,10 +684,10 @@ function NeedsYou() {
                 <Icon size={18} className={urgent ? 'text-destructive' : 'text-secondary-foreground'} />
               </View>
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+                <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
                   {need.text}
                 </Text>
-                <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+                <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
                   {need.where}
                 </Text>
               </View>
@@ -701,9 +699,9 @@ function NeedsYou() {
           <Pressable
             onPress={() => setShowAll(true)}
             accessibilityRole="button"
-            className="min-h-11 items-center justify-center border-t border-border/30 active:bg-muted/40"
+            className="min-h-11 items-center justify-center border-t border-border/30 active:opacity-60"
           >
-            <Text className="text-primary text-[14px] font-semibold">
+            <Text className="text-primary text-body font-semibold">
               Show {needs.length - NEEDS_SHOWN} more
             </Text>
           </Pressable>
@@ -734,11 +732,11 @@ function MoneyTile({ months }: { months: MoneyMonth[] }) {
       style={{ flex: 1 }}
       className={`${CARD} min-h-[156px] p-4`}
     >
-      <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta leading-[18px] font-semibold" numberOfLines={1}>
         Earned in {monthName}
       </Text>
       <Text
-        className="text-foreground text-[22px] leading-7 font-bold tracking-tight mt-1"
+        className="text-foreground text-title leading-7 font-bold tracking-tight mt-1"
         style={{ fontVariant: ['tabular-nums'] }}
         numberOfLines={1}
         adjustsFontSizeToFit
@@ -746,7 +744,7 @@ function MoneyTile({ months }: { months: MoneyMonth[] }) {
       >
         {formatMoney(current.incomeMinor)}
       </Text>
-      <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
         {formatMoney(current.expenseMinor)} spent
       </Text>
       <View className="flex-1" />
@@ -822,9 +820,9 @@ function StorageTile({ usage, byKind }: { usage: UsageSummary; byKind: { kind: s
       style={{ flex: 1 }}
       className={`${CARD} min-h-[156px] p-4`}
     >
-      <Text className="text-muted-foreground text-[13px] leading-[18px] font-semibold">Storage</Text>
+      <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">Storage</Text>
       <Text
-        className="text-foreground text-[22px] leading-7 font-bold tracking-tight mt-1"
+        className="text-foreground text-title leading-7 font-bold tracking-tight mt-1"
         style={{ fontVariant: ['tabular-nums'] }}
         numberOfLines={1}
         adjustsFontSizeToFit
@@ -832,14 +830,14 @@ function StorageTile({ usage, byKind }: { usage: UsageSummary; byKind: { kind: s
       >
         {formatBytes(usedBytes)}
         {limitBytes != null && (
-          <Text className="text-muted-foreground text-[13px] font-medium tracking-normal">
+          <Text className="text-muted-foreground text-meta font-medium tracking-normal">
             {' '}of {formatBytes(limitBytes)}
           </Text>
         )}
       </Text>
       {downloadsLine ? (
         <Text
-          className={`text-[12px] leading-4 ${
+          className={`text-meta leading-4 ${
             paused || dlFraction >= 0.8 ? 'text-destructive font-semibold' : 'text-muted-foreground'
           }`}
           numberOfLines={1}
@@ -868,7 +866,7 @@ function StorageTile({ usage, byKind }: { usage: UsageSummary; byKind: { kind: s
           .map((k) => (
             <View key={k.kind} className="flex-row items-center gap-1">
               <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color[k.kind] ?? palette.primary }} />
-              <Text className="text-muted-foreground text-[11px] leading-[14px]">{KIND_LABEL[k.kind] ?? k.kind}</Text>
+              <Text className="text-muted-foreground text-meta">{KIND_LABEL[k.kind] ?? k.kind}</Text>
             </View>
           ))}
       </View>
@@ -892,10 +890,10 @@ function RecentWork({ workspace: ws }: { workspace: Workspace }) {
       style={{ width: RECENT_WIDTH }}
     >
       <WorkspaceCover workspace={ws} width={RECENT_WIDTH} height={RECENT_COVER} radius={16} />
-      <Text className="text-foreground text-[14px] leading-5 font-semibold mt-2" numberOfLines={1}>
+      <Text className="text-foreground text-body leading-5 font-semibold mt-2" numberOfLines={1}>
         {ws.name}
       </Text>
-      <Text className="text-muted-foreground text-[12px] leading-4" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
         {/* Its size only for the owner: the API keeps a member's share of
             somebody else's storage to itself. */}
         {[

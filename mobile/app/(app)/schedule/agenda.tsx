@@ -2,7 +2,7 @@ import { View, Text, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth, useReminders, useScheduleEventRange, useTheme } from '@/src/hooks';
 import { useLocalSearchParams, router } from 'expo-router';
-import { ArrowLeftIcon, PlusIcon, BellIcon } from 'lucide-react-native';
+import { PlusIcon, BellIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   dateToKey,
@@ -12,10 +12,9 @@ import {
   labelForDateKey,
   parseDateKey,
 } from '@/src/lib/calendar';
-import { goBackOr } from '@/components/ScreenHeader';
+import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(PlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(BellIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 function formatTime(timeStr: string | null): string {
@@ -43,6 +42,7 @@ export default function AgendaScreen() {
   const { date } = useLocalSearchParams<{ date: string }>();
   const { user } = useAuth();
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
 
   // A single-day agenda is the range endpoint with from == to; it already
   // orders by event_date then event_time, which is what this screen wants.
@@ -80,15 +80,16 @@ export default function AgendaScreen() {
     const color = eventColor(ev.event_type);
     return (
       <Pressable key={ev.id} onPress={() => router.push(`/schedule/${ev.id}`)}
-        className="bg-card rounded-2xl p-3 flex-row items-center gap-3 active:scale-[0.98]"
+        accessibilityRole="button"
+        className="bg-card rounded-2xl p-3 flex-row items-center gap-3 active:scale-[0.97]"
         style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
         <View style={{ width: 3, height: 34, borderRadius: 2, backgroundColor: color }} />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-sm font-bold" numberOfLines={1}>{ev.title}</Text>
-          {ev.description ? <Text className="text-muted-foreground text-[11px] mt-0.5" numberOfLines={1}>{ev.description}</Text> : null}
+          <Text className="text-foreground text-body font-bold" numberOfLines={1}>{ev.title}</Text>
+          {ev.description ? <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>{ev.description}</Text> : null}
         </View>
         <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, backgroundColor: `${color}14` }}>
-          <Text numberOfLines={1} style={{ color, fontSize: 9, fontWeight: '700', textTransform: ev.event_type_other ? 'none' : 'uppercase' }}>{eventTypeLabel(ev)}</Text>
+          <Text numberOfLines={1} style={{ color, fontSize: 11, fontWeight: '700', textTransform: ev.event_type_other ? 'none' : 'uppercase' }}>{eventTypeLabel(ev)}</Text>
         </View>
       </Pressable>
     );
@@ -97,32 +98,25 @@ export default function AgendaScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
-        {/* Header */}
-        <View className="px-5 pt-4 pb-1 flex-row items-center gap-3">
-          <Pressable onPress={() => goBackOr()} accessibilityRole="button" accessibilityLabel="Go back"
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-foreground text-[22px] font-bold tracking-tight">{date ? dateLabel(date) : 'Agenda'}</Text>
-            <Text className="text-muted-foreground text-sm mt-0.5">{events.length} events · {dayReminders.length} reminders</Text>
-          </View>
-          {/* Without a date (a bare deep link) this sent "date=undefined", an
-              Invalid Date in the new event's pickers. */}
-          <Pressable onPress={() => router.push(date ? `/schedule/create?date=${date}` : '/schedule/create')}
-            accessibilityRole="button" accessibilityLabel="New event"
-            className="w-11 h-11 rounded-2xl bg-action items-center justify-center active:scale-[0.94]"
-            style={{ shadowColor: '#B66A40', shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4 }}>
-            <PlusIcon size={20} className="text-white" />
-          </Pressable>
-        </View>
+        <ScreenHeader
+          title={date ? dateLabel(date) : 'Agenda'}
+          subtitle={`${events.length} events · ${dayReminders.length} reminders`}
+          right={
+            // Without a date (a bare deep link) this sent "date=undefined", an
+            // Invalid Date in the new event's pickers.
+            <HeaderIconButton
+              icon={PlusIcon}
+              label="New event"
+              onPress={() => router.push(date ? `/schedule/create?date=${date}` : '/schedule/create')}
+            />
+          }
+        />
 
         {/* All day */}
         {allDay.length > 0 && (
           <View className="px-5 mt-5 flex-row gap-3">
             <View className="w-[52px] items-end pt-1">
-              <Text className="text-xs font-bold text-muted-foreground">All day</Text>
+              <Text className="text-meta font-bold text-muted-foreground">All day</Text>
             </View>
             <View className="flex-1 ml-3 gap-2">{allDay.map(renderEvent)}</View>
           </View>
@@ -142,11 +136,11 @@ export default function AgendaScreen() {
               <View key={hour} className="flex-row gap-3 min-h-[48px]">
                 {/* Time label */}
                 <View className="w-[52px] items-end pt-1">
-                  <Text className={`text-xs font-bold ${isNow ? 'text-primary' : 'text-muted-foreground'}`}>{label}</Text>
-                  {isNow && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: '#B66A40', marginTop: 2 }} />}
+                  <Text className={`text-meta font-bold ${isNow ? 'text-primary' : 'text-muted-foreground'}`}>{label}</Text>
+                  {isNow && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: palette.primary, marginTop: 2 }} />}
                 </View>
                 {/* Events column */}
-                <View className="flex-1 pb-3" style={hour < 23 ? { borderLeftWidth: 1, borderLeftColor: isDark ? '#2A2522' : '#F0E8E2' } : undefined}>
+                <View className="flex-1 pb-3" style={hour < 23 ? { borderLeftWidth: 1, borderLeftColor: palette.muted } : undefined}>
                   {hourEvents.length > 0 ? (
                     <View className="ml-3 gap-2">{hourEvents.map(renderEvent)}</View>
                   ) : (
@@ -161,22 +155,23 @@ export default function AgendaScreen() {
         {/* Reminders for this day */}
         {dayReminders.length > 0 && (
           <View className="px-5 mt-6">
-            <Text className="text-foreground text-base font-bold tracking-tight mb-3">Reminders</Text>
+            <Text className="text-foreground text-control font-bold tracking-tight mb-3">Reminders</Text>
             <View className="bg-card rounded-2xl overflow-hidden" style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
               {dayReminders.map((rem, i) => (
                 <Pressable key={rem.id} onPress={() => router.push(`/schedule/reminders/${rem.id}`)}
-                  className="flex-row items-center gap-3 px-4 py-3 active:bg-muted/30"
-                  style={i < dayReminders.length - 1 ? { borderBottomWidth: 1, borderBottomColor: isDark ? '#2A2522' : '#F0E8E2' } : undefined}>
-                  <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: rem.is_alarm_enabled ? '#B66A4018' : '#A8948920', alignItems: 'center', justifyContent: 'center' }}>
+                  accessibilityRole="button"
+                  className="flex-row items-center gap-3 px-4 py-3 active:opacity-60"
+                  style={i < dayReminders.length - 1 ? { borderBottomWidth: 1, borderBottomColor: palette.muted } : undefined}>
+                  <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: rem.is_alarm_enabled ? palette.primary + '18' : palette.mutedForeground + '20', alignItems: 'center', justifyContent: 'center' }}>
                     {rem.is_alarm_enabled ? <BellIcon size={13} className="text-primary" /> : <BellIcon size={13} className="text-muted-foreground" />}
                   </View>
                   <View className="flex-1 min-w-0">
-                    <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>{rem.title}</Text>
-                    <Text className="text-muted-foreground text-xs mt-0.5">{formatTime(new Date(rem.reminder_time).toTimeString().slice(0,5))}</Text>
+                    <Text className="text-foreground text-body font-semibold" numberOfLines={1}>{rem.title}</Text>
+                    <Text className="text-muted-foreground text-meta mt-0.5">{formatTime(new Date(rem.reminder_time).toTimeString().slice(0,5))}</Text>
                   </View>
                   {rem.has_push_notification && (
-                    <View style={{ paddingHorizontal: 4, paddingVertical: 1, borderRadius: 3, backgroundColor: '#5B7B9A18' }}>
-                      <Text style={{ color: '#5B7B9A', fontSize: 8, fontWeight: '700' }}>PUSH</Text>
+                    <View style={{ paddingHorizontal: 4, paddingVertical: 1, borderRadius: 3, backgroundColor: palette.info + '18' }}>
+                      <Text style={{ color: palette.info, fontSize: 8, fontWeight: '700' }}>PUSH</Text>
                     </View>
                   )}
                 </Pressable>

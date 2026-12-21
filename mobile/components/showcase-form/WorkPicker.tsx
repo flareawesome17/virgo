@@ -100,11 +100,11 @@ export function WorkPicker({
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
                 hitSlop={{ top: 4, bottom: 4 }}
-                className={`h-9 px-3.5 rounded-full items-center justify-center active:opacity-80 ${on ? 'bg-foreground' : 'bg-muted'}`}
+                className={`h-9 px-3.5 rounded-full items-center justify-center active:opacity-60 ${on ? 'bg-foreground' : 'bg-muted'}`}
               >
                 <Text
                   numberOfLines={1}
-                  className={`text-[14px] ${on ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}
+                  className={`text-body ${on ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}
                   style={{ maxWidth: 180 }}
                 >
                   {album.name}
@@ -124,12 +124,12 @@ export function WorkPicker({
           onPress={onMore}
           disabled={loadingMore}
           accessibilityRole="button"
-          className="mx-5 mt-4 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-80"
+          className="mx-5 mt-4 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
         >
           {loadingMore ? (
             <ActivityIndicator color={palette.primary} />
           ) : (
-            <Text className="text-foreground text-[15px] font-semibold">Show more</Text>
+            <Text className="text-foreground text-body font-semibold">Show more</Text>
           )}
         </Pressable>
       ) : null}
@@ -161,22 +161,22 @@ export function WorkPicker({
             <LoadFailed what="your work" onRetry={onRetry} compact />
           </View>
         ) : albumId ? (
-          <Text className="px-8 pt-4 text-muted-foreground text-[15px] leading-[22px] text-center">
+          <Text className="px-8 pt-4 text-muted-foreground text-body leading-[22px] text-center">
             Nothing in this album can be posted yet. Photographs show here once they are
             uploaded, and films once their preview is ready.
           </Text>
         ) : (
           <View className="px-8 pt-4 items-center gap-4">
-            <Text className="text-muted-foreground text-[15px] leading-[22px] text-center">
+            <Text className="text-muted-foreground text-body leading-[22px] text-center">
               Your photographs and films live in albums, and there are none here yet.
               Upload some first and they will show up here.
             </Text>
             <Pressable
               onPress={onUpload}
               accessibilityRole="button"
-              className="h-11 bg-action rounded-[14px] px-5 items-center justify-center active:opacity-85"
+              className="h-11 bg-action rounded-[14px] px-5 items-center justify-center active:opacity-60"
             >
-              <Text className="text-action-foreground text-[15px] font-semibold">Upload</Text>
+              <Text className="text-action-foreground text-body font-semibold">Upload</Text>
             </Pressable>
           </View>
         )
@@ -192,8 +192,8 @@ export function WorkPicker({
         return (
           <Pressable
             onPress={() => onToggle(file, still, film ? 'video' : 'image')}
-            accessibilityRole="button"
-            accessibilityState={{ selected: on }}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: on }}
             accessibilityLabel={
               on
                 ? `Chosen, number ${at + 1}. Remove.`
@@ -202,7 +202,7 @@ export function WorkPicker({
                   : `Choose this photograph${blocked ? `. ${noMixing}` : ''}`
             }
             style={{ width: tile, height: tile, overflow: 'hidden', opacity: blocked ? 0.4 : 1 }}
-            className="bg-muted active:opacity-80"
+            className="bg-muted active:opacity-60"
           >
             {still ? (
               <RemoteImage source={{ uri: still }} style={{ flex: 1 }} recyclingKey={file.key} />
@@ -226,7 +226,7 @@ export function WorkPicker({
                   className="absolute right-1 top-1 h-7 min-w-7 px-1.5 rounded-full bg-action items-center justify-center"
                   style={{ borderWidth: 2, borderColor: '#FFFFFF' }}
                 >
-                  <Text className="text-[13px] font-bold" style={{ color: '#FFFFFF' }}>{at + 1}</Text>
+                  <Text className="text-meta font-bold text-action-foreground">{at + 1}</Text>
                 </View>
               </>
             ) : (

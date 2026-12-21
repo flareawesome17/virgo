@@ -35,7 +35,7 @@ export function NotificationBell({
       accessibilityLabel={
         count > 0 ? `Notifications, ${count} unread` : 'Notifications'
       }
-      className="h-11 w-11 items-center justify-center active:opacity-70"
+      className="h-11 w-11 items-center justify-center active:opacity-60"
     >
       <View>
         {colors ? (

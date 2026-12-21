@@ -110,7 +110,7 @@ export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number })
             onPress={() => router.push(`/bookings/${booking.id}`)}
             accessibilityRole="button"
             accessibilityLabel={`${booking.postTitle}, with ${booking.otherParty.displayName}, ${state.label}`}
-            className={`rounded-2xl border border-border bg-card p-4 gap-3 active:opacity-80 ${booking.cancelledAt ? 'opacity-70' : ''}`}
+            className={`rounded-2xl border border-border bg-card p-4 gap-3 active:opacity-60 ${booking.cancelledAt ? 'opacity-70' : ''}`}
           >
             <View className="flex-row items-center gap-3">
               {booking.otherParty.avatarUrl ? (
@@ -120,21 +120,21 @@ export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number })
                 />
               ) : (
                 <View className="w-10 h-10 rounded-full bg-primary/15 items-center justify-center">
-                  <Text className="text-primary text-sm font-bold">
+                  <Text className="text-primary text-body font-bold">
                     {booking.otherParty.displayName.slice(0, 1).toUpperCase()}
                   </Text>
                 </View>
               )}
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-[15px] font-bold" numberOfLines={1}>
+                <Text className="text-foreground text-body font-bold" numberOfLines={1}>
                   {booking.postTitle}
                 </Text>
-                <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
+                <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                   {booking.role ? `${booking.role} · ` : ''}with {booking.otherParty.displayName}
                 </Text>
               </View>
               <View className={`rounded-md px-2 py-1 ${state.className}`}>
-                <Text className={`text-[11px] font-bold ${state.text}`}>{state.label}</Text>
+                <Text className={`text-eyebrow font-bold ${state.text}`}>{state.label}</Text>
               </View>
             </View>
 
@@ -143,16 +143,16 @@ export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number })
                 {when && (
                   <View className="flex-row items-center gap-1.5">
                     <CalendarIcon size={13} className="text-muted-foreground" />
-                    <Text className="text-foreground text-xs">{when}</Text>
+                    <Text className="text-foreground text-meta">{when}</Text>
                   </View>
                 )}
                 {booking.location && (
                   <View className="flex-row items-center gap-1.5 flex-shrink">
                     <MapPinIcon size={13} className="text-muted-foreground" />
-                    <Text className="text-foreground text-xs" numberOfLines={1}>{booking.location}</Text>
+                    <Text className="text-foreground text-meta" numberOfLines={1}>{booking.location}</Text>
                   </View>
                 )}
-                {rate && <Text className="text-foreground text-xs font-semibold ml-auto">{rate}</Text>}
+                {rate && <Text className="text-foreground text-meta font-semibold ml-auto">{rate}</Text>}
               </View>
             )}
           </Pressable>

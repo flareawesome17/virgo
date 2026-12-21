@@ -3,19 +3,18 @@ import {
   Text,
   ScrollView,
   Pressable,
-  Switch,
   Alert,
   ActivityIndicator,
   Platform,
   TextInput,
   Linking,
 } from 'react-native';
+import { AppSwitch } from '@/components/AppSwitch';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomSheet } from '@/components/BottomSheet';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
-  ArrowLeftIcon,
   SearchIcon,
   MapPinIcon,
   BellIcon,
@@ -52,9 +51,12 @@ import {
   setPushTurnedOff,
 } from '@/src/lib/notifications';
 import { alertError } from '@/src/lib/toast';
+import { usePlaceholderColor } from '@/components/Form';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [
-  ArrowLeftIcon, SearchIcon, MapPinIcon, BellIcon, ChevronRightIcon,
+  SearchIcon, MapPinIcon, BellIcon, ChevronRightIcon,
   ShieldCheckIcon, Trash2Icon, FileTextIcon, PauseCircleIcon, UserXIcon,
   EyeIcon, EyeOffIcon,
 ]) {
@@ -74,6 +76,8 @@ const PAUSE_OPTIONS = [7, 14, 30, 90] as const;
  */
 export default function PrivacyScreen() {
   const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const placeholder = usePlaceholderColor();
   const { profile, updateProfile, disableAccount, deleteAccount } = useAuth();
 
   /** Which closing action is being confirmed, if any. */
@@ -156,7 +160,7 @@ export default function PrivacyScreen() {
             [{ text: 'OK', onPress: () => router.replace('/(auth)/welcome') }],
           );
         },
-        onError: (err: any) => closingFailed('Could not pause', err),
+        onError: (err: any) => closingFailed('Couldn’t pause', err),
       },
     );
   };
@@ -173,7 +177,7 @@ export default function PrivacyScreen() {
           [{ text: 'OK', onPress: () => router.replace('/(auth)/welcome') }],
         );
       },
-      onError: (err: any) => closingFailed('Could not delete', err),
+      onError: (err: any) => closingFailed('Couldn’t delete', err),
     });
   };
 
@@ -233,7 +237,7 @@ export default function PrivacyScreen() {
       { discoverable: next },
       {
         onError: (err: any) =>
-          alertError('Could not save', err),
+          alertError('Couldn’t save', err),
       },
     );
   };
@@ -326,7 +330,7 @@ export default function PrivacyScreen() {
       setPushOn(false);
     } catch {
       Alert.alert(
-        'Could not change notifications',
+        'Couldn’t change notifications',
         'Check your connection and try again.',
       );
     } finally {
@@ -334,7 +338,7 @@ export default function PrivacyScreen() {
     }
   };
 
-  const border = isDark ? '#2A2522' : '#F0E8E2';
+  const border = palette.muted;
   const cardShadow = {
     shadowColor: '#000',
     shadowOpacity: 0.04,
@@ -362,7 +366,7 @@ export default function PrivacyScreen() {
     busy?: boolean;
     onChange: (next: boolean) => void;
     last?: boolean;
-    /** Could not be read: a retry instead of a switch that would guess. */
+    /** Couldn’t be read: a retry instead of a switch that would guess. */
     onRetry?: () => void;
   }) => (
     <View
@@ -379,25 +383,24 @@ export default function PrivacyScreen() {
         <Icon size={15} color={tint} />
       </View>
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-sm font-semibold">{title}</Text>
-        <Text className="text-muted-foreground text-xs mt-0.5 leading-4">{detail}</Text>
+        <Text className="text-foreground text-body font-semibold">{title}</Text>
+        <Text className="text-muted-foreground text-meta mt-0.5 leading-4">{detail}</Text>
       </View>
       {busy ? (
-        <ActivityIndicator size="small" color="#B66A40" />
+        <ActivityIndicator size="small" color={palette.primary} />
       ) : onRetry ? (
         <Pressable
           onPress={onRetry}
           accessibilityRole="button"
           className="min-h-[44px] px-2 justify-center active:opacity-60"
         >
-          <Text className="text-primary text-[13px] font-bold">Try again</Text>
+          <Text className="text-primary text-meta font-bold">Try again</Text>
         </Pressable>
       ) : (
-        <Switch
+        <AppSwitch
           value={value}
           onValueChange={onChange}
-          trackColor={{ false: isDark ? '#3A322C' : '#E5D9D1', true: '#B66A40' }}
-          thumbColor="#FFFFFF"
+          accessibilityLabel={title}
         />
       )}
     </View>
@@ -410,33 +413,17 @@ export default function PrivacyScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 60 }}
       >
-        <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={cardShadow}
-          >
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-foreground text-[22px] font-bold tracking-tight">
-              Privacy
-            </Text>
-            <Text className="text-muted-foreground text-sm mt-0.5">
-              Who can find you, and what leaves your device
-            </Text>
-          </View>
-        </View>
+        <ScreenHeader title="Privacy" subtitle="Who can find you, and what leaves your device" />
 
         {/* Discovery */}
         <View className="px-5 mt-5">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Discovery
           </Text>
           <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
             <Toggle
               icon={SearchIcon}
-              tint="#5B7B9A"
+              tint={palette.info}
               title="Find me by name"
               detail={
                 discoverable
@@ -449,7 +436,7 @@ export default function PrivacyScreen() {
             />
             <Toggle
               icon={EyeIcon}
-              tint="#6B8E4E"
+              tint={palette.success}
               title="Show me in Nearby"
               detail={shownDetail}
               value={!hidden}
@@ -459,7 +446,7 @@ export default function PrivacyScreen() {
             />
             <Toggle
               icon={MapPinIcon}
-              tint="#C17745"
+              tint={palette.accent}
               title="Use my exact location"
               detail={exactDetail}
               value={exactLocation}
@@ -469,7 +456,7 @@ export default function PrivacyScreen() {
               last
             />
           </View>
-          <Text className="text-muted-foreground text-[11px] mt-2 ml-1 leading-4">
+          <Text className="text-muted-foreground text-meta mt-2 ml-1 leading-4">
             Turning off name search does not hide you from people you already
             share a workspace with, and an exact email address still reaches
             you — otherwise nobody could invite you. Nearby places you by the
@@ -479,13 +466,13 @@ export default function PrivacyScreen() {
 
         {/* Notifications */}
         <View className="px-5 mt-6">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Notifications
           </Text>
           <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
             <Toggle
               icon={BellIcon}
-              tint="#B66A40"
+              tint={palette.primary}
               title="Push to this device"
               detail={
                 !pushPossible
@@ -504,23 +491,24 @@ export default function PrivacyScreen() {
 
         {/* Your data */}
         <View className="px-5 mt-6">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Your data
           </Text>
           <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
             <Pressable
               onPress={() => router.push('/settings/sync')}
-              className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+              accessibilityRole="button"
+              className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
               style={{ borderBottomWidth: 1, borderBottomColor: border }}
             >
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#C76B4A14', alignItems: 'center', justifyContent: 'center' }}>
-                <Trash2Icon size={15} color="#C76B4A" />
+              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.destructive}14`, alignItems: 'center', justifyContent: 'center' }}>
+                <Trash2Icon size={15} color={palette.destructive} />
               </View>
               <View className="flex-1">
-                <Text className="text-foreground text-sm font-semibold">
+                <Text className="text-foreground text-body font-semibold">
                   Delete my cloud media
                 </Text>
-                <Text className="text-muted-foreground text-xs mt-0.5">
+                <Text className="text-muted-foreground text-meta mt-0.5">
                   Erase every photo, video and audio file you have uploaded
                 </Text>
               </View>
@@ -529,16 +517,17 @@ export default function PrivacyScreen() {
 
             <Pressable
               onPress={() => router.push('/legal?tab=privacy')}
-              className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+              accessibilityRole="button"
+              className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
             >
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#54433C14', alignItems: 'center', justifyContent: 'center' }}>
-                <FileTextIcon size={15} color="#54433C" />
+              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.secondaryForeground}14`, alignItems: 'center', justifyContent: 'center' }}>
+                <FileTextIcon size={15} color={palette.secondaryForeground} />
               </View>
               <View className="flex-1">
-                <Text className="text-foreground text-sm font-semibold">
+                <Text className="text-foreground text-body font-semibold">
                   Privacy Policy & Terms
                 </Text>
-                <Text className="text-muted-foreground text-xs mt-0.5">
+                <Text className="text-muted-foreground text-meta mt-0.5">
                   What is collected and why
                 </Text>
               </View>
@@ -552,7 +541,7 @@ export default function PrivacyScreen() {
           style={cardShadow}
         >
           <ShieldCheckIcon size={14} className="text-muted-foreground" />
-          <Text className="text-muted-foreground text-xs flex-1 leading-5">
+          <Text className="text-muted-foreground text-meta flex-1 leading-5">
             Client share links are public to anyone holding the URL. Revoke a
             link from the album&rsquo;s menu when a shoot is finished.
           </Text>
@@ -563,25 +552,26 @@ export default function PrivacyScreen() {
             be undone by signing in again, and nothing above them should be
             one mis-tap away from either. */}
         <View className="px-5 mt-8">
-          <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2 ml-1">
+          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
             Close your account
           </Text>
           <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
             <Pressable
               onPress={() => setClosing('pause')}
-              className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+              accessibilityRole="button"
+              className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
               style={{ borderBottomWidth: 1, borderBottomColor: border }}
             >
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#5B7B9A14', alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.info}14`, alignItems: 'center', justifyContent: 'center' }}>
                 {/* color prop, not style: cssInterop maps className to it, and
                     the style form does not typecheck against ViewStyle. */}
-                <PauseCircleIcon size={15} color="#5B7B9A" />
+                <PauseCircleIcon size={15} color={palette.info} />
               </View>
               <View className="flex-1">
-                <Text className="text-foreground text-sm font-semibold">
+                <Text className="text-foreground text-body font-semibold">
                   Pause my account
                 </Text>
-                <Text className="text-muted-foreground text-xs mt-0.5 leading-4">
+                <Text className="text-muted-foreground text-meta mt-0.5 leading-4">
                   Sign out everywhere for a set number of days. Nothing is
                   deleted, and signing in again lifts it early
                 </Text>
@@ -591,16 +581,17 @@ export default function PrivacyScreen() {
 
             <Pressable
               onPress={() => setClosing('delete')}
-              className="px-4 py-3.5 flex-row items-center gap-3 active:bg-muted/30"
+              accessibilityRole="button"
+              className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
             >
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#C4776A14', alignItems: 'center', justifyContent: 'center' }}>
-                <UserXIcon size={15} color="#C4776A" />
+              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.destructive}14`, alignItems: 'center', justifyContent: 'center' }}>
+                <UserXIcon size={15} color={palette.destructive} />
               </View>
               <View className="flex-1">
-                <Text style={{ color: '#C4776A' }} className="text-sm font-semibold">
+                <Text className="text-destructive text-body font-semibold">
                   Delete my account
                 </Text>
-                <Text className="text-muted-foreground text-xs mt-0.5 leading-4">
+                <Text className="text-muted-foreground text-meta mt-0.5 leading-4">
                   Erase the account, every workspace, album, message and file.
                   This cannot be undone
                 </Text>
@@ -619,10 +610,10 @@ export default function PrivacyScreen() {
         surface="background"
       >
         <View className="px-5 pt-2 pb-3">
-          <Text className="text-foreground text-lg font-bold tracking-tight">
+          <Text className="text-foreground text-heading font-bold tracking-tight">
             {closing === 'pause' ? 'Pause your account' : 'Delete your account'}
           </Text>
-          <Text className="text-muted-foreground text-sm mt-1.5 leading-5">
+          <Text className="text-muted-foreground text-meta mt-1.5 leading-5">
             {closing === 'pause'
               ? 'You will be signed out on every device. Nobody can message you or invite you until it lifts — on the date, or when you sign in again and choose to unpause.'
               : 'Your workspaces, albums, messages and every uploaded file are erased. Share links stop working. This cannot be undone.'}
@@ -634,7 +625,7 @@ export default function PrivacyScreen() {
               account that is gone. */}
           {closing === 'delete' && appleRenewing && (
             <View className="mt-4 bg-card rounded-2xl px-4 py-3.5">
-              <Text className="text-foreground text-sm leading-5">
+              <Text className="text-foreground text-body leading-5">
                 Deleting your account does not cancel your plan with Apple. Cancel it first in
                 Settings → your name → Subscriptions, or Apple keeps charging for it.
               </Text>
@@ -649,7 +640,7 @@ export default function PrivacyScreen() {
                   accessibilityRole="button"
                   className="self-start mt-1 py-2 active:opacity-60"
                 >
-                  <Text className="text-primary text-sm font-semibold">Manage subscription</Text>
+                  <Text className="text-primary text-body font-semibold">Manage subscription</Text>
                 </Pressable>
               )}
             </View>
@@ -657,7 +648,7 @@ export default function PrivacyScreen() {
 
           {closing === 'pause' && (
             <View className="mt-5">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2">
                 For how long
               </Text>
               <View className="flex-row gap-2">
@@ -665,13 +656,16 @@ export default function PrivacyScreen() {
                   <Pressable
                     key={days}
                     onPress={() => setPauseDays(days)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${days} days`}
+                    accessibilityState={{ selected: pauseDays === days }}
                     className={`flex-1 rounded-xl py-3 items-center active:scale-[0.96] ${
                       pauseDays === days ? 'bg-action' : 'bg-card'
                     }`}
                   >
                     <Text
-                      className={`text-sm font-bold ${
-                        pauseDays === days ? 'text-white' : 'text-foreground'
+                      className={`text-body font-bold ${
+                        pauseDays === days ? 'text-action-foreground' : 'text-foreground'
                       }`}
                     >
                       {days}d
@@ -679,7 +673,7 @@ export default function PrivacyScreen() {
                   </Pressable>
                 ))}
               </View>
-              <Text className="text-muted-foreground text-xs mt-2">
+              <Text className="text-muted-foreground text-meta mt-2">
                 Comes back on{' '}
                 {new Date(Date.now() + pauseDays * 86400000)
                   .toISOString()
@@ -691,11 +685,11 @@ export default function PrivacyScreen() {
 
           {withApple ? (
             <View className="mt-5">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2">
                 Confirm it is you
               </Text>
               <View className="bg-card rounded-2xl px-4 py-3.5">
-                <Text className="text-foreground text-sm leading-5">
+                <Text className="text-foreground text-body leading-5">
                   {closing === 'delete'
                     ? 'This account signs in with Apple. Apple asks you to confirm it is you, and your Apple ID stops signing in to Virgo.'
                     : 'This account signs in with Apple. Apple asks you to confirm it is you.'}
@@ -706,26 +700,30 @@ export default function PrivacyScreen() {
                 accessibilityRole="button"
                 className="self-start mt-1 py-2 active:opacity-60"
               >
-                <Text className="text-primary text-sm font-semibold">Use my password instead</Text>
+                <Text className="text-primary text-body font-semibold">Use my password instead</Text>
               </Pressable>
             </View>
           ) : (
             <View className="mt-5">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2">
                 Your password
               </Text>
-              <View className="bg-card rounded-2xl flex-row items-center px-4">
+              <View className="bg-card border border-input rounded-2xl flex-row items-center px-4">
                 <TextInput
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry={!showPassword}
                   placeholder="Confirm it is you"
-                  placeholderTextColor="#A89489"
+                  placeholderTextColor={placeholder}
                   autoCapitalize="none"
-                  className="flex-1 py-3.5 text-foreground text-base"
+                  className="flex-1 py-3.5 text-foreground text-control"
                 />
-                <Pressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityLabel="Show password"
+                  accessibilityState={{ checked: showPassword }}
                   onPress={() => setShowPassword((s) => !s)}
+                  hitSlop={14}
                   className="pl-3 active:opacity-60"
                 >
                   {showPassword ? (
@@ -736,13 +734,13 @@ export default function PrivacyScreen() {
                 </Pressable>
               </View>
               {appleAccount && (
-                <Text className="text-muted-foreground text-xs mt-2 leading-4">
+                <Text className="text-muted-foreground text-meta mt-2 leading-4">
                   This account signs in with Apple. If you never set a password for it, choose
                   Forgot password on the sign-in screen to set one.
                 </Text>
               )}
               {!appleAccount && profile?.signsInWithGoogle && (
-                <Text className="text-muted-foreground text-xs mt-2 leading-4">
+                <Text className="text-muted-foreground text-meta mt-2 leading-4">
                   This account signs in with Google. If you never set a password for it, choose
                   Forgot password on the sign-in screen to set one.
                 </Text>
@@ -752,17 +750,17 @@ export default function PrivacyScreen() {
 
           {closing === 'delete' && (
             <View className="mt-4">
-              <Text className="text-muted-foreground text-[11px] font-bold uppercase tracking-[2px] mb-2">
+              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2">
                 Type DELETE to confirm
               </Text>
               <TextInput
                 value={typedConfirm}
                 onChangeText={setTypedConfirm}
                 placeholder="DELETE"
-                placeholderTextColor="#A89489"
+                placeholderTextColor={placeholder}
                 autoCapitalize="characters"
                 autoCorrect={false}
-                className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-base"
+                className="bg-card border border-input rounded-2xl px-4 py-3.5 text-foreground text-control"
               />
             </View>
           )}
@@ -770,21 +768,24 @@ export default function PrivacyScreen() {
           <View className="flex-row gap-3 mt-6">
             <Pressable
               onPress={dismissClosing}
+              accessibilityRole="button"
               className="flex-1 bg-card rounded-2xl py-3.5 items-center active:scale-[0.97]"
             >
-              <Text className="text-foreground text-base font-semibold">Cancel</Text>
+              <Text className="text-foreground text-control font-semibold">Cancel</Text>
             </Pressable>
             {closing === 'pause' ? (
               <Pressable
                 onPress={confirmPause}
                 disabled={!proofReady || disableAccount.isPending || askingApple}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !proofReady || disableAccount.isPending || askingApple }}
                 className={`flex-1 rounded-2xl py-3.5 items-center active:scale-[0.97] ${
                   proofReady ? 'bg-action' : 'bg-muted'
                 }`}
               >
                 <Text
-                  className={`text-base font-bold ${
-                    proofReady ? 'text-white' : 'text-muted-foreground'
+                  className={`text-control font-bold ${
+                    proofReady ? 'text-action-foreground' : 'text-muted-foreground'
                   }`}
                 >
                   {askingApple
@@ -803,16 +804,21 @@ export default function PrivacyScreen() {
                   deleteAccount.isPending ||
                   askingApple
                 }
+                accessibilityRole="button"
+                accessibilityState={{
+                  disabled:
+                    !proofReady || typedConfirm !== 'DELETE' || deleteAccount.isPending || askingApple,
+                }}
                 className="flex-1 rounded-2xl py-3.5 items-center active:scale-[0.97]"
                 style={{
                   backgroundColor:
-                    proofReady && typedConfirm === 'DELETE' ? '#C4776A' : undefined,
+                    proofReady && typedConfirm === 'DELETE' ? palette.destructiveSolid : undefined,
                 }}
               >
                 <Text
-                  className={`text-base font-bold ${
+                  className={`text-control font-bold ${
                     proofReady && typedConfirm === 'DELETE'
-                      ? 'text-white'
+                      ? 'text-destructive-foreground'
                       : 'text-muted-foreground'
                   }`}
                 >

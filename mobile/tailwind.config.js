@@ -18,6 +18,19 @@ module.exports = {
   ],
   theme: {
     extend: {
+      // The type scale: seven sizes, named for what they are for. Before it the
+      // app used 21 sizes from 8pt to 34pt, picked by hand 1,533 times, and the
+      // smallest were the explanations people most needed. No sentence goes
+      // below `meta`; `eyebrow` is for capitals labels, counts and badges only.
+      fontSize: {
+        display: ['28px', { lineHeight: '34px' }],
+        title: ['22px', { lineHeight: '28px' }],
+        heading: ['17px', { lineHeight: '22px' }],
+        control: ['16px', { lineHeight: '22px' }],
+        body: ['15px', { lineHeight: '21px' }],
+        meta: ['13px', { lineHeight: '18px' }],
+        eyebrow: ['11px', { lineHeight: '14px' }],
+      },
       borderRadius: {
         DEFAULT: 'var(--radius)',
         lg: 'calc(var(--radius) * 1.5)',
@@ -123,9 +136,6 @@ module.exports = {
       },
       fontWeight: {
         extrablack: '950',
-      },
-      fontSize: {
-        '2xs': '10px',
       },
       boxShadow: {
         'hard-1': '-2px 2px 8px 0px rgba(38, 38, 38, 0.20)',

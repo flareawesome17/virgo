@@ -346,7 +346,7 @@ function OptionRows({
           accessibilityRole="alert"
         >
           <CircleAlertIcon size={20} className="text-destructive" />
-          <Text className="flex-1 text-foreground text-[13px] leading-[18px]">
+          <Text className="flex-1 text-foreground text-meta leading-[18px]">
             <Text className="font-semibold">Virgo took this down.</Text> It was reported and
             reviewed, and only you can see it now. If you think that was a mistake, tell us.
           </Text>
@@ -355,10 +355,10 @@ function OptionRows({
         <View className="mx-5 my-1.5 flex-row items-center gap-3">
           <PostThumb item={item} size={48} />
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={1}>
+            <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
               {item.title?.trim() || 'Post'}
             </Text>
-            <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
               {mine ? `Your post · ${audience(item)}` : `by ${maker.displayName}`}
             </Text>
           </View>
@@ -501,9 +501,9 @@ function Row({
         <Icon size={20} className={tone} />
       </View>
       <View className="flex-1 min-w-0">
-        <Text className={`text-[15px] leading-5 font-semibold ${tone}`}>{label}</Text>
+        <Text className={`text-body leading-5 font-semibold ${tone}`}>{label}</Text>
         {note ? (
-          <Text className="text-muted-foreground text-[13px] leading-[18px]">{note}</Text>
+          <Text className="text-muted-foreground text-meta leading-[18px]">{note}</Text>
         ) : null}
       </View>
       {chevron ? <ChevronRightIcon size={18} className="text-muted-foreground" /> : null}

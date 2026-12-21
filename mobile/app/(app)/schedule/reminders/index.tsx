@@ -90,7 +90,7 @@ export default function AllRemindersScreen() {
             accessibilityLabel="New reminder"
             className="min-h-[44px] px-2 justify-center active:opacity-60"
           >
-            <Text className="text-primary text-sm font-bold">+ New</Text>
+            <Text className="text-primary text-body font-bold">+ New</Text>
           </Pressable>
         }
       />
@@ -115,7 +115,7 @@ export default function AllRemindersScreen() {
           renderSectionHeader={({ section }) => (
             <Text
               accessibilityRole="header"
-              className={`text-[12px] font-bold uppercase tracking-[1.5px] mt-5 mb-2 ml-1 ${section.key === 'overdue' ? 'text-destructive' : 'text-muted-foreground'}`}
+              className={`text-eyebrow font-bold uppercase tracking-[1.5px] mt-5 mb-2 ml-1 ${section.key === 'overdue' ? 'text-destructive' : 'text-muted-foreground'}`}
             >
               {section.title}
             </Text>
@@ -130,7 +130,7 @@ export default function AllRemindersScreen() {
                 <Pressable
                   onPress={() => router.push(`/schedule/reminders/${item.id}`)}
                   accessibilityRole="button"
-                  className="flex-1 flex-row items-center gap-3 py-3 min-h-[56px] active:opacity-70"
+                  className="flex-1 flex-row items-center gap-3 py-3 min-h-[56px] active:opacity-60"
                 >
                   <View className="w-8 h-8 rounded-[10px] bg-primary/10 items-center justify-center">
                     {item.is_alarm_enabled ? (
@@ -141,13 +141,13 @@ export default function AllRemindersScreen() {
                   </View>
                   <View className="flex-1 min-w-0">
                     <Text
-                      className={`text-[15px] font-semibold ${item.is_completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}
+                      className={`text-body font-semibold ${item.is_completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}
                       numberOfLines={1}
                     >
                       {item.title}
                     </Text>
                     <Text
-                      className={`text-[13px] mt-0.5 ${section.key === 'overdue' ? 'text-destructive' : 'text-muted-foreground'}`}
+                      className={`text-meta mt-0.5 ${section.key === 'overdue' ? 'text-destructive' : 'text-muted-foreground'}`}
                     >
                       {when(item.reminder_time)}
                     </Text>

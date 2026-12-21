@@ -78,15 +78,15 @@ export function UpdateBanner() {
           onPress={() => void Linking.openURL(destination.url)}
           accessibilityRole="button"
           accessibilityLabel={`Virgo ${update.version} is available. ${destination.label}.`}
-          className="flex-1 active:opacity-70"
+          className="flex-1 active:opacity-60"
         >
-          <Text className="text-foreground text-[12px] font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-meta font-semibold" numberOfLines={1}>
             Virgo {update.version} is available
           </Text>
           {/* The installed version alongside it, because "an update is
               available" on an app somebody updated yesterday reads as a bug
               rather than as news. */}
-          <Text className="text-muted-foreground text-[11px]" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta" numberOfLines={1}>
             You have {update.installed} · {destination.label}
           </Text>
         </Pressable>
@@ -99,7 +99,7 @@ export function UpdateBanner() {
           accessibilityRole="button"
           accessibilityLabel="Dismiss"
           hitSlop={8}
-          className="active:opacity-70"
+          className="active:opacity-60"
         >
           <XIcon size={15} className="text-muted-foreground" />
         </Pressable>

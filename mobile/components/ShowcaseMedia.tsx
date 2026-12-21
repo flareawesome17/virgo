@@ -95,7 +95,7 @@ export function PieceCount({ index, total }: { index: number; total: number }) {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Text className="text-[12px] leading-4 font-semibold" style={{ color: '#FFFFFF' }}>
+      <Text className="text-meta leading-4 font-semibold" style={{ color: '#FFFFFF' }}>
         {index + 1} of {total}
       </Text>
     </View>
@@ -221,7 +221,7 @@ export function PressablePiece({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className="bg-muted active:opacity-90"
+      className="bg-muted active:opacity-60"
       style={{ width, height }}
     >
       <PieceImage piece={piece} width={width} height={height} contentFit={contentFit} />

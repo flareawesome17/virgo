@@ -4,12 +4,14 @@ import { useAuth, useScheduleEventRange, useTheme } from '@/src/hooks';
 import { useState, useMemo } from 'react';
 import { router } from 'expo-router';
 import {
-  ArrowLeftIcon, PlusIcon, CalendarDaysIcon,
+  PlusIcon, CalendarDaysIcon,
   TagIcon, ScissorsIcon, EyeIcon, PackageIcon, PresentationIcon,
   type LucideIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
+import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
 import {
   DAY_DOT_SIZE,
   DAYS,
@@ -21,7 +23,6 @@ import {
   eventTypeLabel,
 } from '@/src/lib/calendar';
 
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(PlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CalendarDaysIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(TagIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -71,38 +72,30 @@ export default function CalendarScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
-        {/* Header */}
-        <View className="px-5 pt-4 pb-1 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} className="w-11 h-11 rounded-2xl bg-card items-center justify-center active:scale-[0.94]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-            <ArrowLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <View className="flex-1">
-            <Text className="text-foreground text-[22px] font-bold tracking-tight">Calendar</Text>
-            <Text className="text-muted-foreground text-sm mt-0.5">{events.length} events scheduled</Text>
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="New event" onPress={() => router.push('/schedule/create')} className="w-11 h-11 rounded-2xl bg-action items-center justify-center active:scale-[0.94]"
-            style={{ shadowColor: '#B66A40', shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4 }}>
-            <PlusIcon size={20} className="text-white" />
-          </Pressable>
-        </View>
+        <ScreenHeader
+          title="Calendar"
+          subtitle={`${events.length} events scheduled`}
+          right={
+            <HeaderIconButton icon={PlusIcon} label="New event" onPress={() => router.push('/schedule/create')} />
+          }
+        />
 
         {/* Full Calendar */}
         <View className="mx-5 mt-4 bg-card rounded-2xl p-5" style={{ shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 4 }}>
           <View className="flex-row items-center justify-between mb-5">
-            <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={goPrev} className="w-11 h-11 rounded-full bg-muted items-center justify-center active:scale-[0.92]">
-              <Text className="text-foreground text-lg font-bold">‹</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={goPrev} className="w-11 h-11 rounded-full bg-muted items-center justify-center active:scale-[0.97]">
+              <Text className="text-foreground text-heading font-bold">‹</Text>
             </Pressable>
-            <Text className="text-foreground text-lg font-extrabold tracking-tight">{MONTHS_LONG[viewMonth]} {viewYear}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={goNext} className="w-11 h-11 rounded-full bg-muted items-center justify-center active:scale-[0.92]">
-              <Text className="text-foreground text-lg font-bold">›</Text>
+            <Text className="text-foreground text-heading font-extrabold tracking-tight">{MONTHS_LONG[viewMonth]} {viewYear}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={goNext} className="w-11 h-11 rounded-full bg-muted items-center justify-center active:scale-[0.97]">
+              <Text className="text-foreground text-heading font-bold">›</Text>
             </Pressable>
           </View>
           {/* Day labels */}
           <View className="flex-row mb-2">
             {DAYS.map(d => (
               <View key={d} style={{ flex: 1 }} className="items-center py-1">
-                <Text className="text-muted-foreground text-[10px] font-bold uppercase tracking-[1.5px]">{d.slice(0,2)}</Text>
+                <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px]">{d.slice(0,2)}</Text>
               </View>
             ))}
           </View>
@@ -118,10 +111,13 @@ export default function CalendarScreen() {
               const isSel = key === selectedDate;
               return (
                 <Pressable key={key} onPress={() => setSelectedDate(key)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${cell.day} ${MONTHS_LONG[cell.month]}, ${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
+                  accessibilityState={{ selected: isSel }}
                   style={{ flex: 1 }} className="items-center pt-1 pb-2">
                   <View className={`w-9 h-9 rounded-xl items-center justify-center mb-1 ${
                     cell.isToday ? 'bg-action' : isSel ? 'bg-primary/10' : ''}`}>
-                    <Text className={`text-sm font-bold ${cell.isOutside ? 'text-muted-foreground/60' : cell.isToday ? 'text-white' : isSel ? 'text-primary' : 'text-foreground'}`}>
+                    <Text className={`text-meta font-bold ${cell.isOutside ? 'text-muted-foreground/60' : cell.isToday ? 'text-action-foreground' : isSel ? 'text-primary' : 'text-foreground'}`}>
                       {cell.day}
                     </Text>
                   </View>
@@ -141,7 +137,7 @@ export default function CalendarScreen() {
                           />
                         ))}
                         {dots.overflow > 0 && (
-                          <Text className="text-muted-foreground text-[8px] font-bold">+{dots.overflow}</Text>
+                          <Text className="text-muted-foreground text-eyebrow font-bold">+{dots.overflow}</Text>
                         )}
                       </View>
                     );
@@ -156,11 +152,11 @@ export default function CalendarScreen() {
         {/* Selected day detail */}
         <View className="px-5 mt-6">
           <View className="flex-row items-center justify-between mb-3">
-            <Text className="text-foreground text-lg font-bold tracking-tight">
+            <Text className="text-foreground text-heading font-bold tracking-tight">
               {isSelToday ? 'Today' : new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
             </Text>
-            <Pressable onPress={() => router.push(`/schedule/agenda?date=${selectedDate}`)} className="flex-row items-center gap-1 active:opacity-60">
-              <Text className="text-primary text-sm font-semibold">Day view</Text>
+            <Pressable onPress={() => router.push(`/schedule/agenda?date=${selectedDate}`)} accessibilityRole="button" hitSlop={12} className="flex-row items-center gap-1 active:opacity-60">
+              <Text className="text-primary text-body font-semibold">Day view</Text>
               <CalendarDaysIcon size={14} className="text-primary" />
             </Pressable>
           </View>
@@ -170,18 +166,17 @@ export default function CalendarScreen() {
               <LoadFailed what="this month's events" onRetry={() => void refetch()} compact />
             </View>
           ) : selectedEvents.length === 0 ? (
-            <View className="bg-card rounded-2xl p-8 items-center gap-4">
-              <View className="w-14 h-14 rounded-full bg-muted items-center justify-center">
-                <CalendarDaysIcon size={24} className="text-muted-foreground" />
-              </View>
-              <View className="items-center gap-1">
-                <Text className="text-foreground text-base font-bold">No events</Text>
-                <Text className="text-muted-foreground text-sm text-center">This day is clear — tap + to schedule something</Text>
-              </View>
-              <Pressable onPress={() => router.push(`/schedule/create?date=${selectedDate}`)} className="bg-action rounded-xl px-5 py-3 flex-row items-center gap-2 active:scale-[0.96]">
-                <PlusIcon size={16} className="text-white" />
-                <Text className="text-white text-sm font-semibold">Add event</Text>
-              </Pressable>
+            <View className="bg-card rounded-2xl">
+              <EmptyState
+                icon={CalendarDaysIcon}
+                title="No events"
+                body="This day is clear — tap + to schedule something"
+                action={{
+                  label: 'Add event',
+                  icon: PlusIcon,
+                  onPress: () => router.push(`/schedule/create?date=${selectedDate}`),
+                }}
+              />
             </View>
           ) : (
             <View className="gap-2">
@@ -190,23 +185,24 @@ export default function CalendarScreen() {
                 const color = eventColor(ev.event_type);
                 return (
                   <Pressable key={ev.id} onPress={() => router.push(`/schedule/${ev.id}`)}
-                    className="bg-card rounded-2xl p-4 flex-row items-center gap-4 active:scale-[0.98]"
+                    accessibilityRole="button"
+                    className="bg-card rounded-2xl p-4 flex-row items-center gap-4 active:scale-[0.97]"
                     style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
                     <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: `${color}18`, alignItems: 'center', justifyContent: 'center' }}>
                       <IconComp size={18} color={color} />
                     </View>
                     <View className="flex-1 min-w-0">
-                      <Text className="text-foreground text-sm font-bold" numberOfLines={1}>{ev.title}</Text>
-                      {ev.description ? <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>{ev.description}</Text> : null}
+                      <Text className="text-foreground text-body font-bold" numberOfLines={1}>{ev.title}</Text>
+                      {ev.description ? <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>{ev.description}</Text> : null}
                       <View className="flex-row items-center gap-3 mt-2">
                         <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, backgroundColor: `${color}14` }}>
-                          <Text numberOfLines={1} style={{ color, fontSize: 9, fontWeight: '700', textTransform: ev.event_type_other ? 'none' : 'uppercase', letterSpacing: 0.3 }}>{eventTypeLabel(ev)}</Text>
+                          <Text numberOfLines={1} style={{ color, fontSize: 11, fontWeight: '700', textTransform: ev.event_type_other ? 'none' : 'uppercase', letterSpacing: 0.3 }}>{eventTypeLabel(ev)}</Text>
                         </View>
                       </View>
                     </View>
                     {ev.event_time && (
                       <View className="bg-muted rounded-lg px-2.5 py-1.5">
-                        <Text className="text-foreground text-sm font-bold">{formatTime(ev.event_time)}</Text>
+                        <Text className="text-foreground text-body font-bold">{formatTime(ev.event_time)}</Text>
                       </View>
                     )}
                   </Pressable>

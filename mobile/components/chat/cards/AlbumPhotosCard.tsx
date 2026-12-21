@@ -74,7 +74,7 @@ export function AlbumPhotosCard({
         <View accessible accessibilityLabel={`Album photos. ${words} ${meta}`} {...holdActions(onHold)} className="gap-1.5">
           <View className="flex-row items-center gap-1.5">
             <ImagesIcon size={14} className="text-muted-foreground" />
-            <Text className="text-muted-foreground text-[12px] font-bold">Album photos</Text>
+            <Text className="text-muted-foreground text-meta font-bold">Album photos</Text>
           </View>
           <CardGone words={words} />
         </View>
@@ -122,7 +122,7 @@ export function AlbumPhotosCard({
             >
               <View className="flex-row items-center gap-1.5 rounded-full px-3 py-1.5" style={{ backgroundColor: PILL }}>
                 <ImageIcon size={14} className="text-action-foreground" />
-                <Text className="text-action-foreground text-[13px] font-semibold">Tap to load</Text>
+                <Text className="text-action-foreground text-meta font-semibold">Tap to load</Text>
               </View>
             </View>
           ) : null}
@@ -134,10 +134,10 @@ export function AlbumPhotosCard({
       )}
       <View className="flex-row items-center gap-2.5 px-3 pt-2.5 pb-3">
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-[15px] leading-5 font-semibold" numberOfLines={2}>
+          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
             {count} · {album.name}
           </Text>
-          <Text className="text-muted-foreground text-[13px] leading-[18px]" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
             {second}
           </Text>
         </View>
@@ -191,7 +191,7 @@ function Tiles({
                   ) : null}
                   {i === thumbs.length - 1 && more > 0 ? (
                     <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: SCRIM }}>
-                      <Text className="text-action-foreground text-[22px] font-bold">+{more}</Text>
+                      <Text className="text-action-foreground text-title font-bold">+{more}</Text>
                     </View>
                   ) : null}
                 </View>
