@@ -203,7 +203,7 @@ export const PRIVACY: Clause[] = [
   {
     heading: 'How long we keep it',
     body: [
-      'Content stays until you delete it. Deletion from storage is immediate and permanent.',
+      'Content stays until you delete it. Deleting removes it from Virgo immediately. A locked copy of stored files, kept only to recover from a disaster, holds a deleted file for up to 31 days before it is erased.',
       'Past calendar events are deleted 30 days after their date.',
       'Deleting your account removes your account and your content. Reports, and what we decided about them, are kept afterwards, so an account removed for abuse cannot simply start again. Some records may persist briefly in backups before they age out.',
     ],
