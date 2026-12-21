@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   ArrowLeftIcon,
@@ -10,12 +10,13 @@ import {
   ShareIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { ApiError, payMethodName, type MoneyPayMethod } from '@/src/api';
+import { payMethodName, type MoneyPayMethod } from '@/src/api';
 import { useConversations } from '@/src/hooks/useChat';
 import { useSendPayCard } from '@/src/hooks/usePayCards';
 import { BottomSheet } from '@/components/BottomSheet';
 import { PayQr } from '@/components/money/PayQr';
 import { copyPayDetails, payDetailsLine, sendPayMethod } from '@/src/lib/pay-method-actions';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [ArrowLeftIcon, CheckIcon, CopyIcon, LinkIcon, MessageCircleIcon, ShareIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -61,10 +62,7 @@ export function PaySendSheet({
       {
         onSuccess: () => leave(() => router.push(`/chat/${conversationId}`)),
         onError: (err) =>
-          Alert.alert(
-            "Couldn't send it",
-            err instanceof ApiError && err.status !== 0 ? err.message : 'Check your connection and try again.',
-          ),
+          alertError("Couldn't send it", err),
       },
     );
   };

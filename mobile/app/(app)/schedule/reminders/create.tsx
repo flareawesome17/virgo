@@ -18,6 +18,7 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { DateTimeField } from '@/components';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(BellIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(BellOffIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -159,10 +160,7 @@ export default function CreateReminderScreen() {
         router.back();
       },
       onError: (err: any) =>
-        Alert.alert(
-          isEdit ? 'Could not save the reminder' : 'Could not create reminder',
-          err?.message || 'Something went wrong. Please try again.',
-        ),
+        alertError(isEdit ? 'Could not save the reminder' : 'Could not create reminder', err),
     };
     if (isEdit && editId) {
       updateReminder.mutate({ id: editId, ...fields }, done);

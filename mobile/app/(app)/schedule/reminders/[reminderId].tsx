@@ -17,6 +17,7 @@ import {
   ToggleLeftIcon, ToggleRightIcon, Trash2Icon, CheckCircleIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(BellIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -61,7 +62,7 @@ export default function ReminderDetailScreen() {
       {
         // It used to fail silently and leave the switch where you put it.
         onError: (error) =>
-          Alert.alert("Couldn't change it", error instanceof Error ? error.message : 'Please try again.'),
+          alertError("Couldn't change it", error),
       },
     );
 

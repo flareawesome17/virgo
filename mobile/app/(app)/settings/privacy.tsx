@@ -51,6 +51,7 @@ import {
   isRemotePushAvailable,
   setPushTurnedOff,
 } from '@/src/lib/notifications';
+import { alertError } from '@/src/lib/toast';
 
 for (const Icon of [
   ArrowLeftIcon, SearchIcon, MapPinIcon, BellIcon, ChevronRightIcon,
@@ -126,7 +127,7 @@ export default function PrivacyScreen() {
       const apple = await confirmWithApple();
       return apple ? { apple } : null;
     } catch (err: any) {
-      Alert.alert('Apple did not confirm', err?.message || 'Please try again.');
+      alertError('Apple did not confirm', err);
       return null;
     } finally {
       setAskingApple(false);
@@ -138,7 +139,7 @@ export default function PrivacyScreen() {
     if ((err?.body as { code?: unknown } | undefined)?.code === 'NOT_APPLE') {
       setPasswordInstead(true);
     }
-    Alert.alert(title, err?.message || 'Please try again.');
+    alertError(title, err);
   };
 
   const confirmPause = async () => {
@@ -232,7 +233,7 @@ export default function PrivacyScreen() {
       { discoverable: next },
       {
         onError: (err: any) =>
-          Alert.alert('Could not save', err?.message || 'Please try again.'),
+          alertError('Could not save', err),
       },
     );
   };
@@ -241,7 +242,7 @@ export default function PrivacyScreen() {
   const toggleShown = (next: boolean) => {
     setHidden.mutate(!next, {
       onError: (err: any) =>
-        Alert.alert("Couldn't change that", err?.message || 'Please try again.'),
+        alertError("Couldn't change that", err),
     });
   };
 

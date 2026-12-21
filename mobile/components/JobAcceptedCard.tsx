@@ -1,9 +1,10 @@
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { BriefcaseIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useBooking, useConfirmBooking } from '@/src/hooks';
 import { rateLabel, type Booking, type JobAcceptedContext } from '@/src/api';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(BriefcaseIcon, {
   className: { target: 'style', nativeStyleToProp: { color: true } },
@@ -95,7 +96,7 @@ export function JobAcceptedCard({ context }: { context: JobAcceptedContext }) {
               disabled={confirm.isPending}
               onPress={() =>
                 confirm.mutate(undefined, {
-                  onError: (e: Error) => Alert.alert('Could not confirm', e.message),
+                  onError: (e: Error) => alertError('Could not confirm', e),
                 })
               }
             >

@@ -150,7 +150,7 @@ export function UploadBar({
         ) : phase === 'waiting' ? (
           <CloudOffIcon size={22} color={accent} />
         ) : phase === 'failed' ? (
-          <View className="w-[30px] h-[30px] rounded-full bg-destructive items-center justify-center">
+          <View className="w-[30px] h-[30px] rounded-full bg-destructive-solid items-center justify-center">
             <Text className="text-white text-[16px] font-extrabold">!</Text>
           </View>
         ) : (
@@ -263,7 +263,7 @@ export function PendingUploads({ albumId, tile }: { albumId: string; tile: numbe
               ) : task.status === 'failed' ? (
                 <>
                   <View className="absolute inset-0 bg-destructive/30" />
-                  <View className="absolute right-1.5 top-1.5 w-[22px] h-[22px] rounded-full bg-destructive border-2 border-background items-center justify-center">
+                  <View className="absolute right-1.5 top-1.5 w-[22px] h-[22px] rounded-full bg-destructive-solid border-2 border-background items-center justify-center">
                     <Text className="text-white text-[12px] font-extrabold">!</Text>
                   </View>
                 </>

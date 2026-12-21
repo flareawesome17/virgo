@@ -32,6 +32,7 @@ import {
   useAppleProducts,
 } from '@/src/lib/apple-purchases';
 import { LoadFailed } from '@/components/LoadFailed';
+import { alertError, toast } from '@/src/lib/toast';
 
 cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -190,10 +191,7 @@ export default function PlansScreen() {
         await Linking.openURL(checkoutUrl);
       },
       onError: (err: any) =>
-        Alert.alert(
-          'Could not start checkout',
-          err?.message || 'Please try again.',
-        ),
+        alertError('Could not start checkout', err),
       onSettled: () => setStarting(null),
     });
   };
@@ -234,7 +232,7 @@ export default function PlansScreen() {
       // the server grants it to this account and no other.
       result = await appleStore.purchase(product.id, user.id);
     } catch (err: any) {
-      Alert.alert('Could not start the purchase', err?.message || 'Please try again.');
+      alertError('Could not start the purchase', err);
       setStarting(null);
       return;
     }
@@ -284,10 +282,10 @@ export default function PlansScreen() {
         Alert.alert('Not restored', claim.refused[0]);
       } else {
         const label = plans.find((p) => p.name === claim?.plan)?.label ?? claim?.plan;
-        Alert.alert('Restored', `You are on ${label}.`);
+        toast(`Restored — you’re on ${label}`);
       }
     } catch (err: any) {
-      Alert.alert('Could not restore', err?.message || 'Please try again.');
+      alertError('Could not restore', err);
     } finally {
       setRestoring(false);
     }
@@ -319,7 +317,7 @@ export default function PlansScreen() {
           onPress: () =>
             cancelPlan.mutate('other', {
               onError: (err: any) =>
-                Alert.alert('Could not cancel', err?.message || 'Please try again.'),
+                alertError('Could not cancel', err),
             }),
         },
       ],

@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CheckIcon, CopyIcon, DownloadIcon, ShieldCheckIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { payMethodName, type MoneyPayMethod } from '@/src/api';
 import { PayQr } from '@/components/money/PayQr';
 import { CAN_HANDLE_FILES, copyPayNumber, savePayQr, useScreenAwake } from '@/src/lib/pay-method-actions';
+import { toast } from '@/src/lib/toast';
 
 for (const Icon of [CheckIcon, CopyIcon, DownloadIcon, ShieldCheckIcon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -44,7 +45,7 @@ export function PayQrModal({
     setSaving(true);
     try {
       if (await savePayQr(method)) {
-        Alert.alert('Saved', 'The QR code is in your photos. Upload it in your GCash, Maya or bank app to pay.');
+        toast('QR code saved to Photos. Upload it in your GCash, Maya or bank app to pay.');
       }
     } finally {
       setSaving(false);

@@ -36,6 +36,7 @@ import { PALETTES } from '@/theme';
 import type { TwoFactorSetup } from '@/src/api';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { LoadFailed } from '@/components/LoadFailed';
+import { errorLine } from '@/src/lib/say-error';
 
 for (const Icon of [
   ArrowLeftIcon,
@@ -55,9 +56,7 @@ for (const Icon of [
 type SecurityAction = 'disable' | 'regenerate' | null;
 
 function messageOf(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : 'Something went wrong. Please try again.';
+  return errorLine(error);
 }
 
 export default function TwoFactorSettingsScreen() {
@@ -563,7 +562,7 @@ function EnabledState({
                     ) || pending
                   : !password || pending
               }
-              className={`flex-[2] min-h-12 rounded-xl items-center justify-center ${action === 'disable' ? 'bg-destructive' : 'bg-action'}`}
+              className={`flex-[2] min-h-12 rounded-xl items-center justify-center ${action === 'disable' ? 'bg-destructive-solid' : 'bg-action'}`}
             >
               <Text className="text-white text-sm font-bold">
                 {pending

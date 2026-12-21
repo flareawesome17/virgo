@@ -23,8 +23,7 @@ import { DateTimeField, InvitePeoplePicker } from '@/components';
 import { LocationField } from '@/components/LocationField';
 import {
   ChoiceChip, ChoiceChips, FormCard, FormField, FormFooter, FormHint, FormInput, FormRow, FormSection,
-  FormSwitchRow,
-} from '@/components/Form';
+  FormSwitchRow, FormSaveError } from '@/components/Form';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
 import type { EventType } from '@/src/api';
 import {
@@ -34,6 +33,7 @@ import {
   parseDateKey,
 } from '@/src/lib/calendar';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
+import { serverWords } from '@/src/lib/say-error';
 
 cssInterop(TagIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ScissorsIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -79,6 +79,8 @@ export default function CreateEventScreen() {
   const editing = Boolean(eventId);
 
   const [eventType, setEventType] = useState<EventType>('event');
+  // Why the last save failed, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
   const [otherLabel, setOtherLabel] = useState('');
   const [location, setLocation] = useState('');
   const [title, setTitle] = useState('');
@@ -206,11 +208,7 @@ export default function CreateEventScreen() {
           allowLeave();
           router.back();
         },
-        onError: (err: any) =>
-          Alert.alert(
-            'Could not save the event',
-            err?.message || 'Something went wrong. Please try again.',
-          ),
+        onError: (err: any) => setSaveError(err),
       },
     );
   };
@@ -243,7 +241,7 @@ export default function CreateEventScreen() {
             } catch (err: any) {
               Alert.alert(
                 'Event created, but the invitations failed',
-                err?.message || 'Try inviting them from the event.',
+                serverWords(err) ?? 'Try inviting them from the event.',
               );
             }
           }
@@ -254,11 +252,7 @@ export default function CreateEventScreen() {
         // hides the difference between a validation problem, an expired
         // session and the server being unreachable — all of which need a
         // different response from the user.
-        onError: (err: any) =>
-          Alert.alert(
-            'Could not create event',
-            err?.message || 'Something went wrong. Please try again.',
-          ),
+        onError: (err: any) => setSaveError(err),
       },
     );
   };
@@ -408,7 +402,11 @@ export default function CreateEventScreen() {
             already did the same thing. */}
         <FormFooter
           label={editing ? 'Save changes' : 'Create event'}
-          onPress={() => (editing ? handleUpdate() : handleCreate())}
+          onPress={() => {
+            setSaveError(null);
+            (editing ? handleUpdate() : handleCreate());
+          }}
+          notice={saveError ? <FormSaveError error={saveError} title={editing ? 'Couldn’t save the event' : 'Couldn’t create the event'} /> : undefined}
           disabled={!canSave}
           busy={saving}
         />

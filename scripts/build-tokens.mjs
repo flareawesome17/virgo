@@ -44,7 +44,12 @@ const MOBILE_KEYS = [
   ['mutedForeground', 'mutedForeground'],
   ['accent', 'brandAccent'],
   ['accentForeground', 'brandAccentForeground'],
-  ['destructive', 'destructive'],
+  // The phone's `destructive` is the red for words, lines and icons, and is
+  // lighter in the dark theme: #C8503C was 3.8:1 on a dark card. Filled red
+  // under white text keeps the darker red, as `destructiveSolid`. The web
+  // and the console still use `destructive` for both.
+  ['destructive', 'destructiveText'],
+  ['destructiveSolid', 'destructive'],
   ['destructiveForeground', 'destructiveForeground'],
   ['success', 'success'],
   ['warning', 'warning'],

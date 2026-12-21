@@ -36,6 +36,7 @@ import {
 import { KeyboardFrame, KeyboardScroll, useKeyboardReveal } from '@/components/KeyboardForm';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { alertError } from '@/src/lib/toast';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
 cssInterop(CheckIcon, interop);
@@ -229,10 +230,7 @@ function RedeemCard() {
         );
       },
       onError: (err) => {
-        Alert.alert(
-          'Could not use that code',
-          err instanceof Error ? err.message : 'Check the code and try again.',
-        );
+        alertError('Could not use that code', err);
       },
     });
   };

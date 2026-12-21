@@ -1,4 +1,4 @@
-import { View, Text, Pressable, ScrollView, Alert } from 'react-native';
+import { View, Text, Pressable, ScrollView } from 'react-native';
 import { useState } from 'react';
 import { SparklesIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
@@ -6,6 +6,7 @@ import { useAuth } from '@/src/hooks';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useAppleFinishing } from '@/src/lib/apple-sign-in';
 import { RolePicker } from '@/components/RolePicker';
+import { alertError } from '@/src/lib/toast';
 
 cssInterop(SparklesIcon, {
   className: { target: 'style', nativeStyleToProp: { color: true } },
@@ -45,7 +46,7 @@ export function RolesRequiredSheet() {
       { roles: picked },
       {
         onError: (err: any) =>
-          Alert.alert('Could not save', err?.message || 'Please try again.'),
+          alertError('Could not save', err),
       },
     );
   };

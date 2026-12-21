@@ -19,6 +19,7 @@ import { DetailFallback } from '@/components/DetailFallback';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SavingBar, SavingMoveSheet, SavingTile } from '@/components/money/SavingBits';
 import { PALETTES } from '@/theme';
+import { errorLine } from '@/src/lib/say-error';
 
 for (const Icon of [MinusIcon, PlusIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -27,7 +28,7 @@ for (const Icon of [MinusIcon, PlusIcon]) {
 const MONTH_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 function problem(error: unknown): string {
-  return error instanceof ApiError && error.status !== 0 ? error.message : 'Check your connection and try again.';
+  return errorLine(error);
 }
 
 /**

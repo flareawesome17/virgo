@@ -138,6 +138,7 @@ import { withLook, type LookSpec } from '@/src/lib/photo-edit/looks';
 import { SavePhotoSheet, type SaveProgress, type SaveWhere } from '@/components/photo-edit/sheets';
 import { MaskOverlay, type BrushSettings, type Creating, type ObjectBox } from '@/components/photo-edit/mask-overlay';
 import { AddMaskSheet, FindAskSheet, MAKING_HINTS, MasksPanel, partHint, type FinderState } from '@/components/photo-edit/masks-panel';
+import { alertError } from '@/src/lib/toast';
 
 const AUTOSAVE_MS = 800;
 /** The editor's surround, as the shader takes it (0–1). */
@@ -779,7 +780,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     setTimeout(open, 320);
   };
   const failed = (what: string, err: unknown) =>
-    Alert.alert(`Couldn’t ${what}`, err instanceof Error && err.message ? err.message : 'Check your connection and try again.');
+    alertError(`Couldn’t ${what}`, err);
   const onPresetAction = (action: PresetAction) => {
     const preset = held;
     if (!preset) return;
