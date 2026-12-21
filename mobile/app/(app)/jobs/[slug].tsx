@@ -11,6 +11,7 @@ import {
   useApplyToJob,
   useAuth,
   useJob,
+  useProfileSettings,
   useProfileWork,
   usePublicProfile,
   useReportJob,
@@ -33,7 +34,7 @@ import {
 import { APPLICATION_LABEL, jobDate, postedAgo } from '@/src/lib/jobs-format';
 import {
   ArrowLeftIcon, BriefcaseIcon, CheckIcon, ChevronRightIcon, MapPinIcon,
-  SendIcon, EllipsisIcon, Share2Icon, UsersIcon,
+  SendIcon, EllipsisIcon, Share2Icon, UsersIcon, CircleAlertIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { DetailFallback } from '@/components/DetailFallback';
@@ -48,7 +49,7 @@ import { PALETTES } from '@/theme';
 
 for (const Icon of [
   ArrowLeftIcon, BriefcaseIcon, CheckIcon, MapPinIcon,
-  SendIcon, EllipsisIcon, Share2Icon, UsersIcon,
+  SendIcon, EllipsisIcon, Share2Icon, UsersIcon, CircleAlertIcon, ChevronRightIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
@@ -111,6 +112,15 @@ export default function JobDetailScreen() {
   const report = useReportJob();
   const startCrew = useStartCrewChat();
   const [role, setRole] = useState<string | null>(null);
+  /*
+   * What the poster will see of you (board 327). Without a published profile
+   * they see "They have not published a profile yet", while this screen said
+   * they would see your portfolio. Unknown until it loads, so nothing is said
+   * before then.
+   */
+  const { settings: profileSettings } = useProfileSettings();
+  const unpublished = profileSettings ? !profileSettings.published : false;
+  const missing = profileSettings?.blockers[0];
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [postReportOpen, setPostReportOpen] = useState(false);
@@ -498,8 +508,10 @@ export default function JobDetailScreen() {
                 </View>
               ))}
               <Text className="text-muted-foreground text-meta leading-[18px]">
-                {post.postedBy.displayName} sees your profile, your roles and your portfolio. You
-                will hear when they answer, and a chat opens if they take you on.
+                {unpublished
+                  ? `${post.postedBy.displayName} sees your name and photo. Publish your profile so they can see your work.`
+                  : `${post.postedBy.displayName} sees your profile, your roles and your portfolio.`}{' '}
+                You will hear when they answer, and a chat opens if they take you on.
               </Text>
             </View>
           )}
@@ -550,6 +562,29 @@ export default function JobDetailScreen() {
             className="bg-background border-t border-border/50 px-5 pt-3"
             style={{ paddingBottom: Math.max(footerInset, 12) }}
           >
+            {unpublished && (
+              <View className="rounded-2xl bg-warning/10 px-3.5 py-3 mb-2.5 gap-2">
+                <View className="flex-row gap-2.5">
+                  <CircleAlertIcon size={18} className="text-warning" />
+                  <View className="flex-1 min-w-0">
+                    <Text accessibilityRole="header" className="text-foreground text-meta leading-[18px] font-bold">
+                      Your profile isn’t published
+                    </Text>
+                    <Text className="text-muted-foreground text-meta leading-[18px]">
+                      {posterFirst} will see your name and photo, not your work.{missing ? ` ${missing}` : ''}
+                    </Text>
+                  </View>
+                </View>
+                <Pressable
+                  onPress={() => router.push('/settings/public-profile')}
+                  accessibilityRole="button"
+                  className="self-start ml-7 min-h-[44px] -my-1 px-3 flex-row items-center gap-1 active:opacity-60"
+                >
+                  <Text className="text-primary text-meta font-bold">Publish your profile</Text>
+                  <ChevronRightIcon size={15} className="text-primary" />
+                </Pressable>
+              </View>
+            )}
             <Pressable
               className="rounded-2xl min-h-[50px] flex-row items-center justify-center gap-2 bg-action"
               style={{ opacity: !ready || apply.isPending ? 0.45 : 1 }}
@@ -569,9 +604,9 @@ export default function JobDetailScreen() {
                     : 'Apply'}
               </Text>
             </Pressable>
-            {pendingMine.length === 0 && (
+            {pendingMine.length === 0 && !unpublished && (
               <Text className="text-muted-foreground text-meta text-center mt-2">
-                They see your profile, your roles and your portfolio.
+                {posterFirst} sees your profile, your roles and your portfolio.
               </Text>
             )}
           </View>

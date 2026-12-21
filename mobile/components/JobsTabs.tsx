@@ -601,9 +601,10 @@ function Applicants({ job }: { job: JobPost }) {
               )}
               {app.status !== 'new' && (
                 <Text
-                  className={`text-eyebrow font-bold uppercase ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
+                  className={`text-meta font-semibold ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
                 >
-                  {APPLICATION_LABEL[app.status] ?? app.status}
+                  {/* To the poster it is a hire, as the button says (board 325). */}
+                  {app.status === 'accepted' ? 'Hired' : (APPLICATION_LABEL[app.status] ?? app.status)}
                 </Text>
               )}
               {/* An applicant is usually a stranger, and the application is the
@@ -665,7 +666,7 @@ function Applicants({ job }: { job: JobPost }) {
                     {acting === app.id
                       ? <ActivityIndicator size="small" color={palette.actionForeground} />
                       : <CheckIcon size={14} className="text-action-foreground" />}
-                    <Text className="text-action-foreground text-meta font-bold">Accept</Text>
+                    <Text className="text-action-foreground text-meta font-bold">Hire</Text>
                   </Pressable>
                 )}
                 {live && roleTaken && (
@@ -821,7 +822,7 @@ function MyApplications({ bottom, onBrowse }: { bottom: number; onBrowse: () => 
                 </Text>
               </Pressable>
               <Text
-                className={`text-eyebrow font-bold uppercase ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
+                className={`text-meta font-semibold ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
               >
                 {label}
               </Text>

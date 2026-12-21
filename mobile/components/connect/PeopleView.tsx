@@ -24,6 +24,7 @@ import {
   CalendarIcon,
   BanknoteIcon,
   ChevronRightIcon,
+  Undo2Icon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
@@ -51,7 +52,7 @@ import { PALETTES } from '@/theme';
 
 for (const Icon of [
   SearchIcon, UserPlusIcon, MapPinIcon, EllipsisIcon, MessageCircleIcon, XIcon,
-  BriefcaseIcon, CalendarIcon, BanknoteIcon, ChevronRightIcon,
+  BriefcaseIcon, CalendarIcon, BanknoteIcon, ChevronRightIcon, Undo2Icon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
@@ -902,6 +903,68 @@ const FriendRow = memo(function FriendRow({
   );
 });
 
+/** How long a declined enquiry waits, with Undo, before it is sent (board 325). */
+const ENQUIRY_UNDO_MS = 5000;
+
+/**
+ * Decline that waits a moment with Undo, as declining an applicant already
+ * does: one mis-tap turned paid work away for good. Leaving the screen sends a
+ * decline still waiting rather than dropping it.
+ */
+export function useDelayedDecline(send: () => void) {
+  const [waiting, setWaiting] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sendRef = useRef(send);
+  useEffect(() => {
+    sendRef.current = send;
+  });
+  useEffect(
+    () => () => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+        sendRef.current();
+      }
+    },
+    [],
+  );
+  const start = useCallback(() => {
+    setWaiting(true);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      sendRef.current();
+    }, ENQUIRY_UNDO_MS);
+  }, []);
+  const undo = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setWaiting(false);
+  }, []);
+  /** After the decline has been answered, or failed. */
+  const settle = useCallback(() => setWaiting(false), []);
+  return { waiting, start, undo, settle };
+}
+
+/** The line a declined enquiry shows while Undo is still possible. */
+export function DeclinedUndo({ name, onUndo }: { name: string; onUndo: () => void }) {
+  return (
+    <View accessibilityLiveRegion="polite" className="flex-row items-center gap-2 rounded-xl bg-muted pl-3">
+      <Text className="flex-1 text-foreground text-meta leading-[18px] py-3">
+        Declined. It leaves your list in a moment.
+      </Text>
+      <Pressable
+        onPress={onUndo}
+        accessibilityRole="button"
+        accessibilityLabel={`Undo declining ${name}'s enquiry`}
+        className="min-h-[44px] px-4 flex-row items-center gap-1.5 active:opacity-60"
+      >
+        <Undo2Icon size={15} className="text-primary" />
+        <Text className="text-primary text-meta font-bold">Undo</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 /**
  * A hire enquiry waiting on you: who, what, when and for how much, with the
  * answer under it. The card opens the full list, where sent and answered
@@ -927,10 +990,14 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
             accept ? "Couldn't accept the enquiry" : "Couldn't decline the enquiry",
             profileActionMessage(err, 'enquiry'),
           ),
-        onSettled: () => setActing(null),
+        onSettled: () => {
+          setActing(null);
+          if (!accept) declining.settle();
+        },
       },
     );
   };
+  const declining = useDelayedDecline(() => respond(false));
 
   const details = [
     enquiry.roleWanted ? { icon: BriefcaseIcon, text: enquiry.roleWanted } : null,
@@ -970,9 +1037,14 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
           {enquiry.message}
         </Text>
       </Pressable>
+      {declining.waiting ? (
+        <View className="mt-3">
+          <DeclinedUndo name={enquiry.personName} onUndo={declining.undo} />
+        </View>
+      ) : (
       <View className="flex-row gap-2.5 mt-3">
         <Pressable
-          onPress={() => respond(false)}
+          onPress={declining.start}
           disabled={answer.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Decline ${enquiry.personName}'s enquiry`}
@@ -998,6 +1070,7 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
           )}
         </Pressable>
       </View>
+      )}
     </View>
   );
 }

@@ -3,7 +3,8 @@ import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { BriefcaseIcon, CheckIcon, ChevronRightIcon, ClockIcon, MapPinIcon, XIcon, type LucideIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { budgetLabel, distanceLabel, isRoleFilled, type JobPost, type MyApplication } from '@/src/api';
+import { bookingsApi, budgetLabel, distanceLabel, isRoleFilled, queryKeys, type JobPost, type MyApplication } from '@/src/api';
+import { queryClient } from '@/src/lib/queryClient';
 import { postedAgo } from '@/src/lib/jobs-format';
 import { PLACEHOLDER_IMAGE } from '@/src/lib/placeholder';
 import { DateTile } from '@/components/DateTile';
@@ -57,6 +58,30 @@ export function myStanding(job: JobPost): MyApplication | null {
     if (hit) return hit;
   }
   return null;
+}
+
+/**
+ * "Open the booking" opens that booking (board 328). It opened the list of all
+ * of them. The list is usually cached already (the Bookings tab and the badge
+ * read it); when it is not, or the booking is not in it yet, the list is the
+ * honest place to land.
+ */
+export async function openBookingFor(applicationId: string): Promise<void> {
+  try {
+    const bookings = await queryClient.fetchQuery({
+      queryKey: queryKeys.bookings.list,
+      queryFn: () => bookingsApi.list(),
+      staleTime: 60_000,
+    });
+    const booking = bookings.find((b) => b.applicationId === applicationId);
+    if (booking) {
+      router.push(`/bookings/${booking.id}`);
+      return;
+    }
+  } catch {
+    // Offline or failed: the list below shows its own state.
+  }
+  router.push('/jobs?tab=bookings');
 }
 
 export function jobPlace(job: JobPost): string {
@@ -140,7 +165,7 @@ export const JobCard = memo(function JobCard({ job }: { job: JobPost }) {
       onPress={() => router.push(`/jobs?tab=posted&post=${job.id}`)}
     />
   ) : mine?.status === 'accepted' ? (
-    <Strip icon={CheckIcon} text="You got it" detail="open the booking" tone="good" onPress={() => router.push('/jobs?tab=bookings')} />
+    <Strip icon={CheckIcon} text="You got it" detail="open the booking" tone="good" onPress={() => void openBookingFor(mine.id)} />
   ) : mine?.status === 'shortlisted' ? (
     <Strip icon={CheckIcon} text="You are shortlisted" detail="they are still deciding" />
   ) : mine?.status === 'new' ? (
