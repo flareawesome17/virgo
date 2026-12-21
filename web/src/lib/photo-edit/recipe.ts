@@ -68,7 +68,11 @@ export interface Recipe {
   v: typeof RECIPE_VERSION;
   /** Stops, -5 to +5. */
   exposure: number;
-  /** -100 to +100, as the rest below unless noted. */
+  /**
+   * -100 to +100, as the rest below unless noted. Brightness bends the middle
+   * tones and holds pure black and white where they are; Exposure moves all.
+   */
+  brightness: number;
   contrast: number;
   highlights: number;
   shadows: number;
@@ -107,6 +111,7 @@ export interface Recipe {
 
 export type SliderKey =
   | 'exposure'
+  | 'brightness'
   | 'contrast'
   | 'highlights'
   | 'shadows'
@@ -129,6 +134,7 @@ export interface SliderSpec {
 
 export const LIGHT_SLIDERS: readonly SliderSpec[] = [
   { key: 'exposure', label: 'Exposure', min: -5, max: 5, step: 0.05 },
+  { key: 'brightness', label: 'Brightness', min: -100, max: 100, step: 1 },
   { key: 'contrast', label: 'Contrast', min: -100, max: 100, step: 1 },
   { key: 'highlights', label: 'Highlights', min: -100, max: 100, step: 1 },
   { key: 'shadows', label: 'Shadows', min: -100, max: 100, step: 1 },
@@ -164,6 +170,7 @@ export const FULL_CROP: CropRect = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
 export const DEFAULT_RECIPE: Readonly<Recipe> = Object.freeze({
   v: RECIPE_VERSION,
   exposure: 0,
+  brightness: 0,
   contrast: 0,
   highlights: 0,
   shadows: 0,

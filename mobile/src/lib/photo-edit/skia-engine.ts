@@ -492,6 +492,7 @@ export class PhotoEngine {
       uGains: gains,
       uBackground: options.background,
       uExposure: recipe.exposure,
+      uBrightness: recipe.brightness / 100,
       uContrast: recipe.contrast / 100,
       uHighlights: recipe.highlights / 100,
       uShadows: recipe.shadows / 100,

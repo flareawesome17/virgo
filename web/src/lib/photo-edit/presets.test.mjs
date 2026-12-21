@@ -356,6 +356,9 @@ describe('copying and pasting edits', () => {
     const pasted = pasteGroups(target, source, ['light', 'effects']);
     assert.equal(pasted.exposure, 0.4);
     assert.equal(pasted.contrast, 0, 'light is copied whole');
+    assert.equal(pasteGroups(target, { ...source, brightness: 30 }, ['light']).brightness, 30, 'Brightness travels with Light');
+    const half = applyPreset(freshRecipe(), settingsFrom({ ...freshRecipe(), brightness: 40 }, ['light']), { ...APPLY_DEFAULTS, amount: 0.5 });
+    assert.equal(half.brightness, 20, 'a preset at 50% moves Brightness halfway');
     assert.equal(pasted.temp, -5);
     assert.equal(pasted.mono, false);
     assert.deepEqual(pasted.crs, { Clarity2012: 12 });

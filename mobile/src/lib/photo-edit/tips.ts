@@ -8,6 +8,7 @@
 const TIPS: Record<string, string> = {
   // Light
   Exposure: 'The whole photo brighter or darker, as if the camera let in more or less light.',
+  Brightness: 'The middle tones lighter or darker. Pure white and black stay where they are, so a bright sky keeps its detail.',
   Contrast: 'Pulls the lights and darks apart for punch, or together for a softer, flatter look.',
   Highlights: 'Only the brightest parts: bring back a white sky or a bright dress without darkening the rest.',
   Shadows: 'Brightens or darkens only the dark parts, like faces in shade. The bright sky stays as it is.',
