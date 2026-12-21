@@ -93,7 +93,7 @@ const STEPS: [string, string][] = [
   ['Start with a preset', 'A look made of many settings. Tap one to try it on this photo, then ✓ to keep it or ✕ to go back.'],
   ['Fine-tune with Light, Colour and Effects', 'Tap a slider’s name to see what it does. Double-tap a slider to put it back to zero.'],
   ['Change only part of the photo', 'Masks: brighten a face, darken the sky. Only the part you pick changes.'],
-  ['Save when you like it', 'A new copy beside the original in the album, or into your phone’s Photos.'],
+  ['Save when you like it', 'An album photo saves to the album, as a new copy or in place of the original. A photo from your phone saves to your Photos.'],
 ];
 
 export function IntroSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {

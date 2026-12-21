@@ -247,7 +247,9 @@ function SendFiles({ conversationId, picked }: { conversationId: string; picked:
                 <View className="rounded-[20px] overflow-hidden bg-muted" style={{ height: previewHeight }}>
                   <Image
                     source={{ uri: current.ready?.uri ?? current.preview }}
-                    contentFit="cover"
+                    // The whole photo, as it will be sent: cover cut a portrait
+                    // down to its middle (board 321).
+                    contentFit="contain"
                     style={{ width: '100%', height: '100%' }}
                     accessibilityLabel={`Photo ${at + 1} of ${count}`}
                   />

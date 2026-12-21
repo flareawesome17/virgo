@@ -12,6 +12,10 @@ import type { SessionClient } from './device-label';
 export const APPLE_LINK_SQL = `
   update users
      set apple_sub = $2,
+         password_set_at = case
+           when email_verified_at is null and $3::text is not null then null
+           else password_set_at
+         end,
          password_hash = case
            when email_verified_at is null and $3::text is not null then $3::text
            else password_hash
@@ -27,6 +31,10 @@ export const APPLE_LINK_SQL = `
 export const GOOGLE_LINK_SQL = `
   update users
      set google_sub = $2,
+         password_set_at = case
+           when email_verified_at is null and $3::text is not null then null
+           else password_set_at
+         end,
          password_hash = case
            when email_verified_at is null and $3::text is not null then $3::text
            else password_hash
@@ -72,6 +80,12 @@ export interface UserRow {
    * Optional: a row read before migration 122 has none.
    */
   google_sub?: string | null;
+  /**
+   * When the owner last chose the password (migration 139). Null while the
+   * only password is the unknown one an Apple or Google sign-up made.
+   * Undefined on a row read before the migration.
+   */
+  password_set_at?: Date | null;
   /**
    * Postal address, collected at signup. Private — see PublicUser below for
    * why it is safe to return. Null on accounts made before migration 050.
@@ -188,6 +202,12 @@ export interface PublicUser {
    * password nobody knows, so the apps say how to set one where it is asked.
    */
   signsInWithGoogle: boolean;
+  /**
+   * Whether the owner has ever chosen a password. False on accounts Apple or
+   * Google made until a reset sets one: the apps then offer the reset email
+   * where a password is asked for (two-step sign-in, Change email).
+   */
+  hasPassword: boolean;
   coverUrl: string | null;
   availableForBookings: boolean;
   showStudio: boolean;
@@ -230,6 +250,8 @@ export function toPublicUser(row: UserRow): PublicUser {
     signsInWithApple: !!row.apple_sub,
     // Defaulted for a row read before migration 122.
     signsInWithGoogle: !!row.google_sub,
+    // True for a row read before migration 139, which asks nothing new of it.
+    hasPassword: row.password_set_at !== null,
     // Defaulted for a row read before migration 070, which the previous
     // image's database can still hand back during a rollback window.
     coverUrl: row.cover_url ?? null,
@@ -404,7 +426,7 @@ export class UsersRepository {
          referred_by_user_id, location,
          address_latitude, address_longitude, address_place, address_precision,
          address_geocoded_at, custom_roles, apple_sub, email_verified_at,
-         google_sub
+         google_sub, password_set_at
        )
        values ($1, $2, $3, $4::text[], $5, $6, $7, $8, $9, $10, $11, $12, $13,
                $14, $15, $16, $17, $18,
@@ -412,7 +434,9 @@ export class UsersRepository {
                -- backfill does not try it again.
                case when $7::text is not null then now() end,
                $19::text[], $20, case when $21::boolean then now() end,
-               $22)
+               $22,
+               -- Typed by the owner unless Apple or Google made the account.
+               case when $20::text is null and $22::text is null then now() end)
        returning *`,
       [
         email,

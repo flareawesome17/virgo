@@ -12,7 +12,6 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { BottomSheet } from '@/components/BottomSheet';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
-import { goToTab } from '@/src/lib/navigation';
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -22,7 +21,7 @@ import {
   UserPlusIcon,
   LogOutIcon,
   Trash2Icon,
-  MailIcon,
+  CheckIcon,
   FlagIcon,
   BanIcon,
   SearchIcon,
@@ -75,7 +74,7 @@ import {
 
 for (const Icon of [
   BellIcon, BellOffIcon, PencilIcon, UserPlusIcon,
-  LogOutIcon, Trash2Icon, MailIcon, FlagIcon, BanIcon,
+  LogOutIcon, Trash2Icon, CheckIcon, FlagIcon, BanIcon,
   SearchIcon, UserIcon, CameraIcon, PinIcon, PlusIcon, ChevronRightIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -184,16 +183,24 @@ export default function ConversationInfoScreen() {
   const directFirst = firstName(direct?.name ?? '');
 
   /** Friends not already in this group, narrowed by the search. */
+  /** Added while the sheet is open: they keep their row, ticked (board 322). */
+  const [justAdded, setJustAdded] = useState<ReadonlySet<string>>(() => new Set());
   const addable = useMemo(() => {
     const inside = new Set(participants.map((p) => p.id));
     const q = addSearch.trim().toLowerCase();
     return connections.friends.filter(
       (f) =>
         f.friend_user_id &&
-        !inside.has(f.friend_user_id) &&
+        (!inside.has(f.friend_user_id) || justAdded.has(f.friend_user_id)) &&
         (!q || f.friend_name.toLowerCase().includes(q)),
     );
-  }, [connections.friends, participants, addSearch]);
+  }, [connections.friends, participants, addSearch, justAdded]);
+  /** The direct chat's contact: the other person, not you as well. */
+  const contactRows = useMemo(() => participants.filter((p) => p.id !== user?.id), [participants, user?.id]);
+  const closeAdd = () => {
+    setAddOpen(false);
+    setJustAdded(new Set());
+  };
 
   const submitRename = () => {
     const next = titleDraft.trim();
@@ -733,21 +740,18 @@ export default function ConversationInfoScreen() {
                 ) : membersFailed && participants.length === 0 ? (
                   <LoadFailed what="the members" onRetry={() => void refetchMembers()} compact />
                 ) : (
-                  participants.map((p, i) => (
+                  // The person you are talking to. Your own row ("YOU") said
+                  // nothing you didn't know (board 322).
+                  contactRows.map((p, i) => (
                     <View
                       key={p.id}
                       className="px-4 py-3 flex-row items-center gap-3"
-                      style={i < participants.length - 1 ? { borderBottomWidth: 1, borderBottomColor: border } : undefined}
+                      style={i < contactRows.length - 1 ? { borderBottomWidth: 1, borderBottomColor: border } : undefined}
                     >
                       <ChatAvatar name={p.name} url={p.avatar_url} size={40} />
                       <Text className="text-foreground text-body font-semibold flex-1" numberOfLines={1}>
                         {p.name}
                       </Text>
-                      {p.id === user?.id && (
-                        <View className="rounded-full px-2 py-0.5 bg-muted">
-                          <Text className="text-muted-foreground text-eyebrow font-bold">YOU</Text>
-                        </View>
-                      )}
                       {p.blocked_by_me && (
                         <View className="rounded-full px-2 py-0.5 bg-destructive/10">
                           <Text className="text-destructive text-eyebrow font-bold">Blocked</Text>
@@ -759,8 +763,9 @@ export default function ConversationInfoScreen() {
               </View>
             </View>
 
-            {/* Direct-chat shortcuts */}
-            {others[0] && (
+            {/* Direct-chat shortcuts. "Your connections" was here too, and led
+                away from the person this chat is with (board 322). */}
+            {others[0]?.handle ? (
               <View className="px-5 mt-6">
                 <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
                   Shortcuts
@@ -774,7 +779,6 @@ export default function ConversationInfoScreen() {
                       onPress={() => router.push(`/u/${others[0].handle}`)}
                       accessibilityRole="button"
                       className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
-                      style={{ borderBottomWidth: 1, borderBottomColor: border }}
                     >
                       <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: palette.primary + '14', alignItems: 'center', justifyContent: 'center' }}>
                         <UserIcon size={15} color={palette.primary} />
@@ -784,21 +788,9 @@ export default function ConversationInfoScreen() {
                       </Text>
                     </Pressable>
                   ) : null}
-                  <Pressable
-                    onPress={() => goToTab('/(app)/(tabs)/connect?view=people')}
-                    accessibilityRole="button"
-                    className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
-                  >
-                    <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: palette.success + '14', alignItems: 'center', justifyContent: 'center' }}>
-                      <MailIcon size={15} color={palette.success} />
-                    </View>
-                    <Text className="text-foreground text-body font-semibold flex-1">
-                      Your connections
-                    </Text>
-                  </Pressable>
                 </View>
               </View>
-            )}
+            ) : null}
 
             {/* Safety, for a direct chat. Its own card rather than a place in
                 Exits: blocking keeps the conversation, so it is not a way out of
@@ -929,7 +921,7 @@ export default function ConversationInfoScreen() {
       </BottomSheet>
 
       {/* Add members */}
-      <BottomSheet visible={addOpen} onClose={() => setAddOpen(false)}>
+      <BottomSheet visible={addOpen} onClose={closeAdd}>
         <View className="px-5 pt-2 pb-5">
           <Text className="text-foreground text-heading font-bold">Add to group</Text>
           <Text className="text-muted-foreground text-meta mt-1">
@@ -969,39 +961,50 @@ export default function ConversationInfoScreen() {
             </Text>
           ) : (
             <ScrollView style={{ maxHeight: 320 }} className="mt-4" keyboardShouldPersistTaps="handled">
-              {addable.map((f, i) => (
+              {addable.map((f, i) => {
+                const added = justAdded.has(f.friend_user_id!);
+                return (
                 <Pressable
                   key={f.id}
-                  disabled={adding !== null}
+                  disabled={adding !== null || added}
                   onPress={() => {
-                    setAdding(f.friend_user_id!);
-                    addMember.mutate(f.friend_user_id!, {
-                      onSuccess: () => setAddOpen(false),
+                    const userId = f.friend_user_id!;
+                    setAdding(userId);
+                    // The sheet stays: adding three people was opening it three times.
+                    addMember.mutate(userId, {
+                      onSuccess: () => setJustAdded((current) => new Set(current).add(userId)),
                       onError: (err) => Alert.alert('Couldn’t add', groupError(err)),
                       onSettled: () => setAdding(null),
                     });
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={`Add ${f.friend_name}`}
+                  accessibilityLabel={added ? `${f.friend_name}, added` : `Add ${f.friend_name}`}
+                  accessibilityState={{ disabled: added }}
                   className="py-3 min-h-[48px] flex-row items-center gap-3 active:opacity-60"
                   style={i < addable.length - 1 ? { borderBottomWidth: 1, borderBottomColor: border } : undefined}
                 >
-                  <ChatAvatar name={f.friend_name} size={36} />
+                  <ChatAvatar name={f.friend_name} url={f.friend_avatar_url} size={36} />
                   <Text className="text-foreground text-body font-semibold flex-1" numberOfLines={1}>
                     {f.friend_name}
                   </Text>
                   {adding === f.friend_user_id ? (
                     <ActivityIndicator size="small" color={palette.primary} />
+                  ) : added ? (
+                    <View className="flex-row items-center gap-1">
+                      <CheckIcon size={15} className="text-success" />
+                      <Text className="text-success text-meta font-semibold">Added</Text>
+                    </View>
                   ) : (
                     <UserPlusIcon size={15} className="text-primary" />
                   )}
                 </Pressable>
-              ))}
+                );
+              })}
             </ScrollView>
           )}
 
           <Pressable
-            onPress={() => setAddOpen(false)}
+            onPress={closeAdd}
             accessibilityRole="button"
             className="mt-4 bg-muted rounded-2xl py-3.5 items-center active:scale-[0.97]"
           >

@@ -15,10 +15,11 @@ import {
   MessageCircleIcon,
   SquarePenIcon,
   SearchIcon,
+  WifiOffIcon,
   XIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useConversations, useTheme } from '@/src/hooks';
+import { useConversations, useOffline, useTheme } from '@/src/hooks';
 import { EmptyState } from '@/components/EmptyState';
 import { usePlaceholderColor } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
@@ -30,7 +31,7 @@ import { ConversationRow } from '@/components/chat/ConversationRow';
 import type { Conversation } from '@/src/api';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [ArchiveIcon, MessageCircleIcon, SquarePenIcon, SearchIcon, XIcon]) {
+for (const Icon of [ArchiveIcon, MessageCircleIcon, SquarePenIcon, SearchIcon, WifiOffIcon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -45,6 +46,7 @@ for (const Icon of [ArchiveIcon, MessageCircleIcon, SquarePenIcon, SearchIcon, X
 export default function ChatScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const bottomInset = useTabBottomInset();
   const { isDark } = useTheme();
+  const { isOffline } = useOffline();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const placeholder = usePlaceholderColor();
   const [refreshing, setRefreshing] = useState(false);
@@ -164,6 +166,18 @@ export default function ChatScreen({ embedded = false }: { embedded?: boolean } 
           <SquarePenIcon size={19} className="text-foreground" />
         </Pressable>
       </View>
+
+      {/* Offline, what is on screen is what was saved (board 319). Pulling to
+          refresh can't help until the connection is back. */}
+      {isOffline ? (
+        <View
+          className="mx-4 mb-2 px-3.5 py-2 rounded-xl flex-row items-center gap-2 bg-warning/10"
+          accessibilityRole="alert"
+        >
+          <WifiOffIcon size={14} className="text-warning" />
+          <Text className="flex-1 text-warning text-meta font-semibold">No connection · showing what’s saved</Text>
+        </View>
+      ) : null}
 
       <FlatList
         data={conversations}

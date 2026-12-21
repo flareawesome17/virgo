@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Alert,
   BackHandler,
@@ -13,7 +14,9 @@ import { goToTab } from '@/src/lib/navigation';
 import { askFeedTop } from '@/src/lib/feed-top';
 import { toast } from '@/src/lib/toast';
 import { InsetFrame } from '@/components/InsetFrame';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useUploadPicker } from '@/components/upload/useUploadPicker';
+import { AlbumUploadToSheet } from '@/components/AlbumUploadToSheet';
 import { MapPinIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { FormHeader } from '@/components/FormHeader';
@@ -36,7 +39,12 @@ import { ArrangeSheet } from '@/components/showcase-form/ArrangeSheet';
 import { AudienceCard, type Audience } from '@/components/showcase-form/AudienceCard';
 import { ChosenStrip } from '@/components/showcase-form/ChosenStrip';
 import { Count, CraftSection } from '@/components/showcase-form/CraftSection';
-import { WorkPicker } from '@/components/showcase-form/WorkPicker';
+import {
+  PhoneUploadWatcher,
+  WorkPicker,
+  stillOf,
+  type PhoneUpload,
+} from '@/components/showcase-form/WorkPicker';
 import {
   NoticeText,
   PickerNotice,
@@ -47,6 +55,7 @@ import {
   albumFilesQueryKey,
   kindOf,
   useAlbums,
+  useAuth,
   useShowcase,
   useShowcaseActions,
 } from '@/src/hooks';
@@ -60,6 +69,9 @@ import {
   type Showcase,
 } from '@/src/api';
 import { faultyPiece, profileActionMessage } from '@/src/lib/profile-media';
+
+/** The album "From your phone" saved into last, chosen for the next post. */
+const SAVE_TO_KEY = 'virgo.post.saveTo';
 
 cssInterop(MapPinIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -212,6 +224,56 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
     visibility,
   });
   const { albums } = useAlbums({ orderBy: 'created_at', direction: 'desc', limit: 100 });
+  /*
+   * "From your phone" (board 316). New photos go to one album you can add to:
+   * the one chosen last time, else the newest. They show in the grid going up,
+   * numbered, and are chosen once the album lists them.
+   */
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canAddTo = useMemo(
+    () =>
+      albums.filter((album) =>
+        album.my_access ? ['owner', 'upload', 'manage'].includes(album.my_access) : album.user_id === user?.id,
+      ),
+    [albums, user?.id],
+  );
+  const [saveToId, setSaveToId] = useState<string | null>(null);
+  const [saveToOpen, setSaveToOpen] = useState(false);
+  useEffect(() => {
+    void AsyncStorage.getItem(SAVE_TO_KEY).then((id) => id && setSaveToId((current) => current ?? id));
+  }, []);
+  const saveTo = canAddTo.find((album) => album.id === saveToId) ?? canAddTo[0];
+  const [pending, setPending] = useState<PhoneUpload[]>([]);
+  const [arrived, setArrived] = useState<Record<string, string>>({});
+  const onSent = useCallback(
+    (items: { uri: string; mimeType: string; albumId: string }[]) => {
+      setPending((current) => [...current, ...items.map(({ uri, mimeType }) => ({ uri, mimeType }))]);
+      // Onto the album they are going to, so they appear where they land.
+      setAlbumId(items[0]?.albumId);
+    },
+    [],
+  );
+  const phonePicker = useUploadPicker({
+    albumId: saveTo?.id,
+    albumName: saveTo?.name,
+    billedToMe: !saveTo || (saveTo.my_access ? saveTo.my_access === 'owner' : saveTo.user_id === user?.id),
+    onSent,
+  });
+  const onArrived = useCallback(
+    (uri: string, key: string) => {
+      setArrived((current) => ({ ...current, [uri]: key }));
+      void queryClient.invalidateQueries({ queryKey: albumFilesQueryKey(saveTo?.id) });
+      void queryClient.invalidateQueries({ queryKey: albumFilesQueryKey(undefined) });
+    },
+    [queryClient, saveTo?.id],
+  );
+  const chooseSaveTo = (id: string) => {
+    setSaveToId(id);
+    setSaveToOpen(false);
+    void AsyncStorage.setItem(SAVE_TO_KEY, id);
+  };
+
   const files = useInfiniteQuery({
     queryKey: albumFilesQueryKey(albumId),
     queryFn: ({ pageParam }) => storageApi.listFiles({ albumId, cursor: pageParam, limit: 100 }),
@@ -251,6 +313,25 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
       }),
     [files.data],
   );
+
+  // A phone file the album now lists is chosen, in the order it was picked.
+  useEffect(() => {
+    const ready = pending.filter((upload) => available.some((file) => file.key === arrived[upload.uri]));
+    if (ready.length === 0) return;
+    for (const upload of ready) {
+      const file = available.find((f) => f.key === arrived[upload.uri]);
+      if (file) {
+        toggle(file.key, stillOf(file), kindOf(file.contentType) === 'video' ? 'video' : 'image', {
+          name: file.mediaTitle || file.originalName || undefined,
+          album: albums.find((album) => album.id === file.albumId)?.name,
+          durationMs: file.durationMs,
+        });
+      }
+    }
+    setPending((current) => current.filter((upload) => !ready.includes(upload)));
+    // Only when the list or an arrival changes: `toggle` is new every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [available, arrived]);
 
   const pickedKinds = picked.map((key) => kinds[key] ?? 'image');
   const hasFilm = pickedKinds.includes('video');
@@ -571,6 +652,18 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
               onMore={() => void files.fetchNextPage()}
               onRetry={() => files.refetch()}
               onUpload={() => router.push('/albums/upload')}
+              phone={
+                editing
+                  ? undefined
+                  : {
+                      onPick: () =>
+                        saveTo ? void phonePicker.pick('media') : router.push('/albums/upload'),
+                      busy: phonePicker.busy,
+                      saveTo: saveTo?.name ?? null,
+                      onChangeSaveTo: canAddTo.length > 1 ? () => setSaveToOpen(true) : undefined,
+                    }
+              }
+              pending={pending}
               picked={picked}
               hasFilm={hasFilm}
               filmAlone={FILM_ALONE}
@@ -583,10 +676,21 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
                 })
               }
             />
+            <PhoneUploadWatcher pending={pending} onArrived={onArrived} />
+            <AlbumUploadToSheet
+              visible={saveToOpen}
+              albums={canAddTo}
+              onChoose={(album) => chooseSaveTo(album.id)}
+              onClose={() => setSaveToOpen(false)}
+            />
             <FormFooter
-              label="Next"
+              label={
+                pending.length > 0
+                  ? `Uploading ${pending.length} ${pending.length === 1 ? 'file' : 'files'}…`
+                  : 'Next'
+              }
               onPress={() => setStep(2)}
-              disabled={picked.length === 0}
+              disabled={picked.length === 0 || pending.length > 0}
               note={
                 picked.length === 0
                   ? `Up to ${MAX_SHOWCASE_ITEMS} photographs, or one film on its own`

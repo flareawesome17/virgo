@@ -17,7 +17,7 @@ import {
   skippedSummary,
 } from '@/src/api/upload-dedup';
 import { useUsage } from '@/src/hooks';
-import { useUploadActions } from '@/src/providers/UploadProvider';
+import { useUploadActions, type NewUpload } from '@/src/providers/UploadProvider';
 
 export type UploadSource = 'media' | 'audio';
 
@@ -155,6 +155,7 @@ export function useUploadPicker({
   albumId,
   albumName,
   billedToMe,
+  onSent,
 }: {
   albumId: string | undefined;
   albumName: string | undefined;
@@ -164,6 +165,11 @@ export function useUploadPicker({
    * yours blocked uploads their storage had room for.
    */
   billedToMe: boolean;
+  /**
+   * The files as they are handed to the queue, for a screen that shows them
+   * going up in place (New post, board 316). The queue knows them by uri.
+   */
+  onSent?: (items: NewUpload[]) => void;
 }): { pick: (source: UploadSource) => Promise<number>; busy: boolean } {
   // Only to add files: reading the queue itself would redraw whoever uses
   // this for every percent of every upload.
@@ -217,7 +223,11 @@ export function useUploadPicker({
       if (mounted.current) setBusy(false);
 
       const send = (list: Picked[]): number => {
-        if (list.length > 0) enqueue(list.map((item) => ({ ...item, albumId: target })));
+        if (list.length > 0) {
+          const items = list.map((item) => ({ ...item, albumId: target }));
+          enqueue(items);
+          onSent?.(items);
+        }
         return list.length;
       };
 
@@ -252,7 +262,7 @@ export function useUploadPicker({
         );
       });
     },
-    [albumId, albumName, billedToMe, busy, enqueue, storageLimitBytes, storageUsedBytes],
+    [albumId, albumName, billedToMe, busy, enqueue, onSent, storageLimitBytes, storageUsedBytes],
   );
 
   return { pick, busy };

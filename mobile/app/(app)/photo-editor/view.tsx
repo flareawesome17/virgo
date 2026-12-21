@@ -219,7 +219,9 @@ export default function PhoneLoupe() {
         visible={exporting}
         count={1}
         onClose={() => setExporting(false)}
-        run={(options, onProgress) => exportPhonePhotos([{ id: asset.id, filename: asset.filename }], options, onProgress)}
+        run={(options, onProgress, signal) =>
+          exportPhonePhotos([{ id: asset.id, filename: asset.filename }], options, onProgress, signal)
+        }
       />
       <AlbumPickSheet visible={picking} busyId={null} onClose={() => setPicking(false)} onPick={(album) => void sendTo(album)} />
     </View>

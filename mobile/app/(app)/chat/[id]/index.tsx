@@ -68,7 +68,6 @@ import {
 } from '@/src/hooks/useChatCrew';
 import { PresenceLine, TypingIndicator } from '@/components';
 import { askToUnblock, safetyError } from '@/components/PersonSafetySheet';
-import { buzzForMessage } from '@/src/lib/notifications';
 import {
   addToOutbox,
   newClientId,
@@ -79,6 +78,7 @@ import {
 } from '@/src/lib/outbox';
 import {
   ApiError,
+  payMethodName,
   canEditMessage,
   EDIT_WINDOW_MINUTES,
   filesCaption,
@@ -129,19 +129,27 @@ import { SeenBySheet } from '@/components/chat/SeenBySheet';
 import { SharePlusSheet, type ShareChoice } from '@/components/chat/SharePlusSheet';
 import { ShareListSheet, type ShareListKind } from '@/components/chat/ShareListSheet';
 import { cardSendError, type ChatPeople } from '@/components/chat/cards/card-words';
+import { CARD_ICON } from '@/components/chat/cards/card-icons';
 import { PayPickSheet } from '@/components/money/PayPickSheet';
 import { PinnedStrip, PinReplaceSheet, PinsSheet } from '@/components/chat/PinsSheet';
+import { Skeleton } from '@/components/Skeleton';
 import { takeThreadRequest } from '@/components/chat/thread-requests';
 import {
   buildThreadRows,
   DaySeparator,
   MessageBubble,
   OutgoingBubble,
+  SendingCard,
   UnreadDivider,
   useMentionMatcher,
   type Delivery,
   type ThreadRow,
 } from '@/components/chat/ThreadRows';
+
+/** The thread buzzes at most this often (board 324). */
+const BUZZ_GAP_MS = 10_000;
+/** Widths of the grey bubbles while a thread opens, and which side each sits on. */
+const SKELETON_BUBBLES: [number, boolean][] = [[190, false], [150, true], [220, false], [120, true]];
 
 for (const Icon of [
   ArrowDownIcon, ArrowLeftIcon, UsersIcon, ReplyIcon, ForwardIcon, CopyIcon, PencilIcon,
@@ -240,6 +248,8 @@ export default function ConversationScreen() {
     return map;
   }, [uploads]);
   const remove = useDeleteMessage(id);
+  /** Messages being deleted, drawn faded until the server answers. */
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(() => new Set());
   const markRead = useMarkThreadRead();
   const unblock = useUnblock();
 
@@ -305,6 +315,7 @@ export default function ConversationScreen() {
    * should not buzz at you.
    */
   const newestSeenAt = useRef<number | null>(null);
+  const lastBuzzAt = useRef(0);
   useEffect(() => {
     if (!newest) return;
     const at = new Date(newest.created_at).getTime();
@@ -314,8 +325,15 @@ export default function ConversationScreen() {
     if (previous === null) return;
     if (newest.sender_id === user?.id) return;
     if (!focused || !appActive) return;
-    void buzzForMessage();
-  }, [newest, user?.id, focused, appActive]);
+    // A light tick, not the notification buzz, and only now and then: a
+    // conversation in full flow buzzed on every line (board 324). Never while
+    // you type: the message is already in front of you.
+    if (keyboardUp || Platform.OS === 'web') return;
+    const now = Date.now();
+    if (now - lastBuzzAt.current < BUZZ_GAP_MS) return;
+    lastBuzzAt.current = now;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  }, [newest, user?.id, focused, appActive, keyboardUp]);
 
   /*
    * A group is a group because the server says so, not by head count: one
@@ -328,6 +346,8 @@ export default function ConversationScreen() {
     () => participants.filter((p) => p.id !== user?.id),
     [participants, user?.id],
   );
+  /** Whether there is anything to name the chat by yet (board 318). */
+  const titleReady = Boolean(conversation) || participants.length > 0;
   const title = isGroup
     ? conversation?.title?.trim() || `${participants.length} people`
     : (others[0]?.name ?? conversation?.title ?? 'Conversation');
@@ -462,7 +482,16 @@ export default function ConversationScreen() {
     const previous = countedNewest.current;
     countedNewest.current = newest.id;
     if (previous === null || previous === newest.id) return;
-    if (awayRef.current && newest.sender_id !== user?.id) setNewWhileAway((n) => n + 1);
+    if (!awayRef.current) return;
+    // Every one from others since the last look, not one per change: five
+    // that arrived in one fetch counted as one (board 318).
+    const at = messages.findIndex((m) => m.id === previous);
+    const arrived = (at < 0 ? messages.slice(0, 1) : messages.slice(0, at)).filter(
+      (m) => m.sender_id !== user?.id,
+    ).length;
+    if (arrived > 0) setNewWhileAway((n) => n + arrived);
+    // Only when the newest changes; `messages` comes along with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newest, user?.id]);
 
   const jumpToLatest = useCallback(() => {
@@ -1077,14 +1106,36 @@ export default function ConversationScreen() {
     }
   }, [editing, byId, canSend, threadReady, showToast]);
 
+  /**
+   * Deletes at once on screen (board 320): the message fades with "Deleting…"
+   * while the server is asked, then goes. If it can't be deleted it comes
+   * back, with a toast and Try again. It used to sit there unchanged until
+   * the answer came, and a failure was an alert over everything.
+   */
+  const deleteNow = (message: ConversationMessage, scope: 'me' | 'everyone') => {
+    setDeleting((current) => new Set(current).add(message.id));
+    remove.mutate(
+      { messageId: message.id, scope },
+      {
+        onSettled: () =>
+          setDeleting((current) => {
+            const next = new Set(current);
+            next.delete(message.id);
+            return next;
+          }),
+        onError: () =>
+          showToast('Couldn’t delete it. It’s back.', { label: 'Try again', onPress: () => deleteNow(message, scope) }),
+      },
+    );
+  };
+
   const confirmDelete = (message: ConversationMessage) => {
     const mine = message.sender_id === user?.id;
-    const onError = (err: unknown) => Alert.alert('Couldn’t delete', chatError(err));
     const options: Parameters<typeof Alert.alert>[2] = [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete for me',
-        onPress: () => remove.mutate({ messageId: message.id, scope: 'me' }, { onError }),
+        onPress: () => deleteNow(message, 'me'),
       },
     ];
 
@@ -1093,7 +1144,7 @@ export default function ConversationScreen() {
       options.push({
         text: 'Delete for everyone',
         style: 'destructive',
-        onPress: () => remove.mutate({ messageId: message.id, scope: 'everyone' }, { onError }),
+        onPress: () => deleteNow(message, 'everyone'),
       });
     }
 
@@ -1233,6 +1284,33 @@ export default function ConversationScreen() {
     loadFailed: payMethodsFailed,
   } = useMoneyPayMethods({ enabled: shareOpen || payPicking });
   const { mutate: sendPayCard } = useSendPayCard();
+  /**
+   * The pay card on its way (board 320): drawn in the thread at once, and the
+   * only one until it lands. Its client id is kept for a Try again, so a
+   * retry after a lost answer stores one card, not two.
+   */
+  const [payPending, setPayPending] = useState<{ clientId: string; methodId: string; title: string; line: string | null } | null>(null);
+  const sendPay = useCallback(
+    (pending: { clientId: string; methodId: string; title: string; line: string | null }) => {
+      if (!id) return;
+      setPayPending(pending);
+      sendPayCard(
+        { conversationId: id, payMethodId: pending.methodId, clientId: pending.clientId },
+        {
+          onSuccess: toLatest,
+          onError: (err) => {
+            setPayPending(null);
+            showToast(cardSendError(err, 'pay-card'), { label: 'Try again', onPress: () => sendPay(pending) });
+          },
+        },
+      );
+    },
+    [id, sendPayCard, toLatest, showToast],
+  );
+  // Gone once the card itself is in the thread, from the send's answer or the socket.
+  useEffect(() => {
+    if (payPending && messages.some((m) => m.client_id === payPending.clientId)) setPayPending(null);
+  }, [messages, payPending]);
 
   const openShare = useCallback(() => {
     Keyboard.dismiss();
@@ -1264,7 +1342,8 @@ export default function ConversationScreen() {
             void takePhotoForChat();
             return;
           case 'pay-card':
-            if (payMethods.length > 0 || payMethodsLoading) setPayPicking(true);
+            if (payPending) showToast('Still sending the last one.');
+            else if (payMethods.length > 0 || payMethodsLoading) setPayPicking(true);
             else if (payMethodsFailed) showToast("Couldn't load your ways to pay. Check your connection and try again.");
             // Nothing saved yet: adding one is the way to send one.
             else router.push('/money/pay-methods/edit');
@@ -1277,7 +1356,7 @@ export default function ConversationScreen() {
     },
     [
       id, payMethods.length, payMethodsLoading, payMethodsFailed, showToast, pickPhotosForChat, pickFileForChat,
-      takePhotoForChat,
+      takePhotoForChat, payPending,
     ],
   );
   const runAfterShare = useCallback(() => {
@@ -1356,6 +1435,7 @@ export default function ConversationScreen() {
               onShowSeenBy={showSeenByFor}
               beingEdited={item.message.id === editingId}
               waiting={pendingEdits.has(item.message.id)}
+              deleting={deleting.has(item.message.id)}
               autoLoadMedia={autoLoad}
               people={people}
               notify={showToast}
@@ -1382,7 +1462,7 @@ export default function ConversationScreen() {
       user?.id, deliveryOf, showSeenBy, matcher, isDark, isOffline, retry, unsentActions,
       onHold, canSend, toggleReaction, showReactions, showSeenByFor, editingId, pendingEdits,
       autoLoad, people, showToast, highlight, focusId, uploadFor, byId, openPhoto, openFile,
-      onSendingPress, retryPendingUpload,
+      onSendingPress, retryPendingUpload, deleting,
     ],
   );
 
@@ -1435,10 +1515,11 @@ export default function ConversationScreen() {
             <Pressable
               onPress={() => router.push(`/chat/${id}/info`)}
               accessibilityRole="button"
-              accessibilityLabel={`${title}${conversation?.muted ? ', muted' : ''}`}
+              accessibilityLabel={titleReady ? `${title}${conversation?.muted ? ', muted' : ''}` : 'Loading the conversation'}
               accessibilityHint="Opens the conversation details"
               className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-2.5 active:opacity-60"
             >
+              {titleReady ? (
               <ChatAvatar
                 name={title}
                 url={headerPhoto}
@@ -1446,6 +1527,15 @@ export default function ConversationScreen() {
                 group={isGroup}
                 square={isGroup && isTeamChat(conversation)}
               />
+              ) : (
+                <Skeleton className="rounded-full" style={{ width: 36, height: 36 }} />
+              )}
+              {!titleReady ? (
+                <View className="flex-1 min-w-0 justify-center gap-1.5">
+                  <Skeleton className="rounded-md" style={{ width: 132, height: 14 }} />
+                  <Skeleton className="rounded-md" style={{ width: 84, height: 11 }} />
+                </View>
+              ) : (
               <View className="flex-1 min-w-0 justify-center">
                 <View className="flex-row items-center gap-1.5">
                   <Text className="text-foreground text-control leading-5 font-bold" numberOfLines={1}>
@@ -1467,6 +1557,7 @@ export default function ConversationScreen() {
                   </View>
                 ) : null}
               </View>
+              )}
             </Pressable>
             <HeaderIconButton
               icon={InfoIcon}
@@ -1477,7 +1568,14 @@ export default function ConversationScreen() {
         )}
 
         {/* What is pinned here, under the header. Words only. */}
-        {!searching ? <PinnedStrip pins={pins} onPress={() => setPinsOpen(true)} /> : null}
+        {/* Folded away while you type, to give the thread its space back. */}
+        {!searching && !keyboardUp ? (
+          <PinnedStrip
+            pins={pins}
+            onJump={(m) => jumpTo(m.id)}
+            onAll={() => setPinsOpen(true)}
+          />
+        ) : null}
 
         {isOffline && (
           <View
@@ -1486,14 +1584,25 @@ export default function ConversationScreen() {
           >
             <WifiOffIcon size={13} className="text-warning" />
             <Text className="text-warning text-meta font-semibold text-center">
-              No connection. Messages will send when you’re back online.
+              No connection. Messages wait here and send when you’re back.
             </Text>
           </View>
         )}
 
         {isLoading && messages.length === 0 ? (
-          <View className="flex-1 items-center justify-center">
-            <ActivityIndicator size="small" color={palette.primary} />
+          // Where the bubbles will be, so they land where the eye already is.
+          <View
+            className="flex-1 justify-end gap-2.5 p-4"
+            accessibilityLabel="Loading messages"
+            accessibilityRole="progressbar"
+          >
+            {SKELETON_BUBBLES.map(([width, mine], i) => (
+              <Skeleton
+                key={i}
+                className="rounded-[18px]"
+                style={{ width, height: 38, alignSelf: mine ? 'flex-end' : 'flex-start' }}
+              />
+            ))}
           </View>
         ) : threadGone ? (
           <View className="flex-1 items-center justify-center px-10">
@@ -1526,7 +1635,16 @@ export default function ConversationScreen() {
               // newest message.
               ListHeaderComponent={
                 // Typing is now, not then: not under a window of history.
-                inWindow ? null : <TypingIndicator conversationId={id} meId={user?.id} />
+                inWindow ? null : (
+                  <>
+                    <TypingIndicator conversationId={id} meId={user?.id} />
+                    {payPending ? (
+                      <View className="pt-1.5">
+                        <SendingCard title={payPending.title} line={payPending.line} icon={CARD_ICON['pay-card']} />
+                      </View>
+                    ) : null}
+                  </>
+                )
               }
               // Inverted, so the end is the top: the oldest message loaded.
               // A window is the forty around one message, and pages no further.
@@ -1760,6 +1878,7 @@ export default function ConversationScreen() {
         onClose={() => setShareOpen(false)}
         onClosed={runAfterShare}
         onPick={pickShare}
+        offline={isOffline}
       />
 
       {id ? (
@@ -1782,14 +1901,13 @@ export default function ConversationScreen() {
         onClosed={runAfterShare}
         onPick={(method) => {
           setPayPicking(false);
-          if (!id) return;
-          sendPayCard(
-            { conversationId: id, payMethodId: method.id },
-            {
-              onSuccess: toLatest,
-              onError: (err) => showToast(cardSendError(err, 'pay-card')),
-            },
-          );
+          if (!id || payPending) return;
+          sendPay({
+            clientId: newClientId(),
+            methodId: method.id,
+            title: 'How to pay',
+            line: [payMethodName(method), method.accountName].filter(Boolean).join(' · ') || null,
+          });
         }}
         onEdit={() => {
           afterShare.current = () => router.push('/money/pay-methods');

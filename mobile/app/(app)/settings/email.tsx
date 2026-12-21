@@ -13,6 +13,7 @@ import { cssInterop } from 'nativewind';
 import { useAuth } from '@/src/hooks';
 import { usePlaceholderColor } from '@/components/Form';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { NoPasswordNote } from '@/components/NoPasswordNote';
 
 for (const Icon of [MailCheckIcon, MailIcon]) {
   cssInterop(Icon, {
@@ -158,6 +159,7 @@ export default function ChangeEmailScreen() {
                 maxLength={72}
                 className="min-h-14 bg-card border border-input rounded-xl px-4 text-foreground text-control"
               />
+              <NoPasswordNote />
 
               <Pressable
                 onPress={submit}

@@ -1,15 +1,18 @@
 /**
- * Export to Photos (board 225): the phone's edited photos go into Photos
- * beside their originals, full size or 2048, drawn on the phone with no
- * internet. Used by the Photo editor tab for one photo or many, and by the
- * editor's Save for a phone photo.
+ * Save to Photos (board 225, worded by board 317): a new edited copy of each
+ * phone photo goes into Photos, full size or 2048, drawn on the phone with no
+ * internet; the originals stay as they are. Used by the Photo editor tab for
+ * one photo or many, and by the editor's Save for a phone photo. It used to
+ * promise "beside the original", which Photos doesn't do: the copy lands at
+ * the photo's date. A toast says it worked, and Cancel stops a long one.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { CheckIcon } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useTheme } from '@/src/hooks';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
+import { toast } from '@/src/lib/toast';
 import type { ExportOptions, ExportSize } from '@/src/lib/photo-edit/phone/phone-export';
 import { PALETTES } from '@/theme';
 
@@ -22,8 +25,15 @@ export function ExportSheet({
   visible: boolean;
   count: number;
   onClose: () => void;
-  /** Exports, telling how far it has got: photos done, and the current one's share. */
-  run: (options: ExportOptions, onProgress: (done: number, share: number) => void) => Promise<{ saved: number; problems: string[] }>;
+  /**
+   * Saves, telling how far it has got: photos done, and the current one's
+   * share. Stops before saving another once `signal` is aborted.
+   */
+  run: (
+    options: ExportOptions,
+    onProgress: (done: number, share: number) => void,
+    signal: AbortSignal,
+  ) => Promise<{ saved: number; problems: string[] }>;
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -34,18 +44,33 @@ export function ExportSheet({
   const [problem, setProblem] = useState<string | null>(null);
   const busy = progress !== null;
   const what = count === 1 ? 'the photo' : `${count} photos`;
+  const abort = useRef<AbortController | null>(null);
 
   const start = async () => {
     if (!(await canSaveToPhotos('the edited photos'))) return;
     setProblem(null);
     setProgress({ done: 0, share: 0 });
+    const controller = new AbortController();
+    abort.current = controller;
     try {
-      const result = await run({ size, details, place: details && place }, (done, share) => setProgress({ done, share }));
-      if (result.problems.length) setProblem(`${result.saved} of ${count} exported. ${result.problems.slice(0, 3).join(' ')}`);
-      else onClose();
+      const result = await run(
+        { size, details, place: details && place },
+        (done, share) => setProgress({ done, share }),
+        controller.signal,
+      );
+      if (controller.signal.aborted) {
+        if (result.saved > 0) toast({ text: `Stopped. ${result.saved} of ${count} saved to Photos.`, icon: 'none' });
+        onClose();
+      } else if (result.problems.length) {
+        setProblem(`${result.saved} of ${count} saved. ${result.problems.slice(0, 3).join(' ')}`);
+      } else {
+        toast({ text: count === 1 ? 'Saved to Photos' : `${count} photos saved to Photos` });
+        onClose();
+      }
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'It couldn’t be exported.');
+      setProblem(error instanceof Error ? error.message : 'It couldn’t be saved.');
     } finally {
+      abort.current = null;
       setProgress(null);
     }
   };
@@ -93,19 +118,22 @@ export function ExportSheet({
 
   const label = progress
     ? count === 1
-      ? `Exporting ${Math.round(progress.share * 100)}%`
-      : `Exporting ${Math.min(progress.done + 1, count)} of ${count}`
-    : 'Export to Photos';
+      ? `Saving ${Math.round(progress.share * 100)}%`
+      : `Saving ${Math.min(progress.done + 1, count)} of ${count}`
+    : 'Save to Photos';
 
   return (
     <BottomSheet visible={visible} onClose={onClose} dismissible={!busy}>
       <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 8 }}>
         <View className="px-1 pt-1 pb-1">
           <Text accessibilityRole="header" className="text-foreground text-[19px] font-bold">
-            {count === 1 ? 'Export the photo' : `Export ${count} photos`}
+            {count === 1 ? 'Save to Photos' : `Save ${count} photos to Photos`}
           </Text>
           <Text className="text-muted-foreground text-[13px] leading-[18px] mt-1">
-            {count === 1 ? 'The edited copy goes into Photos beside the original.' : 'Edited copies go into Photos beside the originals.'} Works with no internet.
+            {count === 1
+              ? 'A new edited copy goes into your Photos. The original stays as it is.'
+              : 'New edited copies go into your Photos. The originals stay as they are.'}{' '}
+            Works with no internet.
           </Text>
         </View>
         {option('full', 'Full size', 'JPEG, best quality')}
@@ -119,13 +147,23 @@ export function ExportSheet({
           onPress={() => void start()}
           disabled={busy || count === 0}
           accessibilityRole="button"
-          accessibilityLabel={busy ? label : `Export ${what} to Photos`}
+          accessibilityLabel={busy ? label : `Save ${what} to Photos`}
           accessibilityState={{ busy }}
           className="h-[50px] rounded-full bg-action items-center justify-center flex-row gap-2 active:opacity-85"
         >
           {busy && <ActivityIndicator color={palette.actionForeground} />}
           <Text className="text-action-foreground text-base font-bold">{label}</Text>
         </Pressable>
+        {busy && (
+          <Pressable
+            onPress={() => abort.current?.abort()}
+            accessibilityRole="button"
+            accessibilityLabel={count === 1 ? 'Cancel saving' : 'Stop after this photo'}
+            className="h-11 items-center justify-center active:opacity-60"
+          >
+            <Text className="text-foreground text-[15px] font-semibold">{count === 1 ? 'Cancel' : 'Stop after this photo'}</Text>
+          </Pressable>
+        )}
       </View>
     </BottomSheet>
   );

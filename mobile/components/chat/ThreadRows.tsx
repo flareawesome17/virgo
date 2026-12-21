@@ -6,6 +6,7 @@ import {
   CheckIcon,
   ClockIcon,
   ForwardIcon,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
@@ -503,6 +504,8 @@ interface MessageBubbleProps {
   beingEdited: boolean;
   /** Your change to it is waiting for a connection. */
   waiting: boolean;
+  /** Being deleted: faded, with "Deleting…" under it, until the server answers (board 320). */
+  deleting?: boolean;
   /** Whether pictures load by themselves on this connection and setting. */
   autoLoadMedia: boolean;
   /** Who is in the chat, for the words on shared cards. */
@@ -572,6 +575,15 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
           ) : null}
         </View>
         <View className="flex-1 min-w-0">{node}</View>
+      </View>
+    );
+  }
+
+  if (props.deleting) {
+    return (
+      <View style={{ opacity: 0.4 }} accessibilityLabel="Deleting" importantForAccessibility="no-hide-descendants">
+        <View pointerEvents="none">{node}</View>
+        <Text className={`text-muted-foreground text-meta mt-1 ${mine ? 'self-end mr-1' : 'ml-1'}`}>Deleting…</Text>
       </View>
     );
   }
@@ -992,11 +1004,13 @@ export const OutgoingBubble = memo(function OutgoingBubble({
     );
   }
 
-  const status = waiting
-    ? isOffline
-      ? 'Waiting for connection'
-      : 'Not sent yet — tap to retry'
-    : 'Sending…';
+  // Offline it waits, and says so plainly (board 319): it goes by itself
+  // once the connection is back.
+  const status = isOffline
+    ? 'Waiting to send'
+    : waiting
+      ? 'Not sent yet — tap to retry'
+      : 'Sending…';
 
   return (
     <View className="items-end">
@@ -1030,3 +1044,33 @@ export const OutgoingBubble = memo(function OutgoingBubble({
     </View>
   );
 });
+
+/**
+ * A card of yours on its way (board 320): where it will land, at once, with
+ * "Sending…" under it. Picking a card used to show nothing until the server
+ * answered, so it was picked again and went twice.
+ */
+export function SendingCard({ title, line, icon: Icon }: { title: string; line: string | null; icon: LucideIcon }) {
+  return (
+    <View className="items-end" accessibilityLabel={`${title}, sending`}>
+      <View
+        className="w-[250px] rounded-[18px] rounded-br-md bg-card border border-border overflow-hidden"
+        style={{ opacity: 0.75 }}
+      >
+        <View className="flex-row items-center gap-2.5 px-3.5 py-3">
+          <View className="w-9 h-9 rounded-[11px] bg-primary/10 items-center justify-center">
+            <Icon size={17} className="text-primary" />
+          </View>
+          <View className="flex-1 min-w-0">
+            <Text className="text-foreground text-body font-bold" numberOfLines={1}>{title}</Text>
+            {line ? <Text className="text-muted-foreground text-meta" numberOfLines={1}>{line}</Text> : null}
+          </View>
+        </View>
+        <View className="flex-row items-center gap-1.5 px-3.5 py-2 border-t border-border/60">
+          <ClockIcon size={14} className="text-muted-foreground" />
+          <Text className="text-muted-foreground text-meta">Sending…</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
