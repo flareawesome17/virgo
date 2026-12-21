@@ -194,7 +194,7 @@ export default function NewJobScreen() {
         onSuccess: (post) => {
           allowLeave();
           router.replace(`/jobs/${post.slug}`);
-          Alert.alert('Your job is live', 'People who do this work can find it now. Share it to reach more of them.', [
+          Alert.alert('Your job is live', 'People who do this work can find it now. Share the link to reach more: it opens for anyone with a Virgo account.', [
             { text: 'Not now', style: 'cancel' },
             {
               text: 'Share',
@@ -372,10 +372,11 @@ export default function NewJobScreen() {
           </FormField>
 
           {/* Said "the public board at virgo.ph/jobs" while the board
-              answers 401 without a session. */}
+              answers 401 without a session; then "not visible outside the
+              app", and the next screen offered Share (board 328). */}
           <FormHint>
-            Everyone on Virgo sees this on the job board. It is not visible outside the app, and it runs for 30 days
-            or until the job date passes.
+            Everyone on Virgo sees this on the job board, and a link you share opens for anyone with a Virgo account. It
+            runs for 30 days or until the job date passes.
           </FormHint>
         </KeyboardScroll>
 

@@ -85,6 +85,11 @@ export function JobsFilterSheet({
   const toggle = (role: string) =>
     setRoles((current) => (current.includes(role) ? current.filter((r) => r !== role) : [...current, role]));
   const changed = typed.length > 0 || roles.length > 0;
+  // Done on the keyboard shows the jobs, as the button does (board 328).
+  const show = () => {
+    onApply({ place: typed, roles });
+    onClose();
+  };
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
@@ -119,6 +124,7 @@ export function JobsFilterSheet({
               placeholderTextColor={placeholder}
               accessibilityLabel="Town or city"
               returnKeyType="done"
+              onSubmitEditing={show}
               autoCorrect={false}
               className="flex-1 min-w-0 text-foreground text-control py-3"
             />
@@ -174,10 +180,7 @@ export function JobsFilterSheet({
         </View>
 
         <Pressable
-          onPress={() => {
-            onApply({ place: typed, roles });
-            onClose();
-          }}
+          onPress={show}
           accessibilityRole="button"
           className="h-[52px] rounded-[14px] bg-action items-center justify-center active:opacity-60"
         >

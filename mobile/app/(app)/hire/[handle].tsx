@@ -28,6 +28,7 @@ import { InsetFrame } from '@/components/InsetFrame';
 import { goBackOr } from '@/components/ScreenHeader';
 import { dateToKey, parseDateKey } from '@/src/lib/calendar';
 import { PALETTES } from '@/theme';
+import { useDiscardGuard } from '@/src/lib/discard-guard';
 
 cssInterop(UserSearchIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -95,6 +96,8 @@ export default function HireScreen() {
   const [roleWanted, setRoleWanted] = useState<string | null>(draft?.roleWanted ?? null);
   const [eventDate, setEventDate] = useState(draft?.eventDate ?? '');
   const [budget, setBudget] = useState(draft?.budget ?? '');
+  // X, Back and the swipe ask before a written brief is thrown away (board 326).
+  const { allowLeave } = useDiscardGuard({ message, roleWanted, eventDate, budget });
 
   if (profile.isLoading) {
     return (
@@ -191,6 +194,7 @@ export default function HireScreen() {
           ],
         ),
       );
+    allowLeave();
     router.replace('/friends/enquiries');
   };
 
@@ -331,15 +335,19 @@ export default function HireScreen() {
             <FormInput
               value={message}
               onChangeText={setMessage}
-              placeholder={`Hi ${firstName} — tell them what the job is, where it is, and roughly how long you need them for.`}
+              placeholder={`Hi ${firstName}, the job is…`}
               multiline
               minHeight={118}
               maxLength={2000}
               accessibilityLabel="The brief"
             />
-            {tooShort ? (
-              <FormHint>A sentence or two at least — a blank enquiry rarely gets a reply.</FormHint>
-            ) : null}
+            {/* What to put in it, under the box rather than in the example,
+                which now reads as the start of your own message. */}
+            <FormHint>
+              {tooShort
+                ? 'What the job is, where, and about how long you need them. A blank enquiry rarely gets a reply.'
+                : 'What the job is, where, and about how long you need them.'}
+            </FormHint>
           </View>
         </KeyboardScroll>
 

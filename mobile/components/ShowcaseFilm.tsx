@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { PlayIcon, Volume2Icon, VolumeXIcon } from 'lucide-react-native';
+import { PlayIcon, RotateCwIcon, Volume2Icon, VolumeXIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { RemoteImage } from '@/components/RemoteImage';
 import { clock } from '@/src/lib/media-grid';
@@ -83,6 +83,9 @@ export function ShowcaseFilm({
   contentFit?: 'cover' | 'contain';
 }) {
   const [started, setStarted] = useState(false);
+  // A film that would not play says so over its still (board 329). It went
+  // back to the still with no word, and looked like a tap that did nothing.
+  const [failed, setFailed] = useState(false);
   const source = piece.playbackUrl ?? null;
 
   // A film with neither a ladder nor a proxy has nothing to play. It still has
@@ -97,8 +100,10 @@ export function ShowcaseFilm({
         playable={Boolean(source)}
         controlsInset={controlsInset}
         contentFit={contentFit}
+        failed={failed}
         onPress={() => {
           quietOthers();
+          setFailed(false);
           setStarted(true);
           onPlay?.();
         }}
@@ -119,7 +124,10 @@ export function ShowcaseFilm({
       onPlay={onPlay}
       // Back to the still, which is the honest answer to a proxy that is
       // missing or a ladder that is half-written — not a black rectangle.
-      onFailed={() => setStarted(false)}
+      onFailed={() => {
+        setStarted(false);
+        setFailed(true);
+      }}
     />
   );
 }
@@ -132,6 +140,7 @@ function Poster({
   playable,
   controlsInset,
   contentFit,
+  failed = false,
   onPress,
 }: {
   piece: ShowcasePiece;
@@ -140,8 +149,35 @@ function Poster({
   playable: boolean;
   controlsInset: number;
   contentFit: 'cover' | 'contain';
+  /** The last try at playing it failed. */
+  failed?: boolean;
   onPress: () => void;
 }) {
+  if (failed && playable) {
+    return (
+      <View style={{ width, height }} className={contentFit === 'contain' ? 'bg-black' : 'bg-muted'}>
+        <RemoteImage source={{ uri: piece.url }} style={{ width, height }} contentFit={contentFit} />
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel="Couldn't play this film. Try again"
+          className="absolute inset-0 items-center justify-center gap-3"
+          style={{ backgroundColor: BACKING }}
+        >
+          <Text accessibilityLiveRegion="polite" className="text-control font-semibold" style={{ color: '#FFFFFF' }}>
+            Couldn’t play this film
+          </Text>
+          <View
+            className="min-h-[44px] px-4 rounded-xl flex-row items-center gap-2 border"
+            style={{ borderColor: 'rgba(255,255,255,0.5)', backgroundColor: 'rgba(255,255,255,0.18)' }}
+          >
+            <RotateCwIcon size={16} color="#FFFFFF" />
+            <Text className="text-body font-semibold" style={{ color: '#FFFFFF' }}>Try again</Text>
+          </View>
+        </Pressable>
+      </View>
+    );
+  }
   return (
     <View style={{ width, height }} className={contentFit === 'contain' ? 'bg-black' : 'bg-muted'}>
       <RemoteImage source={{ uri: piece.url }} style={{ width, height }} contentFit={contentFit} />

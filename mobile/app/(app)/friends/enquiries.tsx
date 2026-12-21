@@ -9,7 +9,7 @@ import { useAnswerEnquiry, useHireEnquiries, useTheme } from '@/src/hooks';
 import type { HireEnquiry } from '@/src/api';
 import {
   BriefcaseIcon, CalendarIcon, CheckIcon,
-  EllipsisIcon, MessageCircleIcon, BanknoteIcon, XIcon,
+  EllipsisIcon, MessageCircleIcon, BanknoteIcon, XIcon, ChevronRightIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { PLACEHOLDER_IMAGE } from '@/src/lib/placeholder';
@@ -19,10 +19,11 @@ import { PersonSafetySheet } from '@/components/PersonSafetySheet';
 import { profileActionMessage } from '@/src/lib/profile-media';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { PALETTES } from '@/theme';
+import { DeclinedUndo, useDelayedDecline } from '@/components/connect/PeopleView';
 
 for (const Icon of [
   BriefcaseIcon, CalendarIcon, CheckIcon,
-  EllipsisIcon, MessageCircleIcon, BanknoteIcon, XIcon,
+  EllipsisIcon, MessageCircleIcon, BanknoteIcon, XIcon, ChevronRightIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
@@ -162,10 +163,17 @@ function EnquiryCard({
             accept ? "Couldn't accept the enquiry" : "Couldn't decline the enquiry",
             profileActionMessage(error, 'enquiry'),
           ),
-        onSettled: () => setActing(null),
+        onSettled: () => {
+          setActing(null);
+          if (!accept) declining.settle();
+        },
       },
     );
   };
+  // Decline waits with Undo, as it does on the People tab (board 325).
+  const declining = useDelayedDecline(() => respond(false));
+  // Their name opens their profile, where there is one to open.
+  const openSender = enquiry.personHandle ? () => router.push(`/u/${enquiry.personHandle}`) : undefined;
 
   const statusColor =
     enquiry.status === 'accepted' ? palette.success
@@ -175,6 +183,13 @@ function EnquiryCard({
   return (
     <View className="bg-card rounded-2xl p-4 gap-3">
       <View className="flex-row items-start gap-3">
+        <Pressable
+          onPress={openSender}
+          disabled={!openSender}
+          accessibilityRole={openSender ? 'button' : undefined}
+          accessibilityLabel={openSender ? `See ${enquiry.personName}'s profile` : undefined}
+          className="flex-1 min-w-0 flex-row items-start gap-3 active:opacity-60"
+        >
         <RemoteImage
           source={{ uri: enquiry.personAvatarUrl ?? PLACEHOLDER_IMAGE }}
           style={{ width: 40, height: 40, borderRadius: 20 }}
@@ -183,9 +198,15 @@ function EnquiryCard({
           <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {enquiry.personName}
             <Text className="text-muted-foreground font-normal">
-              {isIncoming ? ' wants to hire you' : ' — your enquiry'}
+              {isIncoming ? ' wants to hire you' : ' · your enquiry'}
             </Text>
           </Text>
+          {openSender ? (
+            <View className="flex-row items-center gap-0.5 mt-0.5">
+              <Text className="text-primary text-meta font-semibold">See profile</Text>
+              <ChevronRightIcon size={14} className="text-primary" />
+            </View>
+          ) : null}
           <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1 mt-1">
             {enquiry.roleWanted && (
               <View className="flex-row items-center gap-1">
@@ -209,8 +230,9 @@ function EnquiryCard({
             )}
           </View>
         </View>
+        </Pressable>
         <View className="rounded-full px-2.5 py-1" style={{ backgroundColor: `${statusColor}20` }}>
-          <Text className="text-eyebrow font-bold" style={{ color: statusColor }}>
+          <Text className="text-meta font-semibold" style={{ color: statusColor }}>
             {enquiry.status === 'new' ? 'Waiting'
               : enquiry.status === 'accepted' ? 'Accepted' : 'Declined'}
           </Text>
@@ -233,8 +255,24 @@ function EnquiryCard({
         <Text className="text-foreground text-meta leading-5">{enquiry.message}</Text>
       </View>
 
-      {isIncoming && waiting && (
+      {isIncoming && waiting && declining.waiting && (
+        <DeclinedUndo name={enquiry.personName} onUndo={declining.undo} />
+      )}
+      {/* Decline on the left and Accept on the right, as on the People tab. */}
+      {isIncoming && waiting && !declining.waiting && (
         <View className="flex-row items-center gap-2">
+          <Pressable
+            className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-muted"
+            disabled={answer.isPending}
+            onPress={declining.start}
+            accessibilityRole="button"
+            accessibilityLabel={`Decline ${enquiry.personName}'s enquiry`}
+          >
+            {acting === 'decline'
+              ? <ActivityIndicator size="small" color={palette.mutedForeground} />
+              : <XIcon size={14} className="text-muted-foreground" />}
+            <Text className="text-foreground text-body font-bold">Decline</Text>
+          </Pressable>
           <Pressable
             className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-action"
             style={{ opacity: answer.isPending ? 0.6 : 1 }}
@@ -246,19 +284,7 @@ function EnquiryCard({
             {acting === 'accept'
               ? <ActivityIndicator size="small" color={palette.actionForeground} />
               : <CheckIcon size={14} color={palette.actionForeground} />}
-            <Text className="text-action-foreground text-meta font-bold">Accept</Text>
-          </Pressable>
-          <Pressable
-            className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-muted"
-            disabled={answer.isPending}
-            onPress={() => respond(false)}
-            accessibilityRole="button"
-            accessibilityLabel={`Decline ${enquiry.personName}'s enquiry`}
-          >
-            {acting === 'decline'
-              ? <ActivityIndicator size="small" color={palette.mutedForeground} />
-              : <XIcon size={14} className="text-muted-foreground" />}
-            <Text className="text-foreground text-meta font-bold">Decline</Text>
+            <Text className="text-action-foreground text-body font-bold">Accept</Text>
           </Pressable>
         </View>
       )}

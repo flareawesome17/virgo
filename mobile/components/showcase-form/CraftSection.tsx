@@ -101,6 +101,9 @@ export function CraftSection({
             maxLength={maxTagLength}
             returnKeyType="done"
             onSubmitEditing={onAddDraft}
+            // Return adds the tag and the keyboard stays up for the next one
+            // (board 329); it closed after each, and the field needed a tap.
+            submitBehavior="submit"
             editable={!full}
             accessibilityLabel="Add your own tag"
             // Room for the plus, which sits inside the field's right end.
