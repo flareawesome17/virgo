@@ -1,7 +1,9 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport } from 'nodemailer';
 import { MailConfig } from './mail.config';
-import { MailService } from './mail.service';
+import { loggedRecipient, MailService } from './mail.service';
+import { twoFactorCode } from './mail.templates';
 
 jest.mock('nodemailer', () => ({
   createTransport: jest.fn(() => ({ close: jest.fn(), sendMail: jest.fn() })),
@@ -60,5 +62,65 @@ describe('MailService transport security', () => {
     expect(transportOptions({ MAIL_ALLOW_PLAINTEXT: 'false' })).toMatchObject({
       requireTLS: true,
     });
+  });
+});
+
+describe('MailService logging', () => {
+  const to = 'Someone.Real@Example.com';
+  const email = twoFactorCode({ code: '482913', purpose: 'login', expiresInMinutes: 10 });
+  let lines: string[];
+
+  beforeEach(() => {
+    lines = [];
+    for (const level of ['log', 'warn', 'error'] as const) {
+      jest
+        .spyOn(Logger.prototype, level)
+        .mockImplementation((message: unknown) => void lines.push(String(message)));
+    }
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  /** A service whose transport resolves or rejects as given. */
+  function serviceSending(sendMail: jest.Mock): MailService {
+    createTransportMock.mockReturnValueOnce({ close: jest.fn(), sendMail });
+    return new MailService(mailConfig({}));
+  }
+
+  function expectNothingPrivate(): void {
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line).not.toContain('482913');
+      expect(line).not.toContain(email.subject);
+      expect(line.toLowerCase()).not.toContain('someone.real');
+    }
+  }
+
+  it('logs a sent verification code without the code, subject or address', async () => {
+    const service = serviceSending(jest.fn().mockResolvedValue({ messageId: '<m-1@smtp>' }));
+    await expect(service.send(to, email)).resolves.toBe(true);
+    expectNothingPrivate();
+    expect(lines.join('\n')).toContain('<m-1@smtp>');
+    expect(lines.join('\n')).toContain(loggedRecipient(to));
+  });
+
+  it('masks the address even when the SMTP refusal quotes it back', async () => {
+    const service = serviceSending(
+      jest
+        .fn()
+        .mockRejectedValue(
+          new Error(`550 5.1.1 <${to.toLowerCase()}>: Recipient address rejected (${to})`),
+        ),
+    );
+    await expect(service.send(to, email)).resolves.toBe(false);
+    expectNothingPrivate();
+    expect(lines.join('\n')).toContain('Recipient address rejected');
+  });
+
+  it('keeps the domain and hashes the rest, the same whatever the case', () => {
+    const shown = loggedRecipient(to);
+    expect(shown).toMatch(/^[0-9a-f]{12}@example\.com$/);
+    expect(loggedRecipient(' someone.real@example.com ')).toBe(shown);
+    expect(loggedRecipient('someone.else@example.com')).not.toBe(shown);
   });
 });
