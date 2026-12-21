@@ -62,15 +62,25 @@ C:\VirgoProduction\
 |-- initialize-deployment.ps1
 |-- register-deployment-task.ps1
 |-- set-github-token.ps1
+|-- offsite-backup.ps1
+|-- set-offsite-backup-key.ps1
+|-- register-offsite-backup-tasks.ps1
 |-- deployment-state.json
 |-- deployment.lock
 |-- backups\
 |-- logs\
 |-- scripts\
-|   `-- Virgo.Deployment.psm1
+|   |-- Virgo.Deployment.psm1
+|   `-- Virgo.Offsite.psm1
 `-- secrets\
-    `-- github-releases-token.dpapi
+    |-- github-releases-token.dpapi
+    |-- media-replica-b2.dpapi
+    `-- offsite-b2.dpapi
 ```
+
+The three `offsite-*` scripts copy the database dumps to a locked B2 bucket
+and prove weekly that they restore, and with -Media check the locked copy of the media buckets daily; see [BACKUPS.md](BACKUPS.md). They do
+nothing until their key is stored and their tasks registered.
 
 `deployment.lock` is a lock file, but ownership is enforced by an exclusive
 Windows file handle rather than by the timestamp written inside it. If the

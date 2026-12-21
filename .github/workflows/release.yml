@@ -923,7 +923,9 @@ jobs:
           done
           (cd deployment/windows && zip -q -r "$GITHUB_WORKSPACE/$PACKAGE" \
             deploy.ps1 check-release.ps1 initialize-deployment.ps1 \
-            register-deployment-task.ps1 set-github-token.ps1 scripts)
+            register-deployment-task.ps1 set-github-token.ps1 \
+            offsite-backup.ps1 set-offsite-backup-key.ps1 \
+            register-offsite-backup-tasks.ps1 scripts)
           PACKAGE_SHA256="$(sha256sum "$PACKAGE" | awk '{print $1}')"
           printf '%s  %s\n' "$PACKAGE_SHA256" "$PACKAGE" > "$CHECKSUM"
           cat > "$MARKER" <<EOF

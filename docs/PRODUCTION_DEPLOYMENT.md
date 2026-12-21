@@ -276,10 +276,12 @@ run the migration step
 start the application
 ```
 
-Backup, before any release that migrates:
+Backup, before any release that migrates (the release poller does this
+itself; off-site copies, the weekly restore drill and the restore steps are in
+[BACKUPS.md](BACKUPS.md)):
 
 ```powershell
-docker exec virgo-postgres pg_dump -U virgo -d virgo -F c -f /tmp/virgo.dump
+docker exec virgo-postgres pg_dump -U virgo -d virgo_prod -F c -f /tmp/virgo.dump
 docker cp virgo-postgres:/tmp/virgo.dump C:\VirgoProduction\backups\virgo-$(Get-Date -Format yyyyMMdd-HHmmss).dump
 ```
 
