@@ -43,12 +43,16 @@ errors, the app simply never changes.
 ## What happens when you publish `v1.0.0`
 
 1. `.github/workflows/release.yml` triggers on `release: [published]`.
-2. It checks out **the release tag**, not the default branch.
-3. Three jobs build in parallel, one per image.
-4. Each pushes to GHCR as `<image>:v1.0.0`, authenticating with the token
+2. A gate job stops the run unless the tag's commit is on `main` and CI
+   passed on that exact commit. It waits for a CI run that is still going.
+   If CI was cancelled by a newer push, re-run CI for the commit, then re-run
+   the release's failed jobs.
+3. It checks out **the release tag**, not the default branch.
+4. Three jobs build in parallel, one per image.
+5. Each pushes to GHCR as `<image>:v1.0.0`, authenticating with the token
    GitHub Actions provides for the run — no personal access token exists in
    the repository.
-5. A final job fails the run unless all three succeeded, so a green tick means
+6. A final job fails the run unless all three succeeded, so a green tick means
    the release is actually deployable rather than partly built.
 
 Rebuilding a release without cutting a new tag: run the workflow manually from
@@ -272,10 +276,12 @@ run the migration step
 start the application
 ```
 
-Backup, before any release that migrates:
+Backup, before any release that migrates (the release poller does this
+itself; off-site copies, the weekly restore drill and the restore steps are in
+[BACKUPS.md](BACKUPS.md)):
 
 ```powershell
-docker exec virgo-postgres pg_dump -U virgo -d virgo -F c -f /tmp/virgo.dump
+docker exec virgo-postgres pg_dump -U virgo -d virgo_prod -F c -f /tmp/virgo.dump
 docker cp virgo-postgres:/tmp/virgo.dump C:\VirgoProduction\backups\virgo-$(Get-Date -Format yyyyMMdd-HHmmss).dump
 ```
 

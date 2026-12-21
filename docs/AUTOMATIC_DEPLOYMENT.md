@@ -62,15 +62,25 @@ C:\VirgoProduction\
 |-- initialize-deployment.ps1
 |-- register-deployment-task.ps1
 |-- set-github-token.ps1
+|-- offsite-backup.ps1
+|-- set-offsite-backup-key.ps1
+|-- register-offsite-backup-tasks.ps1
 |-- deployment-state.json
 |-- deployment.lock
 |-- backups\
 |-- logs\
 |-- scripts\
-|   `-- Virgo.Deployment.psm1
+|   |-- Virgo.Deployment.psm1
+|   `-- Virgo.Offsite.psm1
 `-- secrets\
-    `-- github-releases-token.dpapi
+    |-- github-releases-token.dpapi
+    |-- media-replica-b2.dpapi
+    `-- offsite-b2.dpapi
 ```
+
+The three `offsite-*` scripts copy the database dumps to a locked B2 bucket
+and prove weekly that they restore, and with -Media check the locked copy of the media buckets daily; see [BACKUPS.md](BACKUPS.md). They do
+nothing until their key is stored and their tasks registered.
 
 `deployment.lock` is a lock file, but ownership is enforced by an exclusive
 Windows file handle rather than by the timestamp written inside it. If the
@@ -83,11 +93,15 @@ existing.
 Publishing a Release starts `.github/workflows/release.yml`. The workflow:
 
 1. validates `vMAJOR.MINOR.PATCH`;
-2. builds `virgo-api`, `virgo-web`, and `virgo-dashboard` from the release tag;
-3. fails its final gate unless every image job succeeded;
-4. records the exact digest from each successful image build in
+2. refuses to build anything unless the tag's commit is on `main` and the CI
+   workflow passed on that exact commit (the `gate` job waits up to 30 minutes
+   for a CI run still in progress — releases are usually published straight
+   after a merge);
+3. builds `virgo-api`, `virgo-web`, and `virgo-dashboard` from the release tag;
+4. fails its final gate unless every image job succeeded;
+5. records the exact digest from each successful image build in
    `virgo-deployable-<tag>.json`; and
-5. uploads `virgo-production-worker-<tag>.zip` and its SHA-256 checksum.
+6. uploads `virgo-production-worker-<tag>.zip` and its SHA-256 checksum.
 
 The worker requires both the successful-workflow marker and these manifests:
 
