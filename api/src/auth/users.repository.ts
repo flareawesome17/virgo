@@ -468,6 +468,22 @@ export class UsersRepository {
   }
 
   /**
+   * Notes when the account first held a role and a city (migration 138), the
+   * two things Finish setting up asks for. Once only: a later edit that
+   * empties the city does not move it, and does not clear it.
+   */
+  async markSetUp(id: string): Promise<void> {
+    await this.db.query(
+      `update users set setup_done_at = now()
+        where id = $1
+          and setup_done_at is null
+          and cardinality(roles) + cardinality(coalesce(custom_roles, '{}')) > 0
+          and nullif(trim(address_city), '') is not null`,
+      [id],
+    );
+  }
+
+  /**
    * Stores a refresh token for one signed-in device.
    *
    * `familyId` is the device: a new one at sign-in, carried over on every

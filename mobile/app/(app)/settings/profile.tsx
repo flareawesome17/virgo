@@ -26,7 +26,7 @@ import { usePlaceholderColor } from '@/components/Form';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import {
   CameraIcon, UserIcon, MailIcon, BriefcaseIcon, PhoneIcon,
-  GlobeIcon, MapPinIcon, ChevronRightIcon, CheckIcon, LockIcon, HashIcon,
+  GlobeIcon, MapPinIcon, ChevronRightIcon, CheckIcon,
   Building2Icon, AtSignIcon,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -41,8 +41,6 @@ cssInterop(GlobeIcon, { className: { target: 'style', nativeStyleToProp: { color
 cssInterop(MapPinIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(LockIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(HashIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(Building2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(AtSignIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -74,19 +72,12 @@ export default function ProfileSettingsScreen() {
   const [customRoles, setCustomRoles] = useState<string[]>([]);
   const [studioName, setStudioName] = useState('');
   const [socialHandle, setSocialHandle] = useState('');
-  const [line1, setLine1] = useState('');
-  /*
-   * A second address line the account already had, kept apart only when it
-   * would not fit on the first. Nothing asks for one any more: anything
-   * saved there is folded into the street address, so it stays visible and
-   * editable instead of sitting in the row where nobody can see it.
-   */
-  const [keptLine2, setKeptLine2] = useState(false);
+  // Where you work: a city and a province, and nothing else (Round 6, board
+  // 313). No street, postal code or country: Virgo no longer keeps a street,
+  // and the country stays the Philippines without a field.
   const [city, setCity] = useState('');
   const [cityFocused, setCityFocused] = useState(false);
   const [province, setProvince] = useState('');
-  const [postal, setPostal] = useState('');
-  const [country, setCountry] = useState('');
   const [availableForBookings, setAvailableForBookings] = useState(false);
   const [showStudio, setShowStudio] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -127,18 +118,8 @@ export default function ProfileSettingsScreen() {
 
     setStudioName(profile.studioName ?? '');
     setSocialHandle(profile.socialHandle ?? '');
-    // The API's limit on the street line. Past it the two stay apart.
-    const folded = [profile.addressLine1, profile.addressLine2]
-      .map((part) => part?.trim())
-      .filter(Boolean)
-      .join(', ');
-    const fits = folded.length <= 200;
-    setLine1(fits ? folded : profile.addressLine1 ?? '');
-    setKeptLine2(!fits);
     setCity(profile.addressCity ?? '');
     setProvince(profile.addressProvince ?? '');
-    setPostal(profile.addressPostal ?? '');
-    setCountry(profile.addressCountry ?? '');
     // Off unless the API says otherwise: an older one sends neither key.
     setAvailableForBookings(profile.availableForBookings ?? false);
     setShowStudio(profile.showStudio ?? false);
@@ -148,6 +129,10 @@ export default function ProfileSettingsScreen() {
   /** "Photographer & Videographer", from whatever is selected below. */
   const derivedTitle = titleFromRoles([...roles, ...customRoles]);
   const noRoles = roles.length + customRoles.length === 0;
+  // Roles can be changed but not emptied once chosen. An account with none
+  // yet can still save the rest; Finish setting up asks for them (Round 6).
+  const hadRoles = (profile?.roles ?? []).length + (profile?.customRoles ?? []).length > 0;
+  const rolesEmptied = noRoles && hadRoles;
 
   // Keeps Title in step with the roles until somebody writes their own.
   useEffect(() => {
@@ -169,11 +154,8 @@ export default function ProfileSettingsScreen() {
       customRoles,
       studioName,
       socialHandle,
-      line1,
       city,
       province,
-      postal,
-      country,
     },
     hydrated,
   );
@@ -182,37 +164,27 @@ export default function ProfileSettingsScreen() {
   const orNull = (v: string) => (v.trim() ? v.trim() : null);
 
   /*
-   * The address is all-or-nothing.
+   * Where you work is both or neither.
    *
-   * Untouched, it is left out of the save entirely — that is what lets the
-   * accounts made before it was collected edit the rest of their profile
-   * without being made to invent one. Touched, it has to be complete: half an
-   * address is worse than none, because it looks filled in.
+   * Untouched, it is left out of the save entirely, so an account with no
+   * city yet can edit the rest of its profile; Finish setting up asks for it.
+   * Touched, it needs both: a city with no province places nobody.
    */
-  // The street may be left empty (sign-up option B): null clears it.
-  const street = line1.trim();
   const address = {
-    addressLine1: street || null,
     addressCity: city.trim(),
     addressProvince: province.trim(),
-    addressCountry: country.trim().toUpperCase(),
+    // Kept as it is, or the Philippines for a first city.
+    addressCountry: profile?.addressCountry || 'PH',
   };
-  // An address already on the account counts as started even when every
-  // field has been emptied: it cannot be removed (the API keeps one, as
-  // signup asks for it), and emptying it was left out of the save while the
-  // screen said Saved. Now it says what is missing instead.
-  const hadAddress = Boolean(profile?.addressLine1 || profile?.addressCity);
-  const addressStarted =
-    hadAddress || Object.values(address).some(Boolean) || !!postal.trim();
+  // A city already on the account counts as started even when both fields
+  // have been emptied: it can be changed but not removed (Nearby runs on it).
+  const addressStarted = Boolean(profile?.addressCity) || !!address.addressCity || !!address.addressProvince;
   const addressMissing = !addressStarted
     ? []
     : ([
-        // The server's own minimums, so Save is refused here with the reason
-        // rather than by the API with nothing better than "try again".
-        street.length > 0 && street.length < 4 && 'a street of at least 4 characters, or none',
+        // The server's own minimums, so Save is refused here with the reason.
         address.addressCity.length < 2 && 'a city or municipality',
         address.addressProvince.length < 2 && 'a province or region',
-        address.addressCountry.length !== 2 && 'a two-letter country code',
       ].filter(Boolean) as string[]);
 
   const handleSave = () => {
@@ -231,14 +203,7 @@ export default function ProfileSettingsScreen() {
         // The two kinds are sent together: the API reads them as a pair and
         // refuses only when both would be empty.
         ...(noRoles ? {} : { roles, customRoles }),
-        ...(addressStarted
-          ? {
-              ...address,
-              addressPostal: orNull(postal),
-              // Folded into the street above, so emptied here.
-              ...(keptLine2 ? {} : { addressLine2: null }),
-            }
-          : {}),
+        ...(addressStarted ? address : {}),
       },
       {
         onSuccess: () => {
@@ -291,7 +256,7 @@ export default function ProfileSettingsScreen() {
 
   const savedStudio = profile?.studioName?.trim() || null;
   const busy = updateProfile.isPending || avatar.busy;
-  const blocked = noRoles || addressMissing.length > 0;
+  const blocked = rolesEmptied || addressMissing.length > 0;
   const coverUrl = profile?.coverUrl ?? null;
   const coverWidth = width - 40;
 
@@ -471,7 +436,7 @@ export default function ProfileSettingsScreen() {
                 onListed={setRoles}
               />
             </View>
-            {noRoles && (
+            {rolesEmptied && (
               <Text className="text-destructive text-meta font-semibold mt-2 ml-1">
                 Choose at least one.
               </Text>
@@ -510,29 +475,19 @@ export default function ProfileSettingsScreen() {
             />
           </View>
 
-          {/* Everything above this line is how you appear to other people.
-              Below it is the address, and saying exactly what leaves it is
-              the point: the street never does, the city and province do —
-              as the location on your profile, and as your place in Nearby. */}
+          {/* Where you work: the city and province show as the location on
+              your profile and place you in Nearby. No street (board 313). */}
           <View className="mt-2">
             <View className="h-px bg-border mb-4" />
-            <View className="flex-row items-center gap-2 ml-1">
-              <LockIcon size={13} className="text-muted-foreground" />
-              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px]">
-                Address
-              </Text>
-              <View className="bg-muted rounded-full px-2 py-0.5">
-                <Text className="text-muted-foreground text-eyebrow font-bold">Street kept private</Text>
-              </View>
-            </View>
+            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] ml-1">
+              Where you work
+            </Text>
             <Text className="text-muted-foreground text-meta mt-1.5 ml-1 leading-4">
-              Your street is never shown to anyone. Your city and province
-              show as your location, and place you in Nearby — you can hide
-              from Nearby in Privacy.
+              Shown on your profile and used by Nearby to place you. You can
+              hide from Nearby in Privacy.
             </Text>
           </View>
 
-          <FieldRow icon={MapPinIcon} label="Street (optional)" value={line1} onChange={setLine1} color={palette.accent} maxLength={200} />
           {/* Suggestions so the city is spelt the way Nearby knows it, but
               still free text: a municipality the list lacks is placed by
               its province instead. */}
@@ -565,14 +520,10 @@ export default function ProfileSettingsScreen() {
             )}
           </View>
           <FieldRow icon={MapPinIcon} label="Province" value={province} onChange={setProvince} color={palette.accent} maxLength={120} />
-          {/* Optional on purpose, as at sign-up: plenty of Philippine
-              addresses have no ZIP. */}
-          <FieldRow icon={HashIcon} label="Postal Code · optional" value={postal} onChange={setPostal} color={palette.success} keyboardType="number-pad" maxLength={20} />
-          <FieldRow icon={GlobeIcon} label="Country" value={country} onChange={(v) => setCountry(v.toUpperCase())} color={palette.info} maxLength={2} autoCapitalize="characters" />
 
           {addressMissing.length > 0 && (
             <Text className="text-destructive text-meta ml-1 leading-4">
-              The address still needs {addressMissing.join(', ')}.
+              Where you work still needs {addressMissing.join(', ')}.
             </Text>
           )}
         </View>
@@ -583,12 +534,11 @@ export default function ProfileSettingsScreen() {
       <View className="px-5 pt-4 bg-background" style={{ paddingBottom: footerInset + 16 }}>
         <Pressable
           onPress={handleSave}
-          // Roles are required and a part-filled address is rejected, so both
-          // would fail at the API anyway — better to say so before the round
-          // trip than to bounce a save back with a validation error.
-          disabled={busy || noRoles || addressMissing.length > 0}
+          // Emptied roles and a half-filled place would not save, so that is
+          // said before the round trip rather than bounced back after it.
+          disabled={busy || blocked}
           accessibilityRole="button"
-          accessibilityState={{ disabled: busy || noRoles || addressMissing.length > 0 }}
+          accessibilityState={{ disabled: busy || blocked }}
           className={`rounded-2xl py-3.5 items-center active:scale-[0.97] ${
             blocked ? 'bg-muted' : saved ? 'bg-success' : 'bg-action'
           }`}
@@ -598,10 +548,10 @@ export default function ProfileSettingsScreen() {
               blocked ? 'text-muted-foreground' : saved ? 'text-background' : 'text-action-foreground'
             }`}
           >
-            {noRoles
+            {rolesEmptied
               ? 'Choose a role to save'
               : addressMissing.length > 0
-                ? 'Finish the address to save'
+                ? 'Add a city and province to save'
                 : saved
                   ? '✓  Saved'
                   : updateProfile.isPending

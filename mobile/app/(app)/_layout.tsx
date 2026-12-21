@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
-import { useAppleFinishing } from '@/src/lib/apple-sign-in';
+import { useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator } from 'react-native';
-import { Redirect, Stack, router, usePathname, type ErrorBoundaryProps } from 'expo-router';
+import { Redirect, Stack, router, type ErrorBoundaryProps } from 'expo-router';
 import {
   useAuth,
   useMessageAlerts,
@@ -14,7 +13,7 @@ import {
 } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 import {
-  RolesRequiredSheet,
+  FinishSetupSheets,
   UploadRing,
   VerifyEmailBanner,
   VideoSurface,
@@ -129,16 +128,6 @@ export default function AppLayout() {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
 
-  // A new account made with Apple still owes its roles and address. Wherever
-  // signing in landed it, it goes to those steps until they are done.
-  const finishing = useAppleFinishing();
-  const pathname = usePathname();
-  useEffect(() => {
-    if (finishing && isAuthenticated && pathname !== '/almost-there') {
-      router.replace('/almost-there');
-    }
-  }, [finishing, isAuthenticated, pathname]);
-
   if (isLoading) {
     return (
       <View className="flex-1 items-center justify-center bg-background">
@@ -197,9 +186,11 @@ export default function AppLayout() {
       {/* Mounted here rather than on the schedule tab so alarms stay scheduled
           and messages announce themselves no matter which screen is showing. */}
       <NotificationServices />
-      {/* Here rather than on a settings screen, so an account with no roles is
-          asked wherever it lands rather than only if it goes looking. */}
-      <RolesRequiredSheet />
+      {/* Finish setting up (Round 6): one set of sheets for the whole signed-in
+          app, opened by the Home banner, the pinned notification, Nearby and
+          Apply. Nothing opens it by itself: an account missing a role or a
+          city is asked, never stopped. */}
+      <FinishSetupSheets />
       {/* Wraps the Stack rather than sitting beside it: when the banner shows
           it takes the top safe area, and it zeroes that inset for the screens
           underneath so they do not pad for the notch a second time. Renders

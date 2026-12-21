@@ -9,6 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import {
   useApplyToJob,
+  useAuth,
   useJob,
   useProfileWork,
   usePublicProfile,
@@ -42,6 +43,7 @@ import { ReportSheet } from '@/components/ReportSheet';
 import { firstName, safetyError, usePersonSafety } from '@/components/PersonSafetySheet';
 import { groupError } from '@/components/chat/chat-words';
 import { alertError, toast } from '@/src/lib/toast';
+import { openFinishSetup } from '@/src/lib/finish-setup';
 import { PALETTES } from '@/theme';
 
 for (const Icon of [
@@ -104,6 +106,7 @@ export default function JobDetailScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const job = useJob(slug);
   const apply = useApplyToJob();
+  const { profile } = useAuth();
   const withdraw = useWithdrawApplication();
   const report = useReportJob();
   const startCrew = useStartCrewChat();
@@ -160,7 +163,7 @@ export default function JobDetailScreen() {
    * accept you. The post itself now says you applied, as what, and offers to
    * take it back.
    */
-  const submit = () => {
+  const send = () => {
     apply.mutate(
       { slug: slug as string, role: choosing ? role : (left[0] ?? null) },
       {
@@ -168,6 +171,15 @@ export default function JobDetailScreen() {
         onError: (error: Error) => alertError("Couldn't apply", error),
       },
     );
+  };
+  // An account with no roles yet says what it does first, in the Finish
+  // setting up sheet, then the application goes (board 312).
+  const submit = () => {
+    if ((profile?.roles ?? []).length + (profile?.customRoles ?? []).length === 0) {
+      openFinishSetup({ step: 'roles', saveLabel: 'Save and apply', onSaved: send });
+      return;
+    }
+    send();
   };
 
   /** Your applications on this post that have not been answered yet. */

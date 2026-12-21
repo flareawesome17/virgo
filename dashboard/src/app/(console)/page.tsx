@@ -69,6 +69,25 @@ export default function OverviewPage() {
                   value: num(data.totals.activeUsers),
                   hint: `${num(data.totals.verifiedUsers)} verified`,
                 },
+                // Sign-up asks only name, email and password; role and city
+                // come after. How many of the new accounts got that far.
+                {
+                  label: 'Finished setting up',
+                  value:
+                    data.totals.newUsersSetUp == null
+                      ? '—'
+                      : data.totals.newUsers > 0
+                        ? `${Math.round((data.totals.newUsersSetUp / data.totals.newUsers) * 100)}%`
+                        : '0',
+                  hint:
+                    data.totals.newUsersSetUp == null
+                      ? undefined
+                      : `${num(data.totals.newUsersSetUp)} of ${num(data.totals.newUsers)} new${
+                          data.totals.setUpMedianSeconds != null
+                            ? ` · median ${duration(data.totals.setUpMedianSeconds)}`
+                            : ''
+                        }`,
+                },
                 {
                   label: 'Site visits',
                   value: num(data.visits.views),
@@ -207,4 +226,13 @@ function AttentionRow({ label, value, href }: { label: string; value: number; hr
   ) : (
     <div className={row}>{body}</div>
   );
+}
+
+/** "40 min", "6 h", "3 days": how long setting up took, roughly. */
+function duration(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${Math.max(1, minutes)} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h`;
+  return `${Math.round(hours / 24)} days`;
 }

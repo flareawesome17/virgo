@@ -8,7 +8,8 @@ import { InsetFrame } from '@/components/InsetFrame';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { useEffect, useRef, useState } from 'react';
-import { useCreateJob, useJob, useRoles, useTheme, useUpdateJob } from '@/src/hooks';
+import { useAuth, useCreateJob, useJob, useRoles, useTheme, useUpdateJob } from '@/src/hooks';
+import { openFinishSetup } from '@/src/lib/finish-setup';
 import { DetailFallback } from '@/components/DetailFallback';
 import { FormHeader } from '@/components/FormHeader';
 import {
@@ -42,6 +43,7 @@ export default function NewJobScreen() {
   // A code fetched from email, or a form half filled: see useHoldUpdates.
   useHoldUpdates();
   const create = useCreateJob();
+  const { profile } = useAuth();
   /*
    * Editing, when opened with ?edit=<slug>.
    *
@@ -381,6 +383,12 @@ export default function NewJobScreen() {
           label={isEdit ? 'Save changes' : 'Post the job'}
           onPress={() => {
             setSaveError(null);
+            // A first post from an account with no roles says what it does
+            // first, in the Finish setting up sheet, then posts (board 312).
+            if (!isEdit && (profile?.roles ?? []).length + (profile?.customRoles ?? []).length === 0) {
+              openFinishSetup({ step: 'roles', saveLabel: 'Save and post', onSaved: submit });
+              return;
+            }
             submit();
           }}
           notice={saveError ? <FormSaveError error={saveError} title={isEdit ? 'Couldn’t save it' : 'Couldn’t post it'} /> : undefined}

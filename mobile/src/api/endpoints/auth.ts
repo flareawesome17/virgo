@@ -31,35 +31,23 @@ export interface Credentials {
  * "token expired", so the refresh-retry would be wrong.
  */
 /**
- * Everything signup collects beyond the credentials.
+ * Everything signup may send beyond the credentials.
  *
- * Gathered across three steps — credentials, then what they do, then where
- * they are — and sent once at the end. The wizard is progressive disclosure
- * of a single form, not three saves: abandoning it halfway should leave no
- * half-made account behind.
- *
- * The city, province and country are required, as in RegisterDto. The street
- * is not (2026-12-18): nothing reads it, and the phone stopped asking for it
- * at sign-up. Line two and the postal code never were: plenty of Philippine
- * addresses have neither, and rejecting somebody for having no ZIP is
- * rejecting them for where they live.
- *
- * This type tightened last, after both clients had the form. A required
- * field in a shared type is a compile error in whichever client has not
- * caught up yet, which is the useful direction for that error to point.
+ * Since Round 6 (2026-12-21) sign-up is one screen: a name, an email and a
+ * password. What somebody does and where they work are asked once they are
+ * in, by Finish setting up (setup-left.ts), so all of this is optional, as
+ * in RegisterDto. No street, line two or postal code: Virgo no longer keeps
+ * one, and the API throws away what an older app sends.
  */
 export interface SignupProfile {
   displayName?: string;
-  roles: string[];
-  /** Typed in, for what the list lacks. One of the two must have something. */
+  roles?: string[];
+  /** Typed in, for what the list lacks. */
   customRoles?: string[];
-  addressLine1?: string;
-  addressLine2?: string;
-  addressCity: string;
-  addressProvince: string;
-  addressPostal?: string;
+  addressCity?: string;
+  addressProvince?: string;
   /** Two letters, ISO 3166-1. */
-  addressCountry: string;
+  addressCountry?: string;
   /** What they trade as, if that is not their own name. */
   studioName?: string;
   /** A handle, a page or a URL — whatever they actually use. */

@@ -9,7 +9,6 @@ import {
   HardDrive,
   Images,
   Loader2,
-  Lock,
   Users,
   Wifi,
   WifiOff,
@@ -49,33 +48,16 @@ const EMPTY = {
   bio: '',
   studioName: '',
   socialHandle: '',
-  addressLine1: '',
   addressCity: '',
   addressProvince: '',
-  addressPostal: '',
-  addressCountry: '',
 };
 
-/** The API's limit on the street line. */
-const STREET_MAX = 200;
-
 /**
- * The form as a saved profile fills it.
- *
- * Nothing asks for a second address line any more, so one the account
- * already has is folded into the street address — visible and editable,
- * rather than kept in the row where nobody can see it. Only when the two
- * would not fit on one line do they stay apart, and `keptLine2` says so.
- *
- * Also the baseline the form is compared with, so a folded address does not
- * read as an unsaved change.
+ * The form as a saved profile fills it, and the baseline it is compared with.
+ * No street, postal code or country since Round 6: Virgo no longer keeps a
+ * street, and the country stays as saved (the Philippines for a first city).
  */
-function formFrom(profile: AuthUser): { form: typeof EMPTY; keptLine2: boolean } {
-  const folded = [profile.addressLine1, profile.addressLine2]
-    .map((part) => part?.trim())
-    .filter(Boolean)
-    .join(', ');
-  const fits = folded.length <= STREET_MAX;
+function formFrom(profile: AuthUser): { form: typeof EMPTY } {
   return {
     form: {
       displayName: profile.displayName ?? '',
@@ -85,13 +67,9 @@ function formFrom(profile: AuthUser): { form: typeof EMPTY; keptLine2: boolean }
       bio: profile.bio ?? '',
       studioName: profile.studioName ?? '',
       socialHandle: profile.socialHandle ?? '',
-      addressLine1: fits ? folded : profile.addressLine1 ?? '',
       addressCity: profile.addressCity ?? '',
       addressProvince: profile.addressProvince ?? '',
-      addressPostal: profile.addressPostal ?? '',
-      addressCountry: profile.addressCountry ?? '',
     },
-    keptLine2: !fits,
   };
 }
 
@@ -235,6 +213,7 @@ export default function ProfilePage() {
   const values = titleFollowsRoles ? { ...form, title: derivedTitle } : form;
 
   const savedForm = profile ? formFrom(profile) : null;
+  const hadRoles = (profile?.roles ?? []).length > 0;
   const dirty =
     seeded &&
     ((Object.keys(EMPTY) as (keyof typeof EMPTY)[]).some(
@@ -247,32 +226,24 @@ export default function ProfilePage() {
   const guard = useDiscardGuard({ values, roles }, seeded);
 
   /*
-   * The address is all-or-nothing.
-   *
-   * Untouched, it is left out of the save entirely — that is what lets the
-   * accounts made before it was collected edit the rest of their profile
-   * without being made to invent one. Touched, it has to be complete: half an
-   * address is worse than none, because it looks filled in.
+   * Where you work is both or neither. Untouched, it is left out of the
+   * save, so an account with no city yet can edit the rest; Finish setting up
+   * asks for it. Touched, it needs both: a city with no province places nobody.
    */
   const address = {
-    addressLine1: form.addressLine1.trim(),
     addressCity: form.addressCity.trim(),
     addressProvince: form.addressProvince.trim(),
-    addressCountry: form.addressCountry.trim().toUpperCase(),
+    addressCountry: profile?.addressCountry || 'PH',
   };
-  // A saved address counts as started even once every field is emptied.
-  // Empty, it was left out of the save as though untouched, so the old one
-  // stayed on the account while the page said "Profile saved".
-  const hadAddress = Boolean(profile?.addressLine1);
+  // A saved city counts as started even once both fields are emptied: it can
+  // be changed but not removed, as Nearby runs on it.
   const addressStarted =
-    hadAddress || Object.values(address).some(Boolean) || !!form.addressPostal.trim();
+    Boolean(profile?.addressCity) || !!address.addressCity || !!address.addressProvince;
   const addressMissing = !addressStarted
     ? []
     : [
-        !address.addressLine1 && 'a street address',
-        !address.addressCity && 'a city or municipality',
-        !address.addressProvince && 'a province or region',
-        address.addressCountry.length !== 2 && 'a two-letter country code',
+        address.addressCity.length < 2 && 'a city or municipality',
+        address.addressProvince.length < 2 && 'a province or region',
       ].filter(Boolean as unknown as (v: unknown) => v is string);
 
   const save = () => {
@@ -290,14 +261,7 @@ export default function ProfilePage() {
         // Omitted when empty: the API requires at least one, and an empty
         // array would fail the whole save rather than just leaving roles be.
         ...(roles.length > 0 ? { roles } : {}),
-        ...(addressStarted
-          ? {
-              ...address,
-              addressPostal: form.addressPostal.trim() || null,
-              // Folded into the street above, so emptied here.
-              ...(savedForm?.keptLine2 ? {} : { addressLine2: null }),
-            }
-          : {}),
+        ...(addressStarted ? address : {}),
       },
       {
         onSuccess: () => {
@@ -531,7 +495,7 @@ export default function ProfilePage() {
                     account with none is invisible to them.
                   </p>
                   <RolePicker selected={roles} onChange={setRoles} />
-                  {roles.length === 0 && (
+                  {roles.length === 0 && hadRoles && (
                     <p className="text-xs font-medium text-destructive">
                       Choose at least one.
                     </p>
@@ -570,37 +534,18 @@ export default function ProfilePage() {
                   />
                 </div>
 
-                {/* Everything above this line is how you appear to other
-                    people. Below it is the address, and the separator is
-                    doing real work — this page is titled "how you appear to
-                    collaborators and clients", so it has to say exactly what
-                    leaves the address: never the street; the city and
-                    province, as your location and your place in Nearby. */}
+                {/* Where you work: the city and province show as your location
+                    and place you in Nearby. No street, postal code or country
+                    (Round 6, board 313). */}
                 <div className="sm:col-span-2">
                   <Separator className="my-2" />
-                  <div className="mt-4 flex items-center gap-2">
-                    <Lock className="size-3.5 text-muted-foreground" />
-                    <Label className="text-sm">Address</Label>
-                    <Badge variant="secondary" className="text-[10px]">Street kept private</Badge>
-                  </div>
+                  <Label className="mt-4 block text-sm">Where you work</Label>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Your street is never shown to anyone. Your city and
-                    province show as your location, and place you in Nearby —
-                    you can hide from Nearby in Settings.
+                    Shown on your profile and used by Nearby to place you. You
+                    can hide from Nearby in Settings.
                   </p>
 
                   <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                    <div className="grid gap-2 sm:col-span-2">
-                      <Label htmlFor="addressLine1">Street address</Label>
-                      <Input
-                        id="addressLine1"
-                        value={form.addressLine1}
-                        onChange={(e) => set('addressLine1')(e.target.value)}
-                        placeholder="123 Rizal Street, Barangay San Roque"
-                        autoComplete="address-line1"
-                        maxLength={200}
-                      />
-                    </div>
                     {/* Suggestions so the city is spelt the way Nearby knows
                         it, but still free text: a municipality the list lacks
                         is placed by its province instead. */}
@@ -634,36 +579,6 @@ export default function ProfilePage() {
                         maxLength={120}
                       />
                     </div>
-                    {/* Optional on purpose, as at sign-up: plenty of
-                        Philippine addresses have no ZIP. */}
-                    <div className="grid gap-2">
-                      <Label htmlFor="addressPostal">
-                        Postal code
-                        <span className="ml-1 font-normal text-muted-foreground">
-                          · optional
-                        </span>
-                      </Label>
-                      <Input
-                        id="addressPostal"
-                        value={form.addressPostal}
-                        onChange={(e) => set('addressPostal')(e.target.value)}
-                        autoComplete="postal-code"
-                        maxLength={20}
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="addressCountry">Country</Label>
-                      <Input
-                        id="addressCountry"
-                        value={form.addressCountry}
-                        onChange={(e) =>
-                          set('addressCountry')(e.target.value.toUpperCase())
-                        }
-                        placeholder="PH"
-                        autoComplete="country"
-                        maxLength={2}
-                      />
-                    </div>
                   </div>
                 </div>
               </div>
@@ -671,11 +586,12 @@ export default function ProfilePage() {
               <div className="mt-5 flex items-center gap-3">
                 <Button
                   onClick={save}
-                  // Roles are required, so saving with none would be rejected
-                  // by the API anyway — better to say so before the round trip.
+                  // Roles can be emptied but not removed once chosen, so that is
+                  // said before the round trip. An account with none yet can
+                  // still save the rest; Finish setting up asks for them.
                   disabled={
                     !dirty ||
-                    roles.length === 0 ||
+                    (roles.length === 0 && hadRoles) ||
                     addressMissing.length > 0 ||
                     updateProfile.isPending
                   }
@@ -685,7 +601,7 @@ export default function ProfilePage() {
                 </Button>
                 {addressMissing.length > 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    The address still needs {addressMissing.join(', ')}.
+                    Where you work still needs {addressMissing.join(', ')}.
                   </p>
                 ) : dirty ? (
                   <p className="text-xs text-muted-foreground">Unsaved changes</p>

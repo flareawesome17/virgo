@@ -45,6 +45,7 @@ import {
   useTheme,
 } from '@/src/hooks';
 import { RolePicker } from '@/components';
+import { openFinishSetup } from '@/src/lib/finish-setup';
 import type { NearbyPerson, NearbySource } from '@/src/api';
 import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
@@ -286,7 +287,7 @@ export default function NearbyScreen() {
                 title: "You're not in Nearby yet",
                 detail: addressUnplaced
                   ? "We couldn't place the city in your address. Check its spelling in your profile."
-                  : 'Add your city to your profile and you will appear here.',
+                  : 'Add your city and people near you can find and hire you.',
               };
 
   const exactDetail = positionExpired
@@ -592,14 +593,18 @@ export default function NearbyScreen() {
                     </Text>
                   </Pressable>
                 ) : placedBy === null && !statusUnknown && !loadingStatus ? (
+                  // No city yet: the same sheet as Finish setting up (board
+                  // 312). A city that could not be placed is fixed in Settings.
                   <Pressable
-                    onPress={() => router.push('/settings/profile')}
+                    onPress={() =>
+                      addressUnplaced ? router.push('/settings/profile') : openFinishSetup({ step: 'city' })
+                    }
                     accessibilityRole="button"
                     hitSlop={6}
                     className="mt-1.5 self-start"
                   >
                     <Text className="text-primary text-meta font-bold">
-                      {addressUnplaced ? 'Check my address' : 'Add my city'}
+                      {addressUnplaced ? 'Check my city' : 'Add your city'}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -832,8 +837,9 @@ export default function NearbyScreen() {
                 : 'Nearby measures from the city in your address — never your street. Or type a city above to look around it.'
             }
             action={{
-              label: addressUnplaced ? 'Check my address' : 'Add my address',
-              onPress: () => router.push('/settings/profile'),
+              label: addressUnplaced ? 'Check my city' : 'Add your city',
+              onPress: () =>
+                addressUnplaced ? router.push('/settings/profile') : openFinishSetup({ step: 'city' }),
             }}
           />
         ) : isLoading ? (

@@ -42,6 +42,7 @@ function serviceWith(row: Partial<UserRow>) {
     findByEmail: jest.fn(async () => null),
     updateProfile: jest.fn(async () => row as UserRow),
     create: jest.fn(async () => row as UserRow),
+    markSetUp: jest.fn(async () => undefined),
   };
   const service = new AuthService(
     users as unknown as UsersRepository,
@@ -139,8 +140,9 @@ describe('AuthService.updateProfile and the address', () => {
     expect(fieldsWritten(users)).toMatchObject({
       location: 'Visayas and Mindanao',
       address_place: 'Cebu City, Cebu',
-      address_line2: 'Unit 4B',
     });
+    // Line two is not kept since Round 6.
+    expect(fieldsWritten(users)).not.toHaveProperty('address_line2');
   });
 
   it("replaces an installed app's location when the address moved", async () => {
@@ -214,7 +216,7 @@ describe('UpdateProfileDto and what the installed apps still send', () => {
   });
 });
 
-describe('the street is optional (sign-up option B, 2026-12-18)', () => {
+describe('sign-up asks three things, and no street is kept (Round 6, 2026-12-21)', () => {
   const signup = {
     email: 'mika@example.com',
     password: 'a long enough password',
@@ -232,13 +234,41 @@ describe('the street is optional (sign-up option B, 2026-12-18)', () => {
     await expect(register(signup)).resolves.toBeInstanceOf(RegisterDto);
   });
 
-  it('still checks a street that is given', async () => {
-    await expect(register({ ...signup, addressLine1: 'ab' })).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+  it('signs up with only a name, an email and a password', async () => {
+    await expect(
+      register({ email: 'mika@example.com', password: 'a long enough password', displayName: 'Mika' }),
+    ).resolves.toBeInstanceOf(RegisterDto);
+  });
+
+  it('accepts whatever street an older app sends', async () => {
+    await expect(register({ ...signup, addressLine1: 'ab' })).resolves.toBeInstanceOf(RegisterDto);
     await expect(register({ ...signup, addressLine1: '12 Rizal St' })).resolves.toBeInstanceOf(
       RegisterDto,
     );
+  });
+
+  it('makes an account with no roles and no address', async () => {
+    const { service, users } = serviceWith({ ...savedInCebu, address_city: null, roles: [] });
+    await service.register('mika@example.com', 'a long enough password', 'Mika');
+    expect(users.create).toHaveBeenCalled();
+    expect(users.markSetUp).toHaveBeenCalled();
+  });
+
+  it('does not keep a street, line two or postal code an older app saves', async () => {
+    const { service, users } = serviceWith(savedInCebu);
+    await service.updateProfile('u1', {
+      addressLine1: '12 Rizal St',
+      addressLine2: 'Unit 4',
+      addressPostal: '6000',
+      addressCity: 'Cebu City',
+      addressProvince: 'Cebu',
+    });
+    const written = fieldsWritten(users);
+    expect(written).not.toHaveProperty('address_line1');
+    expect(written).not.toHaveProperty('address_line2');
+    expect(written).not.toHaveProperty('address_postal');
+    expect(written.address_city).toBe('Cebu City');
+    expect(users.markSetUp).toHaveBeenCalledWith('u1');
   });
 
   it('lets an edit empty the street, but not the city', async () => {
