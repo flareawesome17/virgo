@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { FolderOpen, Images, Search, Settings, UserRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { IS_WINDOWS } from '@/lib/desktop';
+import { inField, isKey } from '@/lib/keymap';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useWorkspaces } from '@/hooks/useWorkspaces';
 import { useAlbums } from '@/hooks/useAlbums';
@@ -64,8 +65,12 @@ export function JumpTo() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey)) return;
-      if (event.altKey || event.shiftKey) return;
+      if (event.defaultPrevented || !isKey(event, 'app.jump')) return;
+      // Typing in a field keeps Ctrl K: a message, a caption or a note may
+      // want it, and the browser's own search bar does. Its own search box
+      // is a field too, and there Ctrl K still closes it.
+      const target = event.target instanceof Element ? event.target : null;
+      if (inField(target, event.key) && !target?.closest('[data-jump-to]')) return;
       event.preventDefault();
       setOpen((was) => !was);
     };
@@ -150,6 +155,7 @@ export function JumpTo() {
 
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
+          data-jump-to
           showCloseButton={false}
           className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg"
         >
