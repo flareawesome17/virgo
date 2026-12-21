@@ -88,7 +88,13 @@ export class RegisterDto {
    * constraint that would make older rows illegal.
    *
    * Private: never returned on a public profile, never shown to another user.
+   *
+   * The street is optional (2026-12-18): nothing reads it — Nearby and the
+   * country counts run on the city, province and country — and asking for it
+   * before somebody has seen a single screen lost people at the door. The
+   * phone no longer asks; the web form still may, and both are accepted.
    */
+  @IsOptional()
   @IsString()
   @MinLength(4, { message: 'Give a street address' })
   @MaxLength(200)
@@ -174,6 +180,25 @@ export class LoginDto {
   @IsOptional()
   @IsBoolean()
   unpause?: boolean;
+}
+
+/**
+ * Moving an account nobody has confirmed yet to the address its owner meant.
+ * The password proves it is theirs, as signing in would; the address it was
+ * made with is the one to find it by.
+ */
+export class ChangeUnconfirmedEmailDto {
+  @IsEmail({}, { message: 'A valid email address is required' })
+  @MaxLength(255)
+  email!: string;
+
+  @IsString()
+  @MaxLength(72)
+  password!: string;
+
+  @IsEmail({}, { message: 'That doesn’t look like an email address' })
+  @MaxLength(255)
+  newEmail!: string;
 }
 
 export class CompleteTwoFactorLoginDto {
@@ -413,8 +438,10 @@ export class UpdateProfileDto {
   /*
    * The address, editable after signup — people move.
    *
-   * These four may be changed but not emptied: signup demands them, so an
-   * edit screen that accepted a blank would be a way to undo that. Omit the
+   * City, province and country may be changed but not emptied: signup
+   * demands them, so an edit screen that accepted a blank would be a way to
+   * undo that. The street is the exception: signup no longer asks for it, so
+   * null empties it, as with line two. Omit the
    * key to leave the address alone, which is also what lets the accounts that
    * predate migration 050 save the rest of their profile without being made
    * to invent an address they were never asked for.
@@ -426,11 +453,12 @@ export class UpdateProfileDto {
    * ValidateIf skips only a genuinely absent key, and @IsString then rejects
    * the null.
    */
-  @ValidateIf((_, value) => value !== undefined)
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString({ message: 'Give a street address' })
   @MinLength(4, { message: 'Give a street address' })
   @MaxLength(200)
-  addressLine1?: string;
+  addressLine1?: string | null;
 
   @ValidateIf((_, value) => value !== undefined)
   @IsString({ message: 'Give a city or municipality' })

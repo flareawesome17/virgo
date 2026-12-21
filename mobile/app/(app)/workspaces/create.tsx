@@ -2,7 +2,9 @@ import { View, Pressable } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { InsetFrame } from '@/components/InsetFrame';
 import { useCreateWorkspace, usePlanLimits } from '@/src/hooks';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
+import { ImageIcon } from 'lucide-react-native';
+import { toast } from '@/src/lib/toast';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormHeader } from '@/components/FormHeader';
 import { useState } from 'react';
@@ -23,6 +25,12 @@ const ACCENT_COLORS = [
 export default function CreateWorkspaceScreen() {
   // Plans only where one can be bought: see useShowsPlans.
   const showsPlans = useShowsPlans();
+  // `then=album`: sent here from New album, which had no workspace to put it
+  // in (boards 271, 272). Made, it goes straight back there with this one
+  // chosen; it used to land in the new workspace, and the album was started
+  // all over again from the + button.
+  const { then } = useLocalSearchParams<{ then?: string }>();
+  const forAlbum = then === 'album';
   const { atWorkspaceLimit, workspaceLimit, plan } = usePlanLimits();
   const [name, setName] = useState('');
   // Why the last save failed, said above the button rather than in an alert.
@@ -45,6 +53,11 @@ export default function CreateWorkspaceScreen() {
       {
         onSuccess: (workspace) => {
           allowLeave();
+          if (forAlbum) {
+            router.dismissTo({ pathname: '/albums/create', params: { workspaceId: workspace.id } });
+            toast(`${workspace.name} is ready`);
+            return;
+          }
           router.replace(`/workspaces/${workspace.id}`);
         },
         // Said above the button. A 403 here is the workspace limit (the count
@@ -72,6 +85,14 @@ export default function CreateWorkspaceScreen() {
           contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 24 }}
           keyboardShouldPersistTaps="handled"
         >
+          {forAlbum && !atWorkspaceLimit ? (
+            <FormNotice
+              icon={ImageIcon}
+              title="For your new album"
+              body="Make the workspace, and you’ll go straight back to the album with it chosen."
+            />
+          ) : null}
+
           {/* Explains the disabled Create button. Without this the form simply
               refuses to submit with no stated reason. */}
           {atWorkspaceLimit && (
@@ -129,7 +150,7 @@ export default function CreateWorkspaceScreen() {
         </KeyboardScroll>
 
         <FormFooter
-          label="Create workspace"
+          label={forAlbum ? 'Create and go back to the album' : 'Create workspace'}
           onPress={() => {
             setSaveError(null);
             handleCreate();

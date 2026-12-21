@@ -213,7 +213,10 @@ export default function AlbumsListScreen() {
           <View className="gap-3 pt-4 pb-1">
             <View className="px-5 flex-row items-start justify-between gap-3">
               <View className="flex-row items-center gap-3 flex-1 min-w-0">
-                {workspaceId && (
+                {/* Whenever there is somewhere to go back to (board 281): it
+                    showed only inside a workspace, so the list opened from a
+                    notification had no way back. */}
+                {(workspaceId || router.canGoBack()) && (
                   <Pressable
                     onPress={() => router.back()}
                     accessibilityRole="button"

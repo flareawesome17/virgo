@@ -38,10 +38,11 @@ export interface Credentials {
  * of a single form, not three saves: abandoning it halfway should leave no
  * half-made account behind.
  *
- * The address is required, as it is on both forms and in RegisterDto. Line
- * two and the postal code are not: plenty of Philippine addresses have
- * neither, and rejecting somebody for having no ZIP is rejecting them for
- * where they live.
+ * The city, province and country are required, as in RegisterDto. The street
+ * is not (2026-12-18): nothing reads it, and the phone stopped asking for it
+ * at sign-up. Line two and the postal code never were: plenty of Philippine
+ * addresses have neither, and rejecting somebody for having no ZIP is
+ * rejecting them for where they live.
  *
  * This type tightened last, after both clients had the form. A required
  * field in a shared type is a compile error in whichever client has not
@@ -52,7 +53,7 @@ export interface SignupProfile {
   roles: string[];
   /** Typed in, for what the list lacks. One of the two must have something. */
   customRoles?: string[];
-  addressLine1: string;
+  addressLine1?: string;
   addressLine2?: string;
   addressCity: string;
   addressProvince: string;
@@ -132,6 +133,22 @@ export const authApi = {
    */
   requestVerification(email: string): Promise<{ accepted: boolean; message: string }> {
     return api.post('/auth/request-verification', { body: { email }, anonymous: true });
+  },
+
+  /**
+   * "Wrong address? Change it" before the account is confirmed: moves the same
+   * account to the new address and sends the link there. The password proves
+   * it is theirs; signing up again used to make a second account instead.
+   */
+  changeUnconfirmedEmail(
+    email: string,
+    password: string,
+    newEmail: string,
+  ): Promise<{ accepted: boolean; email: string }> {
+    return api.post('/auth/change-unconfirmed-email', {
+      body: { email, password, newEmail },
+      anonymous: true,
+    });
   },
 
   /** `unpause` lifts a pause of your own and signs in (the API checks it is only that). */

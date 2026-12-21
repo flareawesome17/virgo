@@ -19,6 +19,8 @@ import { Image } from 'expo-image';
 import { useIsFocused } from '@react-navigation/native';
 import * as MediaLibrary from 'expo-media-library';
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloudIcon, CloudOffIcon, FolderIcon, ImageIcon, MonitorIcon, SlidersHorizontalIcon, StarIcon, WifiIcon, XIcon, type LucideIcon } from 'lucide-react-native';
+import { AppTopBar } from '@/components/AppTopBar';
+import { useTabTop } from '@/src/providers/ChromeProvider';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useTabBottomInset } from '@/components';
 import { AlbumPickSheet } from '@/components/chat/files/AlbumPickSheet';
@@ -139,12 +141,18 @@ export default function PhotoEditorTab() {
   );
 }
 
+const TOP_BAR_COLORS = { foreground: EDITOR.text, background: EDITOR.background };
+
 function Screen({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
   return (
     <View style={{ flex: 1, backgroundColor: EDITOR.background, paddingTop: insets.top }}>
       {focused && <StatusBar style="light" />}
+      {/* The same bar as every other tab, light on the editor's dark (board
+          279). It had none, so +, Messages and the bell went missing on this
+          one tab. */}
+      <AppTopBar title="Photo editor" colors={TOP_BAR_COLORS} />
       {children}
     </View>
   );
@@ -160,10 +168,7 @@ function Welcome({ canAsk, onAllow }: { canAsk: boolean; onAllow: () => void }) 
   ];
   return (
     <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: bottom + 24 }}>
-      <Text accessibilityRole="header" style={{ color: EDITOR.text, fontSize: 26, lineHeight: 32, fontWeight: '800', paddingTop: 8 }}>
-        Photo editor
-      </Text>
-      <View style={{ alignItems: 'center', paddingTop: 48, gap: 14 }}>
+      <View style={{ alignItems: 'center', paddingTop: 40, gap: 14 }}>
         <View style={{ width: 96, height: 96, borderRadius: 28, backgroundColor: EDITOR.raised, alignItems: 'center', justifyContent: 'center' }}>
           <SlidersHorizontalIcon size={40} color={EDITOR.accent} />
         </View>
@@ -196,6 +201,8 @@ function Welcome({ canAsk, onAllow }: { canAsk: boolean; onAllow: () => void }) 
 
 function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
   const bottom = useTabBottomInset();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const { isOffline } = useOffline();
   const marks = usePhoneMarks();
   const kept = useKeptAlbums();
@@ -264,17 +271,9 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 12, height: 48 }}>
-        <Text accessibilityRole="header" style={{ flex: 1, color: EDITOR.text, fontSize: 26, lineHeight: 32, fontWeight: '800' }}>
-          Photo editor
-        </Text>
-        {selected && (
-          <Pressable onPress={() => setSelected(null)} accessibilityRole="button" accessibilityLabel="Stop choosing" style={{ padding: 10 }}>
-            <XIcon size={22} color={EDITOR.text} />
-          </Pressable>
-        )}
-      </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 4 }}>
+      {/* The name is in the top bar now; this row is where the photos come
+          from, and the way out of choosing. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: selected ? 4 : 16, paddingTop: 4, minHeight: 44 }}>
         <Pressable
           onPress={() => setSourcesOpen(true)}
           accessibilityRole="button"
@@ -310,6 +309,16 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
             <Text style={{ color: EDITOR.soft, fontSize: 12, fontWeight: '600' }}>Mobile data</Text>
           </View>
         ) : null}
+        {selected && (
+          <Pressable
+            onPress={() => setSelected(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Stop choosing"
+            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <XIcon size={22} color={EDITOR.text} />
+          </Pressable>
+        )}
       </View>
       {source.kind !== 'kept' && source.kind !== 'computer' && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 10 }}>
@@ -351,6 +360,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
         <KeptGrid albumId={source.albumId} albumName={source.title} files={keptAlbum?.album.files ?? []} bottom={bottom} />
       ) : (
         <FlatList
+          ref={topRef}
           data={rows}
           keyExtractor={(row) => row.key}
           contentContainerStyle={{ paddingBottom: bottom + (selected ? 64 : 0) }}

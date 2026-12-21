@@ -612,6 +612,15 @@ export class PromosService {
    * guarded here: once only, never your own code, and never somebody you
    * referred yourself.
    */
+  /** Whether this account has used somebody else's invite code: once each. */
+  async hasUsedInvite(userId: string): Promise<boolean> {
+    const row = await this.db.queryOne<{ used: boolean }>(
+      'select referred_by_user_id is not null as used from users where id = $1',
+      [userId],
+    );
+    return row?.used === true;
+  }
+
   async redeemReferralCode(userId: string, code: string): Promise<ReferralResult> {
     const me = await this.db.queryOne<{
       referred_by_user_id: string | null;

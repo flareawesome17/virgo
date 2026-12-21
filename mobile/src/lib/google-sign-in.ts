@@ -1,4 +1,5 @@
 import * as WebBrowser from 'expo-web-browser';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authApi, type GoogleSignInClaim } from '@/src/api';
 
 /**
@@ -47,12 +48,30 @@ export function googleFailure(word: string | null | undefined): string {
   }
 }
 
+const LAST_ANSWER = 'virgo.googleSignIn.available';
+
 /** Whether this server signs in with Google. False when it cannot be asked. */
 export async function googleSignInAvailable(): Promise<boolean> {
   try {
-    return (await authApi.googleAvailable()).available === true;
+    const yes = (await authApi.googleAvailable()).available === true;
+    AsyncStorage.setItem(LAST_ANSWER, yes ? '1' : '0').catch(() => undefined);
+    return yes;
   } catch {
     return false;
+  }
+}
+
+/**
+ * The answer last time, read from the phone at once, so the button's room can
+ * be kept while the server is asked (board 281): Sign in jumped up and down
+ * as the buttons under it arrived. Null the first time.
+ */
+export async function lastGoogleAnswer(): Promise<boolean | null> {
+  try {
+    const saved = await AsyncStorage.getItem(LAST_ANSWER);
+    return saved === null ? null : saved === '1';
+  } catch {
+    return null;
   }
 }
 

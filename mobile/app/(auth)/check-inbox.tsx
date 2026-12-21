@@ -1,10 +1,20 @@
 import { Linking, Platform, Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/src/hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { CircleAlertIcon, MailIcon } from 'lucide-react-native';
 import { authApi } from '@/src/api';
-import { FormCard, FormHint } from '@/components/Form';
+import { BottomSheet } from '@/components/BottomSheet';
+import { FormCard, FormField, FormHint, FormInput, FormNotice } from '@/components/Form';
+import { announce } from '@/src/lib/announce';
+import { errorLine, sayError } from '@/src/lib/say-error';
+import {
+  forgetSignupCredentials,
+  heldSignupCredentials,
+  moveHeldSignupEmail,
+} from '@/src/lib/signup-credentials';
+import { toast } from '@/src/lib/toast';
 import { AuthButton, AuthFooter, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { clock, useCountdown } from '@/components/auth/AuthFields';
 
@@ -22,8 +32,11 @@ export default function CheckInboxScreen() {
   // The address comes from the sign-in attempt when verification blocked it;
   // otherwise from the session, for someone who just registered.
   const { email: emailParam, from } = useLocalSearchParams<{ email?: string; from?: string }>();
-  const { user } = useAuth();
+  const { user, signIn } = useAuth();
   const demoEmail = emailParam ?? user?.email ?? 'your email';
+  // What "I have confirmed" found, said above the buttons (boards 275, 276).
+  const [notice, setNotice] = useState<'unconfirmed' | { error: unknown } | null>(null);
+  const [changing, setChanging] = useState(false);
   // Sent by this screen's own Resend, as opposed to at sign-up.
   const [sent, setSent] = useState(false);
   // Arriving from a blocked sign-in, nothing has just been sent: the link, if
@@ -75,6 +88,55 @@ export default function CheckInboxScreen() {
 
   const resendOff = resending || wait > 0;
 
+  /**
+   * Signs straight in with the password typed a minute ago (board 275), held
+   * in memory only. With nothing held — the app was closed since — Sign in
+   * opens with the address filled in and the cursor in Password. It used to
+   * open an empty form either way.
+   */
+  const confirmed = () => {
+    if (signIn.isPending) return;
+    const held = heldSignupCredentials(emailParam ?? user?.email);
+    if (!held) {
+      router.push({ pathname: '/sign-in', params: emailParam ? { email: emailParam } : {} });
+      return;
+    }
+    setNotice(null);
+    signIn.mutate(
+      { email: held.email, password: held.password },
+      {
+        onSuccess: (result) => {
+          if ('twoFactorRequired' in result) {
+            router.push({
+              pathname: '/two-factor-challenge',
+              params: { challenge: result.challengeToken, email: result.email },
+            });
+            return;
+          }
+          forgetSignupCredentials();
+          router.replace('/(app)/(tabs)');
+        },
+        onError: (err: any) => {
+          // Not yet: said here, where the mail app and the resend still are.
+          if (err?.code === 'EMAIL_NOT_VERIFIED') {
+            setNotice('unconfirmed');
+            announce('Not confirmed yet. Open the link in the email from Virgo first, then tap again.');
+            return;
+          }
+          setNotice({ error: err });
+        },
+      },
+    );
+  };
+
+  // The account itself moves to the address they meant (board 277), checked
+  // with the password just typed. Back to the form is what is left without
+  // one, as before.
+  const changeAddress = () => {
+    if (heldSignupCredentials(emailParam ?? user?.email)) setChanging(true);
+    else goBack();
+  };
+
   return (
     <AuthFrame
       onBack={goBack}
@@ -89,9 +151,10 @@ export default function CheckInboxScreen() {
             />
           ) : null}
           <AuthButton
-            label="I have confirmed, sign me in"
+            label={signIn.isPending ? 'Signing you in…' : 'I have confirmed, sign me in'}
             quiet={CAN_OPEN_MAIL}
-            onPress={() => router.push('/sign-in')}
+            busy={signIn.isPending}
+            onPress={confirmed}
           />
         </AuthFooter>
       }
@@ -129,7 +192,7 @@ export default function CheckInboxScreen() {
           </View>
           <View className="min-h-[52px] flex-row items-center justify-between gap-3 px-4 border-t border-border/40">
             <Text className="text-foreground text-[15px] font-medium">Wrong address?</Text>
-            <Pressable onPress={goBack} accessibilityRole="button" hitSlop={12} className="active:opacity-60">
+            <Pressable onPress={changeAddress} accessibilityRole="button" hitSlop={12} className="active:opacity-60">
               <Text className="text-primary text-[15px] font-semibold">Change it</Text>
             </Pressable>
           </View>
@@ -142,7 +205,118 @@ export default function CheckInboxScreen() {
             {resendNote ?? 'It can take a minute, and it sometimes lands in Spam or Promotions.'}
           </Text>
         )}
+
+        {notice === 'unconfirmed' ? (
+          <FormNotice
+            icon={MailIcon}
+            title="Not confirmed yet"
+            body="Open the link in the email from Virgo first, then tap again. It can take a minute to arrive."
+          />
+        ) : notice ? (
+          <FormNotice tone="error" icon={CircleAlertIcon} {...said(notice.error)} />
+        ) : null}
       </View>
+
+      <ChangeAddressSheet
+        visible={changing}
+        current={demoEmail}
+        onClose={() => setChanging(false)}
+        onMoved={(email) => {
+          setChanging(false);
+          setNotice(null);
+          router.setParams({ email });
+          setSent(true);
+          restartWait();
+          toast(`Link sent to ${email}`);
+        }}
+      />
     </AuthFrame>
+  );
+}
+
+const said = (error: unknown) => {
+  const { title, message } = sayError(error, 'Couldn’t sign you in');
+  return { title, body: message };
+};
+
+/**
+ * "Wrong address? Change it" (board 277): only the address, in a sheet over
+ * this screen. It used to go back two steps to the address step, and saving
+ * the form again made a second account beside the first.
+ */
+function ChangeAddressSheet({
+  visible,
+  current,
+  onClose,
+  onMoved,
+}: {
+  visible: boolean;
+  current: string;
+  onClose: () => void;
+  onMoved: (email: string) => void;
+}) {
+  const [value, setValue] = useState(current);
+  const move = useMutation({
+    mutationFn: (next: string) => {
+      const held = heldSignupCredentials(current);
+      if (!held) throw new Error('Go back and type the address again.');
+      return authApi.changeUnconfirmedEmail(held.email, held.password, next);
+    },
+    onSuccess: (result) => {
+      moveHeldSignupEmail(result.email);
+      onMoved(result.email);
+    },
+  });
+  const { reset } = move;
+  useEffect(() => {
+    if (!visible) return;
+    setValue(current);
+    reset();
+  }, [visible, current, reset]);
+
+  const typed = value.trim();
+  const looksRight = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed) && typed.toLowerCase() !== current.toLowerCase();
+  const send = () => {
+    if (looksRight && !move.isPending) move.mutate(typed);
+  };
+
+  return (
+    <BottomSheet visible={visible} onClose={onClose} surface="background" closeLabel="Keep this address">
+      <View className="px-6 pt-1 pb-8 gap-4">
+        <View>
+          <Text accessibilityRole="header" className="text-foreground text-[20px] leading-[26px] font-bold">
+            Send it to a different address
+          </Text>
+          <Text className="text-muted-foreground text-[14px] leading-5 mt-1.5">
+            Everything else you filled in stays as it is.
+          </Text>
+        </View>
+        <FormField label="Email" hint={move.isError ? errorLine(move.error) : undefined} wrong={move.isError}>
+          <FormInput
+            value={value}
+            onChangeText={(v) => {
+              setValue(v);
+              if (move.isError) reset();
+            }}
+            wrong={move.isError}
+            placeholder="you@studio.com"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            textContentType="emailAddress"
+            autoComplete="email"
+            autoFocus
+            returnKeyType="send"
+            onSubmitEditing={send}
+          />
+        </FormField>
+        <AuthButton
+          label={move.isPending ? 'Sending…' : 'Send the link there'}
+          onPress={send}
+          disabled={!looksRight}
+          busy={move.isPending}
+        />
+      </View>
+    </BottomSheet>
   );
 }

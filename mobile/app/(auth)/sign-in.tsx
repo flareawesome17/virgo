@@ -1,6 +1,7 @@
 import { View, Text, Pressable, TextInput, Alert } from 'react-native';
 import { useAuth } from '@/src/hooks';
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { holdSignupCredentials } from '@/src/lib/signup-credentials';
 import { useRef, useState } from 'react';
 import { FormField, FormHint, FormInput, FormLabel } from '@/components/Form';
 import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
@@ -10,7 +11,11 @@ import { PasswordInput } from '@/components/auth/AuthFields';
 
 export default function SignInScreen() {
   const { signIn, user } = useAuth();
-  const [email, setEmail] = useState('');
+  // From "I have confirmed" when the password typed at sign-up is no longer
+  // held (the app was closed since): the address is filled in and the cursor
+  // waits in Password, rather than an empty form asking for both again.
+  const { email: givenEmail } = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = useState(givenEmail ?? '');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -52,6 +57,10 @@ export default function SignInScreen() {
           // Signing in is blocked until the address is confirmed, so the
           // useful destination is the resend screen, not an error banner.
           if (err?.code === 'EMAIL_NOT_VERIFIED') {
+            // Held in memory so the next screen can sign straight in once
+            // the link is opened, and can move the account to another
+            // address (signup-credentials.ts).
+            holdSignupCredentials(err.email ?? email.trim(), password);
             router.push({
               pathname: '/check-inbox',
               // Nothing was sent by this attempt; the screen words it so.
@@ -145,6 +154,7 @@ export default function SignInScreen() {
           autoComplete="current-password"
           returnKeyType="go"
           onSubmitEditing={() => handleSignIn()}
+          autoFocus={!!givenEmail}
         />
         {/* Under the password, not in a banner of its own: the answer never
             says which of the two was wrong, and this is the one to retype. */}

@@ -18,7 +18,7 @@ import {
   useWithdrawApplication,
 } from '@/src/hooks';
 import Animated from 'react-native-reanimated';
-import { useChromeScroll } from '@/src/providers/ChromeProvider';
+import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import {
   ApiError,
   budgetLabel,
@@ -149,6 +149,8 @@ export function JobsTabs({
 
 function Posted({ bottom, focusPostId }: { bottom: number; focusPostId?: string }) {
   const onScroll = useChromeScroll();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { jobs, isLoading, loadFailed, refetch } = useMyJobs();
@@ -175,6 +177,7 @@ function Posted({ bottom, focusPostId }: { bottom: number; focusPostId?: string 
 
   return (
     <Animated.ScrollView
+      ref={topRef}
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={{ padding: 20, paddingBottom: bottom, gap: 10 }}
@@ -727,6 +730,8 @@ function OpenChat({ conversationId }: { conversationId: string }) {
 
 function MyApplications({ bottom, onBrowse }: { bottom: number; onBrowse: () => void }) {
   const onScroll = useChromeScroll();
+  // Tapping this tab again goes back to the top (board 281).
+  const topRef = useTabTop();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { applications, isLoading, loadFailed, refetch } = useMyApplications();
@@ -776,6 +781,7 @@ function MyApplications({ bottom, onBrowse }: { bottom: number; onBrowse: () => 
 
   return (
     <Animated.ScrollView
+      ref={topRef}
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={{ padding: 20, paddingBottom: bottom, gap: 10 }}

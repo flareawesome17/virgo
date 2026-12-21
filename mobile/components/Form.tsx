@@ -348,8 +348,14 @@ export function FormNotice({
       </View>
     );
   }
+  // Quiet with an icon (boards 271, 276): a note about where you are, on the
+  // muted ground, rather than a card that reads as content.
   return (
-    <View className="flex-row items-start gap-3 rounded-2xl border border-border/40 bg-card px-4 py-3.5" accessibilityRole="alert">
+    <View
+      className={`flex-row items-start gap-3 rounded-2xl border px-4 py-3.5 ${Icon ? 'border-border bg-muted' : 'border-border/40 bg-card'}`}
+      accessibilityRole="alert"
+    >
+      {Icon ? <Icon size={20} color={palette.primary} /> : null}
       <View className="flex-1 gap-0.5">
         <Text className="text-foreground text-[14px] leading-5 font-semibold">{title}</Text>
         <Text className="text-muted-foreground text-[13px] leading-[18px]">{body}</Text>

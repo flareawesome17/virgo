@@ -12,7 +12,7 @@ import Animated, {
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth, useProfileSettings, usePromoOffers, useTheme } from '@/src/hooks';
-import { useChromeScroll } from '@/src/providers/ChromeProvider';
+import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import { TabScreen, useTabBottomInset } from '@/components';
 import { ProfileWorkTaste } from '@/components/ProfileWorkTaste';
 import { SettingsList } from '@/components/SettingsList';
@@ -68,6 +68,8 @@ export default function DashboardScreen() {
   }, [requested]);
 
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
+  // Tapping Dashboard again goes back to the top (board 281).
+  useTabTop(scrollRef);
   const scrollY = useSharedValue(0);
   const heroHeight = useSharedValue(0);
   // Where the tabs reach the top: the profile's height.

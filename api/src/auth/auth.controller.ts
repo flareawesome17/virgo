@@ -5,6 +5,7 @@ import { CurrentUser } from './current-user.decorator';
 import {
   AppleSignInDto,
   ChangeEmailDto,
+  ChangeUnconfirmedEmailDto,
   ChangePasswordDto,
   DeleteAccountDto,
   DisableAccountDto,
@@ -199,6 +200,26 @@ export class AuthController {
   async resendVerification(@CurrentUser('id') userId: string) {
     await this.accounts.sendVerificationEmail(userId);
     return { accepted: true };
+  }
+
+  /**
+   * "Wrong address? Change it" before the account is confirmed: the same
+   * account moves to the new address and the link goes there. Not a session,
+   * and silent about nothing a sign-in would not already say.
+   */
+  @Public()
+  @Throttle({ default: { limit: 3, ttl: 300_000 } })
+  @HttpCode(202)
+  @Post('change-unconfirmed-email')
+  async changeUnconfirmedEmail(
+    @Body() dto: ChangeUnconfirmedEmailDto,
+    @Headers('cf-connecting-ip') ip?: string,
+  ) {
+    const moved = await this.auth.changeUnconfirmedEmail(dto.email, dto.password, dto.newEmail, { ip });
+    this.accounts.sendVerificationEmail(moved.id).catch((err: unknown) => {
+      this.logger.error(`Could not send the verification email to the new address: ${String(err)}`);
+    });
+    return { accepted: true, email: moved.email };
   }
 
   @Public()

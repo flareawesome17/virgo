@@ -77,7 +77,7 @@ export const promosApi = {
    * Allocated on the first read rather than at signup, so most accounts —
    * which never share one — never get a column filled in.
    */
-  referralCode(): Promise<{ code: string }> {
+  referralCode(): Promise<{ code: string; usedInvite?: boolean }> {
     return api.get('/promos/referral-code');
   },
 

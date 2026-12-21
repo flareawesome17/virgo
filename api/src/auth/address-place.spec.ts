@@ -4,7 +4,7 @@ import type { JwtService } from '@nestjs/jwt';
 import type { PromosService } from '../promos/promos.service';
 import type { StorageService } from '../storage/storage.service';
 import { AuthService } from './auth.service';
-import { UpdateProfileDto } from './dto/auth.dto';
+import { RegisterDto, UpdateProfileDto } from './dto/auth.dto';
 import type { SessionsService } from './sessions.service';
 import type { TwoFactorService } from './two-factor.service';
 import { toPublicUser, type UserRow, type UsersRepository } from './users.repository';
@@ -211,6 +211,40 @@ describe('UpdateProfileDto and what the installed apps still send', () => {
     await expect(validate({ addressPlace: 'Cebu City' })).rejects.toBeInstanceOf(
       BadRequestException,
     );
+  });
+});
+
+describe('the street is optional (sign-up option B, 2026-12-18)', () => {
+  const signup = {
+    email: 'mika@example.com',
+    password: 'a long enough password',
+    roles: ['Photographer'],
+    addressCity: 'Quezon City',
+    addressProvince: 'Metro Manila',
+    addressCountry: 'PH',
+  };
+  const register = (body: Record<string, unknown>) =>
+    pipe.transform(body, { type: 'body', metatype: RegisterDto });
+  const update = (body: Record<string, unknown>) =>
+    pipe.transform(body, { type: 'body', metatype: UpdateProfileDto });
+
+  it('signs up with a city and province and no street', async () => {
+    await expect(register(signup)).resolves.toBeInstanceOf(RegisterDto);
+  });
+
+  it('still checks a street that is given', async () => {
+    await expect(register({ ...signup, addressLine1: 'ab' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(register({ ...signup, addressLine1: '12 Rizal St' })).resolves.toBeInstanceOf(
+      RegisterDto,
+    );
+  });
+
+  it('lets an edit empty the street, but not the city', async () => {
+    await expect(update({ addressLine1: null })).resolves.toBeInstanceOf(UpdateProfileDto);
+    await expect(update({ addressLine1: 'ab' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(update({ addressCity: null })).rejects.toBeInstanceOf(BadRequestException);
   });
 });
 
