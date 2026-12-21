@@ -18,7 +18,7 @@
  * sent when there is a connection (offline/edits-outbox), and a save waits for
  * one (offline/pending-saves).
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, PixelRatio, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -2022,6 +2022,20 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   }, [alone, say]);
   const trying = trial !== null;
   const barHeight = TOOL_BAR + insets.bottom;
+  // The tool bar keeps one handler for its life, so a slider's drafts don't
+  // draw its twelve icons again (board 305); the handler reads the latest state.
+  const toolPress = useRef<(key: Tab | 'auto') => void>(() => {});
+  toolPress.current = (key) => {
+    if (key === 'auto') {
+      autoTool();
+      return;
+    }
+    commit();
+    setCompare(null);
+    // The open tool's own button puts its panel away.
+    setTab(key === tab ? null : key);
+  };
+  const onTool = useCallback((key: Tab | 'auto') => toolPress.current(key), []);
 
   return (
     <TipsContext.Provider value={tips}>
@@ -2322,46 +2336,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
           </Pressable>
         </View>
       ) : (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          accessibilityRole="tablist"
-          accessibilityLabel="Edit tools"
-          style={{ flexGrow: 0, height: barHeight, backgroundColor: EDITOR.background, borderTopWidth: 1, borderTopColor: EDITOR.line }}
-          contentContainerStyle={{ paddingHorizontal: 6, paddingBottom: insets.bottom, minWidth: stage.width }}
-        >
-          {TOOLS.map(({ key, label, icon: Icon }) => {
-            const on = key === tab;
-            const dot = key !== 'auto' && changedTools.has(key);
-            return (
-              <Pressable
-                key={key}
-                onPress={() => {
-                  if (key === 'auto') {
-                    autoTool();
-                    return;
-                  }
-                  commit();
-                  setCompare(null);
-                  // The open tool's own button puts its panel away.
-                  setTab(on ? null : key);
-                }}
-                accessibilityRole={key === 'auto' ? 'button' : 'tab'}
-                accessibilityLabel={key === 'auto' ? 'Auto: set the light for this photo' : `${label}${dot ? ', changed' : ''}`}
-                accessibilityState={key === 'auto' ? undefined : { selected: on }}
-                style={({ pressed }) => ({ width: TOOL_WIDTH, height: TOOL_BAR, alignItems: 'center', justifyContent: 'center', gap: 4, opacity: pressed ? 0.6 : 1 })}
-              >
-                <View>
-                  <Icon size={22} color={on ? EDITOR.accent : 'rgba(255,255,255,0.72)'} />
-                  {dot && <View style={{ position: 'absolute', top: -2, right: -5, width: 6, height: 6, borderRadius: 3, backgroundColor: EDITOR.accent }} />}
-                </View>
-                <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: on ? '700' : '500', color: on ? EDITOR.text : EDITOR.muted }}>
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <ToolBar tab={tab} changed={changedTools} height={barHeight} bottom={insets.bottom} width={stage.width} onTool={onTool} />
       )}
 
       <AddMaskSheet
@@ -2542,6 +2517,60 @@ function ThirdsGrid() {
     </View>
   );
 }
+
+/**
+ * The tools along the bottom (board 210). Memoised: it draws again only when
+ * the open tool, the changed dots or its size change, not on every draft.
+ */
+const ToolBar = memo(function ToolBar({
+  tab,
+  changed,
+  height,
+  bottom,
+  width,
+  onTool,
+}: {
+  tab: Tab | null;
+  changed: ReadonlySet<Tab>;
+  height: number;
+  bottom: number;
+  width: number;
+  onTool: (key: Tab | 'auto') => void;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      accessibilityRole="tablist"
+      accessibilityLabel="Edit tools"
+      style={{ flexGrow: 0, height, backgroundColor: EDITOR.background, borderTopWidth: 1, borderTopColor: EDITOR.line }}
+      contentContainerStyle={{ paddingHorizontal: 6, paddingBottom: bottom, minWidth: width }}
+    >
+      {TOOLS.map(({ key, label, icon: Icon }) => {
+        const on = key === tab;
+        const dot = key !== 'auto' && changed.has(key);
+        return (
+          <Pressable
+            key={key}
+            onPress={() => onTool(key)}
+            accessibilityRole={key === 'auto' ? 'button' : 'tab'}
+            accessibilityLabel={key === 'auto' ? 'Auto: set the light for this photo' : `${label}${dot ? ', changed' : ''}`}
+            accessibilityState={key === 'auto' ? undefined : { selected: on }}
+            style={({ pressed }) => ({ width: TOOL_WIDTH, height: TOOL_BAR, alignItems: 'center', justifyContent: 'center', gap: 4, opacity: pressed ? 0.6 : 1 })}
+          >
+            <View>
+              <Icon size={22} color={on ? EDITOR.accent : 'rgba(255,255,255,0.72)'} />
+              {dot && <View style={{ position: 'absolute', top: -2, right: -5, width: 6, height: 6, borderRadius: 3, backgroundColor: EDITOR.accent }} />}
+            </View>
+            <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: on ? '700' : '500', color: on ? EDITOR.text : EDITOR.muted }}>
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+});
 
 function toolLabel(tab: Tab): string {
   return TOOLS.find((tool) => tool.key === tab)?.label ?? '';

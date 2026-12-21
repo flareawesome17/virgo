@@ -1,4 +1,4 @@
-import { memo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   Platform,
   Pressable,
@@ -32,6 +32,7 @@ import { cssInterop } from 'nativewind';
 import { RemoteImage } from '@/components/RemoteImage';
 import { ShowcaseFilm } from '@/components/ShowcaseFilm';
 import { PieceCarousel, PieceImage, feedFrameAspect, fitIn } from '@/components/ShowcaseMedia';
+import { ShowcaseViewer } from '@/components/ShowcaseViewer';
 import { useLike, useTheme } from '@/src/hooks';
 import {
   makerOf,
@@ -42,7 +43,7 @@ import {
 } from '@/src/api';
 import type { FilmTurn } from '@/src/lib/film-turn';
 import { postedAgo } from '@/src/lib/posted-time';
-import { isShareable } from '@/src/lib/showcase-share';
+import { isShareable, shareShowcase } from '@/src/lib/showcase-share';
 import { PALETTES } from '@/theme';
 
 for (const Icon of [
@@ -55,7 +56,10 @@ for (const Icon of [
 /** Each platform's own picture for "share": the box and arrow on iOS, the three dots on Android. */
 const ShareGlyph = Platform.OS === 'ios' ? ShareIcon : Share2Icon;
 
-/** Two taps on a photograph this close together are a like. */
+/**
+ * Two taps on a photograph this close together are a like. One tap waits this
+ * long for a second before it opens the photo full screen.
+ */
 const DOUBLE_TAP_MS = 300;
 
 /** How many lines of caption a card shows before "more". */
@@ -237,6 +241,8 @@ export const ShowcaseCard = memo(function ShowcaseCard({
         filmActive={filmActive}
         onDoubleTap={likeFromPhoto}
         label={item.title ?? `${maker.displayName}'s showcase`}
+        makerName={maker.displayName}
+        onShare={shareable ? () => void shareShowcase(item, maker.displayName) : undefined}
       />
 
       <View className="flex-row items-center pl-2 pr-5 pt-1">
@@ -398,8 +404,9 @@ function CountButton({
  *
  * A photograph answers a double tap with a like and a heart that grows into
  * place over it and fades — flat, no bounce: on a phone a heart that springs
- * reads as the picture shaking. A single tap does nothing, so there is
- * no wait to tell the two apart. A film is its own control.
+ * reads as the picture shaking. A single tap opens it full screen, where it
+ * can be pinched and swiped through (board 296); that tap waits a moment to
+ * be sure it is not the first of two. A film is its own control.
  */
 function CardMedia({
   item,
@@ -409,6 +416,8 @@ function CardMedia({
   filmActive,
   onDoubleTap,
   label,
+  makerName,
+  onShare,
 }: {
   item: FeedItem;
   width: number;
@@ -417,10 +426,15 @@ function CardMedia({
   filmActive: boolean;
   onDoubleTap: () => void;
   label: string;
+  makerName: string;
+  onShare?: () => void;
 }) {
   const frame = feedFrameAspect(item.pieces[0]);
   const height = Math.round(width / frame);
-  const lastTap = useRef(0);
+  /** The first tap's wait for a second one; cleared by the second. */
+  const tapWait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The full-screen viewer: mounted once opened, so it can fade out again. */
+  const [viewer, setViewer] = useState<{ open: boolean; index: number } | null>(null);
   const opacity = useSharedValue(0);
   const scale = useSharedValue(1);
   const heart = useAnimatedStyle(() => ({
@@ -428,13 +442,23 @@ function CardMedia({
     transform: [{ scale: scale.value }],
   }));
 
-  const onPhotoPress = () => {
-    const now = Date.now();
-    if (now - lastTap.current > DOUBLE_TAP_MS) {
-      lastTap.current = now;
+  useEffect(
+    () => () => {
+      if (tapWait.current) clearTimeout(tapWait.current);
+    },
+    [],
+  );
+
+  const onPhotoPress = (index: number) => {
+    if (!tapWait.current) {
+      tapWait.current = setTimeout(() => {
+        tapWait.current = null;
+        setViewer({ open: true, index });
+      }, DOUBLE_TAP_MS);
       return;
     }
-    lastTap.current = 0;
+    clearTimeout(tapWait.current);
+    tapWait.current = null;
     opacity.value = withSequence(
       withTiming(1, { duration: 110 }),
       withDelay(420, withTiming(0, { duration: 220 })),
@@ -450,67 +474,82 @@ function CardMedia({
   const privateNote = status === 'removed' ? 'Taken down by Virgo' : status !== 'live' ? 'Private' : null;
 
   return (
-    <PieceCarousel
-      pieces={item.pieces}
-      width={width}
-      height={height}
-      renderPage={(piece, index, current) =>
-        piece.kind === 'video' ? (
-          <CardFilm
-            id={item.id}
-            piece={piece}
-            width={width}
-            height={height}
-            contentFit={fitIn(piece, frame)}
-            filmTurn={filmTurn}
-            active={filmActive && current}
-          />
-        ) : (
-          <Pressable
-            onPress={onPhotoPress}
-            accessibilityRole="image"
-            accessibilityLabel={`${label}${count > 1 ? `, ${index + 1} of ${count}` : ''}${privateNote ? `. ${privateNote}` : ''}`}
-            // A screen reader's double tap is its own activation, so liking
-            // from the photograph is offered as an action instead.
-            accessibilityActions={[{ name: 'like', label: 'Like' }]}
-            onAccessibilityAction={(e) => {
-              if (e.nativeEvent.actionName === 'like') onDoubleTap();
-            }}
-            className="bg-muted"
-            style={{ width, height }}
-          >
-            <PieceImage piece={piece} width={width} height={height} contentFit={fitIn(piece, frame)} />
-          </Pressable>
-        )
-      }
-      overlay={
-        <>
-          {privateNote ? <PrivateBadge removed={status === 'removed'} label={privateNote} /> : null}
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-              { alignItems: 'center', justifyContent: 'center' },
-              heart,
-            ]}
-          >
-            {/* White on any photograph, in either theme, with a soft shadow
-                so it still reads on a white wall. Named outright: lucide's
-                currentColor fill renders hollow on a device. */}
-            <View
-              style={{
-                shadowColor: '#000',
-                shadowOpacity: 0.25,
-                shadowRadius: 10,
-                shadowOffset: { width: 0, height: 2 },
+    <>
+      <PieceCarousel
+        pieces={item.pieces}
+        width={width}
+        height={height}
+        renderPage={(piece, index, current) =>
+          piece.kind === 'video' ? (
+            <CardFilm
+              id={item.id}
+              piece={piece}
+              width={width}
+              height={height}
+              contentFit={fitIn(piece, frame)}
+              filmTurn={filmTurn}
+              active={filmActive && current}
+            />
+          ) : (
+            <Pressable
+              onPress={() => onPhotoPress(index)}
+              accessibilityRole="imagebutton"
+              accessibilityLabel={`${label}${count > 1 ? `, ${index + 1} of ${count}` : ''}${privateNote ? `. ${privateNote}` : ''}`}
+              accessibilityHint="Opens it full screen"
+              // A screen reader's double tap is its own activation, so liking
+              // from the photograph is offered as an action instead.
+              accessibilityActions={[{ name: 'like', label: 'Like' }]}
+              onAccessibilityAction={(e) => {
+                if (e.nativeEvent.actionName === 'like') onDoubleTap();
               }}
+              className="bg-muted"
+              style={{ width, height }}
             >
-              <HeartIcon size={92} color="#FFFFFF" fill="#FFFFFF" />
-            </View>
-          </Animated.View>
-        </>
-      }
-    />
+              <PieceImage piece={piece} width={width} height={height} contentFit={fitIn(piece, frame)} />
+            </Pressable>
+          )
+        }
+        overlay={
+          <>
+            {privateNote ? <PrivateBadge removed={status === 'removed'} label={privateNote} /> : null}
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+                { alignItems: 'center', justifyContent: 'center' },
+                heart,
+              ]}
+            >
+              {/* White on any photograph, in either theme, with a soft shadow
+                  so it still reads on a white wall. Named outright: lucide's
+                  currentColor fill renders hollow on a device. */}
+              <View
+                style={{
+                  shadowColor: '#000',
+                  shadowOpacity: 0.25,
+                  shadowRadius: 10,
+                  shadowOffset: { width: 0, height: 2 },
+                }}
+              >
+                <HeartIcon size={92} color="#FFFFFF" fill="#FFFFFF" />
+              </View>
+            </Animated.View>
+          </>
+        }
+      />
+      {viewer ? (
+        <ShowcaseViewer
+          pieces={item.pieces}
+          startIndex={viewer.index}
+          visible={viewer.open}
+          onClose={() => setViewer((v) => (v ? { ...v, open: false } : v))}
+          title={item.title}
+          makerName={makerName}
+          craftTags={item.craftTags}
+          onShare={onShare}
+        />
+      ) : null}
+    </>
   );
 }
 

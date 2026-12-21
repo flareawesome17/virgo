@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, RefreshControl, ScrollView, SectionList, Text, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, RefreshControl, ScrollView, SectionList, Text, View } from 'react-native';
+import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
@@ -17,9 +18,11 @@ import { cssInterop } from 'nativewind';
 import {
   ApiError,
   categoryLabel,
+  dateOfIso,
   dayLabel,
   formatMoney,
   isOverdue,
+  isoDay,
   monthLabel,
   monthOf,
   monthRange,
@@ -43,6 +46,7 @@ import {
   useUpdateMoneyEntry,
 } from '@/src/hooks';
 import { PayPickSheet } from '@/components/money/PayPickSheet';
+import { BottomSheet } from '@/components/BottomSheet';
 import { CardListSkeleton, EmptyState, FilterChip, ScreenHeader } from '@/components';
 import { DateTile } from '@/components/DateTile';
 import { LoadFailed } from '@/components/LoadFailed';
@@ -56,7 +60,7 @@ import { SuggestionRow } from '@/components/money/SuggestionRow';
 import { discardQueuedMoneyEntry, useMoneyOutbox, type QueuedMoneyEntry } from '@/src/lib/money-outbox';
 import { setAsidePrompt, useSetAsideOffer } from '@/src/lib/set-aside-prompt';
 import { PALETTES } from '@/theme';
-import { alertError } from '@/src/lib/toast';
+import { alertError, toast, toastError } from '@/src/lib/toast';
 
 for (const Icon of [
   ChevronLeftIcon, ChevronRightIcon, ClockAlertIcon, DownloadIcon, PackagePlusIcon, PlusIcon, QrCodeIcon, WalletIcon,
@@ -198,12 +202,169 @@ function OwedRow({
       <Pressable
         onPress={onPaid}
         accessibilityRole="button"
-        accessibilityLabel={income ? `Mark ${name} as received` : `Mark ${name} as paid`}
-        className="min-h-[36px] rounded-full bg-secondary px-3.5 justify-center active:opacity-60"
+        accessibilityLabel={income ? `Mark ${name} as paid to you` : `Mark ${name} as paid`}
+        accessibilityHint="Asks which day"
+        className="min-h-[44px] rounded-xl bg-secondary px-3.5 justify-center active:opacity-60"
       >
-        <Text className="text-foreground text-meta font-semibold">{income ? 'Got it' : 'Paid'}</Text>
+        <Text className="text-foreground text-body font-semibold">Paid</Text>
       </Pressable>
     </View>
+  );
+}
+
+/** "Thu, Dec 18". */
+function shortDay(day: string): string {
+  return dateOfIso(day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/** The day before `day`, both YYYY-MM-DD. */
+function dayBefore(day: string): string {
+  const date = dateOfIso(day);
+  date.setDate(date.getDate() - 1);
+  return isoDay(date);
+}
+
+/** One answer to "When did they pay?": a round mark, the day, its date. */
+function WhenChoice({
+  label,
+  detail,
+  on,
+  onPress,
+}: {
+  label: string;
+  detail?: string;
+  on: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={detail ? `${label}, ${detail}` : label}
+      className={`min-h-[56px] flex-row items-center gap-3 px-3.5 py-1.5 rounded-[14px] border active:opacity-60 ${
+        on ? 'border-primary/40 bg-primary/10' : 'border-border/60 bg-background'
+      }`}
+    >
+      <View className={`w-[22px] h-[22px] rounded-full ${on ? 'border-[7px] border-action' : 'border-2 border-input'}`} />
+      <View className="flex-1 min-w-0">
+        <Text className="text-foreground text-body font-semibold">{label}</Text>
+        {detail ? <Text className="text-muted-foreground text-meta mt-0.5">{detail}</Text> : null}
+      </View>
+    </Pressable>
+  );
+}
+
+/**
+ * "When did Ana pay?" (board 303). Paid used to mark a client paid today,
+ * even when they paid last week, with no way back. Today is picked, so one
+ * tap and Mark still does it; Another day… opens the date picker the forms
+ * use. Nothing later than today: a payment that has not happened is not paid.
+ */
+function PaidWhenSheet({
+  entry,
+  onClose,
+  onConfirm,
+}: {
+  entry: MoneyEntry | null;
+  onClose: () => void;
+  onConfirm: (entry: MoneyEntry, day: string) => void;
+}) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const today = todayIso();
+  const yesterday = dayBefore(today);
+  const [choice, setChoice] = useState<'today' | 'yesterday' | 'other'>('today');
+  const [other, setOther] = useState<string | null>(null);
+  const [androidPicker, setAndroidPicker] = useState(false);
+  // Fresh for each payment asked about: reset as it opens on a new one.
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  if (entry && entry.id !== askedFor) {
+    setAskedFor(entry.id);
+    setChoice('today');
+    setOther(null);
+    setAndroidPicker(false);
+  } else if (!entry && askedFor !== null) {
+    setAskedFor(null);
+  }
+
+  const day = choice === 'today' ? today : choice === 'yesterday' ? yesterday : other;
+  const name = entry ? nameOf(entry) : '';
+  const income = entry?.kind === 'income';
+
+  const pickOther = () => {
+    setChoice('other');
+    if (Platform.OS === 'android') setAndroidPicker(true);
+    // iOS shows the wheel in the sheet, and the wheel only reports a change
+    // once it moves: what it opens on is the answer until then.
+    else if (!other) setOther(dayBefore(yesterday));
+  };
+
+  const picked = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === 'android') {
+      setAndroidPicker(false);
+      if (event.type === 'set' && selected) setOther(isoDay(selected));
+      else if (!other) setChoice('today');
+      return;
+    }
+    if (selected) setOther(isoDay(selected));
+  };
+
+  return (
+    <BottomSheet visible={entry !== null} onClose={onClose}>
+      <View className="px-5 pt-1 pb-3 gap-4">
+        <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
+          {income ? `When did ${name} pay?` : `When did you pay ${name}?`}
+        </Text>
+        <View className="gap-2" accessibilityRole="radiogroup">
+          <WhenChoice label="Today" detail={shortDay(today)} on={choice === 'today'} onPress={() => setChoice('today')} />
+          <WhenChoice
+            label="Yesterday"
+            detail={shortDay(yesterday)}
+            on={choice === 'yesterday'}
+            onPress={() => setChoice('yesterday')}
+          />
+          <WhenChoice
+            label="Another day…"
+            detail={choice === 'other' && other ? shortDay(other) : undefined}
+            on={choice === 'other'}
+            onPress={pickOther}
+          />
+        </View>
+        {Platform.OS === 'ios' && choice === 'other' && other ? (
+          <DateTimePicker
+            value={dateOfIso(other)}
+            mode="date"
+            display="spinner"
+            maximumDate={dateOfIso(today)}
+            onChange={picked}
+            themeVariant={isDark ? 'dark' : 'light'}
+            textColor={palette.foreground}
+            accentColor={palette.primary}
+          />
+        ) : null}
+        {androidPicker ? (
+          <DateTimePicker
+            value={dateOfIso(other ?? yesterday)}
+            mode="date"
+            display="default"
+            maximumDate={dateOfIso(today)}
+            onChange={picked}
+          />
+        ) : null}
+        <Pressable
+          onPress={() => entry && day && onConfirm(entry, day)}
+          disabled={!day}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !day }}
+          className={`h-[52px] rounded-[14px] items-center justify-center ${day ? 'bg-action active:opacity-60' : 'bg-muted'}`}
+        >
+          <Text className={`text-control font-semibold ${day ? 'text-action-foreground' : 'text-muted-foreground'}`}>
+            {day && entry ? `Mark ${formatMoney(netOf(entry))} paid` : 'Choose the day'}
+          </Text>
+        </Pressable>
+      </View>
+    </BottomSheet>
   );
 }
 
@@ -253,9 +414,14 @@ export default function MoneyScreen() {
     else setPicking(true);
   };
 
-  // Soonest due first; the list arrives newest first.
+  // Soonest due first; the list arrives newest first. One marked paid
+  // leaves at once: the update writes its paidOn into this list before the
+  // server answers, and the list itself is only refetched after.
   const waiting = useMemo(
-    () => [...unpaid.entries].sort((a, b) => a.occurredOn.localeCompare(b.occurredOn)),
+    () =>
+      unpaid.entries
+        .filter((entry) => entry.paidOn === null)
+        .sort((a, b) => a.occurredOn.localeCompare(b.occurredOn)),
     [unpaid.entries],
   );
   const owedToMe = useMemo(() => waiting.filter((entry) => entry.kind === 'income'), [waiting]);
@@ -303,21 +469,42 @@ export default function MoneyScreen() {
     return out;
   }, [offers.suggestions, queued, list.entries, kind, today]);
 
+  // Paid asks which day first (board 303).
+  const [paying, setPaying] = useState<MoneyEntry | null>(null);
+  // Payments undone from the toast: their late answer offers no set-aside.
+  const undone = useRef(new Set<string>());
+
   const markPaid = useCallback(
-    (entry: MoneyEntry) =>
+    (entry: MoneyEntry, day: string) => {
+      undone.current.delete(entry.id);
+      const name = nameOf(entry);
       update.mutate(
-        { id: entry.id, paidOn: todayIso() },
+        { id: entry.id, paidOn: day },
         {
           onSuccess: () => {
             // Money that has just arrived is the moment to put some aside.
-            if (entry.kind === 'income') {
+            if (entry.kind === 'income' && !undone.current.has(entry.id)) {
               setAsidePrompt.offer({ amountMinor: netOf(entry), from: entry.counterparty ?? null });
             }
           },
-          onError: (error) =>
-            alertError("Couldn't mark it paid", error),
+          onError: (error) => toastError('Couldn’t mark it paid', error, () => markPaid(entry, day)),
         },
-      ),
+      );
+      toast({
+        text: `${name} marked paid`,
+        action: {
+          label: 'Undo',
+          onPress: () => {
+            undone.current.add(entry.id);
+            setAsidePrompt.clear();
+            update.mutate(
+              { id: entry.id, paidOn: null },
+              { onError: (error) => toastError('Couldn’t undo that', error) },
+            );
+          },
+        },
+      });
+    },
     [update],
   );
 
@@ -639,7 +826,7 @@ export default function MoneyScreen() {
               first={at === 0}
               last={at === owedToMe.length - 1}
               onPress={() => router.push(`/money/new?edit=${entry.id}`)}
-              onPaid={() => markPaid(entry)}
+              onPaid={() => setPaying(entry)}
             />
           ))}
         </>
@@ -676,7 +863,7 @@ export default function MoneyScreen() {
               first={at === 0}
               last={at === iOwe.length - 1}
               onPress={() => router.push(`/money/new?edit=${entry.id}`)}
-              onPaid={() => markPaid(entry)}
+              onPaid={() => setPaying(entry)}
             />
           ))}
         </>
@@ -729,6 +916,14 @@ export default function MoneyScreen() {
           <InsightsPage year={month.slice(0, 4)} month={month} />
         )}
       </View>
+      <PaidWhenSheet
+        entry={paying}
+        onClose={() => setPaying(null)}
+        onConfirm={(entry, day) => {
+          setPaying(null);
+          markPaid(entry, day);
+        }}
+      />
       <SetAsideSheet offer={asking} savings={saved.savings} onClose={setAsidePrompt.clear} />
       <PayPickSheet
         visible={picking}

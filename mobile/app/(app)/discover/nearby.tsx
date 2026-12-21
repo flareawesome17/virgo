@@ -22,7 +22,6 @@ import {
   MessageCircleIcon,
   UserPlusIcon,
   ShieldCheckIcon,
-  BriefcaseIcon,
   EllipsisIcon,
   ChevronRightIcon,
 } from 'lucide-react-native';
@@ -57,7 +56,6 @@ cssInterop(MapPinIcon, { className: { target: 'style', nativeStyleToProp: { colo
 cssInterop(MessageCircleIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(UserPlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ShieldCheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(BriefcaseIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(EllipsisIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -345,142 +343,182 @@ export default function NearbyScreen() {
   const friendsNearby = people.filter((p) => p.relationship === 'accepted');
   const suggested = people.filter((p) => p.relationship !== 'accepted');
 
-  const renderPerson = (person: NearbyPerson, i: number, total: number) => (
-    <View
-      key={person.id}
-      className="px-4 py-3 flex-row items-center gap-3"
-      style={
-        i < total - 1
-          ? { borderBottomWidth: 1, borderBottomColor: palette.muted }
-          : undefined
-      }
-    >
-      {person.avatarUrl ? (
-        <RemoteImage
-          source={{ uri: person.avatarUrl }}
-          style={{ width: 44, height: 44, borderRadius: 22 }}
-        />
-      ) : (
-        <View
-          className="w-11 h-11 rounded-full items-center justify-center"
-          style={{ backgroundColor: palette.primary + '18' }}
-        >
-          <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 16 }}>
-            {person.name.charAt(0).toUpperCase()}
-          </Text>
-        </View>
-      )}
+  /**
+   * What you can do about somebody besides hiring them: connect, accept their
+   * request, message them, or see that you asked.
+   */
+  const relationshipAction = (person: NearbyPerson) =>
+    person.relationship === 'accepted'
+      ? { label: 'Message', a11y: `Message ${person.name}`, onPress: () => message(person), busy: openDirect.isPending }
+      : person.relationship === 'pending_in'
+        ? { label: 'Accept request', a11y: `Accept ${person.name}'s request`, onPress: () => acceptFrom(person.id), busy: respond.isPending }
+        : person.relationship === 'pending_out'
+          ? null
+          : { label: 'Connect', a11y: `Connect with ${person.name}`, onPress: () => addFriend(person), busy: sendRequest.isPending };
 
-      <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-          {person.name}
-        </Text>
-        {/* Two lines rather than one: beside the buttons on a narrow phone,
-            "about 4 km" was the part that got cut. */}
-        <View className="flex-row items-start gap-1 mt-0.5">
-          <MapPinIcon size={11} className="text-muted-foreground mt-0.5" />
-          <Text className="text-muted-foreground text-meta flex-1" numberOfLines={2}>
-            {whereLabel(person)}
-          </Text>
-        </View>
-        {/* Defaulted, not assumed present: a response cached before roles
-            existed has no such field, and a missing badge list must not take
-            the whole screen down with it. */}
-        {(person.roles ?? []).length > 0 && (
-          <View className="flex-row flex-wrap gap-1 mt-1.5">
-            {(person.roles ?? []).map((role) => {
-              // The role you searched for is highlighted, so somebody with
-              // five roles still shows why they are in this list.
-              const matched = roleFilter.includes(role);
-              return (
-                <View
-                  key={role}
-                  className={`px-1.5 py-0.5 rounded-md ${matched ? 'bg-action' : 'bg-primary/10'}`}
-                >
-                  <Text
-                    className={`text-eyebrow font-bold ${
-                      matched ? 'text-action-foreground' : 'text-primary'
-                    }`}
-                  >
-                    {role}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        )}
-
-        {/* What turns Nearby from a list of names into a hiring tool: see the
-            work before deciding whether to reach out. Only offered to people
-            who have actually published — a handle alone would 404. */}
-        {person.handle && (
-          <Pressable
-            className="flex-row items-center gap-1 mt-0.5 min-h-[32px] self-start active:opacity-60"
-            hitSlop={{ top: 6, bottom: 6, left: 4, right: 8 }}
-            accessibilityRole="button"
-            accessibilityLabel={`View ${person.name}'s profile`}
-            onPress={() => router.push(`/u/${person.handle}`)}
-          >
-            <BriefcaseIcon size={12} className="text-primary" />
-            <Text className="text-primary text-meta font-semibold">View profile</Text>
-          </Pressable>
-        )}
-      </View>
-
-      {person.relationship === 'accepted' ? (
-        <PressableScale
-          onPress={() => message(person)}
-          disabled={openDirect.isPending}
-          accessibilityRole="button"
-          accessibilityLabel={`Message ${person.name}`}
-          className="px-3 min-h-[44px] rounded-xl bg-action flex-row items-center gap-1.5"
-        >
-          <MessageCircleIcon size={14} className="text-action-foreground" />
-          <Text className="text-action-foreground text-meta font-bold">Message</Text>
-        </PressableScale>
-      ) : person.relationship === 'pending_out' ? (
-        <View className="px-3 min-h-[44px] justify-center rounded-xl bg-muted">
-          <Text className="text-foreground text-meta font-bold">Requested</Text>
-        </View>
-      ) : person.relationship === 'pending_in' ? (
-        <Pressable
-          onPress={() => acceptFrom(person.id)}
-          disabled={respond.isPending}
-          accessibilityRole="button"
-          accessibilityLabel={`Accept ${person.name}'s request`}
-          className="px-4 min-h-[44px] justify-center rounded-xl bg-action active:scale-[0.97]"
-          style={{ opacity: respond.isPending ? 0.6 : 1 }}
-        >
-          {respond.isPending ? (
-            <ActivityIndicator size="small" color={palette.actionForeground} />
-          ) : (
-            <Text className="text-action-foreground text-meta font-bold">Accept</Text>
-          )}
-        </Pressable>
-      ) : (
-        <PressableScale
-          onPress={() => addFriend(person)}
-          disabled={sendRequest.isPending}
-          accessibilityRole="button"
-          accessibilityLabel={`Connect with ${person.name}`}
-          className="px-3 min-h-[44px] rounded-xl bg-action flex-row items-center gap-1.5"
-        >
-          <UserPlusIcon size={14} className="text-action-foreground" />
-          <Text className="text-action-foreground text-meta font-bold">Connect</Text>
-        </PressableScale>
-      )}
-
-      {/* Nearby is where strangers meet, so every row carries the way out. */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`More options for ${person.name}`}
-        onPress={() => setSafetyFor(person)}
-        className="w-11 h-11 -mr-2 items-center justify-center active:opacity-60"
+  /*
+   * One row per person (board 297). Hire, filled, on everyone with a published
+   * profile — Nearby is the hiring tool, and hiring meant opening the profile,
+   * finding Hire there and only then the form. The rest of the row opens the
+   * profile. Connect, Accept or Message sits under the name, so the row keeps
+   * one filled button. Somebody with no published profile has no form to open
+   * and no profile to see, so their row keeps Connect where Hire would be.
+   */
+  const renderPerson = (person: NearbyPerson, i: number, total: number) => {
+    const handle = person.handle ?? null;
+    const action = relationshipAction(person);
+    return (
+      <View
+        key={person.id}
+        className="px-4 py-3"
+        style={
+          i < total - 1
+            ? { borderBottomWidth: 1, borderBottomColor: palette.muted }
+            : undefined
+        }
       >
-        <EllipsisIcon size={16} className="text-muted-foreground" />
-      </Pressable>
-    </View>
-  );
+        <View className="flex-row items-center gap-3">
+          <Pressable
+            onPress={handle ? () => router.push(`/u/${handle}`) : undefined}
+            disabled={!handle}
+            accessibilityRole={handle ? 'button' : undefined}
+            accessibilityLabel={`${person.name}. ${whereLabel(person)}${
+              (person.roles ?? []).length > 0 ? `. ${(person.roles ?? []).join(', ')}` : ''
+            }`}
+            accessibilityHint={handle ? 'Opens their profile' : undefined}
+            className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-3 active:opacity-60"
+          >
+            {person.avatarUrl ? (
+              <RemoteImage
+                source={{ uri: person.avatarUrl }}
+                style={{ width: 44, height: 44, borderRadius: 22 }}
+              />
+            ) : (
+              <View
+                className="w-11 h-11 rounded-full items-center justify-center"
+                style={{ backgroundColor: palette.primary + '18' }}
+              >
+                <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 16 }}>
+                  {person.name.charAt(0).toUpperCase()}
+                </Text>
+              </View>
+            )}
+
+            <View className="flex-1 min-w-0">
+              <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
+                {person.name}
+              </Text>
+              {/* Two lines rather than one: beside the buttons on a narrow phone,
+                  "about 4 km" was the part that got cut. */}
+              <View className="flex-row items-start gap-1 mt-0.5">
+                <MapPinIcon size={11} className="text-muted-foreground mt-0.5" />
+                <Text className="text-muted-foreground text-meta flex-1" numberOfLines={2}>
+                  {whereLabel(person)}
+                </Text>
+              </View>
+              {/* Defaulted, not assumed present: a response cached before roles
+                  existed has no such field, and a missing badge list must not take
+                  the whole screen down with it. */}
+              {(person.roles ?? []).length > 0 && (
+                <View className="flex-row flex-wrap gap-1 mt-1.5">
+                  {(person.roles ?? []).map((role) => {
+                    // The role you searched for is highlighted, so somebody with
+                    // five roles still shows why they are in this list.
+                    const matched = roleFilter.includes(role);
+                    return (
+                      <View
+                        key={role}
+                        className={`px-1.5 py-0.5 rounded-md ${matched ? 'bg-action' : 'bg-primary/10'}`}
+                      >
+                        <Text
+                          className={`text-eyebrow font-bold ${
+                            matched ? 'text-action-foreground' : 'text-primary'
+                          }`}
+                        >
+                          {role}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          </Pressable>
+
+          {handle ? (
+            <PressableScale
+              onPress={() => router.push(`/hire/${handle}`)}
+              accessibilityRole="button"
+              accessibilityLabel={`Hire ${person.name}`}
+              className="h-11 px-[18px] rounded-xl bg-action items-center justify-center"
+            >
+              <Text className="text-action-foreground text-body font-semibold">Hire</Text>
+            </PressableScale>
+          ) : person.relationship === 'pending_out' ? (
+            <View className="px-3 min-h-[44px] justify-center rounded-xl bg-muted">
+              <Text className="text-foreground text-meta font-bold">Requested</Text>
+            </View>
+          ) : action ? (
+            <PressableScale
+              onPress={action.onPress}
+              disabled={action.busy}
+              accessibilityRole="button"
+              accessibilityLabel={action.a11y}
+              accessibilityState={{ busy: action.busy }}
+              className="px-3 min-h-[44px] rounded-xl bg-action flex-row items-center justify-center gap-1.5"
+            >
+              {person.relationship === 'accepted' ? (
+                <MessageCircleIcon size={14} className="text-action-foreground" />
+              ) : person.relationship === 'none' ? (
+                <UserPlusIcon size={14} className="text-action-foreground" />
+              ) : null}
+              <Text className="text-action-foreground text-meta font-bold">
+                {person.relationship === 'pending_in' ? 'Accept' : action.label}
+              </Text>
+            </PressableScale>
+          ) : null}
+
+          {/* Nearby is where strangers meet, so every row carries the way out. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`More options for ${person.name}`}
+            onPress={() => setSafetyFor(person)}
+            className="w-11 h-11 -mr-2 items-center justify-center active:opacity-60"
+          >
+            <EllipsisIcon size={16} className="text-muted-foreground" />
+          </Pressable>
+        </View>
+
+        {/* With Hire on the row, the rest of what you can do is a line under
+            the name: out of the button's way, never gone. */}
+        {handle ? (
+          <View className="flex-row items-center pl-14 mt-0.5">
+            {action ? (
+              <Pressable
+                onPress={action.onPress}
+                disabled={action.busy}
+                accessibilityRole="button"
+                accessibilityLabel={action.a11y}
+                accessibilityState={{ busy: action.busy }}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 8 }}
+                className="min-h-[32px] flex-row items-center gap-1 self-start active:opacity-60"
+                style={{ opacity: action.busy ? 0.6 : 1 }}
+              >
+                {person.relationship === 'accepted' ? (
+                  <MessageCircleIcon size={13} className="text-primary" />
+                ) : person.relationship === 'none' ? (
+                  <UserPlusIcon size={13} className="text-primary" />
+                ) : null}
+                <Text className="text-primary text-meta font-semibold">{action.label}</Text>
+              </Pressable>
+            ) : (
+              <Text className="text-muted-foreground text-meta min-h-[32px] py-1.5">Requested</Text>
+            )}
+          </View>
+        ) : null}
+      </View>
+    );
+  };
 
   const cardShadow = {
     shadowColor: '#000',
@@ -510,7 +548,16 @@ export default function NearbyScreen() {
           />
         }
       >
-        <ScreenHeader title="Nearby" subtitle="Freelancers and collaborators around you" />
+        <ScreenHeader
+          title="Nearby"
+          subtitle={
+            searchPlace
+              ? `Around ${searchPlace}`
+              : myPlace && placedBy !== null && placedBy !== 'gps'
+                ? `Around ${myPlace}`
+                : 'Freelancers and collaborators around you'
+          }
+        />
 
         {/* How you are placed. Being shown is the default — everyone with an
             address is here at their city — so this says where, offers the
@@ -660,9 +707,11 @@ export default function NearbyScreen() {
                     key={event.id}
                     onPress={() => setPlaceInput(place)}
                     accessibilityRole="button"
+                    accessibilityLabel={`Near ${event.title}, ${place}`}
                     accessibilityState={{ selected: on }}
-                    className={`px-3 py-2 rounded-2xl active:scale-[0.96] ${on ? 'bg-action' : 'bg-card'}`}
-                    style={on ? undefined : cardShadow}
+                    className={`min-h-[44px] px-3 py-1.5 rounded-2xl justify-center active:opacity-60 ${
+                      on ? 'bg-action' : 'bg-card border border-border'
+                    }`}
                   >
                     <Text
                       numberOfLines={1}
@@ -672,7 +721,7 @@ export default function NearbyScreen() {
                     </Text>
                     <Text
                       numberOfLines={1}
-                      className={`text-eyebrow ${on ? 'text-action-foreground/80' : 'text-muted-foreground'}`}
+                      className={`text-meta leading-4 ${on ? 'text-action-foreground/80' : 'text-muted-foreground'}`}
                     >
                       {place}
                     </Text>
@@ -718,12 +767,13 @@ export default function NearbyScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={`Within ${r} km`}
                   accessibilityState={{ selected: on }}
-                  hitSlop={{ top: 5, bottom: 5 }}
-                  className={`px-4 py-2 rounded-full active:scale-[0.95] ${on ? 'bg-action' : 'bg-card'}`}
-                  style={on ? undefined : cardShadow}
+                  // 44 pt to look at and to touch (board 297): they were 34.
+                  className={`h-11 px-4 rounded-full items-center justify-center active:opacity-60 ${
+                    on ? 'bg-action' : 'bg-card border border-border'
+                  }`}
                 >
                   <Text
-                    className={`text-meta font-bold ${on ? 'text-action-foreground' : 'text-muted-foreground'}`}
+                    className={`text-body font-semibold ${on ? 'text-action-foreground' : 'text-foreground'}`}
                   >
                     {r} km
                   </Text>

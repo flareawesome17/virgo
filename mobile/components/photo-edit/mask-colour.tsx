@@ -9,6 +9,7 @@ import { Pressable, Text, View } from 'react-native';
 import { MIXER_COLOURS, MIXER_SWATCH, crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
 import { MASK_ZONES, hueRgb, maskColourValue, patchMaskColour, patchMaskCrs, withoutColour, type Mask, type MaskZone } from '@/src/lib/photo-edit/masks';
 import { EditSlider } from './EditSlider';
+import { OTHER_TIPS, gradingTip } from './slider-tips';
 import { Chip, ChipRow } from './bits';
 import { GradingWheel } from './grading-wheel';
 import { MIXER_TRACKS } from './panels';
@@ -52,6 +53,7 @@ export function MaskSwatch({ mask, onDraft, onCommit }: MaskColourProps) {
         step={1}
         format={(v) => `${Math.round(v)}°`}
         track={HUE_TRACK}
+        tip={OTHER_TIPS.swatchHue}
         onDraft={(v) => onDraft(draft(mask, { SwatchHue: Math.round(v), SwatchSat: sat || 25 }))}
         onCommit={() => onCommit(`${mask.name} colour`)}
       />
@@ -93,7 +95,7 @@ function Wheel({ zone, mask, size, onDraft, onCommit }: MaskColourProps & { zone
 /** The mask's own colour mixer, one colour at a time, laid out as the photo's Mixer is. */
 export function MaskMixer({ mask, onDraft, onCommit }: MaskColourProps) {
   const [colour, setColour] = useState<MixerColour>('Orange');
-  const slider = (prefix: string, label: string, track: readonly string[]) => {
+  const slider = (prefix: string, label: string, track: readonly string[], tip: string) => {
     const name = `${prefix}${colour}`;
     const spec = crsSpec(name)!;
     return (
@@ -106,6 +108,7 @@ export function MaskMixer({ mask, onDraft, onCommit }: MaskColourProps) {
         step={spec.step}
         format={(v) => formatCrs(spec, v)}
         track={track}
+        tip={tip}
         onDraft={(v) => onDraft(patchMaskCrs(mask, { [name]: v }))}
         onCommit={() => onCommit(`${mask.name} ${colour.toLowerCase()} ${label.toLowerCase()}`)}
       />
@@ -139,9 +142,9 @@ export function MaskMixer({ mask, onDraft, onCommit }: MaskColourProps) {
           );
         })}
       </View>
-      {slider('HueAdjustment', 'Hue', MIXER_TRACKS.hue(colour))}
-      {slider('SaturationAdjustment', 'Saturation', MIXER_TRACKS.sat(colour))}
-      {slider('LuminanceAdjustment', 'Luminance', MIXER_TRACKS.lum(colour))}
+      {slider('HueAdjustment', 'Hue', MIXER_TRACKS.hue(colour), OTHER_TIPS.mixerHue)}
+      {slider('SaturationAdjustment', 'Saturation', MIXER_TRACKS.sat(colour), OTHER_TIPS.mixerSaturation)}
+      {slider('LuminanceAdjustment', 'Luminance', MIXER_TRACKS.lum(colour), OTHER_TIPS.mixerLuminance)}
       <Text style={{ color: EDITOR.muted, fontSize: 12, lineHeight: 17, marginTop: 6 }}>
         Moves each colour only where the mask is. A black and white photo leaves it out.
       </Text>
@@ -170,6 +173,7 @@ export function MaskGrading(props: MaskColourProps) {
         max={100}
         step={1}
         format={(v) => String(Math.round(v))}
+        tip={gradingTip('luminance', 'mask')}
         onDraft={(v) => onDraft(draft(mask, { [`ColorGrade${zone}Lum`]: Math.round(v) }))}
         onCommit={commit}
       />
@@ -181,6 +185,7 @@ export function MaskGrading(props: MaskColourProps) {
         step={1}
         start={50}
         format={(v) => String(Math.round(v))}
+        tip={gradingTip('blending', 'mask')}
         onDraft={(v) => onDraft(draft(mask, { ColorGradeBlending: Math.round(v) }))}
         onCommit={commit}
       />
@@ -191,6 +196,7 @@ export function MaskGrading(props: MaskColourProps) {
         max={100}
         step={1}
         format={(v) => String(Math.round(v))}
+        tip={gradingTip('balance', 'mask')}
         onDraft={(v) => onDraft(draft(mask, { ColorGradeBalance: Math.round(v) }))}
         onCommit={commit}
       />

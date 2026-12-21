@@ -93,6 +93,8 @@ export interface ConversationSummary {
   lastMessage: string | null;
   lastAt: Date | null;
   lastSender: string | null;
+  /** Whether the last line is your own, so the list can say "You:". */
+  lastFromMe: boolean;
   unread: number;
   /**
    * The message that matched a search, when the match was not on the title or
@@ -1389,6 +1391,7 @@ export class MessagesService {
       last_body: string | null;
       last_at: Date | null;
       last_sender: string | null;
+      last_from_me: boolean | null;
       unread: string;
       match_body: string | null;
       match_id: string | null;
@@ -1428,6 +1431,7 @@ export class MessagesService {
               last.body as last_body,
               last.created_at as last_at,
               last.sender_name as last_sender,
+              last.from_me as last_from_me,
               -- Messages from someone blocked either way never count. In a
               -- group their lines still show; they just stop lighting the
               -- badge, on either side of the block.
@@ -1484,7 +1488,8 @@ export class MessagesService {
                   m.created_at,
                   -- A notice names its people itself: "Jo joined", not "Jo: Jo joined".
                   case when m.kind = 'notice' then null
-                       else ${shownNameSql('u')} end as sender_name
+                       else ${shownNameSql('u')} end as sender_name,
+                  (m.kind <> 'notice' and m.sender_id = $1) as from_me
              from messages m
              join users u on u.id = m.sender_id
             where m.conversation_id = c.id
@@ -1583,6 +1588,7 @@ export class MessagesService {
       lastMessage: r.last_body,
       lastAt: r.last_at,
       lastSender: r.last_sender,
+      lastFromMe: r.last_from_me === true,
       unread: Number(r.unread),
       // Only worth showing when it is not just the last message repeated.
       matchSnippet: r.match_body && r.match_body !== r.last_body ? r.match_body : null,

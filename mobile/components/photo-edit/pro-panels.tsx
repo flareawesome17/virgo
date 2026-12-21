@@ -11,6 +11,7 @@ import { crsGroup } from '@/src/lib/photo-edit/presets';
 import { sizeFromSteps, stepsFromSize, type Spot, type SpotKind } from '@/src/lib/photo-edit/spots';
 import type { UprightMode } from '@/src/lib/photo-edit/upright';
 import { EditSlider } from './EditSlider';
+import { OTHER_TIPS } from './slider-tips';
 import { Chip, ChipRow, PanelHead, Segments, SmallButton } from './bits';
 import type { EditApi } from './edit-api';
 import { CrsSlider, LensCorrections, SectionTitle, type LensUi } from './panels';
@@ -247,11 +248,12 @@ export function RemovePanel({
         step={1}
         start={stepsFromSize(0.012)}
         format={(v) => String(Math.round(v))}
+        tip={OTHER_TIPS.spotSize}
         onDraft={(v) => change({ size: sizeFromSteps(v) })}
         onCommit={() => done('Spot size')}
       />
-      <EditSlider label="Feather" value={now.feather} min={0} max={100} step={1} start={50} format={(v) => String(Math.round(v))} onDraft={(v) => change({ feather: Math.round(v) })} onCommit={() => done('Spot feather')} />
-      <EditSlider label="Opacity" value={now.opacity} min={1} max={100} step={1} start={100} format={(v) => String(Math.round(v))} onDraft={(v) => change({ opacity: Math.round(v) })} onCommit={() => done('Spot opacity')} />
+      <EditSlider label="Feather" value={now.feather} min={0} max={100} step={1} start={50} format={(v) => String(Math.round(v))} tip={OTHER_TIPS.spotFeather} onDraft={(v) => change({ feather: Math.round(v) })} onCommit={() => done('Spot feather')} />
+      <EditSlider label="Opacity" value={now.opacity} min={1} max={100} step={1} start={100} format={(v) => String(Math.round(v))} tip={OTHER_TIPS.spotOpacity} onDraft={(v) => change({ opacity: Math.round(v) })} onCommit={() => done('Spot opacity')} />
       <SwitchRow
         label="Show spots"
         detail={count ? `${count} ${count === 1 ? 'spot' : 'spots'} · tap one to choose it` : 'None yet'}

@@ -1,6 +1,12 @@
-import { useMemo } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { storageApi, type FileOrder, type StoredFile, type StoredMediaKind } from '@/src/api';
+import { useEffect, useMemo, useState } from 'react';
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import {
+  storageApi,
+  type FileOrder,
+  type StoredFile,
+  type StoredFilesPage,
+  type StoredMediaKind,
+} from '@/src/api';
 import { useKeptAlbum } from '@/src/lib/photo-edit/offline/kept-albums';
 
 /**
@@ -72,6 +78,47 @@ const PROCESSING_POLL_MS = 5_000;
 /** How recent a pending file has to be for that. */
 const PROCESSING_WATCH_MS = 15 * 60_000;
 
+/** Files per page, as asked of the API (see the note at the request). */
+const PAGE_LIMIT = 500;
+
+type FilesData = InfiniteData<StoredFilesPage, string | undefined>;
+
+/**
+ * Lists being asked about right now, by query key. The grid and the viewer
+ * over it read the same list, and each would otherwise ask the same question
+ * at the same moment.
+ */
+const polling = new Set<string>();
+
+/** Still being processed, and new enough to be worth asking about. */
+function waiting(file: StoredFile, since: number): boolean {
+  return file.processingStatus === 'pending' && Date.parse(file.createdAt) > since;
+}
+
+/**
+ * The loaded pages with each still-processing file replaced by its fresh copy
+ * from `fresh`, once it has changed. Every other file, and every page with
+ * nothing replaced, stays the same object, so a grid of memoised tiles redraws
+ * only the tiles whose thumbnail has just arrived.
+ */
+function withFresh(data: FilesData, fresh: ReadonlyMap<string, StoredFile>): FilesData {
+  let changed = false;
+  const pages = data.pages.map((page) => {
+    let pageChanged = false;
+    const files = page.data.map((file) => {
+      if (file.processingStatus !== 'pending') return file;
+      const next = fresh.get(file.key);
+      if (!next || next.processingStatus === 'pending') return file;
+      pageChanged = true;
+      return next;
+    });
+    if (!pageChanged) return page;
+    changed = true;
+    return { ...page, data: files };
+  });
+  return changed ? { ...data, pages } : data;
+}
+
 export function useAlbumFiles(
   albumId: string | undefined,
   options: AlbumFilesFilter & { enabled?: boolean } = {},
@@ -90,25 +137,78 @@ export function useAlbumFiles(
         // New APIs clamp this to 100. Legacy APIs honour 500 and return one
         // unpaged array, which lets the compatibility normalizer classify the
         // complete legacy album rather than only its first mixed-media slice.
-        limit: 500,
+        limit: PAGE_LIMIT,
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: (enabled ?? true) && !!albumId,
-    // Asked again while something is still being processed. A new upload sat
-    // behind its spinner until the screen was refreshed by hand: nothing told
-    // the album that the thumbnail had been made. Only for files from the
-    // last quarter hour, so one that is stuck does not poll for ever.
-    refetchInterval: (q) => {
-      const since = Date.now() - PROCESSING_WATCH_MS;
-      const waiting = q.state.data?.pages.some((page) =>
-        page.data.some(
-          (f) => f.processingStatus === 'pending' && Date.parse(f.createdAt) > since,
-        ),
-      );
-      return waiting ? PROCESSING_POLL_MS : false;
-    },
   });
+
+  /*
+   * Asked again while something is still being processed. A new upload sat
+   * behind its spinner until the screen was refreshed by hand: nothing told
+   * the album that the thumbnail had been made. Only for files from the last
+   * quarter hour, so one that is stuck does not poll for ever.
+   *
+   * Only the pages that hold such a file are asked for again, and only those
+   * files are swapped in (Round 5, board 305). It was the query's own
+   * refetchInterval, which reloads every page loaded so far: twenty requests
+   * every five seconds in a long album, and every tile redrawn each time.
+   * The API has no lookup by key, so a page is the smallest thing to ask for.
+   */
+  const queryClient = useQueryClient();
+  const queryKey = albumFilesQueryKey(albumId, filter);
+  const keyText = JSON.stringify(queryKey);
+  const [pollRound, setPollRound] = useState(0);
+  useEffect(() => {
+    const data = query.data as FilesData | undefined;
+    if (!data || !albumId || enabled === false) return undefined;
+    const since = Date.now() - PROCESSING_WATCH_MS;
+    const pagesToAsk = data.pages.flatMap((page, index) =>
+      page.data.some((file) => waiting(file, since)) ? [index] : [],
+    );
+    if (pagesToAsk.length === 0) return undefined;
+    let stopped = false;
+    const timer = setTimeout(async () => {
+      if (polling.has(keyText)) {
+        setPollRound((n) => n + 1);
+        return;
+      }
+      polling.add(keyText);
+      const fresh = new Map<string, StoredFile>();
+      try {
+        for (const index of pagesToAsk) {
+          try {
+            const page = await storageApi.listFiles({
+              albumId,
+              kind: filter.kind,
+              order: filter.order,
+              section: filter.section,
+              picked: filter.picked,
+              cursor: data.pageParams[index],
+              limit: PAGE_LIMIT,
+            });
+            for (const file of page.data) fresh.set(file.key, file);
+          } catch {
+            // Asked again next round.
+          }
+          if (stopped) return;
+        }
+      } finally {
+        polling.delete(keyText);
+      }
+      if (stopped) return;
+      queryClient.setQueryData<FilesData>(queryKey, (current) => (current ? withFresh(current, fresh) : current));
+      // The next round, whether or not anything changed this time.
+      setPollRound((n) => n + 1);
+    }, PROCESSING_POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+    // keyText stands for the filter and album; query.data for what is loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query.data, keyText, enabled, pollRound]);
 
   // The same arrays until the data changes. They were rebuilt on every
   // render, so everything a screen derived from them (the grid's sections, the

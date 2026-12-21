@@ -146,9 +146,9 @@ const SECTIONS: { title: string; articles: Article[] }[] = [
       },
       {
         q: 'How do I delete everything I have uploaded?',
-        a: 'Settings, Storage & plan, Sync & storage, then Wipe cloud data. It asks you to type DELETE first because it cannot be undone.',
-        route: '/settings/sync',
-        routeLabel: 'Open Sync & storage',
+        a: 'Settings, Storage, then Delete all cloud media at the bottom. It asks you to type DELETE first because it cannot be undone.',
+        route: '/settings/storage?focus=delete',
+        routeLabel: 'Open Storage',
       },
     ],
   },

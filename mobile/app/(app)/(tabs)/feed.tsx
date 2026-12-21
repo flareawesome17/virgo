@@ -21,6 +21,7 @@ import { useShowcaseCardHost } from '@/components/ShowcaseCardHost';
 import { useAuth, useFeed, useTheme } from '@/src/hooks';
 import { useChrome, useChromeScroll } from '@/src/providers/ChromeProvider';
 import type { FeedItem } from '@/src/api';
+import { onFeedTop } from '@/src/lib/feed-top';
 import { createFilmTurn } from '@/src/lib/film-turn';
 import { PALETTES } from '@/theme';
 
@@ -58,6 +59,16 @@ export default function FeedScreen() {
     });
     return off;
   }, [navigation, focused, reveal]);
+
+  // After Post, to the top, where the new post now is (board 298).
+  useEffect(
+    () =>
+      onFeedTop(() => {
+        list.current?.scrollToOffset({ offset: 0, animated: true });
+        reveal();
+      }),
+    [reveal],
+  );
 
   return (
     <TabScreen title="Feed" create="showcase">
