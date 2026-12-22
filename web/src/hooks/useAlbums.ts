@@ -76,6 +76,16 @@ export function useAlbum(id: string | undefined) {
   });
 }
 
+/** An album's cover at the size of a screen. `undefined` until it is known. */
+export function useAlbumCover(id: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.albums.cover(id ?? ''),
+    queryFn: () => albumsApi.cover(id as string),
+    enabled: !!id,
+    retry: retryUnlessGone,
+  }).data?.cover;
+}
+
 export function useCreateAlbum() {
   const queryClient = useQueryClient();
   return useMutation({

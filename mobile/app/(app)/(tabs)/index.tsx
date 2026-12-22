@@ -1,114 +1,101 @@
-import { useEffect, useState } from 'react';
-import { RefreshControl, View } from 'react-native';
+import { useContext, useState } from 'react';
+import { Platform, RefreshControl, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
+  runOnJS,
+  useAnimatedReaction,
   useAnimatedRef,
   useAnimatedScrollHandler,
+  useAnimatedStyle,
   useComposedEventHandler,
-  useDerivedValue,
   useSharedValue,
 } from 'react-native-reanimated';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
+import { useIsFocused } from '@react-navigation/native';
+import { StatusBar } from 'expo-status-bar';
 import { useQueryClient } from '@tanstack/react-query';
-import { useAuth, useProfileSettings, usePromoOffers, useTheme } from '@/src/hooks';
-import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
-import { TabScreen, useTabBottomInset } from '@/components';
-import { ProfileWorkTaste } from '@/components/ProfileWorkTaste';
-import { SettingsList } from '@/components/SettingsList';
-import { HomeHeader } from '@/components/home/HomeHeader';
-import { ProfileAbout } from '@/components/home/ProfileAbout';
-import { TodayTab } from '@/components/home/TodayTab';
-import { HOME_TABS, HomeTabBar, type HomeTab } from '@/components/home/HomeTabBar';
-import { DashboardMark } from '@/components/home/DashboardMark';
-import { PALETTES } from '@/theme';
+import { AppTopBar } from '@/components/AppTopBar';
+import { AfterTheShoot, useShootBooking } from '@/components/home/AfterTheShoot';
+import { Cover, COVER_DARK, useCoverHeight } from '@/components/home/Cover';
+import { YouButton } from '@/components/home/CoverBar';
+import { FinishSetupBanner } from '@/components/home/FinishSetupBanner';
+import { FirstSteps } from '@/components/home/FirstSteps';
+import { ForThisShoot } from '@/components/home/ForThisShoot';
+import { MoneyLine } from '@/components/home/MoneyLine';
+import { NewFromPeople } from '@/components/home/NewFromPeople';
+import { PickUp } from '@/components/home/PickUp';
+import { useHomeDay } from '@/components/home/useHomeDay';
+import { WaitingOnYou } from '@/components/home/WaitingOnYou';
+import { WorkNearYou } from '@/components/home/WorkNearYou';
+import { YourWeek } from '@/components/home/YourWeek';
+import { UpdateBanner } from '@/components/UpdateBanner';
+import { useBarHeight, useChrome, useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
+
+/** Room under the last panel, over the tab bar. */
+const CLEARANCE = 24;
+/** How much of the scroll the bar and the status strip take to fade in. */
+const FADE = 24;
 
 /**
- * Where the top bar's mark turns into your name, counted back from where the
- * tabs reach the top: over the last of the greeting going under the bar, so
- * one name hands over to the other. The row above the tabs is about 76pt
- * tall, so this has to be well inside that.
+ * Home: the one thing your day is about, over a photograph of it, then
+ * whatever is waiting on you.
+ *
+ * The cover answers the clock (src/lib/home-day.ts), and so does the order
+ * under it: with a shoot close, what you need for it comes first; when it is
+ * over, what is left to do on it; on a free day, work and people. The week,
+ * the month's money and your recent jobs follow, every day.
+ *
+ * It has no bar of its own to start with — the cover wears one. The ordinary
+ * bar takes over once the cover has gone.
  */
-const NAME_FADE = { from: 36, to: 4 };
-
-const isHomeTab = (value: string | undefined): value is HomeTab =>
-  !!value && (HOME_TABS as readonly string[]).includes(value);
-
-/**
- * The Dashboard, which is also your profile.
- *
- * The day, a greeting and your photo in one row, then four tabs: Home (your
- * day), Work (what you posted and kept), About (your profile, as a card),
- * and Settings. The row scrolls away and the tabs stay under the top bar.
- * Your photo left the top bar for this — it opened your profile and
- * settings, and both are here — and "Your profile" and the Settings tab
- * became these tabs.
- *
- * The top was the whole profile at first: cover, a large photo and three
- * counts, which left the day starting two thirds of the way down the screen.
- *
- * `?tab=work|about|settings` opens a tab, so the old /profile and /settings
- * addresses land on theirs.
- */
-export default function DashboardScreen() {
-  const chromeScroll = useChromeScroll();
-  const bottomInset = useTabBottomInset();
+export default function HomeScreen() {
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
   const queryClient = useQueryClient();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const { user } = useAuth();
-  const { settings } = useProfileSettings();
-  const { offers: rewards } = usePromoOffers(!!user?.id);
-
-  const params = useLocalSearchParams<{ tab?: string }>();
-  const requested: HomeTab = isHomeTab(params.tab) ? params.tab : 'home';
-  const [tab, setTab] = useState<HomeTab>(requested);
-  useEffect(() => {
-    setTab(requested);
-  }, [requested]);
+  const focused = useIsFocused();
+  const { now, day, events, loading, failed, refetch } = useHomeDay();
+  const booking = useShootBooking(day.kind === 'wrap' ? day.event : null);
 
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
-  // Tapping Dashboard again goes back to the top (board 281).
+  // Tapping Home again goes back to the top (board 281).
   useTabTop(scrollRef);
+  const { hidden } = useChrome();
+  const { barHeight, setBarHeight } = useBarHeight();
+  const chromeScroll = useChromeScroll();
   const scrollY = useSharedValue(0);
-  const heroHeight = useSharedValue(0);
-  // Where the tabs reach the top: the profile's height.
-  const [stickAt, setStickAt] = useState(0);
-  const [viewport, setViewport] = useState(0);
-  const [refreshing, setRefreshing] = useState(false);
-
   const trackScroll = useAnimatedScrollHandler((event) => {
     scrollY.value = event.contentOffset.y;
   });
   const onScroll = useComposedEventHandler([chromeScroll, trackScroll]);
 
-  const revealName = useDerivedValue(() => {
-    if (heroHeight.value === 0) return 0;
-    const stick = heroHeight.value;
-    return interpolate(
-      scrollY.value,
-      [stick - NAME_FADE.from, stick - NAME_FADE.to],
-      [0, 1],
-      Extrapolation.CLAMP,
-    );
-  });
-
-  // Kept in the address as well as in state, as Settings did with its
-  // halves: otherwise a link asking for a tab you had already left by hand
-  // would carry the same param as before, change nothing, and leave you where
-  // you were.
-  const show = (next: HomeTab) => {
-    // With the profile scrolled away, the next tab opens at its own top,
-    // under the tabs, instead of wherever the last one had been read to.
-    if (stickAt > 0 && scrollY.value > stickAt) {
-      scrollRef.current?.scrollTo({ y: stickAt, animated: false });
-    }
-    setTab(next);
-    router.setParams({ tab: next === 'home' ? undefined : next });
+  const coverHeight = useCoverHeight();
+  // The cover's foot reaches the status bar, and before it the bar under it.
+  const stripAt = coverHeight - insets.top;
+  const barAt = stripAt - barHeight;
+  // Off the cover: dark clock, and the bar can be pressed.
+  const [past, setPast] = useState(false);
+  useAnimatedReaction(
+    () => scrollY.value >= barAt,
+    (is, was) => {
+      if (is !== was) runOnJS(setPast)(is);
+    },
+    [barAt],
+  );
+  const strip = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [stripAt - FADE, stripAt], [0, 1], Extrapolation.CLAMP),
+  }));
+  const bar = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [barAt - FADE, barAt], [0, 1], Extrapolation.CLAMP) * (1 - hidden.value),
+    transform: [{ translateY: -barHeight * hidden.value }],
+  }));
+  const onBarLayout = (event: LayoutChangeEvent) => {
+    const measured = event.nativeEvent.layout.height;
+    if (measured > 0 && measured !== barHeight) setBarHeight(measured);
   };
 
-  // Everything on screen, the profile included: a bio or a photo changed on
-  // the web shows once the session is fetched again too.
+  const [refreshing, setRefreshing] = useState(false);
   const onRefresh = async () => {
     setRefreshing(true);
     try {
@@ -118,54 +105,77 @@ export default function DashboardScreen() {
     }
   };
 
+  const free = day.kind === 'free';
   return (
-    <TabScreen leading={<DashboardMark reveal={revealName} />}>
+    <View className="flex-1 bg-background overflow-hidden">
+      {/* White on the photograph. Under the verify-email banner there is no
+          status bar here to colour. */}
+      {focused && !past && insets.top > 0 ? <StatusBar style="light" /> : null}
       <Animated.ScrollView
         ref={scrollRef}
         onScroll={onScroll}
         scrollEventThrottle={16}
-        // A style, not className: NativeWind does not reach Reanimated's
-        // components.
-        style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        stickyHeaderIndices={[1]}
-        onLayout={(event) => setViewport(event.nativeEvent.layout.height)}
-        contentContainerStyle={{ paddingBottom: bottomInset }}
+        // Dark behind the content, so pulling the cover down shows more of
+        // the cover rather than a strip of page above it.
+        style={{ flex: 1, backgroundColor: COVER_DARK }}
+        contentContainerStyle={{ flexGrow: 1 }}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#FFFFFF"
+            progressViewOffset={insets.top + 48}
+          />
         }
       >
-        <HomeHeader
-          onPressPhoto={() => show('about')}
-          onLayout={(event) => {
-            const height = event.nativeEvent.layout.height;
-            heroHeight.value = height;
-            setStickAt(height);
-          }}
-        />
+        <Cover day={day} now={now} loading={loading} failed={failed} onRetry={() => void refetch()} />
 
-        <HomeTabBar value={tab} onChange={show} rewards={rewards.length} />
+        <View className="flex-1 bg-background" style={{ paddingBottom: tabBarHeight + CLEARANCE }}>
+          <UpdateBanner />
+          {/* Above everything of the day, for a new account: what the job
+              board and Nearby need, then the steps to a first delivery. */}
+          <FinishSetupBanner />
+          <FirstSteps />
 
-        {/* At least a screen tall, so even a short tab can scroll the profile
-            away and keep the tabs where they were. */}
-        <View style={{ minHeight: viewport }}>
-          {tab === 'home' ? (
-            <TodayTab />
-          ) : tab === 'work' ? (
-            <ProfileWorkTaste
-              handle={settings?.handle ?? undefined}
-              isSelf
-              firstName="You"
-              workLabel="Posts"
-              className="mt-5"
-            />
-          ) : tab === 'about' ? (
-            <ProfileAbout />
-          ) : (
-            <SettingsList />
-          )}
+          {day.kind === 'soon' || day.kind === 'on' ? <ForThisShoot key={day.event.id} event={day.event} now={now} /> : null}
+          {day.kind === 'wrap' ? <AfterTheShoot event={day.event} booking={booking} /> : null}
+          <WaitingOnYou now={now} exceptBooking={booking?.bookingId} />
+          {/* Free only once the schedule has said so. */}
+          {free && !loading && !failed ? (
+            <>
+              <WorkNearYou />
+              <NewFromPeople />
+            </>
+          ) : null}
+          {loading || failed ? null : <YourWeek events={events} day={day} now={now} />}
+          <MoneyLine />
+          <PickUp />
+          {/* And page, not cover, when an iPhone pulls past the other end. */}
+          {Platform.OS === 'ios' ? (
+            <View pointerEvents="none" className="bg-background" style={styles.below} />
+          ) : null}
         </View>
       </Animated.ScrollView>
-    </TabScreen>
+
+      <Animated.View
+        onLayout={onBarLayout}
+        pointerEvents={past ? 'box-none' : 'none'}
+        accessibilityElementsHidden={!past}
+        importantForAccessibility={past ? 'auto' : 'no-hide-descendants'}
+        style={[styles.bar, { top: insets.top }, bar]}
+      >
+        <AppTopBar leading={<YouButton size={34} />} />
+      </Animated.View>
+      <Animated.View pointerEvents="none" style={[styles.strip, { height: insets.top }, strip]}>
+        <View className="flex-1 bg-background" />
+      </Animated.View>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  bar: { position: 'absolute', left: 0, right: 0 },
+  strip: { position: 'absolute', left: 0, right: 0, top: 0 },
+  below: { position: 'absolute', left: 0, right: 0, top: '100%', height: 600 },
+});

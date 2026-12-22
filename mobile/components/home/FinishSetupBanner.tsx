@@ -37,7 +37,7 @@ export function FinishSetupBanner() {
     <View
       accessibilityRole="summary"
       accessibilityLabel="Finish setting up"
-      className="rounded-[20px] border border-primary/25 bg-primary/10 px-4 pt-4 pb-3"
+      className="mx-4 mt-4 mb-2 rounded-[20px] border border-primary/25 bg-primary/10 px-4 pt-4 pb-3"
     >
       <View className="flex-row items-start gap-3">
         <View className="w-10 h-10 rounded-xl bg-primary/15 items-center justify-center">

@@ -7,6 +7,17 @@ import type {
   ListResponse,
 } from '../types';
 
+/** Mirrors AlbumCover in api/src/albums/album-cover.service.ts. */
+export interface AlbumCover {
+  width: number | null;
+  height: number | null;
+  blurDataUrl: string | null;
+  /** Copies for viewing, narrowest first. Empty while they are being made. */
+  displaySources: { width: number; url: string }[];
+  /** The photograph itself, when it is small enough to need no copies. */
+  url: string | null;
+}
+
 export interface ListAlbumsParams extends ListParams {
   workspace_id?: string;
   status?: AlbumStatus;
@@ -161,6 +172,11 @@ export const albumsApi = {
 
   get(id: string): Promise<Album> {
     return api.get<Album>(`/albums/${encodeURIComponent(id)}`);
+  },
+
+  /** Its cover at the size of a screen; `cover_url` is a card's. */
+  cover(id: string): Promise<{ cover: AlbumCover | null }> {
+    return api.get<{ cover: AlbumCover | null }>(`/albums/${encodeURIComponent(id)}/cover`);
   },
 
   create(input: CreateAlbumInput): Promise<Album> {

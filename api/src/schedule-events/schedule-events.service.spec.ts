@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { DatabaseService } from '../database/database.service';
 import type { FriendsService } from '../friends/friends.service';
 import type { MailConfig } from '../mail/mail.config';
@@ -19,7 +19,9 @@ const ORGANISER = '22222222-2222-4222-8222-222222222222';
 const GUEST = '33333333-3333-4333-8333-333333333333';
 const EVENT = 'event-1';
 
-function harness(opts: { owner?: boolean; blocked?: boolean; date?: string } = {}) {
+function harness(
+  opts: { owner?: boolean; blocked?: boolean; date?: string; location?: string; home?: boolean } = {},
+) {
   const before = {
     id: EVENT,
     user_id: ORGANISER,
@@ -29,7 +31,7 @@ function harness(opts: { owner?: boolean; blocked?: boolean; date?: string } = {
     event_time: null,
     event_type: 'event',
     event_type_other: null,
-    location: null,
+    location: opts.location ?? null,
     workspace_id: null,
     is_owner: opts.owner ?? false,
   };
@@ -45,6 +47,11 @@ function harness(opts: { owner?: boolean; blocked?: boolean; date?: string } = {
       ...data,
     })),
     shiftReminders: jest.fn(async () => []),
+    homeTown: jest.fn(async () =>
+      opts.home
+        ? { address_place: 'Cebu City, Cebu', address_latitude: 10.3157, address_longitude: 123.8854 }
+        : null,
+    ),
   };
   const attendees = { notifyEventChanged: jest.fn(async () => undefined) };
   const service = new ScheduleEventsService(
@@ -101,6 +108,30 @@ describe('a guest editing an event', () => {
 
   it('counts yesterday by UTC as the earliest a guest may choose', () => {
     expect(earliestGuestDate(new Date('2026-12-08T01:00:00Z'))).toBe('2026-12-07');
+  });
+});
+
+describe('sunset on an event', () => {
+  it('is worked out where the event is', async () => {
+    const { service, events } = harness({ date: '2027-01-14', location: 'Taal Vista, Tagaytay City', home: true });
+    const sunset = await service.sunset(GUEST, EVENT);
+    expect(sunset).toEqual({ time: expect.stringMatching(/^17:4\d$/), place: 'Tagaytay', assumed: false });
+    expect(events.homeTown).not.toHaveBeenCalled();
+  });
+
+  it('falls back to your own town, and says so', async () => {
+    const { service } = harness({ date: '2027-01-14', location: 'The old studio', home: true });
+    expect(await service.sunset(GUEST, EVENT)).toEqual({ time: '17:41', place: 'Cebu City', assumed: true });
+  });
+
+  it('is null when nothing says where', async () => {
+    expect(await harness().service.sunset(GUEST, EVENT)).toBeNull();
+  });
+
+  it('is not told to somebody who cannot see the event', async () => {
+    const { service, events } = harness({ home: true });
+    events.findVisible.mockResolvedValueOnce(null as never);
+    await expect(service.sunset(GUEST, EVENT)).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 

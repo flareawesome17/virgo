@@ -99,7 +99,7 @@ function TabsLayoutInner() {
   return (
     <Tabs
       // Back goes to the tab you came from. The default is the first tab, so
-      // Schedule → Messages → back landed on the Dashboard, and Connect has no
+      // Schedule → Messages → back landed on Home, and Connect has no
       // back button of its own.
       backBehavior="history"
       // iOS gets the floating capsule. Android — and the web preview, which
@@ -110,7 +110,7 @@ function TabsLayoutInner() {
       }
       // Both bars come back whenever a tab comes into focus — switched to,
       // opened from a tile, or returned to from a pushed screen. Connect, Chat
-      // and Network never report their scrolling, so a Dashboard
+      // and Network never report their scrolling, so a Home
       // scrolled far enough to hide the bars used to open Connect with no
       // navigation at all, and nothing on it could bring them back.
       screenListeners={{ focus: reveal }}
@@ -138,7 +138,7 @@ function TabsLayoutInner() {
         },
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.mutedForeground,
-        // Icons alone, at five destinations. "Dashboard" and "Workspaces" do
+        // Icons alone, at five destinations. "Photo editor" and "Workspaces" do
         // not fit a fifth of a phone at a legible size, and shrinking the type
         // until they did would have made them unreadable rather than helpful.
         // The title still names each tab to a screen reader.
@@ -149,11 +149,11 @@ function TabsLayoutInner() {
           them: what is on today, what other people are making, what is going,
           what you are delivering, and when. Connect is in the top bar instead
           — somewhere you dip into, not a place you live. Settings is a tab of
-          the Dashboard, under your profile. */}
+          your own page, behind your photo. */}
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Dashboard',
+          title: 'Home',
           tabBarIcon: ({ focused, color }) => (
             <HomeIcon color={color} size={23} strokeWidth={focused ? 2.5 : 2} />
           ),

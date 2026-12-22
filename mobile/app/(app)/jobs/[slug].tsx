@@ -54,7 +54,7 @@ for (const Icon of [
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
-/** The one card, as on the Dashboard. */
+/** The one card, as on the Schedule. */
 const CARD = 'bg-card rounded-[20px] border border-border/40 overflow-hidden';
 const TITLE = 'text-foreground text-heading leading-6 font-bold tracking-tight';
 

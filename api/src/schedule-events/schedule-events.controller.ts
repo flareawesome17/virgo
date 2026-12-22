@@ -106,6 +106,12 @@ export class ScheduleEventsController {
     return this.attendees.remove(userId, id, attendeeUserId);
   }
 
+  /** `sunset` is null when neither the event nor the caller says where. */
+  @Get(':id/sunset')
+  async sunset(@CurrentUser('id') userId: string, @Param('id') id: string) {
+    return { sunset: await this.events.sunset(userId, id) };
+  }
+
   @Get(':id')
   get(@CurrentUser('id') userId: string, @Param('id') id: string) {
     // Visible rather than owned: someone attending needs to read the event

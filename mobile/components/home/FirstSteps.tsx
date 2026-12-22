@@ -54,7 +54,7 @@ const STEPS = [
   },
 ] as const;
 
-const CARD = 'bg-card rounded-[20px] border border-border/40 overflow-hidden';
+const PANEL = 'mt-2 bg-card overflow-hidden';
 
 export function FirstSteps() {
   const { user } = useAuth();
@@ -136,7 +136,7 @@ export function FirstSteps() {
 
   if (cheering) {
     return (
-      <View className={`${CARD} p-[18px] flex-row items-center gap-3`} accessibilityLiveRegion="polite">
+      <View className={`${PANEL} p-4 flex-row items-center gap-3`} accessibilityLiveRegion="polite">
         <View className="w-11 h-11 rounded-full bg-action items-center justify-center">
           <PartyPopperIcon size={20} color={palette.actionForeground} />
         </View>
@@ -171,7 +171,7 @@ export function FirstSteps() {
   };
 
   return (
-    <View className={`${CARD} px-[18px] pt-[18px] pb-1.5`}>
+    <View className={`${PANEL} px-4 pt-4 pb-1.5`}>
       <View className="flex-row items-start gap-2">
         <View className="flex-1">
           <Text accessibilityRole="header" className="text-foreground text-heading font-bold tracking-tight">

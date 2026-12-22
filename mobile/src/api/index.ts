@@ -166,6 +166,7 @@ export {
   retentionSummary,
   sameRetention,
   todayDateKey,
+  type AlbumCover,
   type CreateAlbumInput,
   type ListAlbumsParams,
   type Retention,
@@ -174,6 +175,7 @@ export {
 export {
   scheduleEventsApi,
   type CreateScheduleEventInput,
+  type EventSunset,
   type ListScheduleEventsParams,
   type UpdateScheduleEventInput,
 } from './endpoints/scheduleEvents';

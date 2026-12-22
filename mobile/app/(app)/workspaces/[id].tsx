@@ -222,7 +222,7 @@ function EventRow({ event }: { event: ScheduleEvent }) {
       className="flex-row items-center gap-3 active:opacity-60"
     >
       {/* The tile every dated row starts with, so dates line up here as they
-          do on the Dashboard and the Schedule. */}
+          do on Home and the Schedule. */}
       <DateTile
         small={date.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}
         large={date.getDate()}
@@ -469,7 +469,7 @@ function OwnerView({
           />
         </View>
 
-        {/* The workspace's pages, as the Dashboard's and Jobs' are. Out to
+        {/* The workspace's pages, as your own page's and Jobs' are. Out to
             the screen edges, so the rule under them runs the full width. */}
         <View className="-mx-5">
           <PageTabs<Segment> tabs={SEGMENTS} value={segment} onChange={setSegment} />

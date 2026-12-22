@@ -38,7 +38,7 @@ for (const Icon of [
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
-/** The one card on this screen, the same one the Dashboard uses. */
+/** The one card on this screen, the same one your page uses. */
 const CARD = 'bg-card rounded-[20px] border border-border/40 overflow-hidden';
 const TITLE = 'text-foreground text-heading leading-6 font-bold tracking-tight';
 const LINK = 'text-primary text-body font-semibold';
@@ -352,7 +352,7 @@ export default function ScheduleScreen() {
           )}
         </View>
 
-        {/* What follows, in the Dashboard's rows, led by the date. The chosen
+        {/* What follows, in Home's rows, led by the date. The chosen
             day is left out: it is the list above, and it showed in both. */}
         <View className="px-5 mt-7">
           <View className="flex-row items-center justify-between mb-2.5">

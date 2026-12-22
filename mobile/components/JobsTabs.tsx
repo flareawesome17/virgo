@@ -119,7 +119,7 @@ export function JobsTabs({
 
   return (
     <View className="flex-1">
-      {/* The screen's pages, as the Dashboard's are: words with a line under
+      {/* The screen's pages, as your own page's are: words with a line under
           the one you are on. Posted carries how many applicants are waiting,
           which was a dot that said only that somebody was. */}
       <PageTabs<JobsTab>

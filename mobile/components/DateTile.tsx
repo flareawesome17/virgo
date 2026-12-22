@@ -4,9 +4,8 @@ import { Text, View } from 'react-native';
  * The square that starts a row about a day or an hour: "MON" over "16", or
  * "4:00" over "PM".
  *
- * Every list of dated things starts with one — the Dashboard's Coming up, the
- * Schedule, a job's day — so dates line up down the left edge and can be read
- * without reading the rows. The large line is the one you look for; the small
+ * Every list of dated things starts with one — the Schedule, a job's day — so
+ * dates line up down the left edge and can be read without reading the rows. The large line is the one you look for; the small
  * one says what kind of number it is.
  */
 export function DateTile({

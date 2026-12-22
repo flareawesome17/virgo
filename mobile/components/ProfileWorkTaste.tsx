@@ -52,6 +52,8 @@ for (const Icon of [BookmarkIcon, ChevronRightIcon, ImageIcon, LockIcon, PlusIco
 const CARD_ASPECT = 5 / 4;
 /** Between two cards side by side; rows sit a little further apart. */
 const GRID_GAP = 12;
+/** Between the photographs of a flush grid: a hairline, not a margin. */
+const FLUSH_GAP = 3;
 
 /**
  * The still for a work card: the piece's 640 px thumbnail, or a display copy
@@ -93,26 +95,33 @@ export function ProfileWorkTaste({
   handle,
   isSelf,
   firstName,
-  workLabel = 'Work',
+  only,
+  flush = false,
   className = 'mt-6',
 }: {
   handle: string | undefined;
   isSelf: boolean;
   firstName: string;
   /**
-   * The first half's name. The Dashboard calls it Posts: it sits under a tab
-   * already called Work, and two "Work"s one above the other read as a fault.
+   * One half alone, without the switch: on your own page each is a tab of its
+   * own.
    */
-  workLabel?: string;
+  only?: 'work' | 'taste';
+  /**
+   * The posts edge to edge, photograph against photograph, with no words
+   * under them: your own page, where you know what each one is.
+   */
+  flush?: boolean;
   className?: string;
 }) {
-  const [tab, setTab] = useState<'work' | 'taste'>('work');
+  const [chosen, setTab] = useState<'work' | 'taste'>('work');
+  const tab = only ?? chosen;
   const [openWork, setOpenWork] = useState<string | null>(null);
   const [addingShelf, setAddingShelf] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
   // Two across, inside the 20 pt margins and the gap between them.
-  const cardWidth = Math.floor((screenWidth - 40 - GRID_GAP) / 2);
-  const shelfSize = cardWidth;
+  const shelfSize = Math.floor((screenWidth - 40 - GRID_GAP) / 2);
+  const cardWidth = flush ? (screenWidth - FLUSH_GAP) / 2 : shelfSize;
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
 
@@ -131,16 +140,18 @@ export function ProfileWorkTaste({
 
   return (
     <View className={className}>
-      <View className="mx-5">
-        <SegmentedTabs<typeof tab>
-          segments={[
-            { key: 'work', label: workLabel },
-            { key: 'taste', label: 'Taste' },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
-      </View>
+      {only ? null : (
+        <View className="mx-5">
+          <SegmentedTabs<typeof tab>
+            segments={[
+              { key: 'work', label: 'Work' },
+              { key: 'taste', label: 'Taste' },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        </View>
+      )}
 
       {tab === 'work' ? (
         work.isLoading ? (
@@ -161,18 +172,23 @@ export function ProfileWorkTaste({
             action={isSelf ? { label: 'Post a showcase', to: '/showcase/new' } : undefined}
           />
         ) : (
-          <View className="flex-row flex-wrap px-5 pt-4" style={{ columnGap: GRID_GAP, rowGap: 16 }}>
+          <View
+            className={`flex-row flex-wrap ${flush ? 'pt-[3px]' : 'px-5 pt-4'}`}
+            style={flush ? { columnGap: FLUSH_GAP, rowGap: FLUSH_GAP } : { columnGap: GRID_GAP, rowGap: 16 }}
+          >
             {work.showcases.map((showcase) => (
               <Pressable
                 key={showcase.id}
                 onPress={() => setOpenWork(showcase.id)}
                 accessibilityRole="button"
-                accessibilityLabel={showcase.title ?? 'Open this showcase'}
+                accessibilityLabel={
+                  showcase.title ?? (showcase.category ? `Showcase, ${showcase.category}` : 'Open this showcase')
+                }
                 className="active:opacity-60"
                 style={{ width: cardWidth }}
               >
                 <View
-                  className="rounded-2xl overflow-hidden bg-muted"
+                  className={`overflow-hidden bg-muted ${flush ? '' : 'rounded-2xl'}`}
                   style={{ height: Math.round(cardWidth * CARD_ASPECT) }}
                 >
                   <WorkCardStill piece={showcase.pieces[0]} width={cardWidth} />
@@ -188,19 +204,21 @@ export function ProfileWorkTaste({
                     </View>
                   )}
                 </View>
-                {showcase.title ? (
+                {showcase.title && !flush ? (
                   <Text className="text-foreground text-body leading-5 font-semibold mt-2" numberOfLines={1}>
                     {showcase.title}
                   </Text>
                 ) : null}
-                <Text
-                  className={`text-muted-foreground text-meta leading-4 ${showcase.title ? '' : 'mt-2'}`}
-                  numberOfLines={1}
-                >
-                  {[showcase.category, showcase.keptCount > 0 ? `${showcase.keptCount} kept` : null]
-                    .filter(Boolean)
-                    .join(' · ') || 'Showcase'}
-                </Text>
+                {flush ? null : (
+                  <Text
+                    className={`text-muted-foreground text-meta leading-4 ${showcase.title ? '' : 'mt-2'}`}
+                    numberOfLines={1}
+                  >
+                    {[showcase.category, showcase.keptCount > 0 ? `${showcase.keptCount} kept` : null]
+                      .filter(Boolean)
+                      .join(' · ') || 'Showcase'}
+                  </Text>
+                )}
               </Pressable>
             ))}
             {/* A visitor saw the newest 24 and no way to the rest. */}
