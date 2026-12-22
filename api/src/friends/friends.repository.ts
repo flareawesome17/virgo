@@ -20,6 +20,10 @@ export interface FriendRow {
   friend_avatar_url: string | null;
   /** Their published profile's handle; null when unpublished. Presented only. */
   friend_handle?: string | null;
+  /** What they do. Presented only. */
+  friend_title?: string | null;
+  /** The town on their profile; null when unpublished. Presented only. */
+  friend_location?: string | null;
   status: FriendStatus;
   requested_by: RequestedBy;
   /**

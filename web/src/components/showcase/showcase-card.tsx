@@ -8,6 +8,7 @@ import {
   useState,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import {
   Bookmark,
@@ -35,9 +36,8 @@ import { ShowcaseMenu } from './showcase-menu';
 import { PieceCarousel, PieceImage, cardFrame, pieceFit } from './showcase-media';
 
 /**
- * How wide a card's picture is drawn, for the srcset: the feed's 540 px
- * column, or the screen less its 16 px gutters below that. A dialog draws it
- * a little narrower.
+ * How wide a card's picture is drawn in a dialog, for the srcset, or the
+ * screen less its 16 px gutters below that.
  */
 const CARD_SIZES = '(max-width: 572px) calc(100vw - 32px), 540px';
 /**
@@ -57,12 +57,11 @@ const TAP_SLOP_PX = 10;
 /** How long the heart stays over a photograph liked by a double tap. */
 const POP_MS = 900;
 
-export type CardVariant = 'feed' | 'dialog' | 'page';
+export type CardVariant = 'dialog' | 'page';
 
 /**
- * One post, the way the feed draws it — and the way it is drawn everywhere
- * else one is opened: in a dialog from a shelf or a profile, and on its own
- * page.
+ * One post, opened: in a dialog from a shelf or a profile, and on its own
+ * page. The feed draws its own (see FeedPost), with the comments under it.
  *
  * Laid out as the phone lays one out: who made it and when, the work at its
  * own shape, what you can do about it with how many already have beside each
@@ -70,15 +69,13 @@ export type CardVariant = 'feed' | 'dialog' | 'page';
  * photo app does not, so its tags are on the card and the note is one click
  * under them.
  *
- * The card does not link to the post's page. The comments open over the
- * feed, and every action the page had is on the card; the page stays for
- * notifications and shared links, where the same parts sit in two columns:
- * the work on the left, the words and whatever the page hands in as
- * `children` (the thread) on the right.
+ * The page is where notifications and shared links go. There the same parts
+ * sit in two columns: the work on the left, the words and whatever the page
+ * hands in as `children` (the thread) on the right.
  */
 export function ShowcaseCard({
   item,
-  variant = 'feed',
+  variant = 'dialog',
   priority = false,
   onDeleted,
   onComment,
@@ -364,7 +361,7 @@ export function ShowcaseCard({
     <p className="text-[13px] leading-[18px] text-muted-foreground">{about}</p>
   );
   const caption = item.caption && (
-    <Caption text={item.caption} open={page} ground={variant === 'dialog' ? 'popover' : 'page'} />
+    <Caption text={item.caption} open={page} />
   );
   const craft = (item.craftNote || item.craftTags.length > 0) && (
     <HowItWasMade note={item.craftNote} tags={item.craftTags} open={page} />
@@ -401,9 +398,8 @@ export function ShowcaseCard({
     <article
       aria-label={aria}
       className={cn(
-        'flex w-full flex-col gap-2',
-        // A dialog has no gutters of its own; the feed's column does.
-        variant === 'dialog' && 'px-3 pb-3 pt-1',
+        // A dialog has no gutters of its own.
+        'flex w-full flex-col gap-2 px-3 pb-3 pt-1',
         className,
       )}
     >
@@ -426,7 +422,7 @@ export function ShowcaseCard({
  * Your own post, said to be out of sight, on the photograph: nobody else
  * ever sees one. Still while the set moves under it.
  */
-function StatusBadge({ removed }: { removed: boolean }) {
+export function StatusBadge({ removed }: { removed: boolean }) {
   return (
     <span
       className={cn(
@@ -447,7 +443,7 @@ function StatusBadge({ removed }: { removed: boolean }) {
  * (Share on a private post) says why on hover and on a click, rather than
  * sitting there greyed out with no reason given.
  */
-function CountButton({
+export function CountButton({
   label,
   pressed,
   blocked,
@@ -494,7 +490,7 @@ function CountButton({
  * browser fires late, or not at all. A touch that moved is a swipe through
  * the set and never counts as a tap.
  */
-function PhotoPage({
+export function PhotoPage({
   piece,
   alt,
   sizes,
@@ -619,27 +615,12 @@ function PhotoPage({
 }
 
 /**
- * The caption, cut to two lines with "more" at the end of the second.
- * Measured rather than guessed from its length: two lines is a different
- * number of characters on a phone and on a laptop.
- *
- * It began with the maker's name in bold, as photo apps do. The name is in
- * the byline directly above.
+ * Whether clamped text has been cut. Measured rather than guessed from its
+ * length: two lines is a different number of characters on a phone and on a
+ * laptop.
  */
-function Caption({
-  text,
-  open: startOpen,
-  ground,
-}: {
-  text: string;
-  open: boolean;
-  /** What the card sits on, which "more" fades the end of the line into. */
-  ground: 'page' | 'popover';
-}) {
-  const ref = useRef<HTMLParagraphElement>(null);
-  const [open, setOpen] = useState(startOpen);
+export function useCut(ref: RefObject<HTMLElement | null>, text: string, open: boolean): boolean {
   const [cut, setCut] = useState(false);
-
   useEffect(() => {
     const el = ref.current;
     if (!el || open || typeof ResizeObserver === 'undefined') return;
@@ -647,7 +628,20 @@ function Caption({
     const observer = new ResizeObserver(() => setCut(el.scrollHeight > el.clientHeight + 1));
     observer.observe(el);
     return () => observer.disconnect();
-  }, [open, text]);
+  }, [ref, open, text]);
+  return cut && !open;
+}
+
+/**
+ * The caption, cut to two lines with "more" at the end of the second.
+ *
+ * It began with the maker's name in bold, as photo apps do. The name is in
+ * the byline directly above.
+ */
+function Caption({ text, open: startOpen }: { text: string; open: boolean }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(startOpen);
+  const cut = useCut(ref, text, open);
 
   return (
     <div
@@ -659,16 +653,11 @@ function Caption({
       <p ref={ref} className={cn('whitespace-pre-line break-words', !open && 'line-clamp-2')}>
         {text}
       </p>
-      {!open && cut && (
+      {cut && (
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className={cn(
-            'absolute bottom-0 right-0 bg-gradient-to-r pl-8 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
-            ground === 'popover'
-              ? 'from-popover/0 via-popover to-popover'
-              : 'from-background/0 via-background to-background',
-          )}
+          className="absolute bottom-0 right-0 bg-gradient-to-r from-popover/0 via-popover to-popover pl-8 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="Show the whole caption"
         >
           <span aria-hidden className="text-secondary-foreground">

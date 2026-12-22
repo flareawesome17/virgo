@@ -135,10 +135,28 @@ export interface FeedMaker {
   title: string | null;
 }
 
+/** Somebody who liked a post, for the line under it. */
+export interface Liker {
+  id: string;
+  displayName: string;
+  handle: string | null;
+  avatarUrl: string | null;
+}
+
 export interface FeedItem extends Showcase {
   maker: FeedMaker;
   keptByMe: boolean;
   likedByMe: boolean;
+  /**
+   * Up to three of the people who liked it, your connections first and never
+   * you. Only on the feed; absent there from an older API.
+   */
+  likedBy?: Liker[];
+  /**
+   * The end of its conversation: the newest comments, each followed by its
+   * latest answer. Only on the feed; absent there from an older API.
+   */
+  commentPreview?: Comment[];
 }
 
 /**
@@ -184,6 +202,58 @@ export function makerOf<M extends { id: string; displayName: string; handle: str
 export interface FeedPage {
   items: FeedItem[];
   nextCursor: string | null;
+  /**
+   * Only on the feed near you: the town it is measured from, or null when
+   * nothing places you anywhere, which is not the same as nobody being near.
+   */
+  near?: { place: string | null } | null;
+}
+
+/** Whose work the feed is showing. */
+export type FeedScope = 'everyone' | 'connections' | 'near';
+
+/** The kinds of work the feed can be narrowed to, in the order they are offered. */
+export const FEED_KINDS = [
+  { value: 'weddings', label: 'Weddings' },
+  { value: 'portraits', label: 'Portraits' },
+  { value: 'events', label: 'Events' },
+  { value: 'food', label: 'Food' },
+  { value: 'products', label: 'Products' },
+  { value: 'films', label: 'Films' },
+] as const;
+
+export type FeedKind = (typeof FEED_KINDS)[number]['value'];
+
+/** What the feed is narrowed to. Nothing set is everyone's work, of every kind. */
+export interface FeedFilter {
+  scope?: FeedScope;
+  kind?: FeedKind;
+  /** One person's posts. */
+  makerId?: string;
+  /** Only what was posted after this. */
+  since?: string;
+}
+
+/** A connection who posts, for the row of faces over the feed. */
+export interface FeedCircle {
+  id: string;
+  displayName: string;
+  handle: string | null;
+  avatarUrl: string | null;
+  title: string | null;
+  /** When their newest post went out. */
+  latestAt: string;
+  /** How many of their posts you have not seen. */
+  newCount: number;
+  /** Everything after this is what counts as new. */
+  newSince: string;
+}
+
+/** A kind of work, with a picture of it: the newest post there is. */
+export interface FeedKindCover {
+  kind: FeedKind;
+  /** Null when nobody has posted any. */
+  coverUrl: string | null;
 }
 
 /** One page of a profile's work. `nextCursor` is absent from an older API. */
@@ -253,12 +323,33 @@ export const feedApi = {
    * One page. `cursor` is the previous page's `nextCursor`, opaque on purpose —
    * it is a keyset, so a feed posted to mid-scroll does not repeat or skip.
    */
-  page(opts: { scope?: 'everyone' | 'connections'; cursor?: string } = {}): Promise<FeedPage> {
+  page(opts: FeedFilter & { cursor?: string } = {}): Promise<FeedPage> {
     const params = new URLSearchParams();
     if (opts.scope) params.set('scope', opts.scope);
+    if (opts.kind) params.set('kind', opts.kind);
+    if (opts.makerId) params.set('maker', opts.makerId);
+    if (opts.since) params.set('since', opts.since);
     if (opts.cursor) params.set('cursor', opts.cursor);
     const qs = params.toString();
     return api.get(`/feed${qs ? `?${qs}` : ''}`);
+  },
+
+  /** Your connections who post, whoever has something new first. */
+  circles(): Promise<{ data: FeedCircle[] }> {
+    return api.get('/feed/circles');
+  },
+
+  /** The kinds of work, each with a picture of it. */
+  kinds(): Promise<{ data: FeedKindCover[] }> {
+    return api.get('/feed/kinds');
+  },
+
+  /**
+   * How far through each connection's posts you have got: `at` is when the
+   * newest one you have seen went out. Only ever moves forward.
+   */
+  seen(makers: { id: string; at: string }[]): Promise<void> {
+    return api.post('/feed/seen', { body: { makers } });
   },
 };
 
@@ -404,15 +495,25 @@ export const showcaseReportsApi = {
 
 export interface Comment {
   id: string;
+  /**
+   * The comment this one answers. Null when it stands on its own, and absent
+   * from an older API, which has no answers. One level only: an answer to an
+   * answer names the comment at the head of them both.
+   */
+  parentId?: string | null;
   body: string;
   createdAt: string;
   author: { id: string; displayName: string; handle: string | null; avatarUrl: string | null };
   /** Your own, or anything on a showcase of yours. */
   canRemove: boolean;
+  /** Absent from an older API, where a comment cannot be liked. */
+  likeCount?: number;
+  likedByMe?: boolean;
 }
 
 /**
- * A page of a thread, read oldest first.
+ * A page of a thread, read oldest first, every comment followed by the
+ * answers to it.
  *
  * The first page is the newest; `earlier` is where the one before it starts,
  * or null at the beginning. An older API sends only `data` (the oldest 30),
@@ -423,7 +524,60 @@ export interface CommentPage {
   /** False when the author has turned commenting off. Absent after an add. */
   allowed?: boolean;
   earlier?: string | null;
+  /** What was just said, on the answer to saying it. Absent from an older API. */
+  added?: Comment;
+  /** How many there are on the post in all. Absent from an older API. */
+  total?: number;
 }
+
+/** A comment and the answers to it. */
+export interface CommentWithAnswers {
+  comment: Comment;
+  answers: Comment[];
+}
+
+/**
+ * A list of comments as conversations. An answer whose comment is not in the
+ * list stands on its own, rather than going missing.
+ */
+export function commentsWithAnswers(comments: Comment[]): CommentWithAnswers[] {
+  const threads: CommentWithAnswers[] = [];
+  const byId = new Map<string, CommentWithAnswers>();
+  for (const comment of comments) {
+    const above = comment.parentId ? byId.get(comment.parentId) : undefined;
+    if (above) {
+      above.answers.push(comment);
+      continue;
+    }
+    const thread = { comment, answers: [] };
+    threads.push(thread);
+    byId.set(comment.id, thread);
+  }
+  return threads;
+}
+
+/** The list with a comment put where it belongs: an answer after the ones before it. */
+export function withComment(comments: Comment[], added: Comment): Comment[] {
+  if (added.parentId) {
+    const last = comments.reduce(
+      (at, c, i) => (c.id === added.parentId || c.parentId === added.parentId ? i : at),
+      -1,
+    );
+    if (last >= 0) return [...comments.slice(0, last + 1), added, ...comments.slice(last + 1)];
+  }
+  return [...comments, added];
+}
+
+/** The list without a comment, or the answers to it. */
+export function withoutComment(comments: Comment[], id: string): Comment[] {
+  return comments.filter((c) => c.id !== id && c.parentId !== id);
+}
+
+/**
+ * Answers under what they answer. An older API ignores it and sends the
+ * comments in the order they were said, which reads as it always did.
+ */
+const THREADS = { view: 'threads' } as const;
 
 export const commentsApi = {
   /**
@@ -436,16 +590,38 @@ export const commentsApi = {
   list(showcaseId: string, before?: string): Promise<CommentPage> {
     return api.get(
       `/showcases/${encodeURIComponent(showcaseId)}/comments`,
-      before ? { query: { before } } : undefined,
+      { query: before ? { ...THREADS, before } : THREADS },
     );
   },
 
-  /** Answers with the newest page, the new comment last in it. */
-  add(showcaseId: string, body: string): Promise<CommentPage> {
-    return api.post(`/showcases/${encodeURIComponent(showcaseId)}/comments`, { body: { body } });
+  /**
+   * Says something, or with `parentId` answers what somebody else said.
+   * Answers with the newest page, and with the comment itself.
+   */
+  add(showcaseId: string, body: string, parentId?: string | null): Promise<CommentPage> {
+    return api.post(`/showcases/${encodeURIComponent(showcaseId)}/comments`, {
+      query: THREADS,
+      body: parentId ? { body, parentId } : { body },
+    });
   },
 
+  /** Takes a comment out, and any answers to it with it. */
   remove(showcaseId: string, commentId: string): Promise<CommentPage> {
-    return api.delete(`/showcases/${encodeURIComponent(showcaseId)}/comments/${encodeURIComponent(commentId)}`);
+    return api.delete(
+      `/showcases/${encodeURIComponent(showcaseId)}/comments/${encodeURIComponent(commentId)}`,
+      { query: THREADS },
+    );
+  },
+
+  like(showcaseId: string, commentId: string): Promise<{ likeCount: number; liked: boolean }> {
+    return api.post(
+      `/showcases/${encodeURIComponent(showcaseId)}/comments/${encodeURIComponent(commentId)}/like`,
+    );
+  },
+
+  unlike(showcaseId: string, commentId: string): Promise<{ likeCount: number; liked: boolean }> {
+    return api.delete(
+      `/showcases/${encodeURIComponent(showcaseId)}/comments/${encodeURIComponent(commentId)}/like`,
+    );
   },
 };

@@ -19,6 +19,7 @@ export type ShowcaseAction =
   | 'report'
   | 'comment'
   | 'uncomment'
+  | 'commentLike'
   | 'post'
   | 'edit'
   | 'takedown'
@@ -32,6 +33,7 @@ const ACTION_COPY: Record<ShowcaseAction, string> = {
   report: "Couldn't send the report. Try again.",
   comment: "Couldn't post your comment. Try again.",
   uncomment: "Couldn't remove that comment. Try again.",
+  commentLike: "Couldn't like that comment. Try again.",
   post: "Couldn't post that. Try again.",
   edit: "Couldn't save your changes. Try again.",
   takedown: "Couldn't change that. Try again.",
@@ -77,6 +79,7 @@ export function showcaseActionMessage(err: unknown, action: ShowcaseAction): str
   }
   if (code === 'COVER_UNUSABLE') return "That photo couldn't be used as a cover. Try a different one.";
   if (code === 'COMMENTS_OFF') return 'Comments are off for this post.';
+  if (code === 'COMMENT_GONE') return 'That comment is no longer there.';
   if (code === 'SHELF_NAME_TAKEN' || (action === 'shelf' && err.status === 409)) {
     return 'You already have a shelf with that name. Choose another, or keep it there.';
   }

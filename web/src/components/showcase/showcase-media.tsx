@@ -129,7 +129,8 @@ export function PieceImage({
  * Where it is in the set is said twice over the frame: "1 of 5" in its
  * corner and a row of dots along its foot. A post's own page has the room
  * for the set's thumbnails under the frame, and draws those in place of the
- * dots.
+ * dots. The feed's cards run it edge to edge (`flush`), where the count and
+ * the arrow say it well enough without the dots.
  *
  * `touch-manipulation` turns off the browser's double-tap zoom on the frame,
  * which would otherwise eat the double tap that likes a photograph.
@@ -142,6 +143,7 @@ export function PieceCarousel({
   overlay,
   maxHeight,
   thumbnails = false,
+  flush = false,
 }: {
   pieces: ShowcasePiece[];
   /** Width over height of the frame. */
@@ -152,13 +154,15 @@ export function PieceCarousel({
   /** Drawn over the frame and still while the set moves under it: a badge. */
   overlay?: ReactNode;
   /**
-   * The tallest the frame may be, in pixels. Past it the frame keeps its
-   * width and is no longer the cover's shape, so whoever sets this draws
-   * each piece whole inside.
+   * The tallest the frame may be: pixels, or a CSS length. Past it the frame
+   * keeps its width and is no longer the cover's shape, so whoever sets this
+   * draws each piece whole inside.
    */
-  maxHeight?: number;
+  maxHeight?: number | string;
   /** The set's thumbnails under the frame, in place of the dots. */
   thumbnails?: boolean;
+  /** Edge to edge in a card: square corners, and no dots. */
+  flush?: boolean;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -216,7 +220,10 @@ export function PieceCarousel({
   if (total <= 1) {
     return (
       <div
-        className="relative w-full touch-manipulation overflow-hidden rounded-2xl bg-muted"
+        className={cn(
+          'relative w-full touch-manipulation overflow-hidden bg-muted',
+          !flush && 'rounded-2xl',
+        )}
         style={frame}
       >
         {pieces[0] ? renderPage(pieces[0], 0) : null}
@@ -235,7 +242,10 @@ export function PieceCarousel({
         role="region"
         aria-roledescription="carousel"
         aria-label={`${label}. ${total} pieces; the arrow keys move between them.`}
-        className="no-scrollbar flex w-full touch-manipulation snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-2xl bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className={cn(
+          'no-scrollbar flex w-full touch-manipulation snap-x snap-mandatory overflow-x-auto overscroll-x-contain bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+          !flush && 'rounded-2xl',
+        )}
         style={frame}
       >
         {pieces.map((piece, i) => (
@@ -257,14 +267,14 @@ export function PieceCarousel({
         aria-hidden
         className="pointer-events-none absolute right-3 top-3 flex items-center gap-[5px] rounded-full bg-black/55 px-2.5 py-1 text-xs font-semibold tabular-nums text-white"
       >
-        {!thumbnails && <Layers className="size-3" />}
-        {index + 1} of {total}
+        {!thumbnails && !flush && <Layers className="size-3" />}
+        {index + 1} {flush ? '/' : 'of'} {total}
       </span>
 
       {index > 0 && <CarouselArrow side="left" onClick={() => go(index - 1)} />}
       {index < total - 1 && <CarouselArrow side="right" onClick={() => go(index + 1)} />}
 
-      {!thumbnails && (
+      {!thumbnails && !flush && (
         <div
           aria-hidden
           className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-[5px]"

@@ -103,7 +103,9 @@ export const queryClient = new QueryClient({
 // their attachments; storage counts what you sent in chats.
 // v17: messages can be voice notes, and attachments carry a length and a
 // waveform.
-const CACHE_VERSION = 'v17-chat-voice';
+// v18: feed posts carry who liked them and the end of their conversation, and
+// comments carry what they answer and their likes.
+const CACHE_VERSION = 'v18-feed-home';
 
 /**
  * Queries never written to disk, whatever their staleTime says.
@@ -127,6 +129,11 @@ function isPerishable(queryKey: readonly unknown[]): boolean {
 
   if (root === 'plans' || root === 'billing') return true;
   if (root === 'me' && second === 'usage') return true;
+  // Everyone's feed is the one worth opening to. Each kind of work, person and
+  // "since" is a key of its own, and nobody comes back to those tomorrow.
+  if (root === 'feed' && second === 'pages') {
+    return queryKey[2] !== 'everyone' || queryKey.slice(3).some(Boolean);
+  }
 
   if (root === 'jobs' && second === 'list') {
     const params = queryKey[2] as
