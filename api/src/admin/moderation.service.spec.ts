@@ -113,3 +113,50 @@ describe('ModerationService.resolve', () => {
     expect(email.html).not.toContain('Open the message');
   });
 });
+
+describe('ModerationService.removeComment', () => {
+  const COMMENT = {
+    id: 'comment-1',
+    body: 'Rude.',
+    created_at: new Date('2026-12-20T00:00:00Z'),
+    user_id: PERSON,
+    showcase_id: POST,
+    showcase_title: 'Golden hour',
+  };
+
+  function withComment(replies: unknown[]) {
+    const made = harness();
+    const db = (made.service as unknown as { db: { query: jest.Mock; queryOne: jest.Mock } }).db;
+    const steps: string[] = [];
+    db.queryOne.mockImplementation(async () => COMMENT);
+    db.query.mockImplementation(async (sql: string, args?: unknown[]) => {
+      made.queries.push({ sql, args });
+      if (sql.includes('parent_id = $1')) steps.push('read answers');
+      if (sql.startsWith('delete from showcase_comments')) steps.push('delete');
+      return sql.includes('parent_id = $1') ? replies : [];
+    });
+    const snapshot = () => {
+      const record = made.queries.find((q) => q.sql.includes('insert into moderation_actions'))!;
+      return JSON.parse(record.args![5] as string) as { body: string; replies?: unknown[] };
+    };
+    return { ...made, steps, snapshot };
+  }
+
+  it('keeps the words of the answers that go with it, read before they are gone', async () => {
+    const { service, steps, snapshot } = withComment([
+      { user_id: 'user-2', body: 'Leave them be.', created_at: new Date('2026-12-20T01:00:00Z') },
+    ]);
+    await service.removeComment(COMMENT.id, STAFF, {});
+    expect(steps).toEqual(['read answers', 'delete']);
+    expect(snapshot()).toMatchObject({
+      body: 'Rude.',
+      replies: [{ userId: 'user-2', body: 'Leave them be.', writtenAt: '2026-12-20T01:00:00.000Z' }],
+    });
+  });
+
+  it('says nothing about answers when there were none', async () => {
+    const { service, snapshot } = withComment([]);
+    await service.removeComment(COMMENT.id, STAFF, {});
+    expect(snapshot()).not.toHaveProperty('replies');
+  });
+});

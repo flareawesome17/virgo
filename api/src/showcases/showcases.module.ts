@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { StorageModule } from '../storage/storage.module';
+import { CirclesService } from './circles.service';
 import { FeedService } from './feed.service';
 import { CommentsService } from './comments.service';
 import { LikesService } from './likes.service';
@@ -7,6 +8,7 @@ import { ShowcaseReportsService } from './showcase-reports.service';
 import { ShelvesService } from './shelves.service';
 import {
   FeedController,
+  CommentLikesController,
   CommentsController,
   LikesController,
   ShowcaseReportsController,
@@ -44,12 +46,14 @@ import { ShowcaseMediaService } from './showcase-media.service';
     LikesController,
     ShowcaseReportsController,
     CommentsController,
+    CommentLikesController,
   ],
   providers: [
     ShowcasesService,
     ShowcaseMediaService,
     ShelvesService,
     FeedService,
+    CirclesService,
     LikesService,
     ShowcaseReportsService,
     CommentsService,

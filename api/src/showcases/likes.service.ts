@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
-import { ShowcasesService } from './showcases.service';
+import { blockedBetween } from '../safety/block-sql';
+import { connectedTo, ShowcasesService } from './showcases.service';
 
 /**
  * Likes.
@@ -14,6 +15,17 @@ import { ShowcasesService } from './showcases.service';
  * lever; likes rank nothing, and refusing somebody their own post is a
  * surprise with nothing behind it.
  */
+/** How many of the people who liked a post a card names or shows. */
+const NAMED_LIKERS = 3;
+
+/** Somebody who liked a post, as its card names them. */
+export interface Liker {
+  id: string;
+  displayName: string;
+  handle: string | null;
+  avatarUrl: string | null;
+}
+
 @Injectable()
 export class LikesService {
   constructor(
@@ -79,6 +91,59 @@ export class LikesService {
       [userId, showcaseIds],
     );
     return rows.map((r) => r.showcase_id);
+  }
+
+  /**
+   * A few of the people who liked each of these, people the viewer is
+   * connected to first: "Liked by Ana Reyes and 128 others".
+   *
+   * Never the viewer, whose own like the card already knows about, and never
+   * anybody across a block, suspended or paused. Those stay in the count, as
+   * they always have; they are only not named.
+   */
+  async likersAmong(viewerId: string, showcaseIds: string[]): Promise<Map<string, Liker[]>> {
+    const likers = new Map<string, Liker[]>();
+    if (showcaseIds.length === 0) return likers;
+    const rows = await this.db.query<{
+      showcase_id: string;
+      id: string;
+      display_name: string | null;
+      handle: string | null;
+      avatar_url: string | null;
+    }>(
+      `select s.id as showcase_id, l.id, l.display_name, l.handle, l.avatar_url
+         from unnest($1::uuid[]) as s(id)
+        cross join lateral (
+          select u.id, u.display_name, u.avatar_url,
+                 -- Only once the profile is published, as everywhere else.
+                 case when u.public_profile then u.handle end as handle,
+                 ${connectedTo('$2', 'sl.user_id')} as connected,
+                 sl.created_at
+            from showcase_likes sl
+            join users u on u.id = sl.user_id
+           where sl.showcase_id = s.id
+             and sl.user_id <> $2
+             and u.suspended_at is null
+             and (u.disabled_until is null or u.disabled_until <= now())
+             and not ${blockedBetween('$2', 'sl.user_id')}
+           order by connected desc, sl.created_at desc, u.id
+           limit $3
+        ) l
+        order by s.id, l.connected desc, l.created_at desc, l.id`,
+      [showcaseIds, viewerId, NAMED_LIKERS],
+    );
+    for (const row of rows) {
+      const liker: Liker = {
+        id: row.id,
+        displayName: row.display_name ?? 'Someone',
+        handle: row.handle,
+        avatarUrl: row.avatar_url,
+      };
+      const list = likers.get(row.showcase_id);
+      if (list) list.push(liker);
+      else likers.set(row.showcase_id, [liker]);
+    }
+    return likers;
   }
 
   /** The count the trigger has just recomputed, and whether this viewer is in it. */

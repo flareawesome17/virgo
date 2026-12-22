@@ -65,6 +65,21 @@ export const connectedTo = (viewer: string, author: string): string => `exists (
 )`;
 
 /**
+ * What may be shown to `viewer` at all, over a showcase `s` and its author
+ * `u`: posted, not taken down by its author or the console, by an account
+ * that is neither suspended nor paused, and with no block either way.
+ *
+ * Whether it was meant for them is a separate question (visibility), which
+ * each caller asks for itself.
+ */
+export const liveFor = (viewer: string): string => `s.published_at is not null
+          and s.unpublished_at is null
+          and s.hidden_at is null
+          and u.suspended_at is null
+          and (u.disabled_until is null or u.disabled_until <= now())
+          and not ${blockedBetween(viewer, 's.user_id')}`;
+
+/**
  * The key a piece is known by in the API: its album file's, or, once that
  * file is gone and the piece lives on its own copies, its own id. The editors
  * send these back on save, so a piece whose file was deleted can still be

@@ -390,6 +390,14 @@ export class ModerationService {
     );
     if (!comment) throw new NotFoundException('That comment is gone already');
 
+    // Its answers go with it, so the record keeps what they said too.
+    const replies = await this.db.query<{ user_id: string; body: string; created_at: Date }>(
+      `select user_id, body, created_at
+         from showcase_comments
+        where parent_id = $1
+        order by created_at, id`,
+      [commentId],
+    );
     await this.db.query('delete from showcase_comments where id = $1', [commentId]);
     const message = input.message?.trim() || null;
     const ticketId = message
@@ -411,6 +419,9 @@ export class ModerationService {
           body: comment.body,
           showcaseId: comment.showcase_id,
           writtenAt: comment.created_at,
+          ...(replies.length > 0
+            ? { replies: replies.map((r) => ({ userId: r.user_id, body: r.body, writtenAt: r.created_at })) }
+            : {}),
         }),
         ticketId,
         staff.id,

@@ -13,7 +13,19 @@ import {
   Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { Public } from '../auth/public.decorator';
 import {
@@ -23,7 +35,9 @@ import {
   UpdateShelfDto,
   UpdateShowcaseDto,
 } from './dto/showcase.dto';
-import { FeedService } from './feed.service';
+import { UUID_SHAPE } from '../safety/block-sql';
+import { CirclesService } from './circles.service';
+import { FeedService, type FeedScope } from './feed.service';
 import { CommentsService } from './comments.service';
 import { LikesService } from './likes.service';
 import {
@@ -245,6 +259,37 @@ export class ShelvesController {
   }
 }
 
+const SCOPES: readonly FeedScope[] = ['everyone', 'connections', 'near'];
+
+/**
+ * A moment as this API writes one, or undefined when it is not a moment.
+ * Written again rather than passed along: what JavaScript will read as a
+ * date and what Postgres will are not the same set, and the difference is a
+ * 500.
+ */
+const asTime = (value: string | undefined): string | undefined => {
+  const at = value === undefined ? NaN : Date.parse(value);
+  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
+};
+
+class FeedLookDto {
+  @IsUUID('all')
+  id!: string;
+
+  /** When the newest post of theirs that was seen went out. */
+  @IsISO8601({ strict: true })
+  @MaxLength(40)
+  at!: string;
+}
+
+export class FeedSeenDto {
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => FeedLookDto)
+  makers!: FeedLookDto[];
+}
+
 /**
  * The feed.
  *
@@ -254,23 +299,63 @@ export class ShelvesController {
  */
 @Controller('feed')
 export class FeedController {
-  constructor(private readonly feed: FeedService) {}
+  constructor(
+    private readonly feed: FeedService,
+    private readonly circles: CirclesService,
+  ) {}
 
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
   @Get()
   page(
     @CurrentUser('id') viewerId: string,
     @Query('scope') scope?: string,
+    @Query('kind') kind?: string,
+    @Query('maker') maker?: string,
+    @Query('since') since?: string,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
   ) {
+    // One person's posts, asked for by something that is no person's id, are
+    // no posts. Ignoring it would answer with everybody's.
+    if (maker !== undefined && !UUID_SHAPE.test(maker)) return { items: [], nextCursor: null };
     return this.feed.page(viewerId, {
-      scope: scope === 'connections' ? 'connections' : 'everyone',
+      scope: SCOPES.includes(scope as FeedScope) ? (scope as FeedScope) : 'everyone',
+      kind,
+      makerId: maker,
+      since: asTime(since),
       cursor,
       // A limit that is not a number is no limit at all, not a 400: the page
       // size is a hint, and refusing the whole feed over it helps nobody.
       limit: Number.isFinite(Number(limit)) ? Number(limit) : undefined,
     });
+  }
+
+  /** The faces along the top: connections who have posted, new posts first. */
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get('circles')
+  async faces(@CurrentUser('id') viewerId: string) {
+    return { data: await this.circles.list(viewerId) };
+  }
+
+  /** The kinds of work, each with the cover of its newest post. */
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get('kinds')
+  async kinds(@CurrentUser('id') viewerId: string) {
+    return { data: await this.feed.kinds(viewerId) };
+  }
+
+  /** How far down each connection's posts somebody has read. */
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Post('seen')
+  @HttpCode(204)
+  async seen(@CurrentUser('id') viewerId: string, @Body() dto: FeedSeenDto) {
+    await this.circles.seen(
+      viewerId,
+      dto.makers.flatMap(({ id, at }) => {
+        const time = asTime(at);
+        return time ? [{ id, at: time }] : [];
+      }),
+    );
   }
 }
 
@@ -362,7 +447,18 @@ export class AddCommentDto {
   @MinLength(1)
   @MaxLength(1000)
   body!: string;
+
+  /** The comment this answers, when it answers one. */
+  @IsOptional()
+  @IsUUID('all')
+  parentId?: string;
 }
+
+/**
+ * Whether the app asking draws answers under what they answer. One that does
+ * not say so gets every comment in the order it was written.
+ */
+const inThreads = (view: string | undefined): boolean => view === 'threads';
 
 /** The thread on a post. */
 @Controller('showcases/:id/comments')
@@ -377,8 +473,9 @@ export class CommentsController {
     // A string, not validated as more: a cursor that does not decode is the
     // newest page, which is the safe answer.
     @Query('before') before?: string,
+    @Query('view') view?: string,
   ) {
-    return this.comments.list(viewerId, id, { before });
+    return this.comments.list(viewerId, id, { before, threads: inThreads(view) });
   }
 
   // Tighter than reading: a comment is somebody else's notification.
@@ -389,9 +486,13 @@ export class CommentsController {
     @CurrentUser('id') viewerId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AddCommentDto,
+    @Query('view') view?: string,
   ) {
     // The newest page, with `earlier`; `data` is what an older app reads.
-    return this.comments.add(viewerId, id, dto.body);
+    return this.comments.add(viewerId, id, dto.body, {
+      parentId: dto.parentId,
+      threads: inThreads(view),
+    });
   }
 
   @Delete(':commentId')
@@ -400,7 +501,36 @@ export class CommentsController {
     @CurrentUser('id') viewerId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('commentId', ParseUUIDPipe) commentId: string,
+    @Query('view') view?: string,
   ) {
-    return this.comments.remove(viewerId, id, commentId);
+    return this.comments.remove(viewerId, id, commentId, { threads: inThreads(view) });
+  }
+}
+
+/** Liking something said, as light as liking the post it was said on. */
+@Controller('showcases/:id/comments/:commentId/like')
+export class CommentLikesController {
+  constructor(private readonly comments: CommentsService) {}
+
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Post()
+  @HttpCode(200)
+  like(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('commentId', ParseUUIDPipe) commentId: string,
+  ) {
+    return this.comments.like(userId, id, commentId);
+  }
+
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Delete()
+  @HttpCode(200)
+  unlike(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('commentId', ParseUUIDPipe) commentId: string,
+  ) {
+    return this.comments.unlike(userId, id, commentId);
   }
 }
