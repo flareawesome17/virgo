@@ -452,6 +452,11 @@ export class PublicAlbumController {
    * A permanent address that redirects to a storage link signed at click time,
    * so the button never carries an expired or malformed signature. The 302 is
    * never cached: the target changes every hour.
+   *
+   * `?check` answers only whether it would go ahead: 204, or the same refusal.
+   * The gallery asks before it follows the link, so a paused month is a line of
+   * text over the photo rather than a page in place of the gallery. Nothing is
+   * sent and nothing is counted.
    */
   @Public()
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
@@ -469,6 +474,11 @@ export class PublicAlbumController {
       // mayDownload. It is still metered below.
       if (!(await this.allowance.mayDownload(target.ownerId, req.headers.range, target.key))) {
         this.downloadsPaused(res);
+        return;
+      }
+      if ((req.query as Record<string, unknown> | undefined)?.check !== undefined) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(204).send();
         return;
       }
       const ranged = typeof req.headers.range === 'string';
