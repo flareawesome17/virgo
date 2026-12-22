@@ -70,7 +70,10 @@ export const EXTENSION_BY_CONTENT_TYPE: Record<string, string> = {
   ...RAW_EXTENSION_BY_CONTENT_TYPE,
 };
 
-/** 500 MB. Videos are the reason this is not smaller. */
+/**
+ * 500 MB: the largest single PUT, not the largest file. From
+ * MULTIPART_MIN_BYTES clients send in parts, up to maxUploadBytesFor.
+ */
 export const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
 /**
@@ -141,13 +144,69 @@ export const MAX_AVATAR_BYTES = 40 * 1024 * 1024;
  *
  * 16 MB parts: S3 needs at least 5 MB (except the last) and at most 10,000
  * parts, so 16 MB carries up to 160 GB. A retry costs seconds, not minutes.
+ * Files past MULTIPART_TARGET_PARTS × 16 MB get larger parts; see
+ * multipartPartBytes.
  */
 export const MULTIPART_PART_BYTES = 16 * 1024 * 1024;
 export const MULTIPART_MAX_PARTS = 10_000;
 /** Below this the single PUT is cheaper: multipart costs three extra round trips. */
 export const MULTIPART_MIN_BYTES = 100 * 1024 * 1024;
-/** 10 GB: a card full of footage. The plan's remaining storage is the other limit. */
+/**
+ * 10 GB: the ceiling for everything that is not a film — a RAW, a TIFF, a
+ * PDF, a sound file. The plan's remaining storage is the other limit.
+ */
 export const MULTIPART_MAX_BYTES = 10 * 1024 * 1024 * 1024;
+/**
+ * 50 GB: the ceiling for a film. Footage straight off a camera passes 1 GB in
+ * minutes, and a long 4K take passes 10 GB. Films were refused at 500 MB on
+ * the phone, which held every file to the single-PUT limit.
+ */
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024 * 1024;
+
+/**
+ * How many parts a file is cut into before its parts grow instead.
+ *
+ * `complete` sends every part's number and ETag in one JSON body, and the
+ * API's body parser stops at 100 KB. A part is about 70 bytes of that, so
+ * 800 parts is about 56 KB, with room to spare. Up to 12.5 GB nothing
+ * changes (16 MB parts); a 50 GB film goes as 800 parts of 64 MB.
+ */
+export const MULTIPART_TARGET_PARTS = 800;
+
+const MIB = 1024 * 1024;
+
+/** The part size a file of this length is sent in: whole megabytes, never under 16 MB. */
+export function multipartPartBytes(contentLength: number): number {
+  const spread = Math.ceil(contentLength / MULTIPART_TARGET_PARTS / MIB) * MIB;
+  return Math.max(MULTIPART_PART_BYTES, spread);
+}
+
+/** The largest part any upload can be given: the largest film's. */
+export const MULTIPART_MAX_PART_BYTES = multipartPartBytes(MAX_VIDEO_BYTES);
+
+/** The largest upload of this type: a film's ceiling, or everything else's. */
+export function maxUploadBytesFor(contentType: string | null | undefined): number {
+  return (contentType ?? '').toLowerCase().startsWith('video/')
+    ? MAX_VIDEO_BYTES
+    : MULTIPART_MAX_BYTES;
+}
+
+/**
+ * The same ceiling, read from a stored key: its extension is the one
+ * `buildKey` gave it from the declared type. For an assembled multipart
+ * upload, where the type is no longer in hand.
+ */
+export function maxUploadBytesForKey(key: string): number {
+  const extension = key.slice(key.lastIndexOf('.') + 1).toLowerCase();
+  const isFilm = Object.entries(EXTENSION_BY_CONTENT_TYPE).some(
+    ([type, ext]) => ext === extension && type.startsWith('video/'),
+  );
+  return isFilm ? MAX_VIDEO_BYTES : MULTIPART_MAX_BYTES;
+}
+
+/** What a refused size is told, in the units people use. */
+export const TOO_LARGE_MESSAGE =
+  'That file is too large. Videos can be up to 50 GB, and other files up to 10 GB.';
 
 /** Presigned URLs are short-lived — long enough to start an upload, not to share. */
 export const UPLOAD_URL_TTL_SECONDS = 15 * 60;

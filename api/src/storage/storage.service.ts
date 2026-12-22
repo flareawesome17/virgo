@@ -60,8 +60,12 @@ import {
   MAX_UPLOAD_BYTES,
   MULTIPART_MAX_BYTES,
   MULTIPART_MAX_PARTS,
+  MULTIPART_MAX_PART_BYTES,
+  TOO_LARGE_MESSAGE,
+  maxUploadBytesFor,
+  maxUploadBytesForKey,
+  multipartPartBytes,
   MULTIPART_MIN_BYTES,
-  MULTIPART_PART_BYTES,
   PROFILE_PHOTO_CONTENT_TYPES,
   signingWindowFor,
   StorageConfig,
@@ -494,8 +498,13 @@ export class StorageService {
     }
 
     if (input.contentLength <= 0 || input.contentLength > maxBytes) {
+      // A file over a type's own ceiling is told the ceilings in gigabytes;
+      // a single PUT over its 500 MB is a client that should have gone in
+      // parts, and keeps the plain bound.
       throw new BadRequestException(
-        `File size must be between 1 byte and ${maxBytes} bytes`,
+        input.contentLength > 0 && maxBytes >= MULTIPART_MAX_BYTES
+          ? TOO_LARGE_MESSAGE
+          : `File size must be between 1 byte and ${maxBytes} bytes`,
       );
     }
 
@@ -642,11 +651,16 @@ export class StorageService {
     if (input.scope === 'avatars' || input.scope === 'covers') {
       throw new BadRequestException('A profile photo is not sent in parts.');
     }
-    const billedTo = await this.authoriseUpload(userId, input, MULTIPART_MAX_BYTES);
+    const billedTo = await this.authoriseUpload(
+      userId,
+      input,
+      maxUploadBytesFor(input.contentType),
+    );
 
-    const partCount = Math.ceil(input.contentLength / MULTIPART_PART_BYTES);
+    const partSize = multipartPartBytes(input.contentLength);
+    const partCount = Math.ceil(input.contentLength / partSize);
     if (partCount > MULTIPART_MAX_PARTS) {
-      throw new BadRequestException('That file is too large to upload.');
+      throw new BadRequestException(TOO_LARGE_MESSAGE);
     }
 
     const key = this.buildKey(userId, input.scope, input.contentType);
@@ -678,14 +692,15 @@ export class StorageService {
       expiresInSeconds: Math.max(RESERVE_MULTIPART_SECONDS, UNCONFIRMED_KEEP_SECONDS),
     });
 
-    return { key, uploadId, partSize: MULTIPART_PART_BYTES, partCount };
+    return { key, uploadId, partSize, partCount };
   }
 
   /**
    * A presigned URL for one part, minted when that part is about to be sent.
    *
    * The part's length is signed, so a part cannot be larger than the client
-   * said, and a single part can never be more than `MULTIPART_PART_BYTES`.
+   * said, and a part can never be more than the part size its upload was
+   * started with (`multipartPartBytes` of the declared length).
    */
   async createPartUrl(
     userId: string,
@@ -704,7 +719,7 @@ export class StorageService {
     if (
       !Number.isInteger(input.contentLength) ||
       input.contentLength < 1 ||
-      input.contentLength > MULTIPART_PART_BYTES
+      input.contentLength > MULTIPART_MAX_PART_BYTES
     ) {
       throw new BadRequestException('Invalid part size');
     }
@@ -723,6 +738,9 @@ export class StorageService {
       }
       if (started.partCount && input.partNumber > started.partCount) {
         throw new BadRequestException('Invalid part number');
+      }
+      if (started.sizeBytes && input.contentLength > multipartPartBytes(started.sizeBytes)) {
+        throw new BadRequestException('Invalid part size');
       }
     }
 
@@ -826,8 +844,8 @@ export class StorageService {
     albumId?: string,
   ): Promise<void> {
     try {
-      if (size > MULTIPART_MAX_BYTES) {
-        throw new BadRequestException('That file is too large to upload.');
+      if (size > maxUploadBytesForKey(key)) {
+        throw new BadRequestException(TOO_LARGE_MESSAGE);
       }
       let billedTo = userId;
       if (albumId) {
@@ -945,9 +963,9 @@ export class StorageService {
       if (
         !Number.isInteger(file.contentLength) ||
         file.contentLength <= 0 ||
-        file.contentLength > MULTIPART_MAX_BYTES
+        file.contentLength > maxUploadBytesFor(file.contentType)
       ) {
-        throw new BadRequestException('That file is too large to upload.');
+        throw new BadRequestException(TOO_LARGE_MESSAGE);
       }
     }
     const total = files.reduce((sum, file) => sum + file.contentLength, 0);
@@ -1008,12 +1026,13 @@ export class StorageService {
         }
         if (!uploadId) throw new ServiceUnavailableException('Could not reach storage');
 
-        const partCount = Math.ceil(file.contentLength / MULTIPART_PART_BYTES);
+        const partSize = multipartPartBytes(file.contentLength);
+        const partCount = Math.ceil(file.contentLength / partSize);
         const parts: NonNullable<HandoffTicket['multipart']>['parts'] = [];
         for (let partNumber = 1; partNumber <= partCount; partNumber++) {
           const length = Math.min(
-            MULTIPART_PART_BYTES,
-            file.contentLength - (partNumber - 1) * MULTIPART_PART_BYTES,
+            partSize,
+            file.contentLength - (partNumber - 1) * partSize,
           );
           const uploadUrl = await getSignedUrl(
             client,
@@ -1030,7 +1049,7 @@ export class StorageService {
         }
         tickets.push({
           ...base,
-          multipart: { uploadId, partSize: MULTIPART_PART_BYTES, partCount, parts },
+          multipart: { uploadId, partSize, partCount, parts },
         });
       }
     } catch (err) {

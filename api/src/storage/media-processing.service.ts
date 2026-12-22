@@ -5,6 +5,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { takenAtFromVideoTags } from './capture-time';
+import { FilmPosterService } from './film-poster.service';
 import { RAW_CONTENT_TYPES } from './raw/raw-types';
 import { scaleLongEdge } from './frame-scale';
 import { MediaLinkService, proxyKeyFor } from './media-link.service';
@@ -52,6 +53,7 @@ interface PendingMedia {
   key: string;
   content_type: string | null;
   processing_attempts: number;
+  poster_key: string | null;
 }
 
 export interface ProbeStream {
@@ -60,6 +62,8 @@ export interface ProbeStream {
   width?: number;
   height?: number;
   duration?: string;
+  /** PQ (`smpte2084`) or HLG (`arib-std-b67`) marks an HDR film. */
+  color_transfer?: string;
   tags?: Record<string, string>;
   side_data_list?: { rotation?: number }[];
 }
@@ -123,9 +127,12 @@ export const PROXY_FILTER = scaleLongEdge(PROXY_EDGE);
  *
  * `rotate` among the stream tags is where an ffmpeg older than 5 put the
  * rotation, before the display matrix; see rotationOf.
+ *
+ * `color_transfer` tells the poster grab an HDR film, whose frame has to be
+ * tonemapped (FilmPosterService).
  */
 export const PROBE_ENTRIES =
-  'stream=codec_type,codec_name,width,height,duration:stream_tags=title,artist,rotate:stream_side_data=rotation:format=duration:format_tags';
+  'stream=codec_type,codec_name,width,height,duration,color_transfer:stream_tags=title,artist,rotate:stream_side_data=rotation:format=duration:format_tags';
 
 /**
  * A film's rotation, in quarter turns' worth of degrees: 0 or 90.
@@ -181,9 +188,9 @@ export async function probeMedia(sourceUrl: string): Promise<ProbeResult> {
  * Durable, restart-safe metadata extraction for video and audio uploads, and
  * a film's playback copy.
  *
- * It no longer grabs a poster frame from each film. Albums show the Virgo
- * video icon for a film, and only a film that is posted to a showcase is
- * given a frame, by FilmPosterService when it is posted.
+ * Each film is given its poster frame here too (FilmPosterService.attach),
+ * before the proxy encode, so the album shows the frame while the playback
+ * copy is still being made.
  */
 @Injectable()
 export class MediaProcessingService {
@@ -194,6 +201,7 @@ export class MediaProcessingService {
     private readonly db: DatabaseService,
     private readonly storage: StorageService,
     private readonly mediaLink: MediaLinkService,
+    private readonly posters: FilmPosterService,
   ) {}
 
   /** Uploads being processed right now. */
@@ -226,7 +234,7 @@ export class MediaProcessingService {
   private claimBatch(): Promise<PendingMedia[]> {
     return this.db.transaction(async (client) => {
       const selected = await client.query<PendingMedia>(
-        `select key, content_type, processing_attempts
+        `select key, content_type, processing_attempts, poster_key
            from user_files
           where processing_status = 'pending'
             and coalesce(next_processing_at, created_at) <= now()
@@ -308,12 +316,18 @@ export class MediaProcessingService {
         (file.content_type ?? '').toLowerCase().startsWith('image/') ||
         STILL_IMAGE_CODECS.has((video?.codec_name ?? '').toLowerCase());
       if (video && !isStill) {
+        // Never throws. A film processed again (a re-proxy) keeps the poster
+        // it has: the key is the same, and its bytes would change.
+        if (!file.poster_key) {
+          await this.posters.attach(file.key, sourceUrl, durationMs, video.color_transfer ?? null);
+        }
         proxyKey = await this.createProxy(file.key, sourceUrl, width, height);
       }
 
       await this.db.query(
-        // No poster_key: a poster made for a post must survive this file
-        // being processed again, as migration 065 does to re-proxy films.
+        // No poster_key: attach recorded it already, and a poster must
+        // survive this file being processed again, as migration 065 does to
+        // re-proxy films.
         //
         // shape_checked_at: measured by this code, so FilmShapeSweep, which
         // re-measures what the old probe got wrong, has nothing to do here.

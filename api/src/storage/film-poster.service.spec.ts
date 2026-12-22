@@ -1,12 +1,32 @@
 import { writeFileSync } from 'node:fs';
 import type { DatabaseService } from '../database/database.service';
-import { FilmPosterService, posterKeyFor } from './film-poster.service';
+import {
+  FilmPosterService,
+  isHdrTransfer,
+  MAX_POSTER_ATTEMPTS,
+  posterArgs,
+  posterKeyFor,
+  posterSeconds,
+  TONEMAP_FILTER,
+} from './film-poster.service';
 import type { StorageService } from './storage.service';
+
+/** What the fake ffprobe reports, and whether the fake ffmpeg refuses a tonemap. */
+const tools = { transfer: 'bt709' as string | undefined, tonemapFails: false, calls: [] as string[][] };
 
 jest.mock('node:child_process', () => ({
   // ffmpeg, as far as the service can tell: the frame lands at the last argument.
   execFile: jest.fn(
-    (_cmd: string, args: string[], _opts: unknown, done: (err: Error | null, out?: unknown) => void) => {
+    (cmd: string, args: string[], _opts: unknown, done: (err: Error | null, out?: unknown) => void) => {
+      tools.calls.push([cmd, ...args]);
+      if (cmd === 'ffprobe') {
+        done(null, { stdout: JSON.stringify({ streams: [{ color_transfer: tools.transfer }] }), stderr: '' });
+        return;
+      }
+      if (tools.tonemapFails && args.join(' ').includes('zscale')) {
+        done(new Error('No such filter: zscale'));
+        return;
+      }
       writeFileSync(args[args.length - 1], 'frame');
       done(null, { stdout: '', stderr: '' });
     },
@@ -21,19 +41,18 @@ interface Row {
   processing_status: string | null;
 }
 
-function make(row: Row | null) {
+function make(row: Row | null, backlog: { key: string }[] = []) {
   const writes: { sql: string; params: unknown[] }[] = [];
   const db = {
     queryOne: jest.fn(async () => row),
     query: jest.fn(async (sql: string, params: unknown[]) => {
       writes.push({ sql, params });
-      return [];
+      return /^\s*select key/.test(sql) ? backlog : [];
     }),
   } as unknown as DatabaseService;
   const storage = {
     mediaUrl: jest.fn(async () => 'https://b2/clip.mp4'),
     putDerived: jest.fn(async () => undefined),
-    deleteKeys: jest.fn(async (keys: string[]) => new Set(keys)),
   };
   const service = new FilmPosterService(db, storage as unknown as StorageService);
   return { service, db, storage, writes };
@@ -47,11 +66,54 @@ const film = (over: Partial<Row> = {}): Row => ({
   ...over,
 });
 
+const ffmpegRuns = () => tools.calls.filter(([cmd]) => cmd === 'ffmpeg');
+const recorded = (writes: { sql: string; params: unknown[] }[]) =>
+  writes.filter((w) => w.sql.includes('set poster_key = $2'));
+const counted = (writes: { sql: string; params: unknown[] }[]) =>
+  writes.filter((w) => w.sql.includes('poster_attempts + 1'));
+
+beforeEach(() => {
+  tools.transfer = 'bt709';
+  tools.tonemapFails = false;
+  tools.calls = [];
+});
+
 describe('posterKeyFor', () => {
   it('places a poster beside its film without changing the ownership prefix', () => {
     expect(posterKeyFor('users/u/albums/2026/08/clip.mov')).toBe(
       'users/u/albums/2026/08/clip-poster.webp',
     );
+  });
+});
+
+describe('poster frame', () => {
+  it('is taken a tenth of the way in, never past one second', () => {
+    expect(posterSeconds(4_000)).toBe('0.40');
+    expect(posterSeconds(600_000)).toBe('1.00');
+    expect(posterSeconds(null)).toBe('1.00');
+  });
+
+  it('knows PQ and HLG films as HDR', () => {
+    expect(isHdrTransfer('smpte2084')).toBe(true);
+    expect(isHdrTransfer('arib-std-b67')).toBe(true);
+    expect(isHdrTransfer('bt709')).toBe(false);
+    expect(isHdrTransfer(null)).toBe(false);
+  });
+
+  it('scales an SDR film from its decoded, upright frame, and tonemaps an HDR one first', () => {
+    const sdr = posterArgs('https://b2/clip.mov', 30_000, false, '/tmp/p.webp');
+    const vf = sdr[sdr.indexOf('-vf') + 1];
+    // From the frame ffmpeg decoded (already turned upright), long edge 1280.
+    expect(vf).toContain('1280/max(iw,ih)');
+    expect(vf).not.toContain('zscale');
+    // Seek before the input; one frame of the first video stream; no -noautorotate.
+    expect(sdr.indexOf('-ss')).toBeLessThan(sdr.indexOf('-i'));
+    expect(sdr).toEqual(expect.arrayContaining(['-map', '0:v:0', '-frames:v', '1']));
+    expect(sdr).not.toContain('-noautorotate');
+    expect(sdr[sdr.length - 1]).toBe('/tmp/p.webp');
+
+    const hdr = posterArgs('https://b2/clip.mov', 30_000, true, '/tmp/p.webp');
+    expect(hdr[hdr.indexOf('-vf') + 1].startsWith(`${TONEMAP_FILTER},`)).toBe(true);
   });
 });
 
@@ -66,8 +128,15 @@ describe('FilmPosterService.ensure', () => {
       Buffer.from('frame'),
       'image/webp',
     );
-    const saved = writes.find((w) => w.sql.includes('set poster_key = $2'));
-    expect(saved?.params).toEqual(['users/u/clip.mp4', 'users/u/clip-poster.webp', 'data:blur']);
+    expect(recorded(writes)[0]?.params).toEqual(['users/u/clip.mp4', 'users/u/clip-poster.webp', 'data:blur']);
+  });
+
+  it('asks ffprobe whether the film is HDR when nobody has said', async () => {
+    tools.transfer = 'arib-std-b67';
+    const { service } = make(film());
+    await service.ensure('users/u/clip.mp4');
+    expect(tools.calls[0][0]).toBe('ffprobe');
+    expect(ffmpegRuns()[0].join(' ')).toContain('tonemap=tonemap=hable');
   });
 
   it('returns a poster that already exists without making another', async () => {
@@ -88,11 +157,12 @@ describe('FilmPosterService.ensure', () => {
     expect(storage.mediaUrl).not.toHaveBeenCalled();
   });
 
-  it('answers null rather than throwing when the frame cannot be stored', async () => {
+  it('answers null and counts the attempt when the frame cannot be stored', async () => {
     const { service, storage, writes } = make(film());
     storage.putDerived.mockRejectedValueOnce(new Error('B2 is down'));
     await expect(service.ensure('users/u/clip.mp4')).resolves.toBeNull();
-    expect(writes.some((w) => w.sql.includes('set poster_key = $2'))).toBe(false);
+    expect(recorded(writes)).toHaveLength(0);
+    expect(counted(writes)[0]?.params).toEqual(['users/u/clip.mp4']);
   });
 
   it('makes one poster for two posts of the same film at once', async () => {
@@ -103,72 +173,70 @@ describe('FilmPosterService.ensure', () => {
   });
 });
 
-describe('FilmPosterService.sweep', () => {
-  function sweeping(taken: { key: string; poster_key: string; blur_data_url: string | null }[]) {
-    const made = make(null);
-    const query = made.db.query as jest.Mock;
-    // The first statement takes a round of rows; the next round finds none.
-    query.mockImplementation(async (sql: string, params: unknown[]) => {
-      made.writes.push({ sql, params });
-      if (sql.includes('set poster_key = null')) {
-        return made.writes.filter((w) => w.sql.includes('set poster_key = null')).length === 1 ? taken : [];
-      }
-      return [];
-    });
-    return made;
-  }
-
-  it('deletes the posters it took and puts nothing back', async () => {
-    const { service, storage, writes } = sweeping([
-      { key: 'a.mp4', poster_key: 'a-poster.webp', blur_data_url: 'blur-a' },
-      { key: 'b.mov', poster_key: 'b-poster.webp', blur_data_url: null },
-    ]);
-
-    await service.sweep();
-
-    expect(storage.deleteKeys).toHaveBeenCalledWith(
-      ['a-poster.webp', 'b-poster.webp'],
-      'film posters no showcase uses',
-    );
-    expect(writes.some((w) => w.sql.includes('unnest'))).toBe(false);
+describe('FilmPosterService.attach', () => {
+  it('uses the worker’s source and probe, without asking ffprobe again', async () => {
+    const { service, storage, writes } = make(null);
+    await expect(
+      service.attach('users/u/clip.mov', 'https://b2/src.mov', 8_000, 'bt709'),
+    ).resolves.toBe('users/u/clip-poster.webp');
+    expect(tools.calls.some(([cmd]) => cmd === 'ffprobe')).toBe(false);
+    expect(ffmpegRuns()[0]).toContain('https://b2/src.mov');
+    expect(storage.mediaUrl).not.toHaveBeenCalled();
+    expect(recorded(writes)).toHaveLength(1);
   });
 
-  it('puts back a poster B2 would not delete, so the next sweep tries again', async () => {
-    const { service, storage, writes } = sweeping([
-      { key: 'a.mp4', poster_key: 'a-poster.webp', blur_data_url: 'blur-a' },
-      { key: 'b.mov', poster_key: 'b-poster.webp', blur_data_url: null },
-    ]);
-    storage.deleteKeys.mockResolvedValueOnce(new Set(['a-poster.webp']));
-
-    await service.sweep();
-
-    const restore = writes.find((w) => w.sql.includes('unnest'));
-    expect(restore?.params).toEqual([['b.mov'], ['b-poster.webp'], [null]]);
+  it('tonemaps an HDR film', async () => {
+    const { service } = make(null);
+    await service.attach('users/u/clip.mov', 'https://b2/src.mov', 8_000, 'smpte2084');
+    expect(ffmpegRuns()).toHaveLength(1);
+    expect(ffmpegRuns()[0].join(' ')).toContain('zscale=t=linear');
   });
 
-  it('never deletes an object that is not a poster, whatever the row says', async () => {
-    const { service, storage, writes } = sweeping([
-      { key: 'a.mp4', poster_key: 'users/u/a.mp4', blur_data_url: null },
-    ]);
+  it('still gives an HDR film a frame when ffmpeg cannot tonemap', async () => {
+    tools.tonemapFails = true;
+    const { service, writes } = make(null);
+    await expect(
+      service.attach('users/u/clip.mov', 'https://b2/src.mov', 8_000, 'arib-std-b67'),
+    ).resolves.toBe('users/u/clip-poster.webp');
+    expect(ffmpegRuns()).toHaveLength(2);
+    expect(ffmpegRuns()[1].join(' ')).not.toContain('zscale');
+    expect(counted(writes)).toHaveLength(0);
+  });
+});
 
-    await service.sweep();
-
-    expect(storage.deleteKeys).toHaveBeenCalledWith([], 'film posters no showcase uses');
-    const restore = writes.find((w) => w.sql.includes('unnest'));
-    expect(restore?.params).toEqual([['a.mp4'], ['users/u/a.mp4'], [null]]);
+describe('FilmPosterService.backfill', () => {
+  it('asks for films without a poster that have not failed too often, newest first', async () => {
+    const { service, writes } = make(film(), []);
+    await service.backfill();
+    const select = writes.find((w) => /^\s*select key/.test(w.sql));
+    expect(select?.sql).toContain('poster_key is null');
+    expect(select?.sql).toContain("processing_status = 'ready'");
+    expect(select?.sql).toContain("content_type like 'video/%'");
+    expect(select?.sql).toContain('order by created_at desc');
+    expect(select?.params).toEqual([10, MAX_POSTER_ATTEMPTS]);
   });
 
-  it('leaves alone the poster of a film being posted right now', async () => {
-    const { service, db, storage } = make(film());
-    await service.ensure('users/u/clip.mp4');
+  it('gives each of them a poster, one at a time', async () => {
+    const { service, storage } = make(film(), [{ key: 'users/u/a.mp4' }, { key: 'users/u/b.mov' }]);
+    await service.backfill();
+    expect(storage.putDerived.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      'users/u/a-poster.webp',
+      'users/u/b-poster.webp',
+    ]);
+  });
 
-    const query = db.query as jest.Mock;
-    query.mockClear();
-    query.mockResolvedValue([]);
-    await service.sweep();
+  it('keeps going past a film that fails', async () => {
+    const { service, storage, writes } = make(film(), [{ key: 'users/u/a.mp4' }, { key: 'users/u/b.mov' }]);
+    storage.putDerived.mockRejectedValueOnce(new Error('B2 is down'));
+    await service.backfill();
+    expect(counted(writes).map((w) => w.params[0])).toEqual(['users/u/a.mp4']);
+    expect(recorded(writes).map((w) => w.params[0])).toEqual(['users/u/b.mov']);
+  });
 
-    const take = query.mock.calls.find(([sql]) => String(sql).includes('set poster_key = null'));
-    expect(take?.[1]).toEqual([200, ['users/u/clip.mp4']]);
-    expect(storage.deleteKeys).not.toHaveBeenCalled();
+  it('does not run twice at once', async () => {
+    const { service, db } = make(film(), [{ key: 'users/u/a.mp4' }]);
+    await Promise.all([service.backfill(), service.backfill()]);
+    const selects = (db.query as jest.Mock).mock.calls.filter(([sql]) => /^\s*select key/.test(sql));
+    expect(selects).toHaveLength(1);
   });
 });

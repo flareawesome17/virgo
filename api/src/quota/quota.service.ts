@@ -588,16 +588,26 @@ export class QuotaService {
     uploaderId: string,
     key: string,
     seconds: number,
-  ): Promise<{ uploadId: string | null; partCount: number | null } | null> {
-    const row = await this.db.queryOne<{ upload_id: string | null; part_count: number | null }>(
+  ): Promise<{ uploadId: string | null; partCount: number | null; sizeBytes: number | null } | null> {
+    const row = await this.db.queryOne<{
+      upload_id: string | null;
+      part_count: number | null;
+      size_bytes: string | number | null;
+    }>(
       `update upload_reservations
           set counts_until = greatest(counts_until, now() + make_interval(secs => $3)),
               expires_at = greatest(expires_at, now() + make_interval(secs => $3))
         where key = $1 and uploader_id = $2
-        returning upload_id, part_count`,
+        returning upload_id, part_count, size_bytes`,
       [key, uploaderId, seconds],
     );
-    return row ? { uploadId: row.upload_id, partCount: row.part_count } : null;
+    return row
+      ? {
+          uploadId: row.upload_id,
+          partCount: row.part_count,
+          sizeBytes: row.size_bytes == null ? null : Number(row.size_bytes),
+        }
+      : null;
   }
 
   /** Drops a reservation: the file was confirmed, cancelled or deleted. */

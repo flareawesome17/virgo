@@ -1,5 +1,14 @@
 # Uploading what photographers actually have
 
+> **Status, 2026-12-22.** Multipart shipped with a 10 GB ceiling; this branch
+> raises a film's to 50 GB (`MAX_VIDEO_BYTES`), keeps 10 GB for everything
+> else, and grows the part size past 12.5 GB (`multipartPartBytes`, at most
+> 800 parts) so `complete` stays under the API's 100 KB JSON body. The "500 MB"
+> that people still met was the phone's picker holding every file to the
+> single-PUT limit (`mobile/src/lib/upload-limits.ts` replaces that check).
+> Still open: the iOS background module copies every part to disk at enqueue,
+> so a large film needs its own size free twice over.
+
 Scoping multi-gigabyte and bulk uploads. The app is for people who shoot, and
 they arrive with a card full of footage — a single file of several gigabytes, or
 a batch adding up to ten. Today the API refuses anything over 500 MB.

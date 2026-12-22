@@ -56,8 +56,8 @@ import { PhotoReplaceService } from './photo-replace.service';
   // the support desk and by account deletion, which erases a customer's files;
   // ReceiptFilesService the same way, by the money ledger and account deletion.
   // ChatFilesService by chat and by account deletion, like receipts.
-  // FilmPosterService because posting a film to a showcase is what makes its
-  // poster frame.
+  // FilmPosterService because posting a film to a showcase makes its poster
+  // frame when the film has none yet.
   exports: [
     StorageService,
     DownloadCacheService,

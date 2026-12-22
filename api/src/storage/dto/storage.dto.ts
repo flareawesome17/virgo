@@ -18,9 +18,9 @@ import {
   ALLOWED_CONTENT_TYPES,
   HANDOFF_MAX_FILES,
   MAX_UPLOAD_BYTES,
-  MULTIPART_MAX_BYTES,
+  MAX_VIDEO_BYTES,
   MULTIPART_MAX_PARTS,
-  MULTIPART_PART_BYTES,
+  MULTIPART_MAX_PART_BYTES,
   UPLOAD_SCOPES,
 } from '../storage.config';
 import { UPLOAD_CHECK_MAX_FILES } from '../upload-dedup';
@@ -80,7 +80,7 @@ export class StartMultipartDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(MULTIPART_MAX_BYTES)
+  @Max(MAX_VIDEO_BYTES)
   contentLength!: number;
 
   @IsOptional()
@@ -109,7 +109,7 @@ export class PartUrlDto extends MultipartRefDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(MULTIPART_PART_BYTES)
+  @Max(MULTIPART_MAX_PART_BYTES)
   contentLength!: number;
 }
 
@@ -316,7 +316,7 @@ export class HandoffFileDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(MULTIPART_MAX_BYTES)
+  @Max(MAX_VIDEO_BYTES)
   contentLength!: number;
 
   @IsOptional()

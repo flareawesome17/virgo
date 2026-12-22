@@ -3,13 +3,7 @@ import { Alert } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
-import {
-  contentTypeForAsset,
-  formatBytes,
-  isUploadable,
-  MAX_UPLOAD_BYTES,
-  storageApi,
-} from '@/src/api';
+import { contentTypeForAsset, formatBytes, isUploadable, storageApi } from '@/src/api';
 import {
   planUploads,
   possibleDuplicatesMessage,
@@ -17,6 +11,7 @@ import {
   skippedSummary,
 } from '@/src/api/upload-dedup';
 import { useUsage } from '@/src/hooks';
+import { isTooLarge, tooLargeHeading } from '@/src/lib/upload-limits';
 import { useUploadActions, type NewUpload } from '@/src/providers/UploadProvider';
 
 export type UploadSource = 'media' | 'audio';
@@ -36,14 +31,18 @@ interface Picked {
  * greater than 524288000`, which is a number nobody can act on. Checking here
  * means the answer arrives before anything is queued, names the file, and is
  * in the units the file was described in.
+ *
+ * Held to each type's own ceiling (upload-limits.ts), not to MAX_UPLOAD_BYTES:
+ * that is only the largest single PUT, and every file from 100 MB goes up in
+ * parts. Holding films to it is what refused every video over 500 MB.
  */
 function splitBySize(picked: Picked[]): { ok: Picked[]; tooBig: Picked[]; unsupported: Picked[] } {
   // The type too, for the same reason: refused by the API's allow-list, a file
   // sat in the queue as "did not finish" with the reason never shown.
   const uploadable = picked.filter((item) => isUploadable(item.mimeType));
   return {
-    ok: uploadable.filter((item) => item.sizeBytes <= MAX_UPLOAD_BYTES),
-    tooBig: uploadable.filter((item) => item.sizeBytes > MAX_UPLOAD_BYTES),
+    ok: uploadable.filter((item) => !isTooLarge(item)),
+    tooBig: uploadable.filter(isTooLarge),
     unsupported: picked.filter((item) => !isUploadable(item.mimeType)),
   };
 }
@@ -53,7 +52,7 @@ function explainLeftOut(tooBig: Picked[], unsupported: Picked[]): void {
   const parts: string[] = [];
   if (tooBig.length > 0) {
     parts.push(
-      `Over the ${formatBytes(MAX_UPLOAD_BYTES)} limit:\n${tooBig
+      `${tooLargeHeading(tooBig)}\n${tooBig
         .map((item) => `${item.name} (${formatBytes(item.sizeBytes)})`)
         .join('\n')}`,
     );
