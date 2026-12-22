@@ -241,6 +241,32 @@ describe('a single file', () => {
     expectPaused(res);
   });
 
+  // The gallery asks first, so a refusal is a line over the photo instead of
+  // a page in place of the gallery.
+  it('answers a check without sending or counting anything', async () => {
+    const { controller, allowance, cache, share } = routes();
+    const res = response();
+
+    await controller.downloadOne('token', 'file-id', { ...request(), query: { check: '1' } } as never, res);
+
+    expect(res.statusCode).toBe(204);
+    expect(res.sendFile).not.toHaveBeenCalled();
+    expect(cache.lookup).not.toHaveBeenCalled();
+    expect(share.downloadLocation).not.toHaveBeenCalled();
+    expect(allowance.meter).not.toHaveBeenCalled();
+    expect(allowance.recordSent).not.toHaveBeenCalled();
+    expect(allowance.recordDelivered).not.toHaveBeenCalled();
+  });
+
+  it('answers a check with the same refusal while the month is paused', async () => {
+    const { controller } = routes({ allowed: false });
+    const res = response();
+
+    await controller.downloadOne('token', 'file-id', { ...request(), query: { check: '1' } } as never, res);
+
+    expectPaused(res);
+  });
+
   it("charges the file's size when storage serves it instead", async () => {
     const { controller, allowance } = routes({ cacheEnabled: false });
     const res = response();

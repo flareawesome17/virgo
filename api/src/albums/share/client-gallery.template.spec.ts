@@ -44,7 +44,7 @@ describe('client gallery template', () => {
   it('gives a film with no poster the Virgo video icon, inlined so the CSP allows it', () => {
     const html = renderClientGallery(view, 'token-value', 'nonce-value');
     expect(html).toContain('const filmIcon = "data:image/svg+xml;base64,');
-    expect(html).toContain("const icon = film && !file.posterUrl;");
+    expect(html).toContain('const hasIcon = (file) => isFilm(file) && !file.posterUrl;');
     expect(html).toContain('.open img.film-icon{');
   });
 
@@ -288,5 +288,125 @@ describe('saving everything on a phone', () => {
     store.clear();
     expect(saveLimit()).toBe(500 * MB);
     expect(script).toContain("if (died > 0) { lowerLimit(died); kept.drop(HELD); }");
+  });
+});
+
+describe('the grid as more photos load', () => {
+  const html = renderClientGallery(view, 'token-value', 'nonce-value');
+  const script = /<script nonce="nonce-value">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+
+  type File = { id: string; width: number; height: number; contentType: string };
+  type Day = { files: File[]; cols: { height: number }[] };
+
+  /** The page's own placing of tiles, with stand-ins for the document. */
+  const placer = () => {
+    const kind = /const isFilm = [\s\S]*?(?=\n  function tile\()/.exec(script)?.[0] ?? '';
+    const heights = /const heightOf = [^\n]*/.exec(script)?.[0] ?? '';
+    const put = /function putTile\([\s\S]*?\n  }/.exec(script)?.[0] ?? '';
+    return new Script(`(() => {
+      const kindOf = (file) => file.contentType.split('/')[0];
+      const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
+      const tiles = new Map(), tile = (file) => ({ file });
+      ${kind}
+      ${heights}
+      ${put}
+      const day = { files: [], cols: [0, 1].map(() => ({ height: 0, node: { append() {} } })) };
+      const add = (files) => files.forEach((file) => { day.files.push(file); putTile(day, file); });
+      const columns = () => day.files.map((file) => day.cols.indexOf(tiles.get(file.id).col));
+      return { add, columns, day };
+    })()`).runInNewContext() as { add: (files: File[]) => void; columns: () => number[]; day: Day };
+  };
+  // Portraits and landscapes mixed, the way an album comes.
+  const photos = (from: number, count: number): File[] =>
+    Array.from({ length: count }, (_, i) => {
+      const upright = (from + i) % 3 !== 0;
+      return { id: 'p' + (from + i), width: upright ? 2000 : 3000, height: upright ? 3000 : 2000, contentType: 'image/jpeg' };
+    });
+
+  // CSS columns share the whole list out again when it grows: half the photos
+  // on screen changed sides each time another page of sixty loaded.
+  it('leaves every photo already placed in its column', () => {
+    const { add, columns } = placer();
+    add(photos(0, 60));
+    const before = columns();
+    add(photos(60, 60));
+    expect(columns().slice(0, 60)).toEqual(before);
+    expect(columns()).toHaveLength(120);
+    expect(html).not.toMatch(/\.grid\{columns/);
+    expect(script).not.toMatch(/function render\(\) \{\s*room\.replaceChildren\(\)/);
+  });
+
+  it('reads across, and keeps the columns level', () => {
+    const { add, columns, day } = placer();
+    add(photos(1, 2));
+    expect(columns()).toEqual([0, 1]);
+    add(photos(3, 57));
+    // Within one upright photo of each other.
+    expect(Math.abs(day.cols[0].height - day.cols[1].height)).toBeLessThan(1.6);
+  });
+
+  it('marks a pick on its own tile, without building the gallery again', () => {
+    const toggle = /async function togglePick[\s\S]*?\n  }\n/.exec(script)?.[0] ?? '';
+    expect(toggle).toContain('paintPick(file); renderPicks(); syncViewerPick();\n    try {');
+  });
+});
+
+describe('the photo viewer', () => {
+  const html = renderClientGallery(view, 'token-value', 'nonce-value');
+  const script = /<script nonce="nonce-value">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+
+  // Left to the browser, a finger on the photo is taken away after its first
+  // move (pointercancel), and a pinch enlarges the page.
+  it('takes touches itself, and answers a finger the browser takes away', () => {
+    expect(html).toContain('.photos{touch-action:none}');
+    expect(html).toContain('id="photoStage" class="stage photos"');
+    expect(script).toContain("stage.addEventListener('pointercancel', lift)");
+  });
+
+  it('keeps both arrows above the photo, so Previous can be tapped', () => {
+    const at = (id: string) => html.indexOf('id="' + id + '"');
+    expect(at('photoPrev')).toBeGreaterThan(at('viewerImage'));
+    expect(at('photoPrev')).toBeGreaterThan(at('slideB'));
+    expect(at('photoNext')).toBeGreaterThan(at('slideB'));
+  });
+
+  // "2 / 57" on an album of 220, and Next at 57 went back to the first.
+  it('goes round to the first photo only once the whole album has loaded', () => {
+    const source = /function neighbour\([\s\S]*?\n  }/.exec(script)?.[0] ?? '';
+    const neighbour = (index: number, count: number, cursor: string | null, by: number) =>
+      new Script(`(() => { const photoList = { length: ${count} }, photoIndex = ${index}, state = { cursor: ${JSON.stringify(cursor)} }; ${source} return neighbour(${by}); })()`).runInNewContext() as number;
+    expect(neighbour(3, 57, 'more', 1)).toBe(4);
+    expect(neighbour(56, 57, 'more', 1)).toBe(-1);
+    expect(neighbour(0, 57, 'more', -1)).toBe(-1);
+    expect(neighbour(56, 57, null, 1)).toBe(0);
+    expect(neighbour(0, 57, null, -1)).toBe(56);
+    expect(neighbour(0, 1, null, 1)).toBe(-1);
+  });
+});
+
+describe('saving one photo', () => {
+  const html = renderClientGallery(view, 'token-value', 'nonce-value');
+  const script = /<script nonce="nonce-value">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+  const save = /const saveFile = async[\s\S]*?\n    };/.exec(script)?.[0] ?? '';
+
+  // Safari puts a plain download in Files; only the share sheet reaches Photos.
+  it('goes to Photos on an iPhone before it falls back to a download', () => {
+    expect(save.indexOf('toPhotos(file)')).toBeGreaterThan(0);
+    expect(save.indexOf('toPhotos(file)')).toBeLessThan(save.indexOf('a.href = fileDownload(file)'));
+    expect(script).toContain('saveFile(photoList[photoIndex])');
+    expect(script).toContain('saveFile(filmFile)');
+  });
+
+  it('asks whether the download is allowed before following the link', () => {
+    expect(save.indexOf("'?check=1'")).toBeGreaterThan(0);
+    expect(save.indexOf("'?check=1'")).toBeLessThan(save.indexOf('a.click()'));
+    expect(save).toContain('Downloads are paused right now');
+  });
+
+  // Chrome holds every file after the first until Allow is tapped, and does
+  // not tell the page.
+  it('does not say several files are saved while Chrome may still be asking', () => {
+    expect(script).toContain('Your browser is saving them');
+    expect(script).toContain('tap Allow: the rest are saved only then');
   });
 });
