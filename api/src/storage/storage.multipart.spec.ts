@@ -19,9 +19,12 @@ import {
 } from './dto/storage.dto';
 import type { MediaLinkService } from './media-link.service';
 import {
+  MAX_VIDEO_BYTES,
   MULTIPART_MAX_BYTES,
+  MULTIPART_MAX_PART_BYTES,
   MULTIPART_PART_BYTES,
   StorageConfig,
+  multipartPartBytes,
 } from './storage.config';
 import { StorageService } from './storage.service';
 
@@ -55,7 +58,13 @@ function setup() {
     albumOwner: jest.fn(async () => null),
     reserveUpload: jest.fn(async () => undefined),
     releaseUpload: jest.fn(async () => undefined),
-    renewMultipartReservation: jest.fn(async (): Promise<{ uploadId: string | null; partCount: number | null } | null> => null),
+    renewMultipartReservation: jest.fn(
+      async (): Promise<{
+        uploadId: string | null;
+        partCount: number | null;
+        sizeBytes?: number | null;
+      } | null> => null,
+    ),
     isRecorded: jest.fn(async () => true),
   };
   const storage = new StorageService(
@@ -121,6 +130,28 @@ describe('multipart upload', () => {
       expect(create.input.ContentType).toBe('video/mp4');
     });
 
+    it('takes a film over 10 GB, the old ceiling', async () => {
+      respond = () => ({ UploadId: 'up-1' });
+      const { storage } = setup();
+      const start = await storage.startMultipart(ME, input({ contentLength: 12 * GB }));
+      expect(start.partSize).toBe(MULTIPART_PART_BYTES);
+      expect(start.partCount).toBe(768);
+    });
+
+    it('sends a film past 12.5 GB in larger parts, never more than 800 of them', async () => {
+      respond = () => ({ UploadId: 'up-1' });
+      const { storage } = setup();
+      const thirty = await storage.startMultipart(ME, input({ contentLength: 30 * GB }));
+      // 30 GiB / 800 = 38.4 MiB, rounded up to whole megabytes.
+      expect(thirty.partSize).toBe(39 * MB);
+      expect(thirty.partCount).toBe(Math.ceil((30 * GB) / (39 * MB)));
+      expect(thirty.partCount).toBeLessThanOrEqual(800);
+
+      const fifty = await storage.startMultipart(ME, input({ contentLength: MAX_VIDEO_BYTES }));
+      expect(fifty.partSize).toBe(64 * MB);
+      expect(fifty.partCount).toBe(800);
+    });
+
     it('rounds the last, shorter part up', async () => {
       respond = () => ({ UploadId: 'up-1' });
       const { storage } = setup();
@@ -135,8 +166,15 @@ describe('multipart upload', () => {
         'Unsupported content type',
       );
       await expect(
-        storage.startMultipart(ME, input({ contentLength: MULTIPART_MAX_BYTES + 1 })),
-      ).rejects.toThrow('File size must be between');
+        storage.startMultipart(ME, input({ contentLength: MAX_VIDEO_BYTES + 1 })),
+      ).rejects.toThrow('Videos can be up to 50 GB, and other files up to 10 GB');
+      // Only films get the higher ceiling.
+      await expect(
+        storage.startMultipart(
+          ME,
+          input({ contentType: 'image/tiff', contentLength: MULTIPART_MAX_BYTES + 1 }),
+        ),
+      ).rejects.toThrow('That file is too large');
       await expect(storage.startMultipart(ME, input({ contentLength: 0 }))).rejects.toThrow(
         'File size must be between',
       );
@@ -220,6 +258,24 @@ describe('multipart upload', () => {
       expect(quota.renewMultipartReservation).toHaveBeenCalledWith(ME, key, expect.any(Number));
     });
 
+    it('holds a part to the part size its upload was started with', async () => {
+      const { storage, quota } = setup();
+      const base = { key, uploadId: 'up-1', partNumber: 1 };
+
+      quota.renewMultipartReservation.mockResolvedValue({ uploadId: 'up-1', partCount: 256, sizeBytes: 4 * GB });
+      await expect(
+        storage.createPartUrl(ME, { ...base, contentLength: MULTIPART_PART_BYTES }),
+      ).resolves.toBeDefined();
+      await expect(
+        storage.createPartUrl(ME, { ...base, contentLength: MULTIPART_PART_BYTES + 1 }),
+      ).rejects.toThrow('Invalid part size');
+
+      quota.renewMultipartReservation.mockResolvedValue({ uploadId: 'up-1', partCount: 800, sizeBytes: 50 * GB });
+      await expect(
+        storage.createPartUrl(ME, { ...base, contentLength: 64 * MB }),
+      ).resolves.toBeDefined();
+    });
+
     it("will not sign into another account's prefix or a traversal", async () => {
       const { storage } = setup();
       const base = { uploadId: 'up-1', partNumber: 1, contentLength: MB };
@@ -238,7 +294,7 @@ describe('multipart upload', () => {
       ).rejects.toThrow('Invalid part number');
     });
 
-    it.each([0, MULTIPART_PART_BYTES + 1])('refuses a part of %s bytes', async (contentLength) => {
+    it.each([0, MULTIPART_MAX_PART_BYTES + 1])('refuses a part of %s bytes', async (contentLength) => {
       const { storage } = setup();
       await expect(
         storage.createPartUrl(ME, { key, uploadId: 'up-1', partNumber: 1, contentLength }),
@@ -290,16 +346,30 @@ describe('multipart upload', () => {
     });
 
     it('deletes an object that turns out bigger than the ceiling, and bills nothing', async () => {
-      b2(MULTIPART_MAX_BYTES + 1);
+      b2(MAX_VIDEO_BYTES + 1);
       const { storage, quota } = setup();
 
       await expect(
         storage.completeMultipart(ME, { key, uploadId: 'up-1', parts }),
-      ).rejects.toThrow('That file is too large to upload.');
+      ).rejects.toThrow('That file is too large');
 
       const removed = sent.find((c) => c instanceof DeleteObjectsCommand) as DeleteObjectsCommand;
       expect(removed.input.Delete?.Objects).toEqual([{ Key: key }]);
       expect(quota.assertCanStore).not.toHaveBeenCalled();
+    });
+
+    it('holds an assembled file to its own type\'s ceiling, read from the key', async () => {
+      b2(MULTIPART_MAX_BYTES + 1);
+      const { storage } = setup();
+      // A film of 10 GB and a byte is fine…
+      await expect(
+        storage.completeMultipart(ME, { key, uploadId: 'up-1', parts }),
+      ).resolves.toEqual({ key, size: MULTIPART_MAX_BYTES + 1 });
+      // …a TIFF of the same size is not.
+      const tiff = `users/${ME}/albums/2026/10/abc.tif`;
+      await expect(
+        storage.completeMultipart(ME, { key: tiff, uploadId: 'up-1', parts }),
+      ).rejects.toThrow('That file is too large');
     });
 
     it('deletes an object the owner has no room for, rather than leave it unbilled', async () => {
@@ -375,14 +445,16 @@ describe('multipart upload', () => {
       const ok = { contentType: 'video/mp4', scope: 'albums', contentLength: 4 * GB };
       expect(await errors(StartMultipartDto, ok)).toEqual([]);
       expect(
-        await errors(StartMultipartDto, { ...ok, contentLength: MULTIPART_MAX_BYTES + 1 }),
+        await errors(StartMultipartDto, { ...ok, contentLength: MAX_VIDEO_BYTES + 1 }),
       ).toEqual(['contentLength']);
+      expect(await errors(StartMultipartDto, { ...ok, contentLength: 20 * GB })).toEqual([]);
     });
 
-    it('holds a part to 16 MB and a number to 1..10000', async () => {
-      const ok = { key: 'k', uploadId: 'u', partNumber: 1, contentLength: MULTIPART_PART_BYTES };
+    it('holds a part to the largest part size and a number to 1..10000', async () => {
+      expect(MULTIPART_MAX_PART_BYTES).toBe(multipartPartBytes(MAX_VIDEO_BYTES));
+      const ok = { key: 'k', uploadId: 'u', partNumber: 1, contentLength: MULTIPART_MAX_PART_BYTES };
       expect(await errors(PartUrlDto, ok)).toEqual([]);
-      expect(await errors(PartUrlDto, { ...ok, contentLength: MULTIPART_PART_BYTES + 1 })).toEqual([
+      expect(await errors(PartUrlDto, { ...ok, contentLength: MULTIPART_MAX_PART_BYTES + 1 })).toEqual([
         'contentLength',
       ]);
       expect(await errors(PartUrlDto, { ...ok, partNumber: 10_001 })).toEqual(['partNumber']);

@@ -383,11 +383,12 @@ export interface UploadResult {
  * API server. The server only issues and validates the signature.
  */
 /**
- * The largest single file the API will issue a ticket for.
+ * The largest file the API signs a single PUT for. Mirrors MAX_UPLOAD_BYTES in
+ * api/src/storage/storage.config.ts.
  *
- * Mirrors MAX_UPLOAD_BYTES in api/src/storage/storage.config.ts. Duplicated
- * rather than fetched because it is needed the moment a file is chosen, before
- * any request is made.
+ * Not a file size limit: from MULTIPART_MIN_BYTES a file goes up in parts, to
+ * 50 GB for a film and 10 GB for anything else (the API's MAX_VIDEO_BYTES and
+ * MULTIPART_MAX_BYTES).
  */
 export const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 

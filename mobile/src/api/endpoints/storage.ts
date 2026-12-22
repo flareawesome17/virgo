@@ -466,16 +466,13 @@ export async function putFileToBucket(
 }
 
 /**
- * The largest single file the API will issue a ticket for.
+ * The largest file the API signs a single PUT for. Mirrors MAX_UPLOAD_BYTES in
+ * api/src/storage/storage.config.ts.
  *
- * Mirrors MAX_UPLOAD_BYTES in api/src/storage/storage.config.ts. Duplicated
- * rather than fetched because it is needed the moment a file is picked, before
- * any request — and a picker that has to ask the server how big a file may be
- * is a picker that cannot answer while offline.
- *
- * Checked here as well as there so the answer is "that file is too large",
- * named and in megabytes, rather than a 400 carrying `contentLength must not
- * be greater than 524288000` after the file has been chosen and queued.
+ * **Not a file size limit.** Every file from MULTIPART_MIN_BYTES goes up in
+ * parts, to the per-type ceilings in src/lib/upload-limits.ts (50 GB for a
+ * film, 10 GB for anything else). The picker once checked files against this,
+ * and refused every video over 500 MB that the API would have taken.
  */
 export const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 

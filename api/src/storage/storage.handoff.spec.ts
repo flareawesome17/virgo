@@ -13,6 +13,7 @@ import type { WorkspaceActivityService } from '../workspaces/workspace-activity.
 import type { MediaLinkService } from './media-link.service';
 import {
   HANDOFF_URL_TTL_SECONDS,
+  MAX_VIDEO_BYTES,
   MULTIPART_MAX_BYTES,
   MULTIPART_PART_BYTES,
   StorageConfig,
@@ -111,6 +112,18 @@ describe('background-upload handoffs', () => {
       expect(sent).toHaveLength(1);
     });
 
+    it('hands over a 20 GB film in parts no larger than its own part size', async () => {
+      respond = () => ({ UploadId: 'up-1' });
+      const { storage } = setup();
+      const [film] = await storage.createHandoffs(ME, ALBUM, [
+        { contentType: 'video/quicktime', contentLength: 20 * 1024 * MB },
+      ]);
+      // 20 GiB / 800 = 25.6 MiB, rounded up to 26 MiB.
+      expect(film.multipart?.partSize).toBe(26 * MB);
+      expect(film.multipart?.partCount).toBe(Math.ceil((20 * 1024) / 26));
+      expect(film.multipart?.parts[0].requiredHeaders['Content-Length']).toBe(String(26 * MB));
+    });
+
     it('checks the album and the whole batch against storage, once', async () => {
       const { storage, quota } = setup();
       quota.accessForAlbum.mockResolvedValue('upload' as never);
@@ -135,7 +148,12 @@ describe('background-upload handoffs', () => {
       ).rejects.toThrow('Unsupported content type');
       await expect(
         storage.createHandoffs(ME, ALBUM, [
-          { contentType: 'video/mp4', contentLength: MULTIPART_MAX_BYTES + 1 },
+          { contentType: 'video/mp4', contentLength: MAX_VIDEO_BYTES + 1 },
+        ]),
+      ).rejects.toThrow('too large');
+      await expect(
+        storage.createHandoffs(ME, ALBUM, [
+          { contentType: 'application/pdf', contentLength: MULTIPART_MAX_BYTES + 1 },
         ]),
       ).rejects.toThrow('too large');
       expect(sent).toHaveLength(0);

@@ -87,7 +87,7 @@ const SECTIONS: { title: string; articles: Article[] }[] = [
       },
       {
         q: 'Which file types work?',
-        a: 'JPEG, PNG, HEIC, WebP, AVIF, GIF and TIFF for photos; MP4, MOV and WebM for video; MP3, M4A, WAV, AAC, FLAC and OGG for audio, up to 500 MB each. Anything else in a dropped folder is left out, and you are told how many.',
+        a: 'JPEG, PNG, HEIC, WebP, AVIF, GIF and TIFF for photos; MP4, MOV and WebM for video; MP3, M4A, WAV, AAC, FLAC and OGG for audio. A video can be up to 50 GB, and any other file up to 10 GB. Anything else in a dropped folder is left out, and you are told how many.',
       },
     ],
   },
