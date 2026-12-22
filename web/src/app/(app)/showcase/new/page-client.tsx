@@ -86,10 +86,29 @@ const LOCATION_MAX = 120;
 
 /**
  * What kind of work it is. One at most, and none is fine. The API keeps it as
- * the words themselves, which is what a card prints, so this is the phone's
- * list: a kind chosen here has to be one the phone can show chosen too.
+ * the words themselves, which is what a card prints and what the feed's kinds
+ * of work are found by. Food and Product are not on the phone's list yet; it
+ * offers whatever a post already says beside its own, so neither is lost to an
+ * edit made there.
  */
-const CATEGORIES = ['Wedding', 'Prenup', 'Debut', 'Portrait', 'Event', 'Commercial'];
+const CATEGORIES = [
+  'Wedding',
+  'Prenup',
+  'Debut',
+  'Portrait',
+  'Event',
+  'Food',
+  'Product',
+  'Commercial',
+];
+
+/** What the picker shows. The feed's Photos and Film buttons open it on one of them. */
+type PickerKind = 'image' | 'video';
+const PICKER_KINDS: { value: PickerKind | undefined; label: string }[] = [
+  { value: undefined, label: 'Photos and films' },
+  { value: 'image', label: 'Photos' },
+  { value: 'video', label: 'Films' },
+];
 
 /**
  * White on the page's colour, so a field reads as a field. A text area grows
@@ -128,7 +147,13 @@ function NewShowcase() {
   const edit = params.get('edit') ?? undefined;
   const { showcase, isLoading, loadFailed, refetch } = useShowcase(edit);
 
-  if (!edit) return <ShowcaseForm />;
+  if (!edit) {
+    // The feed's Photos and Film buttons, which open the picker on one of them.
+    const pick = params.get('pick');
+    return (
+      <ShowcaseForm startOn={pick === 'photos' ? 'image' : pick === 'film' ? 'video' : undefined} />
+    );
+  }
   if (!showcase) {
     return (
       <Screen title="Edit post">
@@ -157,7 +182,7 @@ export default function NewShowcasePage() {
   );
 }
 
-function ShowcaseForm({ existing }: { existing?: Showcase }) {
+function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: PickerKind }) {
   const router = useRouter();
   const { create, update, setPublished } = useShowcaseActions();
   const editing = Boolean(existing);
@@ -189,6 +214,7 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
     Object.fromEntries(existing?.pieces.map((piece) => [piece.fileKey, piece.kind]) ?? []),
   );
   const [albumId, setAlbumId] = useState<string | undefined>(undefined);
+  const [showing, setShowing] = useState<PickerKind | undefined>(startOn);
 
   /*
    * Who sees it. Everyone for a new post. An existing one starts where it
@@ -223,8 +249,9 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
   const { albums } = useAlbums({ orderBy: 'created_at', direction: 'desc', limit: 100 });
   // Its own key: the album pages read the same files in a different shape.
   const files = useInfiniteQuery({
-    queryKey: ['showcase-picker', albumId ?? 'all'],
-    queryFn: ({ pageParam }) => storageApi.listFiles({ albumId, cursor: pageParam, limit: 60 }),
+    queryKey: ['showcase-picker', albumId ?? 'all', showing ?? 'both'],
+    queryFn: ({ pageParam }) =>
+      storageApi.listFiles({ albumId, kind: showing, cursor: pageParam, limit: 60 }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -588,6 +615,14 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
             </div>
           )}
 
+          <div className="flex flex-wrap gap-2" role="group" aria-label="What to show">
+            {PICKER_KINDS.map(({ value, label }) => (
+              <FilterChip key={label} on={value === showing} onClick={() => setShowing(value)}>
+                {label}
+              </FilterChip>
+            ))}
+          </div>
+
           {/* Where to look. What is chosen stays chosen across albums. In one
               line that scrolls, because there can be a hundred albums; the
               padding is room for a chip's focus ring inside the scroller. */}
@@ -630,9 +665,15 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
               <Card>
                 <EmptyState
                   icon={ImagePlus}
-                  title={albumId ? 'Nothing here can be posted yet' : 'Nothing uploaded yet'}
+                  title={
+                    showing === 'video'
+                      ? 'No films ready to post'
+                      : albumId
+                        ? 'Nothing here can be posted yet'
+                        : 'Nothing uploaded yet'
+                  }
                   description={
-                    albumId
+                    albumId || showing === 'video'
                       ? 'Photographs show here once they are uploaded, and films once their preview is ready.'
                       : 'Your photographs and films live in albums. Upload some first and they will show up here.'
                   }

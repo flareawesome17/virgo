@@ -161,8 +161,21 @@ export const queryKeys = {
     comments: (id: string) => ['showcases', 'comments', id] as const,
   },
   feed: {
+    /** The posts, the row of faces and the kinds of work, together. */
     all: ['feed'] as const,
-    scope: (scope: 'everyone' | 'connections') => ['feed', scope] as const,
+    /** Every list of posts, however it is narrowed. */
+    pages: ['feed', 'pages'] as const,
+    list: (filter: { scope?: string; kind?: string; makerId?: string; since?: string }) =>
+      [
+        'feed',
+        'pages',
+        filter.scope ?? 'everyone',
+        filter.kind ?? '',
+        filter.makerId ?? '',
+        filter.since ?? '',
+      ] as const,
+    circles: ['feed', 'circles'] as const,
+    kinds: ['feed', 'kinds'] as const,
   },
   shelves: {
     /** Every shelf query: your own, somebody's profile, and a shelf's entries. */

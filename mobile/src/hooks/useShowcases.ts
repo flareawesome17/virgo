@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   useInfiniteQuery,
   useMutation,
@@ -16,9 +16,14 @@ import {
   retryUnlessGone,
   shelvesApi,
   showcasesApi,
+  withComment,
+  withoutComment,
   type Comment,
   type CommentPage,
+  type FeedCircle,
+  type FeedFilter,
   type FeedItem,
+  type FeedKindCover,
   type FeedPage,
   type NewShowcase,
   type ProfileWorkPage,
@@ -31,7 +36,7 @@ type FeedPages = InfiniteData<FeedPage, string | undefined>;
 
 /**
  * Changes one showcase wherever it is drawn: on the open post and in every
- * loaded page of both feeds. Rewritten in place, never refetched — refetching
+ * loaded page of every feed. Rewritten in place, never refetched — refetching
  * the feed brought new posts in at the top and moved the list under somebody
  * reading it.
  */
@@ -43,7 +48,7 @@ function patchShowcase(
   queryClient.setQueryData<ShowcaseDetail>(queryKeys.showcases.one(showcaseId), (old) =>
     old ? patch(old) : old,
   );
-  queryClient.setQueriesData<FeedPages>({ queryKey: queryKeys.feed.all }, (old) =>
+  queryClient.setQueriesData<FeedPages>({ queryKey: queryKeys.feed.pages }, (old) =>
     old && Array.isArray(old.pages)
       ? {
           ...old,
@@ -62,7 +67,7 @@ function patchShowcase(
 
 /** A showcase from whichever feed page already has it. */
 function cachedFeedItem(queryClient: QueryClient, showcaseId: string): FeedItem | undefined {
-  for (const [, data] of queryClient.getQueriesData<FeedPages>({ queryKey: queryKeys.feed.all })) {
+  for (const [, data] of queryClient.getQueriesData<FeedPages>({ queryKey: queryKeys.feed.pages })) {
     if (!data || !Array.isArray(data.pages)) continue;
     for (const page of data.pages) {
       const found = page.items.find((item) => item.id === showcaseId);
@@ -81,17 +86,18 @@ function cachedFeedItem(queryClient: QueryClient, showcaseId: string): FeedItem 
  */
 
 /**
- * The feed, a page at a time.
+ * The feed, a page at a time: everybody's work, or narrowed to your
+ * connections, to people near you, to a kind of work, or to one person.
  *
  * Infinite rather than a plain list because the cursor is a keyset — a feed
  * posted to mid-scroll must not repeat one showcase and skip another, and an
  * offset cannot promise that.
  */
-export function useFeed(scope: 'everyone' | 'connections' = 'everyone') {
+export function useFeed(filter: FeedFilter = {}) {
   const query = useInfiniteQuery({
-    queryKey: queryKeys.feed.scope(scope),
+    queryKey: queryKeys.feed.list(filter),
     queryFn: ({ pageParam }: { pageParam?: string }) =>
-      feedApi.page({ scope, cursor: pageParam }),
+      feedApi.page({ ...filter, cursor: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: FeedPage) => last.nextCursor ?? undefined,
     // Refreshed by pulling, not behind somebody's back: a refetch fetched
@@ -106,8 +112,86 @@ export function useFeed(scope: 'everyone' | 'connections' = 'everyone') {
   return {
     ...query,
     items,
+    /**
+     * On the feed near you: where near is measured from, null when nothing
+     * places you anywhere. Undefined on any other feed.
+     */
+    near: query.data?.pages[0]?.near,
     loadFailed: query.isError || query.isPaused,
   };
+}
+
+/** Your connections who post, whoever has something you have not seen first. */
+export function useFeedCircles(opts: { enabled?: boolean } = {}) {
+  const query = useQuery({
+    queryKey: queryKeys.feed.circles,
+    queryFn: () => feedApi.circles(),
+    enabled: opts.enabled ?? true,
+    staleTime: 60_000,
+    // An API from before the row existed answers 404, and always will.
+    retry: retryUnlessGone,
+  });
+
+  return {
+    ...query,
+    circles: query.data?.data ?? ([] as FeedCircle[]),
+  };
+}
+
+/** The kinds of work the feed can be narrowed to, each with a picture of it. */
+export function useFeedKinds(opts: { enabled?: boolean } = {}) {
+  const query = useQuery({
+    queryKey: queryKeys.feed.kinds,
+    queryFn: () => feedApi.kinds(),
+    enabled: opts.enabled ?? true,
+    // A thumbnail beside a word. It does not need to be this minute's.
+    staleTime: 60 * 60_000,
+    retry: retryUnlessGone,
+  });
+
+  return {
+    ...query,
+    kinds: query.data?.data ?? ([] as FeedKindCover[]),
+  };
+}
+
+/**
+ * Telling the server whose posts you have seen, which is what "new" is
+ * measured from. Nothing is said when it fails: the ring stays, and the next
+ * look tries again.
+ */
+export function useFeedSeen() {
+  const queryClient = useQueryClient();
+  const { mutate } = useMutation({
+    mutationFn: (makers: { id: string; at: string }[]) => feedApi.seen(makers),
+  });
+
+  /** Their face was chosen: everything new from them is about to be read. */
+  const opened = useCallback(
+    (circle: Pick<FeedCircle, 'id' | 'latestAt'>) => {
+      queryClient.setQueryData<{ data: FeedCircle[] }>(queryKeys.feed.circles, (old) =>
+        old
+          ? { ...old, data: old.data.map((c) => (c.id === circle.id ? { ...c, newCount: 0 } : c)) }
+          : old,
+      );
+      mutate([{ id: circle.id, at: circle.latestAt }]);
+    },
+    [queryClient, mutate],
+  );
+
+  /**
+   * Their posts were read on the way down the feed. The faces are left as
+   * they are until they are next fetched: rings going out one by one over
+   * somebody's reading is movement about nothing they did.
+   */
+  const passed = useCallback(
+    (looks: { id: string; at: string }[]) => {
+      if (looks.length > 0) mutate(looks);
+    },
+    [mutate],
+  );
+
+  return { opened, passed };
 }
 
 /**
@@ -425,7 +509,7 @@ export function useLike(showcaseId?: string) {
       // heart back.
       await Promise.all([
         queryClient.cancelQueries({ queryKey: queryKeys.showcases.one(id) }),
-        queryClient.cancelQueries({ queryKey: queryKeys.feed.all }),
+        queryClient.cancelQueries({ queryKey: queryKeys.feed.pages }),
       ]);
       write(id, liked, liked ? 1 : -1);
       return { showcaseId: id, liked };
@@ -456,13 +540,13 @@ type CommentPages = InfiniteData<CommentPage, string | undefined>;
  * It was the oldest 30, so past the thirtieth a new comment never showed and
  * people posted it again.
  */
-export function useComments(showcaseId: string | undefined) {
+export function useComments(showcaseId: string | undefined, opts: { enabled?: boolean } = {}) {
   const query = useInfiniteQuery({
     queryKey: queryKeys.showcases.comments(showcaseId ?? ''),
     queryFn: ({ pageParam }) => commentsApi.list(showcaseId!, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: CommentPage) => last.earlier ?? undefined,
-    enabled: Boolean(showcaseId),
+    enabled: Boolean(showcaseId) && (opts.enabled ?? true),
   });
 
   // Pages run newest to earliest; each reads oldest first within itself.
@@ -488,25 +572,48 @@ export function useComments(showcaseId: string | undefined) {
   };
 }
 
+/** The words under one card, changed wherever that card is drawn. */
+function patchPreview(
+  queryClient: QueryClient,
+  showcaseId: string,
+  patch: (comments: Comment[]) => Comment[],
+): void {
+  patchShowcase(queryClient, showcaseId, (item) =>
+    item.commentPreview ? { ...item, commentPreview: patch(item.commentPreview) } : item,
+  );
+}
+
+/** Every loaded page of a thread, changed in place. */
+function patchThread(
+  queryClient: QueryClient,
+  showcaseId: string,
+  patch: (comments: Comment[]) => Comment[],
+): void {
+  queryClient.setQueryData<CommentPages>(queryKeys.showcases.comments(showcaseId), (old) =>
+    old?.pages?.length
+      ? { ...old, pages: old.pages.map((page) => ({ ...page, data: patch(page.data) })) }
+      : old,
+  );
+}
+
 /**
- * Saying something, and taking it back.
+ * Saying something, answering what somebody said, and taking it back.
  *
- * Both answer with the whole thread, which is written straight into the
- * cache — a comment that appears only after a refetch is one people send
- * twice. The showcase itself is invalidated too, because its count is drawn
- * on the card the reader came from.
+ * Each is drawn on the tap, in the thread and in the few comments under the
+ * card, and counted; the server's answer then puts the real one in its place.
+ * It used to wait for that answer, which on a phone's connection was a second
+ * or two of a send button spinning over words that were already written.
+ *
+ * The count is moved rather than refetched: invalidating the feed reloaded
+ * every page of it for one comment.
  */
 export function useCommentActions(showcaseId: string) {
   const queryClient = useQueryClient();
+  const key = queryKeys.showcases.comments(showcaseId);
 
-  /*
-   * The answer is the newest page, which replaces whatever was loaded: the
-   * new comment is at its end. The count on the post and on its card is
-   * moved by one rather than refetched — invalidating the feed reloaded
-   * every page of it for one comment.
-   */
-  const apply = (result: CommentPage, delta: number) => {
-    queryClient.setQueryData<CommentPages>(queryKeys.showcases.comments(showcaseId), (old) => ({
+  /** The server's newest page, in place of whatever was loaded. */
+  const showNewest = (result: CommentPage) =>
+    queryClient.setQueryData<CommentPages>(key, (old) => ({
       pages: [
         {
           data: result.data,
@@ -516,47 +623,30 @@ export function useCommentActions(showcaseId: string) {
       ],
       pageParams: [undefined],
     }));
+
+  const count = (next: (now: number) => number) =>
     patchShowcase(queryClient, showcaseId, (item) => ({
       ...item,
-      commentCount: Math.max(0, item.commentCount + delta),
+      commentCount: Math.max(0, next(item.commentCount)),
     }));
-  };
 
-  const key = queryKeys.showcases.comments(showcaseId);
-  const bump = (delta: number) =>
-    patchShowcase(queryClient, showcaseId, (item) => ({
-      ...item,
-      commentCount: Math.max(0, item.commentCount + delta),
-    }));
-  /** The thread and the count as they were, for when the server says no. */
-  const undo = (context: { before: CommentPages | undefined; delta: number } | undefined) => {
-    if (!context) return;
-    queryClient.setQueryData(key, context.before);
-    bump(-context.delta);
-  };
-
-  /*
-   * Said at once. The comment is in the thread, and counted, on the tap; the
-   * server's answer then replaces the page with the real one. It used to wait
-   * for that answer, which on a phone's connection was a second or two of a
-   * send button spinning over words that were already written.
-   */
   const add = useMutation({
-    mutationFn: (body: string) => commentsApi.add(showcaseId, body),
-    onMutate: async (body: string) => {
+    mutationFn: ({ body, parentId }: { body: string; parentId?: string | null }) =>
+      commentsApi.add(showcaseId, body, parentId),
+    onMutate: async ({ body, parentId = null }) => {
       await queryClient.cancelQueries({ queryKey: key });
-      const before = queryClient.getQueryData<CommentPages>(key);
       const me = queryClient.getQueryData<{
         id: string;
         displayName?: string | null;
         handle?: string | null;
         avatarUrl?: string | null;
       }>(queryKeys.auth.session);
-      // Nobody to sign it with, or a thread not loaded yet: wait for the
-      // answer, as before, rather than show a comment from no one.
-      if (!me?.id || !before?.pages?.length) return undefined;
+      // Nobody to sign it with: wait for the answer, as before, rather than
+      // show a comment from no one.
+      if (!me?.id) return undefined;
       const mine: Comment = {
         id: `sending-${Date.now()}`,
+        parentId,
         body,
         createdAt: new Date().toISOString(),
         author: {
@@ -568,40 +658,125 @@ export function useCommentActions(showcaseId: string) {
         // Not until it has an id the server knows.
         canRemove: false,
       };
-      // The newest page is the first; each reads oldest first within itself.
-      const [newest, ...earlier] = before.pages;
-      queryClient.setQueryData<CommentPages>(key, {
-        ...before,
-        pages: [{ ...newest, data: [...newest.data, mine] }, ...earlier],
-      });
-      bump(1);
-      return { before, delta: 1 };
+      const before = queryClient.getQueryData<CommentPages>(key);
+      queryClient.setQueryData<CommentPages>(key, (old) =>
+        old?.pages?.length
+          ? {
+              ...old,
+              // An answer goes on the page that has what it answers. Anything
+              // else goes on the newest page, which is the first.
+              pages: old.pages.map((page, i) =>
+                (parentId ? page.data.some((c) => c.id === parentId) : i === 0)
+                  ? { ...page, data: withComment(page.data, mine) }
+                  : page,
+              ),
+            }
+          : old,
+      );
+      patchPreview(queryClient, showcaseId, (comments) =>
+        !parentId || comments.some((c) => c.id === parentId)
+          ? withComment(comments, mine)
+          : comments,
+      );
+      count((now) => now + 1);
+      return { before, sendingId: mine.id };
     },
-    onError: (_error, _body, context) => undo(context),
-    // Already counted when it was shown; counted here when it was not.
-    onSuccess: (result, _body, context) => apply(result, context ? 0 : 1),
+    onError: (_error, _said, context) => {
+      if (!context) return;
+      queryClient.setQueryData(key, context.before);
+      patchPreview(queryClient, showcaseId, (comments) =>
+        withoutComment(comments, context.sendingId),
+      );
+      count((now) => now - 1);
+    },
+    onSuccess: (result, _said, context) => {
+      // An older API does not say which is the new one; there it is the last.
+      const real = result.added ?? result.data[result.data.length - 1];
+      if (context && real) {
+        const settle = (comments: Comment[]) =>
+          comments.map((c) => (c.id === context.sendingId ? real : c));
+        patchPreview(queryClient, showcaseId, settle);
+        // With earlier pages open, going back to the newest one would take
+        // what is being read off the screen.
+        if ((context.before?.pages.length ?? 0) > 1 && result.added) {
+          patchThread(queryClient, showcaseId, settle);
+        } else {
+          showNewest(result);
+        }
+      } else {
+        showNewest(result);
+      }
+      // Already counted when it was shown; counted here when it was not.
+      count((now) => result.total ?? (context ? now : now + 1));
+    },
   });
 
-  /** Gone on the tap, back if the server refuses. */
+  /** Gone on the tap, with any answers to it, and back if the server refuses. */
   const remove = useMutation({
     mutationFn: (commentId: string) => commentsApi.remove(showcaseId, commentId),
     onMutate: async (commentId: string) => {
       await queryClient.cancelQueries({ queryKey: key });
       const before = queryClient.getQueryData<CommentPages>(key);
-      if (!before?.pages?.length) return undefined;
-      queryClient.setQueryData<CommentPages>(key, {
-        ...before,
-        pages: before.pages.map((page) => ({
-          ...page,
-          data: page.data.filter((comment) => comment.id !== commentId),
-        })),
-      });
-      bump(-1);
-      return { before, delta: -1 };
+      const card = cachedFeedItem(queryClient, showcaseId);
+      const without = (comments: Comment[]) => withoutComment(comments, commentId);
+      const loaded = before?.pages?.flatMap((page) => page.data) ?? card?.commentPreview ?? [];
+      const gone = Math.max(1, loaded.length - without(loaded).length);
+      patchThread(queryClient, showcaseId, without);
+      patchPreview(queryClient, showcaseId, without);
+      count((now) => now - gone);
+      return { before, preview: card?.commentPreview, gone };
     },
-    onError: (_error, _id, context) => undo(context),
-    onSuccess: (result, _id, context) => apply(result, context ? 0 : -1),
+    onError: (_error, _id, context) => {
+      if (!context) return;
+      queryClient.setQueryData(key, context.before);
+      patchPreview(queryClient, showcaseId, (comments) => context.preview ?? comments);
+      count((now) => now + context.gone);
+    },
+    onSuccess: (result, _id, context) => {
+      if ((context?.before?.pages.length ?? 0) <= 1) showNewest(result);
+      count((now) => result.total ?? now);
+    },
   });
 
   return { add, remove };
+}
+
+/** Liking something said. Filled on the tap, like the heart on the post. */
+export function useCommentLike(showcaseId: string) {
+  const queryClient = useQueryClient();
+  const mutationKey = ['comment-like', showcaseId];
+
+  const write = (commentId: string, patch: (comment: Comment) => Comment) => {
+    const change = (comments: Comment[]) =>
+      comments.map((c) => (c.id === commentId ? patch(c) : c));
+    patchThread(queryClient, showcaseId, change);
+    patchPreview(queryClient, showcaseId, change);
+  };
+  const set = (commentId: string, liked: boolean) =>
+    write(commentId, (c) =>
+      (c.likedByMe ?? false) === liked
+        ? c
+        : {
+            ...c,
+            likedByMe: liked,
+            likeCount: Math.max(0, (c.likeCount ?? 0) + (liked ? 1 : -1)),
+          },
+    );
+
+  return useMutation({
+    mutationKey,
+    // One at a time, so a like and the unlike after it arrive in that order.
+    scope: { id: `comment-like:${showcaseId}` },
+    mutationFn: ({ commentId, liked }: { commentId: string; liked: boolean }) =>
+      liked ? commentsApi.like(showcaseId, commentId) : commentsApi.unlike(showcaseId, commentId),
+    onMutate: async ({ commentId, liked }) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.showcases.comments(showcaseId) });
+      set(commentId, liked);
+    },
+    onSuccess: (result, { commentId }) => {
+      if (queryClient.isMutating({ mutationKey }) > 1) return;
+      write(commentId, (c) => ({ ...c, likedByMe: result.liked, likeCount: result.likeCount }));
+    },
+    onError: (_error, { commentId, liked }) => set(commentId, !liked),
+  });
 }

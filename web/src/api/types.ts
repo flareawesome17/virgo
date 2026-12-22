@@ -271,6 +271,9 @@ export interface Friend {
    * that predates it, so it is optional: no link, not a crash.
    */
   friend_handle?: string | null;
+  /** What they do, and the town on their published profile. Absent from an older API. */
+  friend_title?: string | null;
+  friend_location?: string | null;
   status: FriendStatus;
   requested_by: RequestedBy;
   created_at: string;

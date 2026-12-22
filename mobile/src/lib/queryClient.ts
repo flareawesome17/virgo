@@ -215,7 +215,9 @@ export function forgetPersistedCache(): void {
 // their attachments; storage counts what you sent in chats.
 // v19: messages can be voice notes, and attachments carry a length and a
 // waveform.
-const CACHE_VERSION = 'v19-chat-voice'
+// v20: feed posts carry who liked them and the end of their conversation, and
+// comments carry what they answer and their likes.
+const CACHE_VERSION = 'v20-feed-home'
 
 /**
  * Never written to disk, whatever their staleTime says.
@@ -237,6 +239,11 @@ function isPerishable(queryKey: readonly unknown[]): boolean {
   if (root === 'plans' || root === 'billing') return true
   // ['me', 'usage'] — the plan and its limits.
   if (root === 'me' && second === 'usage') return true
+  // Everyone's feed is the one worth opening to. Each kind of work, person and
+  // "since" is a key of its own, and nobody comes back to those tomorrow.
+  if (root === 'feed' && second === 'pages') {
+    return queryKey[2] !== 'everyone' || queryKey.slice(3).some(Boolean)
+  }
 
   /*
    * Filtered job searches.

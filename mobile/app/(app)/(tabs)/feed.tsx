@@ -111,7 +111,7 @@ function FeedList({
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
-  } = useFeed('everyone');
+  } = useFeed();
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

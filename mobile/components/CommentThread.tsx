@@ -422,7 +422,7 @@ export function CommentComposer({
     // rewrite from memory.
     setDraft('');
     onSent?.();
-    add.mutate(body, {
+    add.mutate({ body }, {
       onError: (error) => {
         setDraft((now) => (now.trim() ? now : body));
         Alert.alert("Couldn't post that", profileActionMessage(error, 'comment'));
