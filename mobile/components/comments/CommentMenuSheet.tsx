@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { CopyIcon, Trash2Icon, UserRoundIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
-import { CommentAvatar } from '@/components/comments/CommentAvatar';
+import { PersonFace } from '@/components/PersonFace';
 import type { Comment } from '@/src/api';
 
 for (const Icon of [CopyIcon, Trash2Icon, UserRoundIcon]) {
@@ -13,7 +13,8 @@ for (const Icon of [CopyIcon, Trash2Icon, UserRoundIcon]) {
 
 /**
  * What can be done with one comment: copy it, go to whoever wrote it, take it
- * out of the thread.
+ * out of the thread, which is offered only on the ones that are yours to
+ * take out.
  *
  * The remove row is the whole of the asking. It used to be a bin beside the
  * comment and then an alert; here the comment is quoted above the row, which
@@ -23,6 +24,7 @@ for (const Icon of [CopyIcon, Trash2Icon, UserRoundIcon]) {
 export function CommentMenuSheet({
   comment,
   mine,
+  answers = 0,
   onClose,
   onClosed,
   onViewProfile,
@@ -35,6 +37,8 @@ export function CommentMenuSheet({
    * their own comment was told "they are not told".
    */
   mine: boolean;
+  /** How many answers go with it. */
+  answers?: number;
   onClose: () => void;
   onClosed?: () => void;
   /** Left out for somebody with no profile to go to. */
@@ -43,6 +47,12 @@ export function CommentMenuSheet({
 }) {
   const handle = comment?.author.handle ?? null;
   const first = comment?.author.displayName.trim().split(/\s+/)[0] ?? '';
+  const note = [
+    answers === 1 ? 'The reply to it goes too.' : answers > 1 ? `The ${answers} replies to it go too.` : null,
+    mine ? null : 'It goes from the thread. They are not told.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <BottomSheet visible={comment !== null} onClose={onClose} onClosed={onClosed}>
@@ -55,7 +65,7 @@ export function CommentMenuSheet({
             This comment
           </Text>
           <View className="mx-5 mt-2 mb-2 p-3.5 rounded-2xl bg-muted flex-row gap-2.5">
-            <CommentAvatar
+            <PersonFace
               name={comment.author.displayName}
               url={comment.author.avatarUrl}
               size={28}
@@ -84,13 +94,15 @@ export function CommentMenuSheet({
               onPress={() => onViewProfile(handle)}
             />
           ) : null}
-          <MenuRow
-            destructive
-            icon={<Trash2Icon size={20} className="text-destructive" />}
-            label={mine ? 'Delete your comment' : 'Remove from your post'}
-            note={mine ? undefined : 'It goes from the thread. They are not told.'}
-            onPress={() => onRemove(comment)}
-          />
+          {comment.canRemove ? (
+            <MenuRow
+              destructive
+              icon={<Trash2Icon size={20} className="text-destructive" />}
+              label={mine ? 'Delete your comment' : 'Remove from your post'}
+              note={note || undefined}
+              onPress={() => onRemove(comment)}
+            />
+          ) : null}
 
           <View className="px-5 pt-2">
             <Pressable

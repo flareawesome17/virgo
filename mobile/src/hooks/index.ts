@@ -297,6 +297,8 @@ export {
 } from './usePromos';
 export {
   useFeed,
+  useFeedCircles,
+  useFeedSeen,
   useMyShowcases,
   useShowcase,
   useShowcaseActions,
@@ -309,4 +311,5 @@ export {
   useLike,
   useComments,
   useCommentActions,
+  useCommentLike,
 } from './useShowcases';

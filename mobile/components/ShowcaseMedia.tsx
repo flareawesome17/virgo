@@ -89,32 +89,15 @@ export const PieceImage = memo(function PieceImage({
 export function PieceCount({ index, total }: { index: number; total: number }) {
   return (
     <View
-      className="absolute right-3 top-3 rounded-full px-2.5 py-1"
-      style={{ backgroundColor: 'rgba(0,0,0,0.55)' }}
+      className="absolute right-3 top-3 h-[26px] rounded-full px-2.5 justify-center"
+      style={{ backgroundColor: 'rgba(13,11,10,0.62)' }}
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Text className="text-meta leading-4 font-semibold" style={{ color: '#FFFFFF' }}>
-        {index + 1} of {total}
+      <Text className="text-meta font-semibold" style={{ color: '#FFFFFF', fontVariant: ['tabular-nums'] }}>
+        {index + 1} / {total}
       </Text>
-    </View>
-  );
-}
-
-function Dots({ index, total }: { index: number; total: number }) {
-  if (total < 2) return null;
-  return (
-    <View className="flex-row justify-center gap-1.5 pt-2.5" pointerEvents="none">
-      {Array.from({ length: total }, (_, i) => (
-        <View
-          key={i}
-          // The one you are on is a longer mark, not a coloured one:
-          // terracotta is kept for what can be pressed.
-          className={`rounded-full ${i === index ? 'bg-foreground' : 'bg-muted-foreground/35'}`}
-          style={{ width: i === index ? 16 : 6, height: 6 }}
-        />
-      ))}
     </View>
   );
 }
@@ -172,30 +155,27 @@ export function PieceCarousel({
   }
 
   return (
-    <View>
-      <View style={{ width, height }}>
-        <FlatList
-          data={pieces}
-          keyExtractor={(piece) => piece.fileKey}
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          // A set is at most twenty, and its pages are a screen wide: two
-          // either side is enough to swipe without a blank.
-          initialNumToRender={2}
-          windowSize={3}
-          onScroll={onScroll}
-          scrollEventThrottle={32}
-          getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
-          renderItem={({ item, index: i }) => (
-            <View style={{ width, height }}>{renderPage(item, i, i === index)}</View>
-          )}
-          accessibilityLabel={`${pieces.length} pieces. Swipe to see the next.`}
-        />
-        <PieceCount index={index} total={pieces.length} />
-        {overlay}
-      </View>
-      <Dots index={index} total={pieces.length} />
+    <View style={{ width, height }}>
+      <FlatList
+        data={pieces}
+        keyExtractor={(piece) => piece.fileKey}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        // A set is at most twenty, and its pages are a screen wide: two
+        // either side is enough to swipe without a blank.
+        initialNumToRender={2}
+        windowSize={3}
+        onScroll={onScroll}
+        scrollEventThrottle={32}
+        getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
+        renderItem={({ item, index: i }) => (
+          <View style={{ width, height }}>{renderPage(item, i, i === index)}</View>
+        )}
+        accessibilityLabel={`${pieces.length} pieces. Swipe to see the next.`}
+      />
+      <PieceCount index={index} total={pieces.length} />
+      {overlay}
     </View>
   );
 }

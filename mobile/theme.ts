@@ -40,6 +40,8 @@ function cssVars(palette: Palette) {
     "--primary-foreground": channels(palette.primaryForeground),
     "--action": channels(palette.action),
     "--action-foreground": channels(palette.actionForeground),
+    "--action-soft": channels(palette.actionSoft),
+    "--action-soft-foreground": channels(palette.actionSoftForeground),
     "--secondary": channels(palette.secondary),
     "--secondary-foreground": channels(palette.secondaryForeground),
     "--muted": channels(palette.muted),

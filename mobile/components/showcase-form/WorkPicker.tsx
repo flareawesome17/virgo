@@ -1,6 +1,6 @@
 import { canDrawOriginal } from '@/src/lib/draw-original';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { SmartphoneIcon } from 'lucide-react-native';
+import { SmartphoneIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   ActivityIndicator,
@@ -20,7 +20,9 @@ import { PALETTES } from '@/theme';
 import { useUploadActions, useUploadQueue } from '@/src/providers/UploadProvider';
 import { FilmMark, type PieceKind } from './parts';
 
-cssInterop(SmartphoneIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+for (const Icon of [SmartphoneIcon, XIcon]) {
+  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+}
 
 /** A file from the phone on its way into an album, known to the upload queue by its uri. */
 export interface PhoneUpload {
@@ -59,6 +61,8 @@ export function WorkPicker({
   albums,
   albumId,
   onAlbum,
+  only,
+  onShowAll,
   files,
   state,
   hasMore,
@@ -79,6 +83,9 @@ export function WorkPicker({
   /** Undefined is everything. */
   albumId: string | undefined;
   onAlbum: (id: string | undefined) => void;
+  /** The grid holds only these; both kinds without it. */
+  only?: PieceKind;
+  onShowAll: () => void;
   files: StoredFile[];
   state: 'loading' | 'failed' | 'ready';
   hasMore: boolean;
@@ -105,6 +112,7 @@ export function WorkPicker({
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { width } = useWindowDimensions();
   const tile = (width - GRID_GAP * 2) / 3;
+  const onlyLabel = only === 'video' ? 'Films' : 'Photos';
 
   const top = (
     <View className="pt-4 pb-3 gap-3">
@@ -131,12 +139,24 @@ export function WorkPicker({
       ) : null}
 
       {/* Where to look. What is chosen stays chosen across albums. */}
-      {albums.length > 0 && (
+      {(albums.length > 0 || only) && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
         >
+          {only ? (
+            <Pressable
+              onPress={onShowAll}
+              accessibilityRole="button"
+              accessibilityLabel={`Showing only ${onlyLabel.toLowerCase()}. Show everything`}
+              hitSlop={{ top: 4, bottom: 4 }}
+              className="h-9 pl-3.5 pr-2.5 rounded-full bg-primary/10 flex-row items-center gap-1.5 active:opacity-60"
+            >
+              <Text className="text-primary text-body font-semibold">{onlyLabel}</Text>
+              <XIcon size={15} className="text-primary" />
+            </Pressable>
+          ) : null}
           {[{ id: undefined, name: 'All uploads' }, ...albums].map((album) => {
             const on = album.id === albumId;
             return (
@@ -199,6 +219,12 @@ export function WorkPicker({
           <View className="px-5">
             <LoadFailed what="your work" onRetry={onRetry} compact />
           </View>
+        ) : only ? (
+          <Text className="px-8 pt-4 text-muted-foreground text-body leading-[22px] text-center">
+            {only === 'video'
+              ? 'No films to post here yet. One shows once its preview is ready.'
+              : 'No photographs to post here yet.'}
+          </Text>
         ) : albumId ? (
           <Text className="px-8 pt-4 text-muted-foreground text-body leading-[22px] text-center">
             Nothing in this album can be posted yet. Photographs show here once they are

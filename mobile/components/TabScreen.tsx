@@ -1,4 +1,4 @@
-import { useContext, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { View, type LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,13 @@ const CLEARANCE = 24;
 
 /** What a list keeps clear at its foot when there is no tab bar to ask. */
 const FALLBACK_BOTTOM = 120;
+
+/**
+ * The height of what a screen puts under its bar (see `under`), for the lists
+ * inside it. Its own context and not part of the bar's shared height: that
+ * one figure serves every tab, and only one of them may have a second row.
+ */
+const UnderBarContext = createContext(0);
 
 /**
  * The frame of every tab screen: the status bar, the top bar, and the screen
@@ -34,6 +41,7 @@ export function TabScreen({
   create,
   leading,
   back,
+  under,
   children,
 }: {
   /** The screen's name, in the bar. Without one the bar shows the mark. */
@@ -44,6 +52,8 @@ export function TabScreen({
   leading?: ReactNode;
   /** A way back before the title: see AppTopBar. */
   back?: { label: string; onPress: () => void };
+  /** A row that belongs to the bar and comes and goes with it: the feed's filters. */
+  under?: ReactNode;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
@@ -56,9 +66,13 @@ export function TabScreen({
     const measured = event.nativeEvent.layout.height;
     if (measured > 0 && measured !== barHeight) setBarHeight(measured);
   };
+  const [underHeight, setUnderHeight] = useState(0);
+  const onUnderLayout = (event: LayoutChangeEvent) =>
+    setUnderHeight(event.nativeEvent.layout.height);
+  const travel = barHeight + (under ? underHeight : 0);
 
   const slide = useAnimatedStyle(() => ({
-    transform: [{ translateY: -barHeight * hidden.value }],
+    transform: [{ translateY: -travel * hidden.value }],
   }));
   // Fading as well as sliding, so it does not read as a hard edge being
   // dragged under the status bar.
@@ -70,18 +84,25 @@ export function TabScreen({
     <View className="flex-1 bg-background overflow-hidden">
       <Animated.View
         style={[
-          { position: 'absolute', left: 0, right: 0, top: insets.top, bottom: -barHeight },
+          { position: 'absolute', left: 0, right: 0, top: insets.top, bottom: -travel },
           slide,
         ]}
       >
         <Animated.View onLayout={onBarLayout} style={fade}>
           <AppTopBar title={title} create={create} leading={leading} back={back} />
         </Animated.View>
+        {under ? (
+          <Animated.View onLayout={onUnderLayout} style={fade}>
+            {under}
+          </Animated.View>
+        ) : null}
         {/* Under the bar, not in it: the bar is a fixed set of destinations,
             and this is news. It stays when the bar goes — it slides up into
             the bar's place. Renders nothing the rest of the time. */}
         <UpdateBanner />
-        <View className="flex-1">{children}</View>
+        <UnderBarContext.Provider value={under ? underHeight : 0}>
+          <View className="flex-1">{children}</View>
+        </UnderBarContext.Provider>
       </Animated.View>
 
       {/* The status bar's own strip, drawn over the frame so the bar slides
@@ -105,8 +126,9 @@ export function TabScreen({
 export function useTabObstruction(): number {
   const tabBarHeight = useContext(BottomTabBarHeightContext);
   const { barHeight } = useBarHeight();
+  const underHeight = useContext(UnderBarContext);
   if (tabBarHeight == null) return 0;
-  return tabBarHeight + barHeight;
+  return tabBarHeight + barHeight + underHeight;
 }
 
 /**
@@ -117,6 +139,7 @@ export function useTabObstruction(): number {
 export function useTabBottomInset(): number {
   const tabBarHeight = useContext(BottomTabBarHeightContext);
   const { barHeight } = useBarHeight();
+  const underHeight = useContext(UnderBarContext);
   if (tabBarHeight == null) return FALLBACK_BOTTOM;
-  return tabBarHeight + barHeight + CLEARANCE;
+  return tabBarHeight + barHeight + underHeight + CLEARANCE;
 }

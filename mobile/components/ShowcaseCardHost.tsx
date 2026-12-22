@@ -36,7 +36,7 @@ import {
   type PostConfirm,
 } from '@/components/showcase/PostSheets';
 import { useAuth, useShowcaseActions } from '@/src/hooks';
-import { makerOf, showcaseStatus, type FeedItem } from '@/src/api';
+import { makerOf, showcaseStatus, type Comment, type FeedItem } from '@/src/api';
 import { profileActionMessage } from '@/src/lib/profile-media';
 import { isShareable, shareShowcase } from '@/src/lib/showcase-share';
 
@@ -86,7 +86,11 @@ export function useShowcaseCardHost(
   const { user } = useAuth();
   const keepFlow = useKeepFlow();
   const { update, setPublished, remove } = useShowcaseActions();
-  const [commentsFor, setCommentsFor] = useState<FeedItem | null>(null);
+  const [commentsFor, setCommentsFor] = useState<{
+    item: FeedItem;
+    replyTo?: Comment;
+    write?: boolean;
+  } | null>(null);
   const [optionsFor, setOptionsFor] = useState<{ item: FeedItem; mine: boolean } | null>(null);
   const [shareFor, setShareFor] = useState<{ item: FeedItem; mine: boolean } | null>(null);
   const [confirm, setConfirm] = useState<PostConfirm | null>(null);
@@ -113,7 +117,7 @@ export function useShowcaseCardHost(
 
   const actions = useMemo<ShowcaseCardActions>(
     () => ({
-      comments: (item) => setCommentsFor(item),
+      comments: (item, how) => setCommentsFor({ item, ...how }),
       options: (item, mine) => setOptionsFor({ item, mine }),
       keep: (item) => void live.current.keepFlow.onKeep(item),
       chooseShelf: (item) => live.current.keepFlow.choose(item),
@@ -242,10 +246,12 @@ export function useShowcaseCardHost(
         onClosed={runChosen}
       />
       <CommentsSheet
-        showcaseId={commentsFor?.id ?? null}
-        isOwner={Boolean(commentsFor && user && commentsFor.userId === user.id)}
-        makerId={commentsFor?.userId}
-        total={commentsFor?.commentCount}
+        showcaseId={commentsFor?.item.id ?? null}
+        isOwner={Boolean(commentsFor && user && commentsFor.item.userId === user.id)}
+        makerId={commentsFor?.item.userId}
+        total={commentsFor?.item.commentCount}
+        replyTo={commentsFor?.replyTo}
+        write={commentsFor?.write}
         onClose={() => setCommentsFor(null)}
         onOpenProfile={(handle) => go(`/u/${handle}`)}
       />

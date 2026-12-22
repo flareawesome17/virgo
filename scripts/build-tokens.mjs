@@ -38,6 +38,11 @@ const MOBILE_KEYS = [
   ['primaryForeground', 'primaryForeground'],
   ['action', 'action'],
   ['actionForeground', 'actionForeground'],
+  // A quiet button (Hire, Connect): the action colour as a wash, with its word
+  // a shade past the accent so it clears 4.5:1 on it. The website washes
+  // `primary` instead, at 12%.
+  ['actionSoft', 'actionSoft'],
+  ['actionSoftForeground', 'actionSoftForeground'],
   ['secondary', 'secondary'],
   ['secondaryForeground', 'secondaryForeground'],
   ['muted', 'muted'],
