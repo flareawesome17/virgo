@@ -171,6 +171,7 @@ export type MaskPart = LinearPart | RadialPart | BrushPart | LassoPart | ColourP
 
 export type LocalKey =
   | 'exposure'
+  | 'brightness'
   | 'contrast'
   | 'highlights'
   | 'shadows'
@@ -398,6 +399,7 @@ export interface LocalSpec {
 
 export const LOCAL_SLIDERS: readonly LocalSpec[] = [
   { key: 'exposure', label: 'Exposure', min: -4, max: 4, step: 0.05, group: 'light' },
+  { key: 'brightness', label: 'Brightness', min: -100, max: 100, step: 1, group: 'light' },
   { key: 'contrast', label: 'Contrast', min: -100, max: 100, step: 1, group: 'light' },
   { key: 'highlights', label: 'Highlights', min: -100, max: 100, step: 1, group: 'light' },
   { key: 'shadows', label: 'Shadows', min: -100, max: 100, step: 1, group: 'light' },
@@ -860,6 +862,8 @@ export interface MaskUniforms {
   light: Float32Array;
   /** whites, blacks, temp, tint (÷100) */
   light2: Float32Array;
+  /** brightness (÷100), and three free for later */
+  tone: Float32Array;
   /** saturation, texture, clarity, dehaze (÷100) */
   look: Float32Array;
   /** sharpness, noise (÷100), drawn adds, drawn subtracts */
@@ -946,6 +950,7 @@ export function maskUniforms(masks: readonly Mask[]): MaskUniforms {
     info: new Float32Array(MAX_MASKS * 4),
     light: new Float32Array(MAX_MASKS * 4),
     light2: new Float32Array(MAX_MASKS * 4),
+    tone: new Float32Array(MAX_MASKS * 4),
     look: new Float32Array(MAX_MASKS * 4),
     detail: new Float32Array(MAX_MASKS * 4),
     brightness: new Float32Array(MAX_MASKS * 4),
@@ -965,6 +970,7 @@ export function maskUniforms(masks: readonly Mask[]): MaskUniforms {
     out.info.set([mask.amount / 100, mask.invert ? 1 : 0, adds ? 1 : 0, (a('hue') / 100) * Math.PI], i * 4);
     out.light.set([a('exposure'), a('contrast') / 100, a('highlights') / 100, a('shadows') / 100], i * 4);
     out.light2.set([a('whites') / 100, a('blacks') / 100, a('temp') / 100, a('tint') / 100], i * 4);
+    out.tone.set([a('brightness') / 100, 0, 0, 0], i * 4);
     out.look.set([a('saturation') / 100, a('texture') / 100, a('clarity') / 100, a('dehaze') / 100], i * 4);
     const geoAdd = mask.parts.some((p) => isDrawn(p) && p.mode === 'add');
     const geoSub = mask.parts.some((p) => isDrawn(p) && p.mode === 'subtract');

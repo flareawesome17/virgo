@@ -100,6 +100,7 @@ export function recipeTip(key: SliderKey): string | undefined {
 /** A mask's own sliders: they change only the masked part. */
 const MASK_TIPS: Record<LocalKey, string> = {
   exposure: 'The masked part brighter or darker, as if more or less light fell on it.',
+  brightness: 'The middle tones inside the mask lighter or darker. Its pure white and black stay where they are, so a bright face keeps its detail.',
   contrast: 'Pulls the lights and darks inside the mask apart for punch, or together for a softer look.',
   highlights: 'Only the brightest parts inside the mask: down brings back detail, up brightens them.',
   shadows: 'Only the dark parts inside the mask: up opens them up, down deepens them.',

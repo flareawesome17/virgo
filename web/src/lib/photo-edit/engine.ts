@@ -234,6 +234,7 @@ uniform int uMaskCount;
 uniform vec4 uMaskInfo[${MAX_MASKS}];
 uniform vec4 uMaskLight[${MAX_MASKS}];
 uniform vec4 uMaskLight2[${MAX_MASKS}];
+uniform vec4 uMaskTone[${MAX_MASKS}];
 uniform vec4 uMaskLook[${MAX_MASKS}];
 uniform vec4 uMaskDetail[${MAX_MASKS}];
 uniform vec4 uMaskBright[${MAX_MASKS}];
@@ -596,6 +597,7 @@ void main() {
   // What the masks add here, each weighed by how much of the pixel it covers.
   vec4 mLight = vec4(0.0);
   vec4 mLight2 = vec4(0.0);
+  float mBrightness = 0.0;
   vec4 mLook = vec4(0.0);
   vec2 mDetail = vec2(0.0);
   // How much any mask turns hue here; only whether it is more than nothing counts.
@@ -611,6 +613,7 @@ void main() {
     hueTurn += w * abs(uMaskInfo[i].w);
     mLight += w * uMaskLight[i];
     mLight2 += w * uMaskLight2[i];
+    mBrightness += w * uMaskTone[i].x;
     mLook += w * uMaskLook[i];
     mDetail += w * uMaskDetail[i].xy;
     if (i == uOverlay) overlay = cover;
@@ -685,7 +688,7 @@ void main() {
   float x = pow(lifted, 1.0 / 2.2);
   x += blacks * 0.12 * (1.0 - smoothstep(0.0, 0.5, x));
   x += whites * 0.18 * smoothstep(0.35, 1.0, x);
-  x = brightnessCurve(max(x, 0.0), uBrightness);
+  x = brightnessCurve(max(x, 0.0), uBrightness + mBrightness);
   x = contrastCurve(max(x, 0.0), contrast);
   c *= pow(x, 2.2) / L;
 
@@ -1475,6 +1478,7 @@ export class PhotoEngine {
     gl.uniform4fv(u('uMaskInfo'), masks.info);
     gl.uniform4fv(u('uMaskLight'), masks.light);
     gl.uniform4fv(u('uMaskLight2'), masks.light2);
+    gl.uniform4fv(u('uMaskTone'), masks.tone);
     gl.uniform4fv(u('uMaskLook'), masks.look);
     gl.uniform4fv(u('uMaskDetail'), masks.detail);
     gl.uniform4fv(u('uMaskBright'), masks.brightness);

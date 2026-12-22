@@ -154,6 +154,21 @@ describe('the shader’s numbers', () => {
   });
 });
 
+describe('Brightness on a mask', () => {
+  it('is read, clamped, packed for the shader and named in the history', () => {
+    const [kept, clamped, none] = normaliseMasks([
+      mask([linear()], { id: 'a', name: 'Sky', adjust: { brightness: 30 } }),
+      mask([radial()], { id: 'b', adjust: { brightness: -150 } }),
+      mask([radial()], { id: 'c', adjust: { exposure: 0.5 } }),
+    ]);
+    assert.deepEqual(kept.adjust, { brightness: 30 });
+    assert.deepEqual(clamped.adjust, { brightness: -100 });
+    const u = maskUniforms([kept, clamped, none]);
+    assert.deepEqual([...u.tone.slice(0, 12)].map((n) => Number(n.toFixed(3))), [0.3, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0]);
+    assert.equal(describeMaskChange([{ ...kept, adjust: {} }], [kept]), 'Sky: Brightness +30');
+  });
+});
+
 describe('masks in a recipe', () => {
   it('start empty, are kept through reading, and count as an edit', () => {
     assert.deepEqual(freshRecipe().masks, []);

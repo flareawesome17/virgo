@@ -120,10 +120,12 @@ const TILES: { key: keyof typeof ICONS; label: string; kind: PartKind | null; ba
   { key: 'linear', label: 'Linear', kind: 'linear', title: 'A fade across the photo (M)' },
   { key: 'radial', label: 'Radial', kind: 'radial', title: 'An oval, soft at its edge (Shift M)' },
   { key: 'colour', label: 'Colour', kind: 'colour', title: 'Wherever a colour you pick appears' },
-  { key: 'brightness', label: 'Brightness', kind: 'brightness', title: 'Wherever the photo is as bright as you pick' },
+  { key: 'brightness', label: 'Brightness range', kind: 'brightness', title: 'Wherever the photo is as bright as you pick' },
   { key: 'people', label: 'People', kind: 'people', title: 'Finds people, or only their hair, skin or clothes, on this computer' },
   { key: 'object', label: 'Object', kind: 'object', title: 'Draw a box round one thing; it is found on this computer' },
 ];
+
+const MASK_BRIGHTNESS_HINT = 'The middle tones inside the mask lighter or darker. Its pure white and black stay where they are, so a bright face keeps its detail.';
 
 // ---------------------------------------------------------------- thumbnails
 
@@ -833,9 +835,10 @@ export function MaskPanel({
             {group === 'light' ? (
               <>
                 {row('exposure')}
+                <div key="brightness" title={MASK_BRIGHTNESS_HINT}>{row('brightness')}</div>
                 {row('contrast')}
                 <SubHeading>Tones</SubHeading>
-                {specs.slice(2).map((spec) => row(spec.key))}
+                {specs.slice(3).map((spec) => row(spec.key))}
               </>
             ) : group === 'colour' ? (
               <>
