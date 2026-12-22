@@ -552,6 +552,7 @@ export class PhotoEngine {
       uMaskInfo: Array.from(masks.info),
       uMaskLight: Array.from(masks.light),
       uMaskLight2: Array.from(masks.light2),
+      uMaskTone: Array.from(masks.tone),
       uMaskLook: Array.from(masks.look),
       uMaskDetail: Array.from(masks.detail),
       uMaskBright: Array.from(masks.brightness),
