@@ -1,8 +1,9 @@
 import type { DatabaseService } from '../database/database.service';
 import type { FilmPosterService } from './film-poster.service';
 import type { MediaLinkService } from './media-link.service';
-import { MediaProcessingService, PROBE_ENTRIES } from './media-processing.service';
+import { CLAIM_PENDING_SQL, MediaProcessingService, PROBE_ENTRIES } from './media-processing.service';
 import type { StorageService } from './storage.service';
+import type { ThumbnailsService } from './thumbnails.service';
 
 /** What the fake ffprobe reports for the file being processed. */
 const probe = { streams: [] as Record<string, unknown>[] };
@@ -17,13 +18,10 @@ jest.mock('node:child_process', () => ({
 
 function worker(row: { key: string; content_type: string; poster_key: string | null }) {
   const updates: unknown[][] = [];
+  const due = [{ ...row, processing_attempts: 1 }];
   const db = {
-    transaction: jest.fn(async (work: (client: unknown) => unknown) =>
-      work({
-        query: jest.fn(async (sql: string) =>
-          /^\s*select/.test(sql) ? { rows: [{ ...row, processing_attempts: 0 }] } : { rows: [] },
-        ),
-      }),
+    queryOne: jest.fn(async (sql: string) =>
+      sql === CLAIM_PENDING_SQL ? (due.shift() ?? null) : null,
     ),
     query: jest.fn(async (_sql: string, params: unknown[]) => {
       updates.push(params);
@@ -34,7 +32,13 @@ function worker(row: { key: string; content_type: string; poster_key: string | n
   // No media host: the proxy step returns at once, so only the poster is exercised.
   const mediaLink = { isConfigured: false } as unknown as MediaLinkService;
   const posters = { attach: jest.fn(async () => 'poster-key') };
-  const service = new MediaProcessingService(db, storage, mediaLink, posters as unknown as FilmPosterService);
+  const service = new MediaProcessingService(
+    db,
+    storage,
+    mediaLink,
+    posters as unknown as FilmPosterService,
+    { busy: false } as ThumbnailsService,
+  );
   return { service, posters, updates };
 }
 
