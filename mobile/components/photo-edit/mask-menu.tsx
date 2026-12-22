@@ -94,7 +94,7 @@ export function MaskMenuSheet({
             {SWATCHES.map(({ colour, label, fill }) => {
               const on = overlay === colour;
               return (
-                <Pressable
+                <Pressable className="active:opacity-60"
                   key={colour}
                   onPress={() => onOverlay(colour)}
                   accessibilityRole="radio"

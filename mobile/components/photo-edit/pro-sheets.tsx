@@ -248,7 +248,7 @@ export function CopySheet({ visible, recipe, onCopy, onClose }: { visible: boole
               accessibilityRole="checkbox"
               accessibilityState={{ checked: on }}
               accessibilityLabel={groupSpec(key).label}
-              className="flex-row items-center gap-3 min-h-[44px] border-b border-border"
+              className="flex-row items-center gap-3 min-h-[44px] border-b border-border active:opacity-60"
             >
               <View className={`w-5 h-5 rounded-md items-center justify-center ${on ? 'bg-primary' : 'border-2 border-input'}`}>
                 {on && <CheckIcon size={14} color={palette.primaryForeground} strokeWidth={3} />}

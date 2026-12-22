@@ -262,4 +262,19 @@ describe('EventAttendeesService.invitations', () => {
     expect(sql).toMatch(/ub\.blocked_id = e\.user_id/);
     expect(params).toEqual([ME, 'pending']);
   });
+
+  it('names only guests who said yes, and none across a block with the reader', async () => {
+    const h = harness();
+
+    await h.service.invitations(ME);
+
+    const [sql] = h.query.mock.calls[0];
+    // Both the count and the names read accepted rows only.
+    expect(sql.match(/g\.status = 'accepted'/g)).toHaveLength(2);
+    expect(sql).not.toMatch(/g\.status = 'pending'|g\.status in/);
+    expect(sql.match(/ub\.blocked_id = g\.user_id/g)).toHaveLength(2);
+    expect(sql).toMatch(/limit 8/);
+    expect(sql).toMatch(/as going_count/);
+    expect(sql).toMatch(/as going\b/);
+  });
 });

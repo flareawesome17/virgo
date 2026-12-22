@@ -85,7 +85,7 @@ function withoutRepeats(picked: Picked[]): Picked[] {
  * reaches the app. Asking anyway put a full-library prompt in front of it, and
  * a refusal made uploading impossible.
  */
-async function chooseMedia(): Promise<Picked[] | null> {
+async function chooseMedia(onPicked?: (count: number) => void): Promise<Picked[] | null> {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images', 'videos'],
     allowsMultipleSelection: true,
@@ -97,6 +97,9 @@ async function chooseMedia(): Promise<Picked[] | null> {
     preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
   });
   if (result.canceled) return null;
+  // Said at once: reading 300 sizes and asking the album about them took
+  // seconds with nothing on screen, and people picked them all again.
+  onPicked?.(result.assets.length);
   // Real size from disk, not a label. All at once: one after another, a pick
   // of 294 waited on 294 round trips to the file system before anything
   // showed. Promise.all keeps the order they were picked in.
@@ -170,12 +173,18 @@ export function useUploadPicker({
    * going up in place (New post, board 316). The queue knows them by uri.
    */
   onSent?: (items: NewUpload[]) => void;
-}): { pick: (source: UploadSource) => Promise<number>; busy: boolean } {
+}): {
+  pick: (source: UploadSource) => Promise<number>;
+  busy: boolean;
+  /** Files chosen and still being checked, before any reaches the queue: 0 when none. */
+  preparing: number;
+} {
   // Only to add files: reading the queue itself would redraw whoever uses
   // this for every percent of every upload.
   const { enqueue } = useUploadActions();
   const { storageLimitBytes, storageUsedBytes } = useUsage();
   const [busy, setBusy] = useState(false);
+  const [preparing, setPreparing] = useState(0);
   const mounted = useRef(true);
   useEffect(
     () => () => {
@@ -188,15 +197,29 @@ export function useUploadPicker({
     async (source: UploadSource): Promise<number> => {
       if (!albumId || busy) return 0;
       const target = albumId;
-      const chosen = source === 'audio' ? await chooseAudio() : await chooseMedia();
-      if (!chosen) return 0;
-
+      const chosen =
+        source === 'audio'
+          ? await chooseAudio()
+          : await chooseMedia((count) => {
+              if (mounted.current) setPreparing(count);
+            });
+      // Put away before anything is asked: a question under "Preparing…" read
+      // as the files still being worked on.
+      const prepared = () => {
+        if (mounted.current) setPreparing(0);
+      };
+      if (!chosen) {
+        prepared();
+        return 0;
+      }
       const { ok, tooBig, unsupported } = splitBySize(withoutRepeats(chosen));
+      if (tooBig.length > 0 || unsupported.length > 0 || ok.length === 0) prepared();
       explainLeftOut(tooBig, unsupported);
       if (ok.length === 0) return 0;
 
       const bytes = ok.reduce((sum, item) => sum + item.sizeBytes, 0);
       if (billedToMe && storageLimitBytes != null && storageUsedBytes + bytes > storageLimitBytes) {
+        prepared();
         Alert.alert(
           'Not enough storage',
           `These files need ${formatBytes(bytes)} but only ${formatBytes(
@@ -221,6 +244,7 @@ export function useUploadPicker({
         (files) => storageApi.checkUploads(target, files),
       );
       if (mounted.current) setBusy(false);
+      prepared();
 
       const send = (list: Picked[]): number => {
         if (list.length > 0) {
@@ -265,5 +289,5 @@ export function useUploadPicker({
     [albumId, albumName, billedToMe, busy, enqueue, onSent, storageLimitBytes, storageUsedBytes],
   );
 
-  return { pick, busy };
+  return { pick, busy, preparing };
 }

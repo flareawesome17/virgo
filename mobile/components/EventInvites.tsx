@@ -1,9 +1,11 @@
 import { View, Text, Pressable, Alert } from 'react-native';
+import { router } from 'expo-router';
 import { RemoteImage } from '@/components/RemoteImage';
 import { useState } from 'react';
 import {
   CalendarDaysIcon,
   CheckIcon,
+  ChevronRightIcon,
   EyeIcon,
   MailIcon,
   PackageIcon,
@@ -41,6 +43,7 @@ cssInterop(UserPlusIcon, { className: { target: 'style', nativeStyleToProp: { co
 cssInterop(UsersIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(XIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(MailIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /** Same mapping the schedule screens use, so an invitation looks like the
  *  event it will become once accepted. */
@@ -512,6 +515,14 @@ export function EventInvitationsCard() {
                 <View style={{ width: 4, backgroundColor: color }} />
 
                 <View className="flex-1 p-4">
+                  {/* All of it opens the invitation: the whole description and
+                      who is going were nowhere to be read (board 335). */}
+                  <Pressable
+                    onPress={() => router.push(`/schedule/invitation/${invitation.event_id}`)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${invitation.title}, from ${invitation.inviter_name}. Open the invitation`}
+                    className="active:opacity-60"
+                  >
                   <View className="flex-row items-start gap-3">
                     <View
                       style={{
@@ -550,17 +561,7 @@ export function EventInvitationsCard() {
                         backgroundColor: `${color}18`,
                       }}
                     >
-                      <Text
-                        style={{
-                          color,
-                          fontSize: 11,
-                          fontWeight: '700',
-                          textTransform: invitation.event_type_other
-                            ? 'none'
-                            : 'uppercase',
-                          letterSpacing: 0.4,
-                        }}
-                      >
+                      <Text className="text-meta font-semibold" style={{ color }}>
                         {eventTypeLabel(invitation)}
                       </Text>
                     </View>
@@ -588,8 +589,12 @@ export function EventInvitationsCard() {
                       numberOfLines={1}
                     >
                       {invitation.inviter_name} invited you
+                      {invitation.going_count ? ` · ${invitation.going_count} going` : ''}
                     </Text>
+                    <Text className="text-primary text-meta font-semibold">Details</Text>
+                    <ChevronRightIcon size={15} className="text-primary" />
                   </View>
+                  </Pressable>
 
                   <View className="flex-row gap-2 mt-3">
                     <Pressable

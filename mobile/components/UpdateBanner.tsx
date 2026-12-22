@@ -98,10 +98,10 @@ export function UpdateBanner() {
           }}
           accessibilityRole="button"
           accessibilityLabel="Dismiss"
-          hitSlop={8}
-          className="active:opacity-60"
+          // A 44pt box: the 15pt X with 8 of slop was missed, and opened the update.
+          className="w-11 h-11 -mr-2 items-center justify-center active:opacity-60"
         >
-          <XIcon size={15} className="text-muted-foreground" />
+          <XIcon size={17} className="text-muted-foreground" />
         </Pressable>
       </View>
     </Animated.View>

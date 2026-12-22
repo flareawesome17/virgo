@@ -267,7 +267,7 @@ async function send(
     const aborted = err instanceof Error && err.name === 'AbortError';
     throw new ApiError(
       0,
-      aborted ? 'The request timed out.' : 'Could not reach the server.',
+      aborted ? 'The request timed out.' : 'Couldn’t reach the server.',
       err,
     );
   }
@@ -317,7 +317,7 @@ export async function request<T>(
     } else {
       // Still signed in; just not reachable. Status 0 is what every caller
       // already reads as "offline" rather than "signed out".
-      throw new ApiError(0, 'Could not reach the server.');
+      throw new ApiError(0, 'Couldn’t reach the server.');
     }
   }
 
@@ -326,7 +326,7 @@ export async function request<T>(
     body = await parseBody(response);
   } catch (err) {
     // The connection went while the body was still arriving.
-    throw new ApiError(0, 'Could not reach the server.', err);
+    throw new ApiError(0, 'Couldn’t reach the server.', err);
   }
 
   // When to ask again, if the server said: a 429 from the rate limiter always
@@ -338,7 +338,7 @@ export async function request<T>(
   if (body instanceof NotJson) {
     // A 200 that is not ours is a connection problem from where the person
     // sits — they are not reaching the server, whatever did answer.
-    if (response.ok) throw new ApiError(0, 'Could not reach the server.', body.text);
+    if (response.ok) throw new ApiError(0, 'Couldn’t reach the server.', body.text);
     throw new ApiError(
       response.status,
       response.status >= 500

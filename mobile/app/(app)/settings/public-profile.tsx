@@ -240,7 +240,7 @@ function HandleCard({
           />
         </View>
         <Pressable
-          className="rounded-xl px-4 min-h-[44px] justify-center bg-action"
+          className="rounded-xl px-4 min-h-[44px] justify-center bg-action active:opacity-60"
           accessibilityRole="button"
           style={{
             opacity:

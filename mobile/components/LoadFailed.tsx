@@ -48,7 +48,7 @@ export function LoadFailed({
         Check your connection and try again.
       </Text>
       <Pressable
-        className="mt-4 rounded-xl px-5 py-2.5 flex-row items-center gap-2 border border-primary"
+        className="mt-4 rounded-xl px-5 py-2.5 flex-row items-center gap-2 border border-primary active:opacity-60"
         onPress={onRetry}
         accessibilityRole="button"
       >

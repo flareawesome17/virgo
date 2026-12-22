@@ -56,7 +56,7 @@ export function HistogramCard({
     const on = clip[which];
     const colour = which === 'shadows' ? '#2F6BFF' : '#FF3B30';
     return (
-      <Pressable
+      <Pressable className="active:opacity-60"
         onPress={() => onClip({ ...clip, [which]: !on })}
         accessibilityRole="switch"
         accessibilityLabel={which === 'shadows' ? 'Show pure black shadows in blue' : 'Show pure white highlights in red'}

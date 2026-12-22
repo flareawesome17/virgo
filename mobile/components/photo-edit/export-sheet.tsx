@@ -103,7 +103,7 @@ export function ExportSheet({
       accessibilityState={{ checked: on, disabled: busy || disabled }}
       disabled={busy || disabled}
       onPress={onPress}
-      className="flex-row items-start gap-3 py-2 px-1"
+      className="flex-row items-start gap-3 py-2 px-1 active:opacity-60"
       style={{ opacity: disabled ? 0.4 : 1 }}
     >
       <View className={`w-5 h-5 mt-0.5 rounded-md items-center justify-center ${on ? 'bg-primary' : 'border-2 border-input'}`}>

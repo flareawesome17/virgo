@@ -38,6 +38,9 @@ import {
 import { formatBytes, MEDIA_AUTO_LOAD_LABEL } from '@/src/api';
 import { useMediaAutoLoad } from '@/src/hooks/useConnectionQuality';
 import { MediaAutoLoadSheet } from '@/components/chat/MediaAutoLoadSheet';
+import { useMutationState } from '@tanstack/react-query';
+import { useOutboxWaiting } from '@/src/lib/outbox';
+import { useMoneyOutbox } from '@/src/lib/money-outbox';
 
 // Every icon used below has to appear here too. One left out renders without
 // its colour rather than failing, so the omission shows up as a grey icon
@@ -83,6 +86,12 @@ export function SettingsList() {
   const { usage } = useUsage({ enabled: !!user?.id });
   const { offers: rewards } = usePromoOffers(!!user?.id);
   const { isOffline } = useOffline();
+  // What this phone holds for the server: messages, money entries, and edits
+  // React Query paused for want of a connection. "Synced" was shown while
+  // offline changes sat unsent (board 337).
+  const pausedEdits = useMutationState({ filters: { predicate: (m) => m.state.isPaused } }).length;
+  const queuedMoney = useMoneyOutbox().filter((e) => !e.error).length;
+  const waitingToSync = useOutboxWaiting() + queuedMoney + pausedEdits;
   const { setting: mediaSetting } = useMediaAutoLoad();
   const [mediaOpen, setMediaOpen] = useState(false);
   const version = Constants.expoConfig?.version ?? '1.0';
@@ -192,7 +201,7 @@ export function SettingsList() {
           icon: CloudIcon,
           label: 'Offline sync',
           detail: 'What works without a connection',
-          value: isOffline ? 'Offline' : 'Synced',
+          value: waitingToSync > 0 ? `${waitingToSync} waiting` : isOffline ? 'Offline' : 'Synced',
           route: '/settings/offline',
         },
       ],

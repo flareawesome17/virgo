@@ -148,7 +148,7 @@ export function flushMoneyOutbox(queryClient: QueryClient): Promise<void> {
           break;
         }
         patch(item.input.id, {
-          error: error instanceof ApiError ? error.message : 'It could not be saved.',
+          error: error instanceof ApiError ? error.message : 'It couldn’t be saved.',
         });
       }
     }

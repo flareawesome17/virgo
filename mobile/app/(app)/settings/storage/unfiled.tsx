@@ -132,7 +132,7 @@ export default function UnfiledScreen() {
               accessibilityRole="checkbox"
               accessibilityState={{ checked: allPicked }}
               hitSlop={8}
-              className="flex-row items-center gap-2.5 flex-1"
+              className="flex-row items-center gap-2.5 flex-1 active:opacity-60"
             >
               <Tick on={allPicked} />
               <Text className="text-muted-foreground text-meta font-semibold">

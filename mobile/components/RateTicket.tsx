@@ -62,7 +62,7 @@ export function RateTicket({ ticket }: { ticket: SupportTicket }) {
           <Text className="flex-1 text-meta text-foreground">
             Thanks — you rated this {ticket.rating} out of 5.
           </Text>
-          <Pressable
+          <Pressable className="active:opacity-60"
             onPress={() => {
               setStars(ticket.rating ?? 0);
               setComment(ticket.rating_comment ?? '');
@@ -102,7 +102,7 @@ export function RateTicket({ ticket }: { ticket: SupportTicket }) {
             accessibilityState={{ checked: stars === n }}
             accessibilityLabel={`${n} out of 5, ${LABEL[n].toLowerCase()}`}
             hitSlop={4}
-            className="p-1"
+            className="p-1 active:opacity-60"
           >
             <StarIcon
               size={30}
@@ -140,14 +140,14 @@ export function RateTicket({ ticket }: { ticket: SupportTicket }) {
           }
           accessibilityRole="button"
           style={{ opacity: !stars || rate.isPending ? 0.5 : 1 }}
-          className="rounded-xl px-4 py-2.5 bg-action"
+          className="rounded-xl px-4 py-2.5 bg-action active:opacity-60"
         >
           <Text className="text-meta font-bold text-action-foreground">
             {rate.isPending ? 'Sending…' : 'Send'}
           </Text>
         </Pressable>
         {editing && (
-          <Pressable onPress={() => setEditing(false)} accessibilityRole="button" className="px-3 py-2.5">
+          <Pressable onPress={() => setEditing(false)} accessibilityRole="button" className="px-3 py-2.5 active:opacity-60">
             <Text className="text-meta font-semibold text-muted-foreground">Cancel</Text>
           </Pressable>
         )}

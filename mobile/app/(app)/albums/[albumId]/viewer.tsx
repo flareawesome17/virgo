@@ -52,7 +52,7 @@ import { editedLookupKey, handToEditor, phoneCanEdit, photoEditKey } from '@/src
 import { copyEdits, pasted, useEditClip } from '@/src/lib/photo-edit/edit-clipboard';
 import { isDefaultRecipe, normaliseRecipe } from '@/src/lib/photo-edit/recipe';
 import { keptCopy } from '@/src/lib/photo-edit/offline/kept-albums';
-import { useAlbum, useAlbumFiles, useAuth, useUpdateAlbum, usageQueryKey } from '@/src/hooks';
+import { dropAlbumFiles, useAlbum, useAlbumFiles, useAuth, useUpdateAlbum, usageQueryKey } from '@/src/hooks';
 import { ActionSheet } from '@/components/WorkspaceBits';
 import {
   displaySourceAtLeast,
@@ -62,7 +62,7 @@ import {
   storageApi,
   type StoredFile,
 } from '@/src/api';
-import { alertError } from '@/src/lib/toast';
+import { toast } from '@/src/lib/toast';
 import { PALETTES } from '@/theme';
 
 for (const Icon of [CheckIcon, DownloadIcon, HeartIcon, InfoIcon, Share2Icon, SlidersHorizontalIcon, Trash2Icon, XIcon]) {
@@ -807,36 +807,47 @@ export default function PhotoViewerScreen() {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: async () => {
-            const at = photos.findIndex((p) => p.key === photo.key);
-            // The one after it, as a gallery does; the one before if it was last.
-            const neighbour = photos[at + 1] ?? photos[at - 1] ?? null;
-            try {
-              await storageApi.remove(photo.key);
-              if (neighbour) {
-                landAfterRemove.current = {
-                  removed: photo.key,
-                  next: neighbour.key,
-                  index: Math.max(at, 0),
-                };
-              }
-              await queryClient.invalidateQueries({
-                queryKey: ['storage', 'files', albumId],
-              });
-              // The album's counts and cover, and the storage it used, all
-              // changed too; only the file list used to be refreshed.
-              void queryClient.invalidateQueries({ queryKey: queryKeys.albums.all });
-              void queryClient.invalidateQueries({ queryKey: usageQueryKey });
-              void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all });
-              void queryClient.invalidateQueries({ queryKey: ['storage', 'breakdown'] });
-              if (!neighbour) router.back();
-            } catch (error) {
-              alertError('Couldn’t remove photo', error);
-            }
-          },
+          onPress: () => void removeNow(photo),
         },
       ],
     );
+  };
+
+  /**
+   * Off the screen first, then to the server: the photo stayed until it
+   * answered, so a second Delete could be pressed on it. If the server says
+   * no, it is put back where it was and the screen says so.
+   */
+  const removeNow = async (gone: NonNullable<typeof photo>) => {
+    const at = photos.findIndex((p) => p.key === gone.key);
+    // The one after it, as a gallery does; the one before if it was last.
+    const neighbour = photos[at + 1] ?? photos[at - 1] ?? null;
+    if (neighbour) {
+      landAfterRemove.current = { removed: gone.key, next: neighbour.key, index: Math.max(at, 0) };
+    }
+    const putBack = dropAlbumFiles(queryClient, albumId, new Set([gone.key]));
+    if (neighbour) toast('Deleted. This is the next one.');
+    else router.back();
+    try {
+      await storageApi.remove(gone.key);
+      await queryClient.invalidateQueries({
+        queryKey: ['storage', 'files', albumId],
+      });
+      // The album's counts and cover, and the storage it used, all
+      // changed too; only the file list used to be refreshed.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.albums.all });
+      void queryClient.invalidateQueries({ queryKey: usageQueryKey });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all });
+      void queryClient.invalidateQueries({ queryKey: ['storage', 'breakdown'] });
+    } catch {
+      landAfterRemove.current = null;
+      putBack();
+      toast({
+        text: 'Couldn’t delete it. It’s back.',
+        icon: 'failed',
+        action: { label: 'Try again', onPress: () => void removeNow(gone) },
+      });
+    }
   };
 
   const makeCover = () => {

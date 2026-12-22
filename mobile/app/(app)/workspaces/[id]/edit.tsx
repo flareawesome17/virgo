@@ -21,6 +21,7 @@ import { ChoiceSheet } from '@/components/WorkspaceBits';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { PALETTES } from '@/theme';
 import { alertError } from '@/src/lib/toast';
+import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormSaveError, usePlaceholderColor } from '@/components/Form';
 import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 
@@ -60,6 +61,9 @@ export default function EditWorkspaceScreen() {
   const [deleting, setDeleting] = useState(false);
   // Why the last Save failed, said above the button (boards 262, 263).
   const [saveError, setSaveError] = useState<unknown>(null);
+  // Back, the swipe and Android's back left a half-edited workspace without a
+  // word (board 333). Null until edited, so opening and closing asks nothing.
+  const { allowLeave } = useDiscardGuard({ name, description, color, cover });
 
   // With a header and a way back in every state: "isn't available" used to
   // sit alone on the screen, and offline read as the workspace being gone.
@@ -104,7 +108,10 @@ export default function EditWorkspaceScreen() {
         cover_album_id: coverNow === NEWEST ? null : coverNow,
       },
       {
-        onSuccess: () => router.back(),
+        onSuccess: () => {
+          allowLeave();
+          router.back();
+        },
         onError: (err: Error) => setSaveError(err),
       },
     );
@@ -120,6 +127,7 @@ export default function EditWorkspaceScreen() {
               `${workspace.name} is archived`,
               'Find it under Archived at the bottom of your workspaces. Albums and sharing are as they were.',
             );
+            allowLeave();
             router.dismissTo('/(app)/(tabs)/workspaces');
           }
         },
@@ -184,7 +192,7 @@ export default function EditWorkspaceScreen() {
                     accessibilityRole="radio"
                     accessibilityLabel={c.name}
                     accessibilityState={{ checked: on }}
-                    className="w-11 h-11 rounded-full items-center justify-center"
+                    className="w-11 h-11 rounded-full items-center justify-center active:opacity-60"
                     style={{
                       backgroundColor: c.hex,
                       borderWidth: on ? 3 : 0,
@@ -302,6 +310,7 @@ export default function EditWorkspaceScreen() {
         onConfirm={() => remove.mutateAsync({ id: workspace.id })}
         onDone={() => {
           setDeleting(false);
+          allowLeave();
           router.dismissTo('/(app)/(tabs)/workspaces');
         }}
       />

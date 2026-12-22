@@ -70,7 +70,7 @@ async function downloadQr(m: MoneyPayMethod): Promise<string> {
   const result = await FileSystem.downloadAsync(url, `${FileSystem.cacheDirectory}${Date.now()}-${name}`);
   if (result.status < 200 || result.status >= 300) {
     await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => {});
-    throw new Error('The QR code could not be downloaded.');
+    throw new Error('The QR code couldn’t be downloaded.');
   }
   return result.uri;
 }

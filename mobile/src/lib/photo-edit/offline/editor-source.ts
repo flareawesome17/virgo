@@ -107,7 +107,7 @@ export async function loadEditorCopy(file: StoredFile): Promise<{ bytes: Uint8Ar
   if (url && (await isOnline())) {
     try {
       const response = await withTimeout(fetch(url), FETCH_MS);
-      if (!response.ok) throw new Error(`The photo could not be fetched (${response.status}).`);
+      if (!response.ok) throw new Error(`The photo couldn’t be fetched (${response.status}).`);
       const bytes = new Uint8Array(await response.arrayBuffer());
       remember(url, bytes);
       return { bytes, from: 'virgo' };

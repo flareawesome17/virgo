@@ -65,8 +65,25 @@ export interface EventInvitation {
   location: string | null;
   /** Who sent it — an invitation with no name attached is unanswerable. */
   inviter_name: string;
+  /**
+   * Guests who said yes, counted, and the first few of them by name. Deciding
+   * whether to go is mostly deciding who with, and a pending invitee could not
+   * read the guest list (board 335). Only the yeses: who else was asked, or
+   * said no, stays the organiser's business. Anyone either side of a block
+   * with the reader is left out of both.
+   */
+  going_count: number;
+  going: InvitationGuest[];
   created_at: Date;
 }
+
+export interface InvitationGuest {
+  name: string;
+  avatar_url: string | null;
+}
+
+/** How many of the yeses an invitation names; the rest are counted. */
+const GOING_NAMED = 8;
 
 /**
  * Invitations to a scheduled event.
@@ -325,7 +342,24 @@ export class EventAttendeesService {
       `select a.id, a.event_id, a.status, a.created_at,
               e.title, e.description, e.event_date, e.event_time,
               e.event_type, e.event_type_other, e.location,
-              ${shownNameSql('o')} as inviter_name
+              ${shownNameSql('o')} as inviter_name,
+              (select count(*)::int
+                 from event_attendees g
+                where g.event_id = e.id
+                  and g.status = 'accepted'
+                  and not ${blockedBetween('$1', 'g.user_id')}) as going_count,
+              coalesce(
+                (select json_agg(json_build_object('name', x.name, 'avatar_url', x.avatar_url)
+                                 order by x.responded_at nulls last, x.name)
+                   from (select ${shownNameSql('u')} as name, u.avatar_url, g.responded_at
+                           from event_attendees g
+                           join users u on u.id = g.user_id
+                          where g.event_id = e.id
+                            and g.status = 'accepted'
+                            and not ${blockedBetween('$1', 'g.user_id')}
+                          order by g.responded_at nulls last, name
+                          limit ${GOING_NAMED}) x),
+                '[]'::json) as going
          from event_attendees a
          join schedule_events e on e.id = a.event_id
          join users o on o.id = a.invited_by

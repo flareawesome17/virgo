@@ -101,7 +101,7 @@ function Row({
       }}
       renderRightActions={(_progress, _translation, swipeable) => (
         <View style={{ flexDirection: 'row' }}>
-          <Pressable
+          <Pressable className="active:opacity-60"
             onPress={() => {
               swipeable.close();
               onToggleRead(n);
@@ -121,7 +121,7 @@ function Row({
               {unread ? 'Read' : 'Unread'}
             </Text>
           </Pressable>
-          <Pressable
+          <Pressable className="active:opacity-60"
             onPress={() => onDelete(n)}
             accessibilityRole="button"
             accessibilityLabel="Delete"
@@ -264,7 +264,7 @@ export default function NotificationsScreen() {
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       // 44pt to tap, as everywhere else; it was 34.
-      className="h-11 justify-center rounded-full px-4"
+      className="h-11 justify-center rounded-full px-4 active:opacity-60"
       style={{
         backgroundColor: active ? palette.foreground : palette.card,
         borderWidth: active ? 0 : 1,

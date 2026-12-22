@@ -68,7 +68,7 @@ export async function drawSavedJpeg({
     // Let the label paint before the drawing takes the thread.
     await new Promise((resolve) => setTimeout(resolve, 30));
     const decoded = decodePhoto(bytes);
-    if (!decoded) throw new Error('This phone could not read the original file.');
+    if (!decoded) throw new Error('This phone couldn’t read the original file.');
     const full = uprightOriginal(decoded, bytes, preview);
     const made = await engine.saveJpeg(full, recipe, 95, (share) => onProgress({ label: 'Drawing', share }));
     const details = cameraDetails(bytes, made.width, made.height);

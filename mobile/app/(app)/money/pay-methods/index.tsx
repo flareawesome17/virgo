@@ -100,7 +100,7 @@ export default function PayMethodsScreen() {
                 ) : null}
                 <Text className="text-action text-meta font-semibold mt-1.5">Edit</Text>
               </Pressable>
-              <Pressable onPress={() => show(main.id)} accessibilityRole="button" accessibilityLabel="Show QR">
+              <Pressable className="active:opacity-60" onPress={() => show(main.id)} accessibilityRole="button" accessibilityLabel="Show QR">
                 <PayQr method={main} size={112} radius={12} />
               </Pressable>
             </View>

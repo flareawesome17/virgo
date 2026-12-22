@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   BackHandler,
   Pressable,
   Text,
@@ -21,6 +22,9 @@ import { ApiError } from '@/src/api';
 import { usePlaceholderColor } from '@/components/Form';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { PALETTES } from '@/theme';
+import { toast } from '@/src/lib/toast';
+import { errorLine } from '@/src/lib/say-error';
+import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { RateTicket } from '@/components/RateTicket';
 import {
   AttachButton,
@@ -90,11 +94,29 @@ function TicketList({ onOpen }: { onOpen: (id: string) => void }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [composing, setComposing] = useState(false);
+  // Something written in the request below: Cancel threw it away without a
+  // word (board 333).
+  const [written, setWritten] = useState(false);
+  const toggle = () => {
+    if (!composing) return setComposing(true);
+    if (!written) return setComposing(false);
+    Alert.alert('Discard this request?', 'What you wrote will be lost.', [
+      { text: 'Keep writing', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          setWritten(false);
+          setComposing(false);
+        },
+      },
+    ]);
+  };
 
   return (
     <KeyboardScroll keyboardDismissMode="on-drag" contentContainerClassName="p-5 pb-16">
       <Pressable
-        onPress={() => setComposing((v) => !v)}
+        onPress={toggle}
         accessibilityRole="button"
         className="mb-4 min-h-11 items-center justify-center rounded-xl bg-action py-3 active:opacity-60"
       >
@@ -103,7 +125,16 @@ function TicketList({ onOpen }: { onOpen: (id: string) => void }) {
         </Text>
       </Pressable>
 
-      {composing && <Compose onDone={() => setComposing(false)} />}
+      {composing && (
+        <Compose
+          onWritten={setWritten}
+          onDone={() => {
+            setWritten(false);
+            setComposing(false);
+            toast('Sent. Our reply will show here.');
+          }}
+        />
+      )}
 
       {isLoading ? (
         <ActivityIndicator color={palette.primary} className="mt-10" />
@@ -171,7 +202,7 @@ function TicketList({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-function Compose({ onDone }: { onDone: () => void }) {
+function Compose({ onDone, onWritten }: { onDone: () => void; onWritten: (written: boolean) => void }) {
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const open = useOpenTicket();
@@ -179,6 +210,19 @@ function Compose({ onDone }: { onDone: () => void }) {
   const placeholder = usePlaceholderColor();
   const tooShort = body.trim().length < 10 || subject.trim().length < 3;
   const blocked = open.isPending || tooShort || uploads.busy || uploads.failed;
+  // Leaving the screen asks too, as Cancel does.
+  const { dirty } = useDiscardGuard({ subject: subject.trim(), body: body.trim(), files: uploads.ids.length });
+  useEffect(() => onWritten(dirty), [dirty, onWritten]);
+  // What Send waits for, said above it: a greyed button gave no reason.
+  const waitingFor = open.isPending || uploads.busy
+    ? null
+    : subject.trim().length < 3
+      ? 'Say in a few words what this is about.'
+      : body.trim().length < 10
+        ? 'A few more words, so we can help: what you were doing and what happened.'
+        : uploads.failed
+          ? 'Take off the file that didn’t upload, or try it again.'
+          : null;
 
   return (
     <View className="mb-5 gap-3 rounded-xl border border-border p-4">
@@ -212,11 +256,13 @@ function Compose({ onDone }: { onDone: () => void }) {
         />
       </View>
       <AttachFiles uploads={uploads} disabled={open.isPending} />
-      {open.isError && (
-        <Text className="text-meta text-destructive">
-          {open.error instanceof Error ? open.error.message : 'Couldn’t send'}
+      {open.isError ? (
+        <Text className="text-meta text-destructive" accessibilityLiveRegion="polite">
+          {`Couldn’t send. Your request is still here. ${errorLine(open.error)}`}
         </Text>
-      )}
+      ) : waitingFor ? (
+        <Text className="text-meta text-muted-foreground">{waitingFor}</Text>
+      ) : null}
       <Pressable
         disabled={blocked}
         accessibilityRole="button"

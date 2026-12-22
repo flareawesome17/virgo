@@ -352,7 +352,7 @@ function PendingTile({ upload, n, size }: { upload: PhoneUpload; n: number; size
       accessibilityRole={failed ? 'button' : undefined}
       accessibilityLabel={`From your phone, number ${n}. ${line}`}
       style={{ width: size, height: size, overflow: 'hidden' }}
-      className="bg-muted"
+      className="bg-muted active:opacity-60"
     >
       {film ? (
         <View className="flex-1 items-center justify-center bg-secondary">

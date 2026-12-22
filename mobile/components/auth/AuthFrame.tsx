@@ -196,3 +196,25 @@ export function AuthFooterLine({
     </Pressable>
   );
 }
+
+/**
+ * "By continuing you agree to the Terms and the Privacy Policy", with each
+ * document a 44pt target. They were words inside a sentence, 16pt tall, and
+ * the thumb landed on the sentence (board 338).
+ */
+export function AuthTermsLine({ onTerms, onPrivacy }: { onTerms: () => void; onPrivacy: () => void }) {
+  return (
+    <View className="items-center">
+      <Text className="text-muted-foreground text-meta text-center">By continuing you agree to the</Text>
+      <View className="flex-row items-center justify-center -mt-1.5 -mb-2">
+        <Pressable onPress={onTerms} accessibilityRole="link" className="min-h-11 px-1.5 justify-center active:opacity-60">
+          <Text className="text-primary text-meta font-semibold">Terms</Text>
+        </Pressable>
+        <Text className="text-muted-foreground text-meta">and the</Text>
+        <Pressable onPress={onPrivacy} accessibilityRole="link" className="min-h-11 px-1.5 justify-center active:opacity-60">
+          <Text className="text-primary text-meta font-semibold">Privacy Policy</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}

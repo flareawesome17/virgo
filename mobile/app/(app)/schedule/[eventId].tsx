@@ -93,8 +93,12 @@ export default function EventDetailScreen() {
   );
 
   const updateReminder = useUpdateReminder();
+  // A failed tick said nothing here, and the box sprang back (board 334).
   const toggleReminder = (id: string, is_completed: boolean) =>
-    updateReminder.mutate({ id, is_completed });
+    updateReminder.mutate(
+      { id, is_completed },
+      { onError: (error) => alertError('Couldn’t update it', error) },
+    );
 
   const deleteEventMutation = useDeleteScheduleEvent();
   const respond = useRespondToEventInvitation();

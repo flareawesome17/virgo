@@ -167,6 +167,15 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Every conversation's messages still to go out: for "3 waiting" in Settings. */
+export function useOutboxWaiting(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => items.filter((i) => i.status === 'waiting' || i.status === 'sending').length,
+    () => 0,
+  );
+}
+
 /** One conversation's queue, oldest first. */
 export function useOutbox(conversationId: string | undefined): readonly OutboxItem[] {
   return useSyncExternalStore(

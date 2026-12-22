@@ -102,7 +102,7 @@ export function JobAcceptedCard({ context }: { context: JobAcceptedContext }) {
               with your own offer is a step with no decision in it. */}
           {!booking.cancelledAt && !booking.confirmed && booking.yourSide === 'creative' && (
             <Pressable
-              className="items-center rounded-xl py-3 bg-action"
+              className="items-center rounded-xl py-3 bg-action active:opacity-60"
               style={{ opacity: confirm.isPending ? 0.5 : 1 }}
               disabled={confirm.isPending}
               accessibilityRole="button"

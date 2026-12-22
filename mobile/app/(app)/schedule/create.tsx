@@ -169,6 +169,13 @@ export default function CreateEventScreen() {
   const canSave =
     title.trim().length > 0 &&
     (eventType !== 'other' || otherLabel.trim().length > 0);
+  // Said under the button while it waits: a greyed Create gave no reason (board 334).
+  const missing =
+    title.trim().length === 0
+      ? `Give the event a name to ${editing ? 'save it' : 'create it'}.`
+      : eventType === 'other' && otherLabel.trim().length === 0
+        ? 'Say what kind of event it is, under Others.'
+        : undefined;
 
   // Sent on every save, not only when Others is chosen: switching away from it
   // has to clear the old name, and omitting the field leaves the server to
@@ -408,6 +415,7 @@ export default function CreateEventScreen() {
           }}
           notice={saveError ? <FormSaveError error={saveError} title={editing ? 'Couldn’t save the event' : 'Couldn’t create the event'} /> : undefined}
           disabled={!canSave}
+          note={missing}
           busy={saving}
         />
       </KeyboardFrame>

@@ -206,6 +206,10 @@ export interface EventInvitation {
   event_type_other: string | null;
   location: string | null;
   inviter_name: string;
+  /** Guests who said yes (not counting the organiser); older servers leave it out. */
+  going_count?: number;
+  /** The first few of them, in the order they said yes. */
+  going?: { name: string; avatar_url: string | null }[];
   created_at: string;
 }
 

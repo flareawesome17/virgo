@@ -793,7 +793,7 @@ export const storageApi = {
         { signal },
       );
       if (!stat.exists) {
-        throw new ApiError(0, 'Upload could not be verified. Please try again.');
+        throw new ApiError(0, 'Upload couldn’t be verified. Please try again.');
       }
       return { key: done.key, publicUrl: null, size: stat.size };
     }
@@ -920,7 +920,7 @@ export const storageApi = {
       { signal: options.signal },
     );
     if (!stat.exists) {
-      throw new ApiError(0, 'Upload could not be verified. Please try again.');
+      throw new ApiError(0, 'Upload couldn’t be verified. Please try again.');
     }
 
     return {
@@ -940,7 +940,7 @@ export const storageApi = {
  * status the upload queue could not tell a dead zone from a real failure.
  */
 function unreachableStorage(_error: unknown): never {
-  throw new ApiError(0, 'Could not reach storage. Check your connection.');
+  throw new ApiError(0, 'Couldn’t reach storage. Check your connection.');
 }
 
 /**
@@ -1154,7 +1154,7 @@ async function putPartFromDevice(
   signal?: AbortSignal,
 ): Promise<string> {
   if (!(part instanceof FileRange)) {
-    throw new ApiError(400, 'Could not read that file on this device.');
+    throw new ApiError(400, 'Couldn’t read that file on this device.');
   }
   if (signal?.aborted) throw new ApiError(0, 'Upload was cancelled.');
 
@@ -1170,7 +1170,7 @@ async function putPartFromDevice(
     // again" after freeing space carries on from where it stopped.
     throw new ApiError(
       507,
-      'Could not prepare that file for upload. Check that your phone has free space.',
+      'Couldn’t prepare that file for upload. Check that your phone has free space.',
     );
   }
 
@@ -1209,7 +1209,7 @@ async function putPartFromDevice(
     } catch {
       if (signal?.aborted) throw new ApiError(0, 'Upload was cancelled.');
       if (guard.stalled) throw stalledUpload();
-      throw new ApiError(0, 'Could not reach storage. Check your connection.');
+      throw new ApiError(0, 'Couldn’t reach storage. Check your connection.');
     } finally {
       guard.stop();
       signal?.removeEventListener('abort', cancel);

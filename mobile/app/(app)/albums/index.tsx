@@ -245,7 +245,7 @@ export default function AlbumsListScreen() {
                   className="flex-1 text-foreground text-body"
                 />
                 {typed.length > 0 && (
-                  <Pressable onPress={() => setTyped('')} hitSlop={14} accessibilityRole="button" accessibilityLabel="Clear search">
+                  <Pressable className="active:opacity-60" onPress={() => setTyped('')} hitSlop={14} accessibilityRole="button" accessibilityLabel="Clear search">
                     <XIcon size={16} className="text-muted-foreground" />
                   </Pressable>
                 )}
@@ -290,12 +290,20 @@ export default function AlbumsListScreen() {
               <LoadFailed what="your albums" onRetry={() => void albumsQuery.refetch()} compact />
             </View>
           ) : search || status !== 'all' ? (
-            <View className="px-10 pt-12 items-center">
-              <Text className="text-foreground text-control font-semibold">No albums match</Text>
-              <Text className="text-muted-foreground text-meta text-center mt-1">
-                {search ? `Nothing called or described as “${search}”.` : 'Try another status.'}
-              </Text>
-            </View>
+            // The shared empty state, with the way out it lacked (board 339).
+            <EmptyState
+              icon={SearchIcon}
+              title="No albums match"
+              body={search ? `Nothing called or described as “${search}”.` : 'Nothing has this status.'}
+              action={{
+                label: search ? 'Clear search' : 'Show all',
+                onPress: () => {
+                  setTyped('');
+                  setSearch('');
+                  setStatus('all');
+                },
+              }}
+            />
           ) : (
             <EmptyState
               icon={LayersIcon}

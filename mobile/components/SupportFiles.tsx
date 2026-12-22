@@ -197,7 +197,7 @@ export function PendingFiles({ uploads }: { uploads: SupportUploads }) {
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${f.name}`}
                 hitSlop={8}
-                className="h-7 w-7 items-center justify-center"
+                className="h-7 w-7 items-center justify-center active:opacity-60"
               >
                 <XIcon size={14} className="text-muted-foreground" />
               </Pressable>
@@ -222,7 +222,7 @@ export function AttachFiles({ uploads, disabled }: { uploads: SupportUploads; di
           disabled={off}
           accessibilityRole="button"
           style={{ opacity: off ? 0.5 : 1 }}
-          className="flex-row items-center gap-1.5 rounded-lg border border-border px-3 py-2"
+          className="flex-row items-center gap-1.5 rounded-lg border border-border px-3 py-2 active:opacity-60"
         >
           <ImageIcon size={15} className="text-foreground" />
           <Text className="text-meta font-semibold text-foreground">Photo</Text>
@@ -232,7 +232,7 @@ export function AttachFiles({ uploads, disabled }: { uploads: SupportUploads; di
           disabled={off}
           accessibilityRole="button"
           style={{ opacity: off ? 0.5 : 1 }}
-          className="flex-row items-center gap-1.5 rounded-lg border border-border px-3 py-2"
+          className="flex-row items-center gap-1.5 rounded-lg border border-border px-3 py-2 active:opacity-60"
         >
           <FileTextIcon size={15} className="text-foreground" />
           <Text className="text-meta font-semibold text-foreground">PDF</Text>
@@ -259,7 +259,7 @@ export function AttachButton({ uploads, disabled }: { uploads: SupportUploads; d
       accessibilityRole="button"
       accessibilityLabel="Attach a photo or PDF"
       style={{ opacity: off ? 0.5 : 1 }}
-      className="h-11 w-11 items-center justify-center rounded-xl border border-border"
+      className="h-11 w-11 items-center justify-center rounded-xl border border-border active:opacity-60"
     >
       <PaperclipIcon size={18} className="text-foreground" />
     </Pressable>
@@ -276,7 +276,7 @@ export function MessageFiles({ files }: { files?: SupportAttachment[] }) {
       {pictures.length > 0 && (
         <View className="flex-row flex-wrap gap-2">
           {pictures.map((f) => (
-            <Pressable
+            <Pressable className="active:opacity-60"
               key={f.id}
               onPress={() => void WebBrowser.openBrowserAsync(f.url!)}
               accessibilityRole="imagebutton"
@@ -297,7 +297,7 @@ export function MessageFiles({ files }: { files?: SupportAttachment[] }) {
           onPress={() => f.url && void WebBrowser.openBrowserAsync(f.url)}
           accessibilityRole="link"
           accessibilityLabel={`Open ${f.name}`}
-          className="flex-row items-center gap-2 self-start rounded-lg border border-border px-3 py-2"
+          className="flex-row items-center gap-2 self-start rounded-lg border border-border px-3 py-2 active:opacity-60"
         >
           <FileTextIcon size={16} className="text-muted-foreground" />
           <Text numberOfLines={1} className="max-w-[190px] text-meta text-foreground">

@@ -288,7 +288,7 @@ export default function InviteCollaboratorsScreen() {
                       onPress={() => setMode(value)}
                       accessibilityRole="radio"
                       accessibilityState={{ checked: on }}
-                      className="flex-row items-center gap-3 px-3.5 py-3"
+                      className="flex-row items-center gap-3 px-3.5 py-3 active:opacity-60"
                       style={i > 0 ? { borderTopWidth: 1, borderTopColor: palette.border } : undefined}
                     >
                       <View

@@ -258,7 +258,7 @@ export function ColourPanel({
                 {balance === 'custom' && <Chip label="Custom" on onPress={() => {}} />}
               </ChipRow>
             </View>
-            <Pressable
+            <Pressable className="active:opacity-60"
               onPress={() => onPicking(!picking)}
               accessibilityRole="button"
               accessibilityLabel="Tap something grey in the photo"
@@ -290,7 +290,7 @@ export function ColourPanel({
             {MIXER_COLOURS.map((colour) => {
               const on = colour === mixerColour;
               return (
-                <Pressable
+                <Pressable className="active:opacity-60"
                   key={colour}
                   onPress={() => onMixerColour(colour)}
                   accessibilityRole="radio"

@@ -314,7 +314,7 @@ export default function ProfileSettingsScreen() {
               </Text>
             </Pressable>
             {coverUrl && (
-              <Pressable
+              <Pressable className="active:opacity-60"
                 onPress={cover.confirmRemove}
                 disabled={cover.busy}
                 accessibilityRole="button"

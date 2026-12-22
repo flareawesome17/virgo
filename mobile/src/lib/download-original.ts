@@ -72,7 +72,7 @@ export async function downloadOriginal(
   const result = await task.downloadAsync();
   if (!result || result.status < 200 || result.status >= 300) {
     if (result) remove(result.uri);
-    throw new Error('The file could not be downloaded.');
+    throw new Error('The file couldn’t be downloaded.');
   }
   report(1);
   return result.uri;

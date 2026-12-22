@@ -426,7 +426,7 @@ function drop(shareId: string): void {
 
 async function fetchTo(url: string, file: File): Promise<number> {
   const response = await fetch(url);
-  if (!response.ok) throw new ApiError(response.status, `The copy could not be fetched (${response.status}).`);
+  if (!response.ok) throw new ApiError(response.status, `The copy couldn’t be fetched (${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   file.write(bytes);
   return bytes.length;

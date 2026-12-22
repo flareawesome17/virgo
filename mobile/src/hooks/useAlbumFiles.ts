@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import {
   storageApi,
   type FileOrder,
@@ -117,6 +117,27 @@ function withFresh(data: FilesData, fresh: ReadonlyMap<string, StoredFile>): Fil
     return { ...page, data: files };
   });
   return changed ? { ...data, pages } : data;
+}
+
+/**
+ * Takes files out of every list of an album that is loaded, at once, and
+ * returns how to put them back. For a delete that should not wait on the
+ * server to leave the screen: the photo stayed until it answered, and could be
+ * deleted a second time meanwhile.
+ */
+export function dropAlbumFiles(
+  queryClient: QueryClient,
+  albumId: string,
+  keys: ReadonlySet<string>,
+): () => void {
+  const prefix = ['storage', 'files', albumId];
+  const before = queryClient.getQueriesData<FilesData>({ queryKey: prefix });
+  queryClient.setQueriesData<FilesData>({ queryKey: prefix }, (data) =>
+    data?.pages
+      ? { ...data, pages: data.pages.map((page) => ({ ...page, data: page.data.filter((file) => !keys.has(file.key)) })) }
+      : data,
+  );
+  return () => before.forEach(([key, data]) => queryClient.setQueryData(key, data));
 }
 
 export function useAlbumFiles(

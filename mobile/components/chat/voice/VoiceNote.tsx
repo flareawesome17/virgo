@@ -216,7 +216,7 @@ function Bars({
   const rest = mine ? 'bg-action-foreground/60' : 'bg-muted-foreground/40';
   const done = mine ? 'bg-action-foreground' : 'bg-action';
   return (
-    <Pressable
+    <Pressable className="active:opacity-60"
       // Measured on the row itself: the bars take no touches, so the tap's x is across all of them.
       onPress={onSeek ? (e: GestureResponderEvent) => onSeek(e.nativeEvent.locationX / span) : undefined}
       onLongPress={onLongPress}
@@ -362,7 +362,7 @@ export const VoiceNote = memo(function VoiceNote({
    * parts carrying it themselves behave the same everywhere.
    */
   const words = (text: string, className: string, numberOfLines: number, style?: { width: number }) => (
-    <Pressable
+    <Pressable className="active:opacity-60"
       onPress={retry ? voice.toggle : undefined}
       onLongPress={onHold}
       delayLongPress={300}

@@ -1,4 +1,3 @@
-import { PressableScale } from '@/components/PressableScale';
 import { View, Text, Pressable, TextInput, Alert, ActivityIndicator, FlatList } from 'react-native';
 import { KeyboardFrame, useFooterInset } from '@/components/KeyboardForm';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,6 +5,7 @@ import { router } from 'expo-router';
 import { goToTab } from '@/src/lib/navigation';
 import { useMemo, useState } from 'react';
 import { CheckIcon, ChevronRightIcon, UsersIcon, SearchIcon } from 'lucide-react-native';
+import { EmptyState } from '@/components/EmptyState';
 import { cssInterop } from 'nativewind';
 import { useCreateGroupChat, useOpenDirectChat, useTheme } from '@/src/hooks';
 import { useAllConnections } from '@/src/hooks/useFriends';
@@ -169,17 +169,12 @@ export default function NewChatScreen() {
       <LoadFailed what="your connections" onRetry={() => refetch()} compact />
     </View>
   ) : chattable.length === 0 ? (
-    <PressableScale
-      onPress={() => goToTab('/(app)/(tabs)/connect?view=people')}
-      accessibilityRole="button"
-      className="mx-5 bg-card rounded-2xl px-4 py-6 items-center"
-    >
-      <Text className="text-foreground text-body font-semibold">No connections yet</Text>
-      <Text className="text-muted-foreground text-meta mt-1 text-center">
-        You can only chat with people you’re connected with.
-      </Text>
-      <Text className="text-primary text-meta font-bold mt-3">Find people</Text>
-    </PressableScale>
+    <EmptyState
+      icon={UsersIcon}
+      title="No connections yet"
+      body="You can only chat with people you’re connected with."
+      action={{ label: 'Find people', onPress: () => goToTab('/(app)/(tabs)/connect?view=people') }}
+    />
   ) : (
     <Text className="text-muted-foreground text-meta text-center py-6">No connections match “{search.trim()}”.</Text>
   );

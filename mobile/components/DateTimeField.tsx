@@ -102,7 +102,7 @@ export function DateTimeField({
 
   const clear =
     clearable && value !== null ? (
-      <Pressable
+      <Pressable className="active:opacity-60"
         onPress={() => onChange(null)}
         hitSlop={14}
         accessibilityRole="button"

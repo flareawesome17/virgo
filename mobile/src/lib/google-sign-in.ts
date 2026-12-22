@@ -38,13 +38,13 @@ export function googleFailure(word: string | null | undefined): string {
     case 'expired':
       return 'That sign-in took too long or was already used. Try Continue with Google again.';
     case 'no-email':
-      return 'Google did not share a confirmed email address, so an account could not be made. Sign up with email instead.';
+      return 'Google did not share a confirmed email address, so an account couldn’t be made. Sign up with email instead.';
     case 'other-google-account':
       return 'That email already belongs to an account that signs in with a different Google account.';
     case 'email-in-use':
       return 'That email already has a Virgo account. Sign in with your email and password instead.';
     default:
-      return 'Google could not confirm that sign-in. Try again.';
+      return 'Google couldn’t confirm that sign-in. Try again.';
   }
 }
 

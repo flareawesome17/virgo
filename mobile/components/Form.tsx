@@ -274,6 +274,7 @@ export function FormSwitchRow({
   onValueChange,
   first,
   disabled,
+  hint,
 }: {
   icon?: LucideIcon;
   label: string;
@@ -281,13 +282,22 @@ export function FormSwitchRow({
   onValueChange: (next: boolean) => void;
   first?: boolean;
   disabled?: boolean;
+  /** What turning it on does, in a line under the label. */
+  hint?: string;
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   return (
-    <View className={`${ROW} ${first ? '' : 'border-t border-border/40'}`}>
+    <View className={`${ROW} ${hint ? 'py-3' : ''} ${first ? '' : 'border-t border-border/40'}`}>
       {Icon ? <Icon size={19} color={palette.secondaryForeground} /> : null}
-      <Text className="flex-1 text-foreground text-body font-medium">{label}</Text>
+      {hint ? (
+        <View className="flex-1">
+          <Text className="text-foreground text-body font-medium">{label}</Text>
+          <Text className="text-muted-foreground text-meta mt-0.5">{hint}</Text>
+        </View>
+      ) : (
+        <Text className="flex-1 text-foreground text-body font-medium">{label}</Text>
+      )}
       <AppSwitch
         value={value}
         onValueChange={onValueChange}
