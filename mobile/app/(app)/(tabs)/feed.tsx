@@ -1,49 +1,93 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Pressable,
   RefreshControl,
   Text,
   View,
+  type FlatList,
   type ViewToken,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { router, useNavigation } from 'expo-router';
+import { useNavigation } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
-import { CheckIcon, ImageIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import { EmptyState, FeedSkeleton, TabScreen, useTabBottomInset } from '@/components';
+import { useQueryClient } from '@tanstack/react-query';
+import { FeedSkeleton, TabScreen, useTabBottomInset } from '@/components';
 import { LoadFailed } from '@/components/LoadFailed';
-import { RemoteImage } from '@/components/RemoteImage';
 import { ShowcaseCard, type ShowcaseCardActions } from '@/components/ShowcaseCard';
 import { useShowcaseCardHost } from '@/components/ShowcaseCardHost';
-import { useAuth, useFeed, useTheme } from '@/src/hooks';
+import { FeedComposer } from '@/components/feed/FeedComposer';
+import { FeedEnd, NothingHere, type ChosenPerson } from '@/components/feed/FeedEnds';
+import { FacesLoading, FeedFaces, OnlyFrom } from '@/components/feed/FeedFaces';
+import { FeedFilters, WHOLE_FEED, type ShownFeed } from '@/components/feed/FeedFilters';
+import { PeopleNearYou, useAsking } from '@/components/feed/PeopleNearYou';
+import { useReadPosts } from '@/components/feed/useReadPosts';
+import { useAuth, useFeed, useFeedCircles, useFeedSeen, useTheme } from '@/src/hooks';
 import { useChrome, useChromeScroll } from '@/src/providers/ChromeProvider';
-import type { FeedItem } from '@/src/api';
+import type { FeedCircle, FeedItem } from '@/src/api';
+import { queryKeys } from '@/src/api/queryKeys';
 import { onFeedTop } from '@/src/lib/feed-top';
 import { createFilmTurn, nextFilmTurn } from '@/src/lib/film-turn';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [CheckIcon, ImageIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+/** People to meet come once in the whole feed, after this many posts. */
+const PEOPLE_AFTER = 3;
+const PEOPLE = 'people';
+type Row = FeedItem | typeof PEOPLE;
+
+const postsOf = (tokens: ViewToken<Row>[]): FeedItem[] =>
+  // `item` is typed non-null but arrives null for a row that has just been
+  // removed, and this runs during that frame.
+  tokens.flatMap(({ item }) => (item && item !== PEOPLE ? [item] : []));
 
 /**
- * The feed.
+ * The feed: the people first, then what they made.
  *
- * One list: public work from everyone, what your connections showed to
- * connections only, and your own. It was two tabs, Everyone and Connections,
- * and the second was the first with most of it taken away.
- *
- * Each post is a card with everything on it — the work at its own shape, the
- * heart, the thread and the shelf a tap away in sheets — so reading the feed
- * never means opening and closing a screen per post.
+ * Your connections' faces lead it, ringed when they have posted something you
+ * have not seen; a tap shows only that. Under the bar, one line of chips
+ * narrows it to connections, to around you, or to a kind of work. Each post is
+ * a panel with everything on it — the work at its own shape, who liked it, how
+ * it was made, what was said — and the thread and the shelf a tap away in
+ * sheets, so reading the feed never means opening and closing a screen per
+ * post.
  */
 export default function FeedScreen() {
-  const list = useRef<FlatList<FeedItem> | null>(null);
+  const list = useRef<FlatList<Row> | null>(null);
   const host = useShowcaseCardHost();
   const { reveal } = useChrome();
+  const { circles, isLoading: circlesLoading } = useFeedCircles();
+  const { opened } = useFeedSeen();
+  const [shown, setShown] = useState<ShownFeed>(WHOLE_FEED);
+  /** One connection's posts, in place of the feed. */
+  const [person, setPerson] = useState<ChosenPerson | null>(null);
+
+  const toTop = useCallback(
+    (animated = true) => {
+      list.current?.scrollToOffset({ offset: 0, animated });
+      reveal();
+    },
+    [reveal],
+  );
+
+  /** Another set of posts, read from its start. */
+  const show = useCallback(
+    (next: ShownFeed) => {
+      setPerson(null);
+      setShown(next);
+      toTop(false);
+    },
+    [toTop],
+  );
+
+  const showPerson = (circle: FeedCircle) => {
+    toTop(false);
+    if (person?.circle.id === circle.id) {
+      setPerson(null);
+      return;
+    }
+    setPerson({ circle, since: circle.newCount > 0 ? circle.newSince : undefined });
+    if (circle.newCount > 0) opened(circle);
+  };
 
   // Tapping the Feed tab while on it goes back to the top, as every feed does.
   const navigation = useNavigation();
@@ -53,57 +97,98 @@ export default function FeedScreen() {
     const off = (navigation as unknown as {
       addListener: (event: 'tabPress', cb: () => void) => () => void;
     }).addListener('tabPress', () => {
-      if (!focused) return;
-      list.current?.scrollToOffset({ offset: 0, animated: true });
-      reveal();
+      if (focused) toTop();
     });
     return off;
-  }, [navigation, focused, reveal]);
+  }, [navigation, focused, toTop]);
 
-  // After Post, to the top, where the new post now is (board 298).
-  useEffect(
-    () =>
-      onFeedTop(() => {
-        list.current?.scrollToOffset({ offset: 0, animated: true });
-        reveal();
-      }),
-    [reveal],
-  );
+  // After Post, to the top of the whole feed, where the new post now is
+  // (board 298). Narrowed, it might not be in what is showing.
+  useEffect(() => onFeedTop(() => show(WHOLE_FEED)), [show]);
 
   return (
-    <TabScreen title="Feed" create="showcase">
+    <TabScreen
+      title="Feed"
+      create="showcase"
+      under={
+        <FeedFilters
+          shown={shown}
+          active={person === null}
+          unseen={circles.reduce((all, circle) => all + circle.newCount, 0)}
+          onChange={show}
+        />
+      }
+    >
       <FeedList
-        listRef={(next) => {
-          list.current = next;
-        }}
+        listRef={list}
         actions={host.actions}
+        circles={circles}
+        circlesLoading={circlesLoading}
+        shown={shown}
+        person={person}
+        focused={focused}
+        onPerson={showPerson}
+        onAllOfTheirs={() => {
+          setPerson((now) => (now ? { circle: now.circle } : now));
+          toTop(false);
+        }}
+        onLeavePerson={() => {
+          setPerson(null);
+          toTop(false);
+        }}
+        onEverything={() => show(WHOLE_FEED)}
+        onTop={() => toTop()}
       />
       {host.element}
     </TabScreen>
   );
 }
 
-/** The list, with its pages and its film turn. */
+/** The list, with what stands over it, its pages and its film turn. */
 function FeedList({
   listRef,
   actions,
+  circles,
+  circlesLoading,
+  shown,
+  person,
+  focused,
+  onPerson,
+  onAllOfTheirs,
+  onLeavePerson,
+  onEverything,
+  onTop,
 }: {
-  listRef: (list: FlatList<FeedItem> | null) => void;
+  listRef: RefObject<FlatList<Row> | null>;
   actions: ShowcaseCardActions;
+  circles: FeedCircle[];
+  circlesLoading: boolean;
+  shown: ShownFeed;
+  person: ChosenPerson | null;
+  /**
+   * Whether the feed is the screen being looked at. Tabs stay mounted, and so
+   * does a screen with another pushed over it.
+   */
+  focused: boolean;
+  onPerson: (circle: FeedCircle) => void;
+  onAllOfTheirs: () => void;
+  onLeavePerson: () => void;
+  onEverything: () => void;
+  onTop: () => void;
 }) {
   const onScroll = useChromeScroll();
   const bottomInset = useTabBottomInset();
-  const { user, profile } = useAuth();
-  const userId = user?.id;
-  const { reveal } = useChrome();
+  const queryClient = useQueryClient();
+  const userId = useAuth().user?.id;
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [refreshing, setRefreshing] = useState(false);
   const filmTurn = useRef(createFilmTurn()).current;
-  const list = useRef<FlatList<FeedItem> | null>(null);
+  const asking = useAsking();
 
   const {
     items,
+    near,
     loadFailed,
     isLoading,
     refetch,
@@ -111,90 +196,140 @@ function FeedList({
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
-  } = useFeed();
+  } = useFeed(person ? { makerId: person.circle.id, since: person.since } : shown);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await refetch();
+    await Promise.all([
+      refetch(),
+      queryClient.refetchQueries({ queryKey: queryKeys.feed.circles, type: 'active' }),
+      queryClient.refetchQueries({ queryKey: [...queryKeys.discover.all, 'nearby'], type: 'active' }),
+    ]);
     setRefreshing(false);
-  }, [refetch]);
+  }, [refetch, queryClient]);
+
+  // Back from giving a town: near can be answered now.
+  const placeless = !person && shown.scope === 'near' && near === null;
+  const wasFocused = useRef(focused);
+  useEffect(() => {
+    if (focused && !wasFocused.current && placeless) void refetch();
+    wasFocused.current = focused;
+  }, [focused, placeless, refetch]);
 
   const onEnd = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
-  /**
-   * Which card is on screen, so a film that scrolls away stops.
-   *
-   * Held in refs because FlatList refuses a viewability callback whose
-   * identity changes between renders.
-   */
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
-  const onViewableItemsChanged = useRef(
-    ({ viewableItems }: { viewableItems: ViewToken<FeedItem>[] }) =>
-      // `item` is typed non-null but arrives null for a row that has just been
-      // removed, and this runs during that frame.
-      filmTurn.set({
-        id: nextFilmTurn(
-          filmTurn.current(),
-          viewableItems.flatMap((token) => (token.item?.id ? [token.item.id] : [])),
-        ),
-      }),
-  ).current;
+  // Only a feed with everybody's posts in it, newest first, is read down past
+  // everything that is new from somebody.
+  const read = useReadPosts(circles, !person && !shown.kind && shown.scope !== 'near');
 
   /**
-   * Whether the feed is the screen being looked at. Tabs stay mounted, and so
-   * does a screen with another pushed over it, so "the card on screen" alone
-   * kept a film playing.
+   * Which posts are on screen: so a film that scrolls away stops, and so what
+   * has been looked at stops being new.
+   *
+   * Measured by how much of the screen a post fills, not how much of the post
+   * shows: a tall film with a conversation under it is longer than the screen,
+   * and never had most of itself on it. Held in a ref because FlatList refuses
+   * viewability callbacks whose identity changes between renders.
    */
-  const focused = useIsFocused();
+  const viewability = useRef([
+    {
+      viewabilityConfig: { viewAreaCoveragePercentThreshold: 50 },
+      onViewableItemsChanged: ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) =>
+        filmTurn.set({
+          id: nextFilmTurn(
+            filmTurn.current(),
+            postsOf(viewableItems).map((item) => item.id),
+          ),
+        }),
+    },
+    {
+      viewabilityConfig: { viewAreaCoveragePercentThreshold: 50, minimumViewTime: 700 },
+      onViewableItemsChanged: ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) =>
+        postsOf(viewableItems).forEach(read),
+    },
+  ]).current;
+
+  // "The card on screen" alone kept a film playing behind another screen.
   useEffect(() => filmTurn.set({ focused }), [filmTurn, focused]);
 
   const renderItem = useCallback(
-    ({ item }: { item: FeedItem }) => (
-      <ShowcaseCard item={item} mine={item.userId === userId} actions={actions} filmTurn={filmTurn} />
-    ),
-    [userId, actions, filmTurn],
+    ({ item }: { item: Row }) =>
+      item === PEOPLE ? (
+        <PeopleNearYou asking={asking} />
+      ) : (
+        <ShowcaseCard item={item} mine={item.userId === userId} actions={actions} filmTurn={filmTurn} />
+      ),
+    [userId, actions, filmTurn, asking],
   );
 
-  if (isLoading) return <FeedSkeleton />;
-  if (loadFailed && items.length === 0) {
-    return <LoadFailed what="the feed" onRetry={() => refetch()} />;
-  }
+  const narrowed = shown.scope !== 'everyone' || Boolean(shown.kind);
+  const noFaces = !circlesLoading && circles.length === 0;
+  // People to meet lead Near you, and a feed with no faces over it; anywhere
+  // else they come once, a few posts into the whole feed.
+  const peopleFirst = !person && (shown.scope === 'near' ? !placeless : noFaces);
+  const peopleAt =
+    !person && !narrowed && !circlesLoading && !noFaces && (items.length >= PEOPLE_AFTER || !hasNextPage)
+      ? Math.min(PEOPLE_AFTER, items.length)
+      : 0;
+  const rows: Row[] =
+    peopleAt > 0 ? [...items.slice(0, peopleAt), PEOPLE, ...items.slice(peopleAt)] : items;
 
   return (
     <Animated.FlatList
-      ref={((next: FlatList<FeedItem> | null) => {
-        list.current = next;
-        listRef(next);
-      }) as never}
+      ref={listRef as never}
       onScroll={onScroll}
       scrollEventThrottle={16}
-      data={items}
-      keyExtractor={(i) => i.id}
+      data={rows}
+      keyExtractor={(row) => (row === PEOPLE ? PEOPLE : row.id)}
       renderItem={renderItem}
-      viewabilityConfig={viewabilityConfig}
-      onViewableItemsChanged={onViewableItemsChanged}
+      viewabilityConfigCallbackPairs={viewability}
       // Each card is most of a screen tall, with a photograph or a film in
       // it. The defaults keep ten screens' worth mounted and add ten at a
       // time, which is a lot of decoding for a list read one card at once.
       initialNumToRender={2}
       maxToRenderPerBatch={2}
       windowSize={5}
-      contentContainerStyle={{ paddingTop: 4, paddingBottom: bottomInset }}
+      contentContainerStyle={{ paddingBottom: bottomInset }}
       showsVerticalScrollIndicator={false}
       onEndReached={onEnd}
       onEndReachedThreshold={0.6}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
       }
-      // Posting is offered where the feed is read, not only behind the plus.
       ListHeaderComponent={
-        items.length > 0 ? (
-          <PostPrompt name={profile?.displayName ?? null} avatarUrl={profile?.avatarUrl ?? null} />
-        ) : null
+        <>
+          {circlesLoading ? (
+            <FacesLoading />
+          ) : noFaces ? (
+            <FeedComposer />
+          ) : (
+            <FeedFaces circles={circles} chosenId={person?.circle.id} onChoose={onPerson} />
+          )}
+          {person ? (
+            <OnlyFrom
+              // Each their own: a chat still opening for one is not the next one's.
+              key={person.circle.id}
+              circle={person.circle}
+              newCount={person.since ? person.circle.newCount : 0}
+              onClose={onLeavePerson}
+            />
+          ) : null}
+          {peopleFirst ? <PeopleNearYou asking={asking} /> : null}
+        </>
       }
-      ListEmptyComponent={<EmptyFeed />}
+      ListEmptyComponent={
+        isLoading ? (
+          <FeedSkeleton />
+        ) : loadFailed ? (
+          <View className="pt-14">
+            <LoadFailed what="the feed" onRetry={() => refetch()} />
+          </View>
+        ) : (
+          <NothingHere person={person} shown={shown} near={near} onEverything={onEverything} />
+        )
+      }
       ListFooterComponent={
         isFetchingNextPage ? (
           <View className="py-6">
@@ -204,102 +339,25 @@ function FeedList({
           // A failed page looked like the end of the feed, with nothing to
           // try again with.
           <View className="py-5 items-center">
-            <Text className="text-muted-foreground text-meta leading-[18px]">{"Couldn't load more."}</Text>
+            <Text className="text-muted-foreground text-meta">{"Couldn't load more."}</Text>
             <Pressable
               onPress={() => void fetchNextPage()}
               accessibilityRole="button"
-              className="mt-2 h-11 px-5 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
+              className="mt-2 h-11 px-5 rounded-full bg-muted items-center justify-center active:opacity-60"
             >
               <Text className="text-foreground text-body font-semibold">Try again</Text>
             </Pressable>
           </View>
         ) : items.length > 0 && !hasNextPage ? (
           <FeedEnd
-            onTop={() => {
-              list.current?.scrollToOffset({ offset: 0, animated: true });
-              reveal();
-            }}
+            person={person}
+            narrowed={narrowed}
+            onAllOfTheirs={onAllOfTheirs}
+            onEverything={person ? onLeavePerson : onEverything}
+            onTop={onTop}
           />
         ) : null
       }
     />
-  );
-}
-
-function EmptyFeed() {
-  return (
-    <View className="pt-12">
-      <EmptyState
-        icon={ImageIcon}
-        title="Nothing here yet"
-        body="Be the first. Post a piece of work and say how you made it — that is what other people come here to read."
-        action={{ label: 'Post a showcase', onPress: () => router.push('/showcase/new') }}
-      />
-    </View>
-  );
-}
-
-/**
- * "Show a piece of your work": the way to post, at the head of the feed.
- *
- * The plus in the header does the same. This is for whoever is reading the
- * feed and has not thought to look there.
- */
-function PostPrompt({ name, avatarUrl }: { name: string | null; avatarUrl: string | null }) {
-  return (
-    <Pressable
-      onPress={() => router.push('/showcase/new')}
-      accessibilityRole="button"
-      accessibilityLabel="Post a showcase"
-      className="mx-5 mt-2 mb-3 h-[52px] rounded-2xl border border-border/40 bg-card flex-row items-center gap-3 pl-2.5 pr-2 active:opacity-60"
-    >
-      <View className="w-8 h-8 rounded-full overflow-hidden bg-muted items-center justify-center">
-        {avatarUrl ? (
-          <RemoteImage source={{ uri: avatarUrl }} style={{ width: 32, height: 32 }} />
-        ) : (
-          <Text className="text-foreground text-meta font-bold">{(name ?? '').charAt(0).toUpperCase()}</Text>
-        )}
-      </View>
-      <Text className="flex-1 text-muted-foreground text-body" numberOfLines={1}>
-        Show a piece of your work
-      </Text>
-      <View className="h-9 px-3.5 rounded-xl bg-muted flex-row items-center gap-1.5">
-        <ImageIcon size={16} className="text-foreground" />
-        <Text className="text-foreground text-body font-semibold">Post</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-/** The end of the feed: said plainly, with the two things left to do. */
-function FeedEnd({ onTop }: { onTop: () => void }) {
-  return (
-    <View className="mx-5 mt-1 mb-6 rounded-[20px] border border-border/40 bg-card px-5 py-6 items-center">
-      <View className="w-12 h-12 rounded-2xl bg-muted items-center justify-center mb-3">
-        <CheckIcon size={22} className="text-secondary-foreground" strokeWidth={2.4} />
-      </View>
-      <Text className="text-foreground text-heading leading-6 font-bold text-center" accessibilityRole="header">
-        You have seen it all
-      </Text>
-      <Text className="text-muted-foreground text-body leading-[22px] text-center mt-1.5">
-        That is every piece of work on the feed. Add yours, and say how you made it.
-      </Text>
-      <View className="flex-row gap-2 self-stretch mt-4">
-        <Pressable
-          onPress={() => router.push('/showcase/new')}
-          accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-action items-center justify-center active:opacity-60"
-        >
-          <Text className="text-action-foreground text-body font-semibold">Post your work</Text>
-        </Pressable>
-        <Pressable
-          onPress={onTop}
-          accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
-        >
-          <Text className="text-foreground text-body font-semibold">Back to the top</Text>
-        </Pressable>
-      </View>
-    </View>
   );
 }

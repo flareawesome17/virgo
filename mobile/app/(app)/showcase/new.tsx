@@ -95,7 +95,7 @@ const MAX_TAG_LENGTH = 32;
  * What kind of work it is. One at most, and none is fine. The API keeps it as
  * the words themselves, which is what a card prints.
  */
-const CATEGORIES = ['Wedding', 'Prenup', 'Debut', 'Portrait', 'Event', 'Commercial'];
+const CATEGORIES = ['Wedding', 'Prenup', 'Debut', 'Portrait', 'Event', 'Food', 'Product', 'Commercial'];
 
 /** Said when a film and photographs meet, by the grid and by a refused post. */
 const FILM_ALONE = 'A film is posted on its own.';
@@ -109,10 +109,14 @@ const NO_MIXING = "Photos and a film can't share a post.";
  * along.
  */
 export default function NewShowcaseScreen() {
-  const { edit } = useLocalSearchParams<{ edit?: string }>();
+  // `pick`: from the feed's Photos and Film buttons, which open the grid on
+  // one of them.
+  const { edit, pick } = useLocalSearchParams<{ edit?: string; pick?: string }>();
   const { showcase, error, loadFailed, refetch } = useShowcase(edit);
 
-  if (!edit) return <ShowcaseForm />;
+  if (!edit) {
+    return <ShowcaseForm startOn={pick === 'photos' ? 'image' : pick === 'film' ? 'video' : undefined} />;
+  }
   if (!showcase) {
     return (
       <DetailFallback
@@ -137,7 +141,7 @@ export default function NewShowcaseScreen() {
  * and the words have a page to themselves. An edit opens on the words, which
  * is what an edit is nearly always for; the work is one tap back.
  */
-function ShowcaseForm({ existing }: { existing?: Showcase }) {
+function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: PieceKind }) {
   const { create, update, setPublished } = useShowcaseActions();
   const editing = Boolean(existing);
   const busy = create.isPending || update.isPending || setPublished.isPending;
@@ -210,6 +214,8 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
    * fetched twice.
    */
   const [albumId, setAlbumId] = useState<string | undefined>(undefined);
+  /** Only photographs or only films in the grid, until it is let go of. */
+  const [only, setOnly] = useState<PieceKind | undefined>(startOn);
   // A chosen set of work and a written caption are worth asking about.
   const { allowLeave } = useDiscardGuard({
     picked,
@@ -249,8 +255,10 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
   const onSent = useCallback(
     (items: { uri: string; mimeType: string; albumId: string }[]) => {
       setPending((current) => [...current, ...items.map(({ uri, mimeType }) => ({ uri, mimeType }))]);
-      // Onto the album they are going to, so they appear where they land.
+      // Onto the album they are going to, so they appear where they land, and
+      // whatever they are.
       setAlbumId(items[0]?.albumId);
+      setOnly(undefined);
     },
     [],
   );
@@ -275,8 +283,9 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
   };
 
   const files = useInfiniteQuery({
-    queryKey: albumFilesQueryKey(albumId),
-    queryFn: ({ pageParam }) => storageApi.listFiles({ albumId, cursor: pageParam, limit: 100 }),
+    queryKey: albumFilesQueryKey(albumId, { kind: only }),
+    queryFn: ({ pageParam }) =>
+      storageApi.listFiles({ albumId, kind: only, cursor: pageParam, limit: 100 }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -645,6 +654,8 @@ function ShowcaseForm({ existing }: { existing?: Showcase }) {
               albums={albums}
               albumId={albumId}
               onAlbum={setAlbumId}
+              only={only}
+              onShowAll={() => setOnly(undefined)}
               files={available}
               state={files.isLoading ? 'loading' : files.isError || files.isPaused ? 'failed' : 'ready'}
               hasMore={Boolean(files.hasNextPage)}

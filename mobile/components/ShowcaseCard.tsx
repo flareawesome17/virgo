@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, useSyncExternalStore, type ReactNode
 import {
   Platform,
   Pressable,
+  ScrollView,
   Text,
   View,
   useWindowDimensions,
@@ -21,15 +22,17 @@ import type { Href } from 'expo-router';
 import {
   BookmarkIcon,
   ChevronDownIcon,
+  ChevronUpIcon,
   EllipsisIcon,
   HeartIcon,
   LockIcon,
   MessageCircleIcon,
-  Share2Icon,
-  ShareIcon,
+  SendIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { RemoteImage } from '@/components/RemoteImage';
+import { LikedBy, PostTalk } from '@/components/feed/PostTalk';
+import { townOf } from '@/components/feed/parts';
+import { PersonFace } from '@/components/PersonFace';
 import { ShowcaseFilm } from '@/components/ShowcaseFilm';
 import { PieceCarousel, PieceImage, feedFrameAspect, fitIn } from '@/components/ShowcaseMedia';
 import { ShowcaseViewer } from '@/components/ShowcaseViewer';
@@ -37,6 +40,7 @@ import { useLike, useTheme } from '@/src/hooks';
 import {
   makerOf,
   showcaseStatus,
+  type Comment,
   type FeedItem,
   type ShowcasePiece,
   type ShowcaseStatus,
@@ -47,14 +51,11 @@ import { isShareable, shareShowcase } from '@/src/lib/showcase-share';
 import { PALETTES } from '@/theme';
 
 for (const Icon of [
-  BookmarkIcon, ChevronDownIcon, EllipsisIcon, HeartIcon, LockIcon, MessageCircleIcon, Share2Icon,
-  ShareIcon,
+  BookmarkIcon, ChevronDownIcon, ChevronUpIcon, EllipsisIcon, HeartIcon, LockIcon,
+  MessageCircleIcon, SendIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
-
-/** Each platform's own picture for "share": the box and arrow on iOS, the three dots on Android. */
-const ShareGlyph = Platform.OS === 'ios' ? ShareIcon : Share2Icon;
 
 /**
  * Two taps on a photograph this close together are a like. One tap waits this
@@ -62,15 +63,15 @@ const ShareGlyph = Platform.OS === 'ios' ? ShareIcon : Share2Icon;
  */
 const DOUBLE_TAP_MS = 300;
 
-/** How many lines of caption a card shows before "more". */
-const CAPTION_LINES = 2;
+/** How many lines of its words a card shows before "more". */
+const WORDS_LINES = 3;
 /**
  * Characters given up at the end of the last line shown, so "… more" fits on
- * it rather than being pushed onto a third.
+ * it rather than being pushed onto another.
  */
 const MORE_ROOM = 10;
-/** Where the web preview, which cannot measure lines, cuts a caption. */
-const WEB_CAPTION_CUT = 110;
+/** Where the web preview, which cannot measure lines, cuts them. */
+const WEB_WORDS_CUT = 130;
 
 /**
  * What a card asks of the screen it is on. One set per screen rather than per
@@ -79,8 +80,8 @@ const WEB_CAPTION_CUT = 110;
  * for.
  */
 export interface ShowcaseCardActions {
-  /** The thread, in a sheet. */
-  comments: (item: FeedItem) => void;
+  /** The thread, in a sheet: answering one of them, or ready to write a new one. */
+  comments: (item: FeedItem, how?: { replyTo?: Comment; write?: boolean }) => void;
   /** The ⋯ sheet. `mine` decides what it offers. */
   options: (item: FeedItem, mine: boolean) => void;
   /** A tap on the bookmark: keep to the last shelf, or open the sheet if kept. */
@@ -100,12 +101,12 @@ const alwaysSubscribed = () => () => undefined;
 
 /**
  * One showcase, the way a feed draws a post: who made it and when, the work at
- * its own shape, what you can do about it, the words, and how it was made.
+ * its own shape, what you can do about it, who liked it, the words, how it was
+ * made, and what people said. The work runs edge to edge on a panel of its
+ * own, so where one post ends and the next begins is never in doubt.
  *
- * How it was made is what this feed has that a photo app does not, so its tags
- * are on the card and the note is one tap under them. It was a small link
- * beneath the caption. What a thing has been liked or said about is a number
- * beside its own button, not a line of its own.
+ * How it was made is what this feed has that a photo app does not, so it is
+ * the first chip of the row its gear is in, and the note opens under it.
  *
  * The same card in the feed and in the post sheet a shelf or a profile opens,
  * so a post looks and behaves the same wherever it is met. It never opens a
@@ -118,6 +119,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
   actions,
   filmTurn,
   filmActive = true,
+  talk = true,
 }: {
   item: FeedItem;
   /**
@@ -131,6 +133,8 @@ export const ShowcaseCard = memo(function ShowcaseCard({
   filmTurn?: FilmTurn;
   /** Whether the screen the card is on is the one being looked at. */
   filmActive?: boolean;
+  /** Off for the post's own screen, which has the whole thread under the card. */
+  talk?: boolean;
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -146,8 +150,6 @@ export const ShowcaseCard = memo(function ShowcaseCard({
   // Absent is open, as the server's default is.
   const commentsOpen = mine || item.allowComments !== false;
   const posted = postedAgo(item.publishedAt ?? item.createdAt);
-  const [craftOpen, setCraftOpen] = useState(false);
-
   const openMaker = () => {
     // Your own profile needs no published handle; anybody else's is only
     // reachable once they have published one.
@@ -166,47 +168,45 @@ export const ShowcaseCard = memo(function ShowcaseCard({
     if (!item.likedByMe) like.mutate({ showcaseId: item.id, liked: true });
   };
 
-  // Who they are, then when: the time used to trail the card in the smallest
-  // type on it.
-  const subtitle = [maker.title, posted.short].filter(Boolean).join(' · ');
-  // What kind of work it is and where, under the title.
-  const about = [item.category, item.location].filter(Boolean).join(' · ');
-  const hasCraft = Boolean(item.craftNote) || item.craftTags.length > 0;
   const connectionsOnly = item.visibility === 'connections';
+  // Who can see it, what they do and where. The time comes after it and is
+  // never cut: on a narrow phone the place gives way first.
+  const line = [connectionsOnly ? 'Connections only' : null, mine ? null : maker.title, townOf(item.location)]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
-    <View className="pb-7">
-      <View className="flex-row items-center pl-3.5 pr-1 min-h-[60px] gap-1">
+    <View className="mb-2 pb-3.5 bg-card">
+      <View className="flex-row items-center pl-4 pr-1.5 min-h-[60px]">
         <Pressable
           onPress={openMaker}
           disabled={!mine && !maker.handle}
           accessibilityRole="button"
           accessibilityLabel={
-            (mine ? 'Your profile' : `${maker.displayName}'s profile`) + (posted.label ? `. ${posted.label}` : '')
+            (mine ? 'Your profile' : `${maker.displayName}'s profile`) +
+            (line ? `. ${line}` : '') +
+            (posted.label ? `. ${posted.label}` : '')
           }
-          className="flex-1 min-w-0 min-h-[48px] flex-row items-center gap-3 px-1.5 rounded-xl active:opacity-60"
+          className="flex-1 min-w-0 min-h-[48px] mr-[11px] flex-row items-center gap-[11px] active:opacity-60"
         >
-          <View className="w-10 h-10 rounded-full overflow-hidden bg-muted items-center justify-center">
-            {maker.avatarUrl ? (
-              <RemoteImage source={{ uri: maker.avatarUrl }} style={{ width: 40, height: 40 }} />
-            ) : (
-              <Text className="text-foreground text-body font-bold">
-                {maker.displayName.charAt(0).toUpperCase()}
-              </Text>
-            )}
-          </View>
+          <PersonFace name={maker.displayName} url={maker.avatarUrl} size={40} />
           <View className="flex-1 min-w-0">
             <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
               {mine ? 'You' : maker.displayName}
             </Text>
-            {subtitle || connectionsOnly ? (
-              <View className="flex-row items-center gap-1">
-                {connectionsOnly ? <LockIcon size={12} className="text-muted-foreground" /> : null}
-                <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
-                  {[connectionsOnly ? 'Connections only' : null, mine ? posted.short : subtitle]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
+            {line || posted.short ? (
+              <View className="flex-row items-center">
+                {connectionsOnly ? <LockIcon size={12} className="mr-1 text-muted-foreground" /> : null}
+                {line ? (
+                  <Text className="shrink text-muted-foreground text-meta" numberOfLines={1}>
+                    {line}
+                  </Text>
+                ) : null}
+                {posted.short ? (
+                  <Text className="shrink-0 text-muted-foreground text-meta" numberOfLines={1}>
+                    {line ? `\u00A0· ${posted.short}` : posted.short}
+                  </Text>
+                ) : null}
               </View>
             ) : null}
           </View>
@@ -216,20 +216,20 @@ export const ShowcaseCard = memo(function ShowcaseCard({
             onPress={() => actions.go(`/hire/${maker.handle}`)}
             accessibilityRole="button"
             accessibilityLabel={`Hire ${maker.displayName}`}
-            // 36 pt to look at, 44 pt to touch.
-            hitSlop={{ top: 4, bottom: 4 }}
-            className="h-9 px-4 rounded-xl bg-action items-center justify-center active:opacity-60"
+            // 34 pt to look at, 44 pt to touch.
+            hitSlop={{ top: 5, bottom: 5 }}
+            className="min-h-[34px] px-3.5 rounded-full bg-action-soft items-center justify-center active:opacity-60"
           >
-            <Text className="text-action-foreground text-body font-semibold">Hire</Text>
+            <Text className="text-action-soft-foreground text-[14px] leading-5 font-semibold">Hire</Text>
           </Pressable>
         ) : null}
         <Pressable
           onPress={() => actions.options(item, mine)}
           accessibilityRole="button"
           accessibilityLabel="More options for this post"
-          className="w-11 h-11 items-center justify-center rounded-full active:opacity-60"
+          className="w-11 h-11 items-center justify-center active:opacity-60"
         >
-          <EllipsisIcon size={20} className="text-foreground" />
+          <EllipsisIcon size={20} className="text-secondary-foreground" />
         </Pressable>
       </View>
 
@@ -245,7 +245,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
         onShare={shareable ? () => void shareShowcase(item, maker.displayName) : undefined}
       />
 
-      <View className="flex-row items-center pl-2 pr-5 pt-1">
+      <View className="h-12 flex-row items-center gap-1 px-2">
         <CountButton
           onPress={toggleLike}
           selected={item.likedByMe}
@@ -256,7 +256,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
           }
         >
           <HeartIcon
-            size={24}
+            size={23}
             className={item.likedByMe ? 'text-destructive' : 'text-foreground'}
             // A literal colour, not currentColor, which renders hollow on a
             // device. Unfilled is the whole difference between the states.
@@ -276,7 +276,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
             your own still offers it, to say what would make it shareable. */}
         {shareable || (mine && status !== 'removed') ? (
           <CountButton onPress={() => actions.share(item, mine)} count={0} label="Share this post">
-            <ShareGlyph size={22} className="text-foreground" />
+            <SendIcon size={22} className="text-foreground" />
           </CountButton>
         ) : null}
         <View className="flex-1" />
@@ -284,7 +284,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
           // Keeping your own work is refused, so there is no Keep on it; how
           // many people kept it is what is worth seeing instead.
           item.keptCount > 0 ? (
-            <Text className="text-muted-foreground text-meta leading-[18px]">{item.keptCount} kept</Text>
+            <Text className="px-2 text-muted-foreground text-meta">{item.keptCount} kept</Text>
           ) : null
         ) : (
           <Pressable
@@ -295,73 +295,26 @@ export const ShowcaseCard = memo(function ShowcaseCard({
             accessibilityState={{ selected: item.keptByMe }}
             accessibilityLabel={item.keptByMe ? 'Kept. Change where.' : 'Keep this'}
             accessibilityHint={item.keptByMe ? undefined : 'Long press to choose the shelf'}
-            // 36 pt to look at, 44 pt to touch.
-            hitSlop={{ top: 4, bottom: 4 }}
-            className={`h-9 pl-3 pr-3.5 rounded-xl flex-row items-center gap-1.5 active:opacity-60 ${
-              item.keptByMe ? 'bg-foreground' : 'bg-muted'
-            }`}
+            className="h-11 px-2 flex-row items-center gap-[7px] active:opacity-60"
           >
             <BookmarkIcon
-              size={16}
-              className={item.keptByMe ? 'text-background' : 'text-foreground'}
+              size={23}
+              className="text-foreground"
               // Filled once it is yours, and it says so: an outline that means
               // "kept" and an outline that means "keep" are the same picture.
-              fill={item.keptByMe ? palette.background : 'none'}
+              fill={item.keptByMe ? palette.foreground : 'none'}
             />
-            <Text className={`text-body font-semibold ${item.keptByMe ? 'text-background' : 'text-foreground'}`}>
+            <Text className="text-foreground text-body leading-5 font-semibold">
               {item.keptByMe ? 'Kept' : 'Keep'}
             </Text>
           </Pressable>
         )}
       </View>
 
-      <View className="px-5 pt-1">
-        {item.title ? (
-          <Text className="text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
-            {item.title}
-          </Text>
-        ) : null}
-        {about ? (
-          <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5" numberOfLines={1}>
-            {about}
-          </Text>
-        ) : null}
-        {item.caption ? <Caption text={item.caption} /> : null}
-
-        {hasCraft ? (
-          <Pressable
-            onPress={item.craftNote ? () => setCraftOpen((open) => !open) : undefined}
-            disabled={!item.craftNote}
-            accessibilityRole={item.craftNote ? 'button' : undefined}
-            accessibilityState={item.craftNote ? { expanded: craftOpen } : undefined}
-            accessibilityLabel={`How it was made${item.craftTags.length > 0 ? `: ${item.craftTags.join(', ')}` : ''}`}
-            accessibilityHint={item.craftNote && !craftOpen ? 'Shows the note' : undefined}
-            className="mt-2.5 rounded-2xl border border-border/40 bg-card px-3.5 py-3 gap-2.5 active:opacity-60"
-          >
-            <View className="flex-row items-center justify-between">
-              <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">How it was made</Text>
-              {item.craftNote ? (
-                <View style={{ transform: [{ rotate: craftOpen ? '180deg' : '0deg' }] }}>
-                  <ChevronDownIcon size={16} className="text-muted-foreground" />
-                </View>
-              ) : null}
-            </View>
-            {item.craftTags.length > 0 ? (
-              <View className="flex-row flex-wrap gap-1.5">
-                {item.craftTags.map((tag) => (
-                  <View key={tag} className="rounded-full bg-muted px-2.5 py-1">
-                    <Text className="text-secondary-foreground text-meta leading-[18px] font-medium">{tag}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            {/* With no tags there is nothing to show closed, so the note is. */}
-            {item.craftNote && (craftOpen || item.craftTags.length === 0) ? (
-              <Text className="text-secondary-foreground text-body leading-[22px]">{item.craftNote}</Text>
-            ) : null}
-          </Pressable>
-        ) : null}
-      </View>
+      <LikedBy item={item} />
+      <Words title={item.title} caption={item.caption} />
+      <Made note={item.craftNote} tags={item.craftTags} />
+      {talk ? <PostTalk item={item} mine={mine} actions={actions} /> : null}
     </View>
   );
 });
@@ -386,11 +339,11 @@ function CountButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={selected === undefined ? undefined : { selected }}
-      className="h-11 min-w-[44px] px-2 flex-row items-center justify-center gap-1.5 active:opacity-60"
+      className="h-11 min-w-[44px] px-2 flex-row items-center justify-center gap-[7px] active:opacity-60"
     >
       {children}
       {count > 0 ? (
-        <Text className="text-foreground text-body font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+        <Text className="text-foreground text-body leading-5 font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
           {count > 9999 ? `${Math.floor(count / 1000)}k` : count}
         </Text>
       ) : null}
@@ -615,35 +568,76 @@ function CardFilm({
 }
 
 /**
- * The caption, cut at two lines with "more" on the end of the second, and the
- * rest in place when it is tapped.
- *
- * Where to cut is measured, not guessed by length: the whole caption is laid
- * out once, unseen, at the card's width, and the first two lines of it are
- * what is shown, less room for "… more". Cutting at a character count left a
- * short caption with three lines of line breaks cut mid-word, and a long one
- * of narrow letters stopping half way along the line. The web preview cannot
- * measure lines, so there it falls back to a count.
- *
- * It began with the maker's name in bold, as photo apps do. The name is in
- * the byline directly above, at the same size.
+ * How it was made: the first chip of a row that slides sideways, with the
+ * gear after it, and the note in place under them when it is tapped.
  */
-function Caption({ text }: { text: string }) {
+function Made({ note, tags }: { note: string | null; tags: string[] }) {
+  const [open, setOpen] = useState(false);
+  if (!note && tags.length === 0) return null;
+  const Chevron = open ? ChevronUpIcon : ChevronDownIcon;
+  return (
+    <>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 10, gap: 6 }}
+      >
+        {note ? (
+          <Pressable
+            onPress={() => setOpen((now) => !now)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            hitSlop={{ top: 8, bottom: 8 }}
+            className={`h-7 pl-[11px] pr-2 rounded-full flex-row items-center gap-1 active:opacity-60 ${open ? 'bg-foreground' : 'bg-muted'}`}
+          >
+            <Text className={`text-meta font-semibold ${open ? 'text-background' : 'text-foreground'}`}>
+              How it was made
+            </Text>
+            <Chevron size={14} className={open ? 'text-background' : 'text-foreground'} />
+          </Pressable>
+        ) : null}
+        {tags.map((tag) => (
+          <View key={tag} className="h-7 px-[11px] rounded-full bg-muted justify-center">
+            <Text className="text-secondary-foreground text-meta font-medium">{tag}</Text>
+          </View>
+        ))}
+      </ScrollView>
+      {note && open ? (
+        <Text className="px-4 pt-2.5 text-secondary-foreground text-body leading-[22px]">{note}</Text>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The title and the caption, read as one and cut at three lines, with "more"
+ * on the end of the third and the rest in place when it is tapped.
+ *
+ * Where to cut is measured, not guessed by length: the whole of it is laid
+ * out once, unseen, at the card's width, and its first three lines are what is
+ * shown, less room for "… more". Cutting at a character count left a short
+ * caption with four lines of line breaks cut mid-word, and a long one of
+ * narrow letters stopping half way along the line. The web preview cannot
+ * measure lines, so there it falls back to a count.
+ */
+function Words({ title, caption }: { title: string | null; caption: string | null }) {
   const [expanded, setExpanded] = useState(false);
-  // What the clamped caption shows, for the caption it was measured on: ''
-  // when all of it fits. Keyed by the text, so an edited caption is measured
+  const text = [title, caption].filter(Boolean).join(' ');
+  // What the clamped words show, for the words they were measured on: ''
+  // when all of them fit. Keyed by the text, so an edited caption is measured
   // again rather than cut where the old one was.
   const [measured, setMeasured] = useState<{ text: string; cut: string } | null>(null);
+  if (!text) return null;
   const cut = measured?.text === text ? measured.cut : null;
 
   const onMeasure = (e: NativeSyntheticEvent<TextLayoutEventData>) => {
     const lines = e.nativeEvent.lines;
-    if (lines.length <= CAPTION_LINES) {
+    if (lines.length <= WORDS_LINES) {
       setMeasured({ text, cut: '' });
       return;
     }
     const shown = lines
-      .slice(0, CAPTION_LINES)
+      .slice(0, WORDS_LINES)
       .map((line) => line.text)
       .join('');
     const room = shown.slice(0, Math.max(0, shown.length - MORE_ROOM));
@@ -652,39 +646,48 @@ function Caption({ text }: { text: string }) {
     setMeasured({ text, cut: (atWord || room).trimEnd() });
   };
 
-  const webCut = Platform.OS === 'web' && cut === null && text.length > WEB_CAPTION_CUT;
+  const webCut = Platform.OS === 'web' && cut === null && text.length > WEB_WORDS_CUT;
   const clamped = !expanded && (Boolean(cut) || webCut);
   const shownText = expanded
     ? text
     : cut
       ? `${cut}… `
       : webCut
-        ? `${text.slice(0, WEB_CAPTION_CUT).trimEnd()}… `
+        ? `${text.slice(0, WEB_WORDS_CUT).trimEnd()}… `
         : text;
+  /** The title stands out of the words it begins. */
+  const drawn = (all: string) => (
+    <>
+      {title ? (
+        <Text className="text-foreground font-semibold">{all.slice(0, title.length)}</Text>
+      ) : null}
+      {all.slice(title?.length ?? 0)}
+    </>
+  );
 
   return (
-    <View className="mt-1">
+    <View className="mx-4 mt-[7px]">
       {!expanded && cut === null && Platform.OS !== 'web' ? (
         <Text
           onTextLayout={onMeasure}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           pointerEvents="none"
-          className="absolute left-0 right-0 top-0 text-body leading-[22px] opacity-0"
+          className="absolute left-0 right-0 top-0 text-body leading-[21px] opacity-0"
         >
-          {text}
+          {drawn(text)}
         </Text>
       ) : null}
       <Text
         onPress={clamped ? () => setExpanded(true) : undefined}
         accessibilityRole={clamped ? 'button' : undefined}
-        accessibilityHint={clamped ? 'Shows the whole caption' : undefined}
+        accessibilityHint={clamped ? 'Shows the rest of it' : undefined}
         // Still clamped while it is being measured, so the first frame is not
-        // the whole caption collapsing into two lines.
-        numberOfLines={expanded || cut === '' ? undefined : CAPTION_LINES}
-        className="text-secondary-foreground text-body leading-[22px]"
+        // the whole caption collapsing into three lines.
+        numberOfLines={expanded || cut === '' ? undefined : WORDS_LINES}
+        className="text-secondary-foreground text-body leading-[21px]"
       >
-        {shownText}
+        {drawn(shownText)}
         {clamped ? <Text className="text-muted-foreground">more</Text> : null}
       </Text>
     </View>

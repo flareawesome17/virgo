@@ -77,26 +77,29 @@ export function CardListSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
-/** The Feed's placards, while the first page loads. */
+/** The feed's posts, while the first page loads. */
 export function FeedSkeleton() {
   useRevealOnMount();
   const { width } = useWindowDimensions();
-  const height = Math.round(width * 1.15);
   return (
     <View accessible accessibilityLabel="Loading the feed" accessibilityRole="progressbar">
       {[0, 1].map((i) => (
-        <View key={i} className="mb-5">
-          <Skeleton className="rounded-none" style={{ width, height }} />
-          <View className="-mt-8 mx-2.5 rounded-2xl bg-card p-4 gap-2.5">
-            <View className="flex-row items-center gap-2.5">
-              <Skeleton className="rounded-full" style={{ width: 36, height: 36 }} />
-              <View className="flex-1 gap-1.5">
-                <Skeleton style={{ width: '45%', height: 13 }} />
-                <Skeleton style={{ width: '30%', height: 10 }} />
-              </View>
+        <View key={i} className="mb-2 pb-4 bg-card">
+          <View className="h-[60px] flex-row items-center gap-[11px] px-4">
+            <Skeleton className="rounded-full" style={{ width: 40, height: 40 }} />
+            <View className="flex-1 gap-1.5">
+              <Skeleton style={{ width: '45%', height: 13 }} />
+              <Skeleton style={{ width: '60%', height: 11 }} />
             </View>
-            <Skeleton style={{ width: '70%', height: 16 }} />
-            <Skeleton style={{ width: '92%', height: 12 }} />
+          </View>
+          <Skeleton className="rounded-none" style={{ width, height: Math.round(width * 1.15) }} />
+          <View className="h-12 flex-row items-center gap-5 px-4">
+            <Skeleton style={{ width: 40, height: 20 }} />
+            <Skeleton style={{ width: 40, height: 20 }} />
+          </View>
+          <View className="px-4 gap-2">
+            <Skeleton style={{ width: '92%', height: 13 }} />
+            <Skeleton style={{ width: '70%', height: 13 }} />
           </View>
         </View>
       ))}

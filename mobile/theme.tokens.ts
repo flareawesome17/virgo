@@ -14,6 +14,8 @@ export interface Palette {
   primaryForeground: string;
   action: string;
   actionForeground: string;
+  actionSoft: string;
+  actionSoftForeground: string;
   secondary: string;
   secondaryForeground: string;
   muted: string;
@@ -44,6 +46,8 @@ export const PALETTES: { light: Palette; dark: Palette } = {
     primaryForeground: '#FFFFFF',
     action: '#A85D35',
     actionForeground: '#FFFFFF',
+    actionSoft: '#F8E9DF',
+    actionSoftForeground: '#8F4A26',
     secondary: '#FAF2EC',
     secondaryForeground: '#54433C',
     muted: '#F5EEE8',
@@ -72,6 +76,8 @@ export const PALETTES: { light: Palette; dark: Palette } = {
     primaryForeground: '#161311',
     action: '#A85D35',
     actionForeground: '#FFFFFF',
+    actionSoft: '#3A281D',
+    actionSoftForeground: '#E9B48E',
     secondary: '#26221F',
     secondaryForeground: '#BCADA3',
     muted: '#2A2522',

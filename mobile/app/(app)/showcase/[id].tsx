@@ -216,6 +216,7 @@ export default function ShowcaseScreen() {
               mine={mine}
               actions={host.actions}
               filmActive={focused && viewing === null && mediaOnScreen}
+              talk={false}
             />
           </View>
 

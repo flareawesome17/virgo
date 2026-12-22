@@ -224,7 +224,12 @@ export function useShowcase(id: string | undefined) {
     retry: retryUnlessGone,
     // The card it was opened from already has all of it: opening a post
     // showed a spinner while it fetched what was on screen a moment before.
-    placeholderData: () => (id ? cachedFeedItem(queryClient, id) : undefined),
+    // Less what only the feed is sent, which would show and then vanish when
+    // the answer came without it.
+    placeholderData: () => {
+      const card = id ? cachedFeedItem(queryClient, id) : undefined;
+      return card && { ...card, likedBy: undefined, commentPreview: undefined };
+    },
   });
 
   return {

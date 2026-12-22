@@ -13,7 +13,7 @@ module.exports = {
   safelist: [
     {
       pattern:
-        /(bg|border|text|stroke|fill)-(background|foreground|card|card-foreground|popover|popover-foreground|primary|primary-foreground|action|action-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|destructive-solid|success|warning|info|border|input|ring|chart-1|chart-2|chart-3|chart-4|chart-5|sidebar|sidebar-foreground|sidebar-primary|sidebar-primary-foreground|sidebar-accent|sidebar-accent-foreground|sidebar-border|sidebar-ring)/,
+        /(bg|border|text|stroke|fill)-(background|foreground|card|card-foreground|popover|popover-foreground|primary|primary-foreground|action|action-foreground|action-soft|action-soft-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|destructive-solid|success|warning|info|border|input|ring|chart-1|chart-2|chart-3|chart-4|chart-5|sidebar|sidebar-foreground|sidebar-primary|sidebar-primary-foreground|sidebar-accent|sidebar-accent-foreground|sidebar-border|sidebar-ring)/,
     },
   ],
   theme: {
@@ -60,6 +60,8 @@ module.exports = {
         action: {
           DEFAULT: 'rgb(var(--action) / <alpha-value>)',
           foreground: 'rgb(var(--action-foreground) / <alpha-value>)',
+          soft: 'rgb(var(--action-soft) / <alpha-value>)',
+          'soft-foreground': 'rgb(var(--action-soft-foreground) / <alpha-value>)',
         },
 
         secondary: {
