@@ -120,7 +120,7 @@ export function MaskMixer({ mask, onDraft, onCommit }: MaskColourProps) {
         {MIXER_COLOURS.map((c) => {
           const on = c === colour;
           return (
-            <Pressable
+            <Pressable className="active:opacity-60"
               key={c}
               onPress={() => setColour(c)}
               accessibilityRole="radio"

@@ -1,7 +1,7 @@
 import { View, Text, Image } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import { useAuth } from '@/src/hooks';
-import { AuthButton, AuthFooter, AuthFrame } from '@/components/auth/AuthFrame';
+import { AuthButton, AuthFooter, AuthFrame, AuthTermsLine } from '@/components/auth/AuthFrame';
 import { AppleButton } from '@/components/auth/AppleButton';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 
@@ -39,17 +39,7 @@ export default function WelcomeScreen() {
           {/* Terms. Both used to be styled as links and were not tappable — the
               document lives outside (app) precisely so it can be read before
               signing in. */}
-          <Text className="text-muted-foreground text-meta leading-4 text-center mt-1">
-            By continuing you agree to the{' '}
-            <Text className="text-primary font-semibold" onPress={() => router.push('/legal')}>
-              Terms
-            </Text>{' '}
-            and the{' '}
-            <Text className="text-primary font-semibold" onPress={() => router.push('/legal?tab=privacy')}>
-              Privacy Policy
-            </Text>
-            .
-          </Text>
+          <AuthTermsLine onTerms={() => router.push('/legal')} onPrivacy={() => router.push('/legal?tab=privacy')} />
         </AuthFooter>
       }
     >

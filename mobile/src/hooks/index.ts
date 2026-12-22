@@ -114,7 +114,7 @@ export {
 
 export { useUpload, useDeleteUpload, type UploadInput } from '@/src/hooks/useUpload'
 export { useUsage, usePlans, usageQueryKey, plansQueryKey } from '@/src/hooks/useUsage'
-export { useAlbumFiles, albumFilesQueryKey, kindOf, fileNameFromKey, fileDate, type MediaKind, type AlbumFilesFilter } from '@/src/hooks/useAlbumFiles'
+export { useAlbumFiles, dropAlbumFiles, albumFilesQueryKey, kindOf, fileNameFromKey, fileDate, type MediaKind, type AlbumFilesFilter } from '@/src/hooks/useAlbumFiles'
 
 export {
   useAlbumSections,

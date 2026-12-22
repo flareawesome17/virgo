@@ -78,7 +78,7 @@ export function VerifyEmailBanner({ children }: { children: ReactNode }) {
               is the background's, because the dark theme's warning is a light
               tone that white does not read on. */}
           <Pressable
-            className="rounded-lg px-3 min-h-[36px] justify-center bg-warning"
+            className="rounded-lg px-3 min-h-[36px] justify-center bg-warning active:opacity-60"
             style={{ opacity: resend.isPending ? 0.6 : 1 }}
             disabled={resend.isPending}
             accessibilityRole="button"

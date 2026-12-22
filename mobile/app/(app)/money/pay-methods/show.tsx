@@ -120,7 +120,8 @@ export default function ShowPayMethodScreen() {
       { id: nextDue.id, paidOn: today },
       {
         onSuccess: () => {
-          Alert.alert('Recorded', `${formatMoney(dueMinor)} marked received.`);
+          // A note, not a question: an alert to dismiss for a thing already done.
+          toast(`${formatMoney(dueMinor)} marked received.`);
           close();
         },
         onError: (err) => Alert.alert("Couldn't mark it paid", message(err, 'Please try again.')),

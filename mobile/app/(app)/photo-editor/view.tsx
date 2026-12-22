@@ -102,7 +102,7 @@ export default function PhoneLoupe() {
     return (
       // With a way back (board 281): it was a dead end with no button at all.
       <View style={{ flex: 1, backgroundColor: EDITOR.background, paddingTop: insets.top }}>
-        <Pressable
+        <Pressable className="active:opacity-60"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/(tabs)/photo-editor'))}
           accessibilityRole="button"
           accessibilityLabel="Back"
@@ -129,7 +129,7 @@ export default function PhoneLoupe() {
     <View style={{ flex: 1, backgroundColor: EDITOR.background, paddingTop: insets.top }}>
       <StatusBar style="light" />
       <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back to the photos" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+        <Pressable className="active:opacity-60" onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back to the photos" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
           <ChevronLeftIcon size={26} color={EDITOR.text} />
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
@@ -173,7 +173,7 @@ export default function PhoneLoupe() {
           ).map(([value, onLabel, offLabel, Icon]) => {
             const on = mark?.flag === value;
             return (
-              <Pressable
+              <Pressable className="active:opacity-60"
                 key={value}
                 onPress={() => flag(value)}
                 accessibilityRole="button"
@@ -190,7 +190,7 @@ export default function PhoneLoupe() {
           {[1, 2, 3, 4, 5].map((n) => {
             const on = n <= (mark?.stars ?? 0);
             return (
-              <Pressable
+              <Pressable className="active:opacity-60"
                 key={n}
                 onPress={() => rate(n)}
                 accessibilityRole="radio"

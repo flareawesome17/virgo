@@ -151,7 +151,7 @@ function MonthBars({
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             accessibilityLabel={`${MONTH_LONG[i]}: ${formatMoney(m.incomeMinor)} in, ${formatMoney(m.expenseMinor)} out`}
-            className="flex-1 items-center"
+            className="flex-1 items-center active:opacity-60"
           >
             <View
               className={`flex-row items-end justify-center gap-[2px] w-full rounded-lg ${on ? 'bg-muted' : ''}`}

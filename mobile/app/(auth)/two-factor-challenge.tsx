@@ -79,7 +79,9 @@ export default function TwoFactorChallengeScreen() {
 
   return (
     <AuthFrame
-      onBack={() => router.replace('/sign-in')}
+      // Back to where you came from (Apple, Google or the password form), with
+      // what you typed still there; a fresh sign-in only when there is no way back.
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/sign-in'))}
       backLabel="Return to sign in"
       footer={
         <AuthFooter>

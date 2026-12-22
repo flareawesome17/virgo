@@ -64,6 +64,14 @@ const PAUSE_OPTIONS = [7, 14, 30, 90] as const;
  * nothing behind it — the alternative to this screen is that badge, not a
  * longer list of switches that go nowhere.
  */
+/**
+ * "Sunday, 17 January", on this phone's calendar. It was the UTC date in
+ * ISO form, 2027-01-17, which is the day before here until 8 AM (board 337).
+ */
+function dayInWords(date: Date): string {
+  return date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
 export default function PrivacyScreen() {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -146,7 +154,7 @@ export default function PrivacyScreen() {
           dismissClosing();
           Alert.alert(
             'Account paused',
-            `You are signed out everywhere. It lifts on ${disabledUntil.slice(0, 10)}, or sooner if you sign in again — you will be asked whether to unpause.`,
+            `You are signed out everywhere. It lifts on ${dayInWords(new Date(disabledUntil))}, or sooner if you sign in again — you will be asked whether to unpause.`,
             [{ text: 'OK', onPress: () => router.replace('/(auth)/welcome') }],
           );
         },
@@ -592,11 +600,7 @@ export default function PrivacyScreen() {
                 ))}
               </View>
               <Text className="text-muted-foreground text-meta mt-2">
-                Comes back on{' '}
-                {new Date(Date.now() + pauseDays * 86400000)
-                  .toISOString()
-                  .slice(0, 10)}
-                .
+                Comes back on {dayInWords(new Date(Date.now() + pauseDays * 86400000))}.
               </Text>
             </View>
           )}

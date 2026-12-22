@@ -502,7 +502,7 @@ function CardMedia({
               onAccessibilityAction={(e) => {
                 if (e.nativeEvent.actionName === 'like') onDoubleTap();
               }}
-              className="bg-muted"
+              className="bg-muted active:opacity-60"
               style={{ width, height }}
             >
               <PieceImage piece={piece} width={width} height={height} contentFit={fitIn(piece, frame)} />

@@ -197,7 +197,7 @@ function SideSwitch({ mask, onChange }: { mask: Mask; onChange: (mask: Mask, lab
       {options.map(([invert, label]) => {
         const on = mask.invert === invert;
         return (
-          <Pressable
+          <Pressable className="active:opacity-60"
             key={label}
             onPress={() => !on && onChange({ ...mask, invert }, invert ? `${mask.name}: outside` : `${mask.name}: inside`)}
             accessibilityRole="radio"
@@ -934,7 +934,7 @@ export function FindAskSheet({
           accessibilityRole="checkbox"
           accessibilityState={{ checked: dontAsk }}
           onPress={() => setDontAsk((on) => !on)}
-          className="flex-row items-center gap-3 py-2 px-1"
+          className="flex-row items-center gap-3 py-2 px-1 active:opacity-60"
         >
           <View className={`w-5 h-5 rounded-md items-center justify-center ${dontAsk ? 'bg-primary' : 'border-2 border-input'}`}>
             {dontAsk && <CheckIcon size={14} color={palette.primaryForeground} strokeWidth={3} />}

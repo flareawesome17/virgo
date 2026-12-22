@@ -586,7 +586,7 @@ export default function JobDetailScreen() {
               </View>
             )}
             <Pressable
-              className="rounded-2xl min-h-[50px] flex-row items-center justify-center gap-2 bg-action"
+              className="rounded-2xl min-h-[50px] flex-row items-center justify-center gap-2 bg-action active:opacity-60"
               style={{ opacity: !ready || apply.isPending ? 0.45 : 1 }}
               disabled={!ready || apply.isPending}
               accessibilityRole="button"

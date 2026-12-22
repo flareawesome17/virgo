@@ -145,7 +145,7 @@ export default function ChatScreen({ embedded = false }: { embedded?: boolean } 
           {searching && isFetching ? (
             <ActivityIndicator size="small" color={palette.primary} />
           ) : search.length > 0 ? (
-            <Pressable
+            <Pressable className="active:opacity-60"
               onPress={() => setSearch('')}
               accessibilityRole="button"
               accessibilityLabel="Clear search"

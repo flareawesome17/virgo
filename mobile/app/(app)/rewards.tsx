@@ -40,7 +40,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { usePlaceholderColor } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader } from '@/components/ScreenHeader';
-import { alertError } from '@/src/lib/toast';
+import { alertError, toast } from '@/src/lib/toast';
 import { SITE } from '@/src/lib/profile-media';
 import { PALETTES } from '@/theme';
 
@@ -108,7 +108,7 @@ function OfferCard({
               onPress={take}
               disabled={claim.isPending}
               accessibilityRole="button"
-              className="min-h-11 justify-center rounded-xl bg-action px-5"
+              className="min-h-11 justify-center rounded-xl bg-action px-5 active:opacity-60"
               style={{ opacity: claim.isPending ? 0.6 : 1 }}
             >
               {claim.isPending ? (
@@ -201,7 +201,7 @@ function ClaimedModal({
           <Pressable
             onPress={onClose}
             accessibilityRole="button"
-            className="mt-5 min-h-12 items-center justify-center rounded-xl bg-action"
+            className="mt-5 min-h-12 items-center justify-center rounded-xl bg-action active:opacity-60"
           >
             <Text className="text-body font-bold text-action-foreground">Nice</Text>
           </Pressable>
@@ -235,11 +235,11 @@ function RedeemCard() {
     redeem.mutate(code.trim(), {
       onSuccess: (result) => {
         setDone(true);
-        Alert.alert(
-          'Invite code accepted',
+        // Done, so said and gone: an alert to dismiss asked nothing (board 339).
+        toast(
           result.rewarded
-            ? 'Your reward is waiting above — claim it whenever you like.'
-            : 'No reward is running right now, but your invite is recorded.',
+            ? 'Code accepted. Your reward is waiting above.'
+            : 'Code accepted. No reward is running right now.',
         );
       },
       onError: (err) => {
@@ -285,7 +285,7 @@ function RedeemCard() {
               onPress={submit}
               disabled={code.trim().length < 4 || redeem.isPending}
               accessibilityRole="button"
-              className="min-h-11 justify-center rounded-xl border border-border px-4"
+              className="min-h-11 justify-center rounded-xl border border-border px-4 active:opacity-60"
               style={{
                 opacity: code.trim().length < 4 || redeem.isPending ? 0.5 : 1,
               }}
@@ -359,7 +359,7 @@ function ReferralCard() {
               disabled={!code}
               accessibilityRole="button"
               accessibilityLabel={copied ? 'Copied' : 'Copy your code'}
-              className="min-h-11 flex-row items-center gap-2 rounded-xl border border-border px-4"
+              className="min-h-11 flex-row items-center gap-2 rounded-xl border border-border px-4 active:opacity-60"
               style={{ opacity: code ? 1 : 0.5 }}
             >
               {copied ? (
@@ -376,7 +376,7 @@ function ReferralCard() {
               disabled={!code}
               accessibilityRole="button"
               accessibilityLabel="Share your code"
-              className="min-h-11 flex-row items-center gap-2 rounded-xl bg-action px-4"
+              className="min-h-11 flex-row items-center gap-2 rounded-xl bg-action px-4 active:opacity-60"
               style={{ opacity: code ? 1 : 0.5 }}
             >
               <Share2Icon size={16} className="text-action-foreground" />

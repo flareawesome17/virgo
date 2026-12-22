@@ -35,20 +35,25 @@ for (const Icon of [
 
 const FIRST_YEAR = 2000;
 
-const OPTIONS: { key: 'eightPercent' | 'osd' | 'itemized'; title: string; note: string }[] = [
+// Each title is a tax form's name, so each gets a plain line under it: "OSD"
+// and "graduated" meant nothing to most of the people reading (board 338).
+const OPTIONS: { key: 'eightPercent' | 'osd' | 'itemized'; title: string; plain: string; note: string }[] = [
   {
     key: 'eightPercent',
     title: '8% of gross',
+    plain: 'A flat 8% of what clients paid you.',
     note: 'Only if you have no salary from an employer. Chosen on your first quarterly return, for the whole year. Replaces the 3% percentage tax.',
   },
   {
     key: 'osd',
     title: 'Graduated + OSD',
+    plain: 'Graduated: the income-tax brackets. OSD: 40% taken off first, no receipts.',
     note: '40% of gross is deducted for you, and expenses need no receipts. Plus 3% percentage tax.',
   },
   {
     key: 'itemized',
     title: 'Graduated + itemized',
+    plain: 'The brackets, after your recorded expenses.',
     note: 'Your recorded expenses are deducted — each needs a receipt. Plus 3% percentage tax.',
   },
 ];
@@ -88,12 +93,14 @@ function Line({ label, minor, strong, minus }: { label: string; minor: number; s
 
 function OptionCard({
   title,
+  plain,
   note,
   option,
   withheldMinor,
   lowest,
 }: {
   title: string;
+  plain: string;
   note: string;
   option: MoneyTaxOption;
   withheldMinor: number;
@@ -105,10 +112,11 @@ function OptionCard({
         <Text className="text-foreground text-body font-bold flex-1">{title}</Text>
         {lowest ? (
           <View className="rounded-full bg-primary/15 px-2.5 py-1">
-            <Text className="text-primary text-eyebrow font-bold">Lowest on these numbers</Text>
+            <Text className="text-primary text-[12px] font-bold">Lowest on these numbers</Text>
           </View>
         ) : null}
       </View>
+      <Text className="text-muted-foreground text-meta mt-0.5">{plain}</Text>
       <Text
         className="text-foreground text-title font-bold tracking-tight mt-2"
         style={{ fontVariant: ['tabular-nums'] }}
@@ -140,6 +148,7 @@ function Meter({ tax }: { tax: MoneyTax }) {
   return (
     <View className="bg-card rounded-3xl border border-border/40 p-5">
       <Text className="text-muted-foreground text-meta font-semibold">Gross receipts</Text>
+      <Text className="text-muted-foreground text-meta">Everything clients paid you this year, before expenses.</Text>
       <Text
         className="text-foreground text-display font-bold tracking-tight mt-1"
         style={{ fontVariant: ['tabular-nums'] }}
@@ -275,6 +284,7 @@ export default function MoneyTaxScreen() {
                     <OptionCard
                       key={o.key}
                       title={o.title}
+                      plain={o.plain}
                       note={o.note}
                       option={tax.estimates![o.key]}
                       withheldMinor={tax.withheldMinor}

@@ -586,7 +586,7 @@ export default function NearbyScreen() {
                     disabled={stopSharing.isPending}
                     accessibilityRole="button"
                     hitSlop={6}
-                    className="mt-1.5 self-start"
+                    className="mt-1.5 self-start active:opacity-60"
                   >
                     <Text className="text-primary text-meta font-bold">
                       Use {status.addressPlace} from my address instead
@@ -601,7 +601,7 @@ export default function NearbyScreen() {
                     }
                     accessibilityRole="button"
                     hitSlop={6}
-                    className="mt-1.5 self-start"
+                    className="mt-1.5 self-start active:opacity-60"
                   >
                     <Text className="text-primary text-meta font-bold">
                       {addressUnplaced ? 'Check my city' : 'Add your city'}
@@ -642,7 +642,7 @@ export default function NearbyScreen() {
                       disabled={startSharing.isPending}
                       accessibilityRole="button"
                       hitSlop={6}
-                      className="mt-1.5 self-start"
+                      className="mt-1.5 self-start active:opacity-60"
                     >
                       <Text className="text-primary text-meta font-bold">
                         {positionExpired ? 'Update my position' : 'Update it before it expires'}

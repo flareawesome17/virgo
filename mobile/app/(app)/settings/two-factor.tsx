@@ -467,6 +467,11 @@ function EnabledState({
   resending: boolean;
 }) {
   const placeholder = usePlaceholderColor();
+  // Six digits from the email, or a recovery code; the password before that.
+  const blocked =
+    (challenge
+      ? !(/^\d{6}$/.test(code.trim()) || code.replace(/[^A-Za-z2-7]/gi, '').length >= 10)
+      : !password) || pending;
   return (
     <View>
       <View className="rounded-3xl bg-primary/10 p-5 flex-row gap-4">
@@ -576,19 +581,15 @@ function EnabledState({
             </Pressable>
             <Pressable
               onPress={onSubmit}
-              disabled={
-                challenge
-                  ? !(
-                      /^\d{6}$/.test(code.trim()) ||
-                      code.replace(/[^A-Za-z2-7]/gi, '').length >= 10
-                    ) || pending
-                  : !password || pending
-              }
+              disabled={blocked}
               accessibilityRole="button"
-              className={`flex-[2] min-h-12 rounded-xl items-center justify-center ${action === 'disable' ? 'bg-destructive-solid' : 'bg-action'}`}
+              // It looked ready while it would do nothing; muted until the code
+              // or password is in, and said so to a screen reader (board 337).
+              accessibilityState={{ disabled: blocked, busy: pending }}
+              className={`flex-[2] min-h-12 rounded-xl items-center justify-center ${blocked && !pending ? 'bg-muted' : action === 'disable' ? 'bg-destructive-solid' : 'bg-action'}`}
             >
               <Text
-                className={`text-body font-bold ${action === 'disable' ? 'text-destructive-foreground' : 'text-action-foreground'}`}
+                className={`text-body font-bold ${blocked && !pending ? 'text-muted-foreground' : action === 'disable' ? 'text-destructive-foreground' : 'text-action-foreground'}`}
               >
                 {pending
                   ? challenge

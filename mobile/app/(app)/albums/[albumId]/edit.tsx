@@ -2046,7 +2046,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
           <IconButton icon={XIcon} label="Close the editor (your edits are kept)" onPress={() => router.back()} size={24} />
           <View style={{ flex: 1, alignItems: 'center' }}>
             {keepFailed && waitingHere && !isOffline && (
-              <Pressable onPress={retryKeep} accessibilityRole="button" accessibilityLabel="The edit is kept on this phone but not sent yet. Try again">
+              <Pressable className="active:opacity-60" onPress={retryKeep} accessibilityRole="button" accessibilityLabel="The edit is kept on this phone but not sent yet. Try again">
                 <Text style={{ color: EDITOR.danger, fontSize: 13, fontWeight: '600' }}>Not sent · Try again</Text>
               </Pressable>
             )}

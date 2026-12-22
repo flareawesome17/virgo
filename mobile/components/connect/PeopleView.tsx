@@ -371,7 +371,7 @@ export function PeopleView() {
                 onPress={() => setSearch('')}
                 accessibilityRole="button"
                 accessibilityLabel="Clear search"
-                className="w-11 h-11 -mr-3 items-center justify-center"
+                className="w-11 h-11 -mr-3 items-center justify-center active:opacity-60"
               >
                 <XIcon size={15} className="text-muted-foreground" />
               </Pressable>

@@ -54,7 +54,7 @@ export function ToastHost() {
         // Read out once by announce(); not a second time as a control.
         accessible={false}
         testID="app-toast"
-        className="flex-row items-center gap-2.5 rounded-2xl min-h-[52px]"
+        className="flex-row items-center gap-2.5 rounded-2xl min-h-[52px] active:opacity-60"
         style={{
           paddingLeft: shown.icon === 'none' ? 16 : 14,
           paddingRight: shown.action ? 8 : 16,

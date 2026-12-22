@@ -310,7 +310,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
           </View>
         ) : null}
         {selected && (
-          <Pressable
+          <Pressable className="active:opacity-60"
             onPress={() => setSelected(null)}
             accessibilityRole="button"
             accessibilityLabel="Stop choosing"
@@ -325,7 +325,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
           {FILTERS.map((item) => {
             const on = item.key === filter;
             return (
-              <Pressable
+              <Pressable className="active:opacity-60"
                 key={item.key}
                 onPress={() => setFilter(item.key)}
                 accessibilityRole="button"
@@ -339,7 +339,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
         </ScrollView>
       )}
       {limited && source.kind === 'all' && (
-        <Pressable onPress={() => void MediaLibrary.presentPermissionsPickerAsync(['photo']).catch(() => {})} accessibilityRole="button" style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+        <Pressable className="active:opacity-60" onPress={() => void MediaLibrary.presentPermissionsPickerAsync(['photo']).catch(() => {})} accessibilityRole="button" style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
           <Text style={{ color: EDITOR.accent, fontSize: 13, fontWeight: '600' }}>Virgo sees only the photos you chose. Choose more</Text>
         </Pressable>
       )}
@@ -492,7 +492,7 @@ function Tile({
   const edited = isEdited(mark);
   const parts = [asset.filename, mark?.flag === 'pick' ? 'picked' : mark?.flag === 'reject' ? 'rejected' : null, mark?.stars ? `${mark.stars} stars` : null, edited ? 'edited' : null, mark?.sentTo ? `sent to ${mark.sentTo}` : null];
   return (
-    <Pressable
+    <Pressable className="active:opacity-60"
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={280}
@@ -565,7 +565,7 @@ function KeptGrid({ albumId, albumName, files, bottom }: { albumId: string; albu
           {row.map((file) => {
             const thumb = keptThumb(file.key);
             return (
-              <Pressable
+              <Pressable className="active:opacity-60"
                 key={file.key}
                 onPress={() => edit(file)}
                 accessibilityRole="imagebutton"
@@ -846,7 +846,7 @@ function CopiesSheet({ visible, shoots, mobileData, onClose }: { visible: boolea
               onClose();
             }}
             accessibilityRole="button"
-            className="mt-3 px-4 py-3 rounded-2xl bg-primary"
+            className="mt-3 px-4 py-3 rounded-2xl bg-primary active:opacity-60"
           >
             <Text className="text-primary-foreground text-[15px] font-bold text-center">Get {status.shoot.share.name} now</Text>
             <Text className="text-primary-foreground text-[12px] text-center opacity-80">
@@ -880,7 +880,7 @@ function ShootGrid({ status, filter, bottom, onBack }: { status: ShootStatus | n
     return (
       <View style={{ alignItems: 'center', paddingTop: 48, paddingHorizontal: 32, gap: 14 }}>
         <Text style={{ color: EDITOR.muted, fontSize: 15, textAlign: 'center' }}>This shoot isn’t on the phone any more. The computer stopped sending it.</Text>
-        <Pressable onPress={onBack} accessibilityRole="button">
+        <Pressable className="active:opacity-60" onPress={onBack} accessibilityRole="button">
           <Text style={{ color: EDITOR.accent, fontSize: 15, fontWeight: '700' }}>See the other shoots</Text>
         </Pressable>
       </View>
@@ -912,7 +912,7 @@ function ShootGrid({ status, filter, bottom, onBack }: { status: ShootStatus | n
           <Text numberOfLines={1} style={{ flex: 1, color: EDITOR.muted, fontSize: 12 }}>
             {shootStateText(status)} · from {shoot.share.computer ?? 'the computer'}
           </Text>
-          <Pressable onPress={onBack} accessibilityRole="button" hitSlop={8}>
+          <Pressable className="active:opacity-60" onPress={onBack} accessibilityRole="button" hitSlop={8}>
             <Text style={{ color: EDITOR.accent, fontSize: 13, fontWeight: '700' }}>All shoots</Text>
           </Pressable>
         </View>
@@ -930,7 +930,7 @@ function ShootGrid({ status, filter, bottom, onBack }: { status: ShootStatus | n
             const here = shoot.copies[item.key] !== undefined;
             const label = [item.name, item.flag === 1 ? 'picked' : item.flag === -1 ? 'rejected' : null, item.rating ? `${item.rating} stars` : null, edited ? 'edited' : null, here ? null : 'not on the phone yet'];
             return (
-              <Pressable
+              <Pressable className="active:opacity-60"
                 key={item.key}
                 onPress={() => open(item)}
                 accessibilityRole="imagebutton"

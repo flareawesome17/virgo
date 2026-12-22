@@ -672,7 +672,7 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
         onPress={tappable ? () => onPress(upload) : undefined}
         accessibilityRole={tappable ? 'button' : undefined}
         accessibilityLabel={`You: ${what}${upload.caption ? `, ${upload.caption}` : ''}, ${status}`}
-        className="items-end gap-1"
+        className="items-end gap-1 active:opacity-60"
       >
         {upload.kind === 'photos' ? (
           <View pointerEvents="none">

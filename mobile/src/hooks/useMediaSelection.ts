@@ -103,8 +103,13 @@ export function useSelection() {
  * delete that frees space the storage screen still reports is how people end
  * up deleting twice.
  */
-export function useDeleteFiles(albumId: string | undefined) {
+export function useDeleteFiles(
+  albumId: string | undefined,
+  /** After each batch: how many have been dealt with, of how many. */
+  options: { onProgress?: (done: number, total: number) => void } = {},
+) {
   const queryClient = useQueryClient();
+  const { onProgress } = options;
   return useMutation({
     // In batches, one after another. A selection over the API's 500 was
     // refused whole, with the validator's own words for an error.
@@ -114,6 +119,7 @@ export function useDeleteFiles(albumId: string | undefined) {
         const part = await storageApi.removeMany(keys.slice(i, i + DELETE_BATCH));
         total.deleted += part.deleted;
         total.failed += part.failed;
+        onProgress?.(Math.min(i + DELETE_BATCH, keys.length), keys.length);
       }
       return total;
     },

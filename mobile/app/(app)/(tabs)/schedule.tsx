@@ -243,7 +243,7 @@ export default function ScheduleScreen() {
                   accessibilityLabel={`${labelForDateKey(cell.key)}, ${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
                   accessibilityState={{ selected: isSel }}
                   style={{ flex: 1 }}
-                  className="items-center min-h-[46px] pt-0.5"
+                  className="items-center min-h-[46px] pt-0.5 active:opacity-60"
                 >
                   {/* Today is the one filled day. A day you picked gets a
                       ring, so the two can never be mistaken for each other. */}
@@ -356,10 +356,9 @@ export default function ScheduleScreen() {
             day is left out: it is the list above, and it showed in both. */}
         <View className="px-5 mt-7">
           <View className="flex-row items-center justify-between mb-2.5">
+            {/* No Calendar link: the month above is the calendar, and a second
+                one with its own rules was one too many (board 336). */}
             <Text accessibilityRole="header" className={TITLE}>Coming up</Text>
-            <Pressable onPress={() => router.push('/schedule/calendar')} accessibilityRole="button" hitSlop={12} className="active:opacity-60">
-              <Text className={LINK}>Calendar</Text>
-            </Pressable>
           </View>
           {upcomingEvents.length === 0 ? (
             <View className={`${CARD} min-h-[60px] justify-center px-4`}>
@@ -441,7 +440,10 @@ export default function ScheduleScreen() {
           )}
           {activeReminders.length === 0 ? (
             <View className={`${CARD} min-h-[60px] justify-center px-4`}>
-              <Text className="text-muted-foreground text-body">No reminders set</Text>
+              {/* Under the overdue strip, "No reminders set" contradicted it. */}
+              <Text className="text-muted-foreground text-body">
+                {overdueReminders.length > 0 ? 'Nothing else coming up' : 'No reminders set'}
+              </Text>
             </View>
           ) : (
             <View className={CARD}>

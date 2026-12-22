@@ -64,7 +64,7 @@ export function FormHeader({
           hitSlop={8}
           accessibilityRole="button"
           accessibilityState={{ busy: !!action.busy, disabled: !!action.disabled }}
-          className="min-h-11 min-w-11 px-3 items-center justify-center"
+          className="min-h-11 min-w-11 px-3 items-center justify-center active:opacity-60"
           style={{ opacity: action.disabled || action.busy ? 0.4 : 1 }}
         >
           <Text className="text-primary text-body font-bold">{action.label}</Text>

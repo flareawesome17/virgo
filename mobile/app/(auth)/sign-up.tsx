@@ -5,7 +5,7 @@ import { useRef, useState, type RefObject } from 'react';
 import { holdSignupCredentials } from '@/src/lib/signup-credentials';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { FormField, FormInput, FormNotice } from '@/components/Form';
-import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
+import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTermsLine, AuthTitle } from '@/components/auth/AuthFrame';
 import { PasswordInput } from '@/components/auth/AuthFields';
 
 /**
@@ -113,17 +113,7 @@ export default function SignUpScreen() {
             busy={signUp.isPending}
           />
           {/* The same line as the welcome screen's: the account is made here. */}
-          <Text className="text-muted-foreground text-meta leading-4 text-center">
-            By continuing you agree to the{' '}
-            <Text className="text-primary font-semibold" onPress={() => router.push('/legal')}>
-              Terms
-            </Text>{' '}
-            and the{' '}
-            <Text className="text-primary font-semibold" onPress={() => router.push('/legal?tab=privacy')}>
-              Privacy Policy
-            </Text>
-            .
-          </Text>
+          <AuthTermsLine onTerms={() => router.push('/legal')} onPrivacy={() => router.push('/legal?tab=privacy')} />
           <AuthFooterLine lead="Have an account?" action="Sign in" onPress={() => router.push('/sign-in')} />
         </AuthFooter>
       }

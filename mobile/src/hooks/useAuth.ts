@@ -100,7 +100,7 @@ function toAuthError(err: unknown): AuthError {
   if (err instanceof ApiError) {
     if (err.isNetworkError) {
       return new AuthError(
-        'Could not reach the server. Check your connection and try again.',
+        'Couldn’t reach the server. Check your connection and try again.',
         0,
       );
     }

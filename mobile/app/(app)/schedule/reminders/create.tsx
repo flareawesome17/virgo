@@ -7,24 +7,14 @@ import { useCreateReminder, useReminder, useScheduleEvent, useUpdateReminder } f
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormHeader } from '@/components/FormHeader';
-import { usePlaceholderColor } from '@/components/Form';
+import { FormCard, FormSwitchRow, usePlaceholderColor } from '@/components/Form';
 import { useEffect, useRef, useState } from 'react';
 import { ensurePermissions } from '@/src/lib/notifications';
 import { combineDateAndTime } from '@/src/lib/calendar';
-import {
-  BellIcon,
-  BellOffIcon,
-  ToggleLeftIcon,
-  ToggleRightIcon,
-} from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { AlarmClockIcon, BellIcon } from 'lucide-react-native';
 import { DateTimeField } from '@/components';
 import { alertError } from '@/src/lib/toast';
 
-cssInterop(BellIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(BellOffIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ToggleLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ToggleRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * New reminder, optionally attached to a schedule event.
@@ -287,49 +277,25 @@ export default function CreateReminderScreen() {
         <View className="px-5 mt-5">
           <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-3 ml-1">Alerts</Text>
 
-          <Pressable
-            onPress={() => setAlarmEnabled((v) => !v)}
-            accessibilityRole="switch"
-            accessibilityLabel="Alarm"
-            accessibilityState={{ checked: alarmEnabled }}
-            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:scale-[0.97]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-          >
-            {alarmEnabled ? (
-              <BellIcon size={17} className="text-primary" />
-            ) : (
-              <BellOffIcon size={17} className="text-muted-foreground" />
-            )}
-            <View className="flex-1">
-              <Text className="text-foreground text-body font-semibold">Alarm</Text>
-              <Text className="text-muted-foreground text-meta mt-0.5">Play a sound at the reminder time</Text>
-            </View>
-            {alarmEnabled ? (
-              <ToggleRightIcon size={26} className="text-primary" />
-            ) : (
-              <ToggleLeftIcon size={26} className="text-muted-foreground" />
-            )}
-          </Pressable>
-
-          <Pressable
-            onPress={() => setPushEnabled((v) => !v)}
-            accessibilityRole="switch"
-            accessibilityLabel="Push notification"
-            accessibilityState={{ checked: pushEnabled }}
-            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:scale-[0.97] mt-3"
-            style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-          >
-            <BellIcon size={17} className={pushEnabled ? 'text-primary' : 'text-muted-foreground'} />
-            <View className="flex-1">
-              <Text className="text-foreground text-body font-semibold">Push notification</Text>
-              <Text className="text-muted-foreground text-meta mt-0.5">Send a notification to this device</Text>
-            </View>
-            {pushEnabled ? (
-              <ToggleRightIcon size={26} className="text-primary" />
-            ) : (
-              <ToggleLeftIcon size={26} className="text-muted-foreground" />
-            )}
-          </Pressable>
+          {/* Real switches, as everywhere else: the drawn toggle icons were the
+              one place a switch looked like a picture of one (board 334). */}
+          <FormCard>
+            <FormSwitchRow
+              first
+              icon={AlarmClockIcon}
+              label="Alarm"
+              hint="Plays a sound at the reminder time"
+              value={alarmEnabled}
+              onValueChange={setAlarmEnabled}
+            />
+            <FormSwitchRow
+              icon={BellIcon}
+              label="Notification"
+              hint="Shows on this phone at that time"
+              value={pushEnabled}
+              onValueChange={setPushEnabled}
+            />
+          </FormCard>
         </View>
       </KeyboardScroll>
 

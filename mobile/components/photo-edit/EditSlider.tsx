@@ -282,7 +282,7 @@ const SliderBody = memo(function SliderBody({ label, value, min, max, step, star
     <View style={{ paddingTop: 6 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         {line ? (
-          <Pressable
+          <Pressable className="active:opacity-60"
             onPress={() => setTipOpen((open) => !open)}
             accessibilityRole="button"
             accessibilityLabel={`${label}: what it does`}

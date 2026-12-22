@@ -167,7 +167,7 @@ export default function AppLayout() {
           disabled={busy}
           accessibilityRole="button"
           hitSlop={8}
-          className="mt-4 px-4 py-2"
+          className="mt-4 px-4 py-2 active:opacity-60"
         >
           <Text className="text-muted-foreground text-meta font-semibold">
             {signOut.isPending ? 'Signing out…' : 'Sign out'}

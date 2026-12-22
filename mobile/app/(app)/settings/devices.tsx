@@ -152,7 +152,7 @@ export default function DevicesScreen() {
               </Text>
               {item.current ? (
                 <View className="bg-primary/10 rounded-full px-2 py-0.5">
-                  <Text className="text-primary text-eyebrow font-bold uppercase">This device</Text>
+                  <Text className="text-primary text-meta font-semibold">This device</Text>
                 </View>
               ) : null}
             </View>
@@ -171,8 +171,7 @@ export default function DevicesScreen() {
               accessibilityLabel={`Sign out ${item.device}, ${item.app}`}
               onPress={() => confirmSignOut(item)}
               disabled={ending !== null || signOutOthers.isPending}
-              hitSlop={6}
-              className="bg-muted rounded-xl px-3 py-2 flex-row items-center gap-1.5 active:opacity-60"
+              className="bg-muted rounded-xl px-3.5 min-h-11 flex-row items-center gap-1.5 active:opacity-60"
             >
               {ending === item.id ? (
                 <ActivityIndicator size="small" color={palette.foreground} />
@@ -214,8 +213,10 @@ export default function DevicesScreen() {
       >
         <KeyRoundIcon size={16} className="text-muted-foreground" />
         <Text className="text-muted-foreground text-meta leading-5 flex-1">
-          Changing your password signs out every device, this one included, and is the way to
-          lock out someone who knows it.
+          {/* The server hands this phone a fresh session (sessionAfterPasswordChange):
+              "this one included" was wrong, and scared people off it (board 337). */}
+          Changing your password signs out every other device. This phone stays signed in.
+          It’s the way to lock out someone who knows it.
         </Text>
       </Pressable>
     </View>

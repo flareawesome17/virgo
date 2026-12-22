@@ -262,7 +262,7 @@ function EnquiryCard({
       {isIncoming && waiting && !declining.waiting && (
         <View className="flex-row items-center gap-2">
           <Pressable
-            className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-muted"
+            className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-muted active:opacity-60"
             disabled={answer.isPending}
             onPress={declining.start}
             accessibilityRole="button"
@@ -274,7 +274,7 @@ function EnquiryCard({
             <Text className="text-foreground text-body font-bold">Decline</Text>
           </Pressable>
           <Pressable
-            className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-action"
+            className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-action active:opacity-60"
             style={{ opacity: answer.isPending ? 0.6 : 1 }}
             disabled={answer.isPending}
             onPress={() => respond(true)}

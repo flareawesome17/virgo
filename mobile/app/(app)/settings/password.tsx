@@ -159,7 +159,7 @@ export default function ChangePasswordScreen() {
                 accessibilityLabel="Show passwords"
                 accessibilityState={{ checked: visible }}
                 hitSlop={12}
-                className="flex-row items-center gap-1.5"
+                className="flex-row items-center gap-1.5 active:opacity-60"
               >
                 {visible ? (
                   <EyeOffIcon size={15} className="text-muted-foreground" />
@@ -196,7 +196,7 @@ export default function ChangePasswordScreen() {
               onPress={() => router.push('/(auth)/forgot-password')}
               accessibilityRole="link"
               hitSlop={8}
-              className="self-center mt-6 py-2"
+              className="self-center mt-6 py-2 active:opacity-60"
             >
               <Text className="text-primary text-body font-semibold">
                 Forgot your current password?

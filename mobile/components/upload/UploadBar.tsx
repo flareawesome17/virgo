@@ -18,7 +18,7 @@ for (const Icon of [CheckIcon, ChevronUpIcon, CloudOffIcon, XIcon]) {
 /** How long "27 uploaded" stays before the bar goes. */
 const DONE_HOLD_MS = 2800;
 
-type Phase = 'uploading' | 'waiting' | 'failed' | 'done';
+type Phase = 'preparing' | 'uploading' | 'waiting' | 'failed' | 'done';
 
 /** This album's share of the queue, and where it has got to. */
 function useAlbumUploads(albumId: string) {
@@ -45,9 +45,12 @@ export function UploadBar({
   albumId,
   albumName,
   hidden,
+  preparing = 0,
 }: {
   albumId: string;
   albumName: string;
+  /** Files just chosen and still being checked (useUploadPicker), before the queue has them. */
+  preparing?: number;
   /** The album has something else along its bottom: the selection's bar. */
   hidden?: boolean;
 }) {
@@ -87,7 +90,9 @@ export function UploadBar({
   // bar says that instead of spinning over a byte count that never changes.
   const waiting = running.length > 0 && running.every(isWaitingForConnection);
   const phase: Phase | null =
-    running.length > 0 ? (waiting ? 'waiting' : 'uploading') : failedCount > 0 && dismissedAt === null ? 'failed' : justDone > 0 ? 'done' : null;
+    preparing > 0 && running.length === 0
+      ? 'preparing'
+      : running.length > 0 ? (waiting ? 'waiting' : 'uploading') : failedCount > 0 && dismissedAt === null ? 'failed' : justDone > 0 ? 'done' : null;
   const showing = phase !== null && !hidden && !keyboardUp;
 
   useEffect(() => {
@@ -108,7 +113,9 @@ export function UploadBar({
   const ink = palette.background;
 
   const title =
-    phase === 'uploading'
+    phase === 'preparing'
+      ? `Preparing ${preparing} ${preparing === 1 ? 'file' : 'files'}…`
+      : phase === 'uploading'
       ? `Uploading ${Math.min(done + 1, total)} of ${total}`
       : phase === 'waiting'
         ? 'Waiting for a connection'
@@ -118,7 +125,9 @@ export function UploadBar({
             : `${failedCount} didn’t upload`
           : `${justDone} uploaded to ${albumName}`;
   const detail =
-    phase === 'uploading'
+    phase === 'preparing'
+      ? 'Checking sizes and what’s already in the album'
+      : phase === 'uploading'
       ? `${formatBytes(sentBytes)} of ${formatBytes(totalBytes)}`
       : phase === 'waiting'
         ? `${running.length} left · they carry on when you’re back online`
@@ -134,6 +143,8 @@ export function UploadBar({
     >
       <Pressable
         onPress={uploadsSheet.open}
+        // Nothing is in the queue yet, so there is nothing for the sheet to show.
+        disabled={phase === 'preparing'}
         accessibilityRole="button"
         accessibilityLabel={`${title}. Open the uploads`}
         accessibilityLiveRegion="polite"
@@ -146,7 +157,7 @@ export function UploadBar({
           elevation: 8,
         }}
       >
-        {phase === 'uploading' ? (
+        {phase === 'uploading' || phase === 'preparing' ? (
           <ActivityIndicator size="small" color={accent} />
         ) : phase === 'waiting' ? (
           <CloudOffIcon size={22} color={accent} />

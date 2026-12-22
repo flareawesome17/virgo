@@ -53,7 +53,7 @@ export default function ShootLoupe() {
     return (
       <View style={{ flex: 1, backgroundColor: EDITOR.background, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 16 }}>
         <Text style={{ color: EDITOR.muted, textAlign: 'center' }}>This photo isn’t on the phone any more. The computer may have stopped sending its shoot.</Text>
-        <Pressable onPress={() => router.back()} accessibilityRole="button">
+        <Pressable className="active:opacity-60" onPress={() => router.back()} accessibilityRole="button">
           <Text style={{ color: EDITOR.accent, fontWeight: '700' }}>Back</Text>
         </Pressable>
       </View>
@@ -79,7 +79,7 @@ export default function ShootLoupe() {
     <View style={{ flex: 1, backgroundColor: EDITOR.background, paddingTop: insets.top }}>
       <StatusBar style="light" />
       <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back to the shoot" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+        <Pressable className="active:opacity-60" onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back to the shoot" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
           <ChevronLeftIcon size={26} color={EDITOR.text} />
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
@@ -130,7 +130,7 @@ export default function ShootLoupe() {
           ).map(([value, onLabel, offLabel, Icon]) => {
             const on = item.flag === value;
             return (
-              <Pressable
+              <Pressable className="active:opacity-60"
                 key={value}
                 onPress={() => flag(value)}
                 accessibilityRole="button"
@@ -147,7 +147,7 @@ export default function ShootLoupe() {
           {[1, 2, 3, 4, 5].map((n) => {
             const on = n <= item.rating;
             return (
-              <Pressable
+              <Pressable className="active:opacity-60"
                 key={n}
                 onPress={() => rate(n)}
                 accessibilityRole="radio"

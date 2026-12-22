@@ -26,6 +26,7 @@ import {
 } from '@/src/lib/workspaces';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
+import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { ChoiceSheet, PersonAvatar } from '@/components/WorkspaceBits';
 import { PALETTES } from '@/theme';
 import { alertError } from '@/src/lib/toast';
@@ -81,6 +82,9 @@ export default function MemberAccessScreen() {
   const [role, setRole] = useState<CollaboratorRole | null>(null);
   const [later, setLater] = useState<Level | null>(null);
   const [choosing, setChoosing] = useState<{ albumId: string | null } | null>(null);
+  // A role or an album's access changed and not saved: Back asks first
+  // (board 333). Null until something is tapped, so looking asks nothing.
+  const { allowLeave } = useDiscardGuard({ picked, role, later });
 
   if (loadingMembers) {
     return (
@@ -136,6 +140,7 @@ export default function MemberAccessScreen() {
           newAlbumAccess: laterNow === 'none' ? null : laterNow,
         });
       }
+      allowLeave();
       router.back();
     } catch (err) {
       alertError('Couldn’t save', err);
@@ -153,7 +158,10 @@ export default function MemberAccessScreen() {
           style: 'destructive',
           onPress: () =>
             remove.mutate(member.id!, {
-              onSuccess: () => router.back(),
+              onSuccess: () => {
+                allowLeave();
+                router.back();
+              },
               onError: (err: Error) => alertError('Couldn’t remove', err),
             }),
         },

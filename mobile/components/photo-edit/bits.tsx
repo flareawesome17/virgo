@@ -98,7 +98,7 @@ export function Segments<T extends string>({ value, options, onChange }: { value
       {options.map(([key, label]) => {
         const on = key === value;
         return (
-          <Pressable
+          <Pressable className="active:opacity-60"
             key={key}
             onPress={() => onChange(key)}
             accessibilityRole="tab"

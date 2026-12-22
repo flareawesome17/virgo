@@ -173,6 +173,8 @@ const STATUS: Record<string, { label: string; dot: string }> = {
 
 /** Between two films side by side. */
 const FILM_GAP = 12;
+/** A chosen tile while the delete that takes it runs. */
+const FADED = { opacity: 0.3 } as const;
 
 /** Files per Move request: the API takes up to 500 at a time (AssignSectionDto). */
 const MOVE_BATCH = 500;
@@ -254,18 +256,30 @@ export default function AlbumScreen() {
   // back at the top. A step, not a slide tied to the finger: the list is the
   // thing under the finger, and a header resizing with every pixel of it made
   // the photographs travel at twice the speed of the hand.
+  //
+  // Not by shrinking the title's height: that laid the grid out again on every
+  // frame of the fold, and the photographs shuddered and jumped. The grid
+  // slides up over the title with a transform instead, and only once it has
+  // arrived does the title leave the layout, in one step, with the grid's
+  // height unchanged by it (board 332).
   const [folded, setFolded] = useState(false);
   const [headHeight, setHeadHeight] = useState(0);
+  // The title out of the layout: true once a fold has finished.
+  const [collapsed, setCollapsed] = useState(false);
   const fold = useSharedValue(0);
   useEffect(() => {
-    fold.value = withTiming(folded ? 1 : 0, { duration: 220 });
+    if (folded) {
+      fold.value = withTiming(1, { duration: 220 }, (finished) => {
+        if (finished) runOnJS(setCollapsed)(true);
+      });
+    } else {
+      setCollapsed(false);
+      fold.value = withTiming(0, { duration: 220 });
+    }
   }, [folded, fold]);
   const foldStyle = useAnimatedStyle(
-    () =>
-      headHeight > 0
-        ? { height: headHeight * (1 - fold.value), opacity: 1 - fold.value }
-        : { opacity: 1 - fold.value },
-    [headHeight],
+    () => (collapsed ? { height: 0, opacity: 0 } : { opacity: 1 - fold.value }),
+    [collapsed],
   );
   const onGridScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -300,6 +314,17 @@ export default function AlbumScreen() {
 
   const selection = useSelection();
   const [selecting, setSelecting] = useState(false);
+  // The title is in the layout (not selecting, not folded away): the grid below
+  // it reaches past the bottom by the title's height, so that sliding up over
+  // the title never leaves a gap under the last row, nor changes the grid's size.
+  const lifted = !selecting && !collapsed && headHeight > 0;
+  const liftStyle = useAnimatedStyle(
+    () =>
+      lifted
+        ? { marginBottom: -headHeight, transform: [{ translateY: -headHeight * fold.value }] }
+        : { marginBottom: 0, transform: [{ translateY: 0 }] },
+    [lifted, headHeight],
+  );
   /*
    * Select all means the whole list this grid is on — the album, or the open
    * section — not the pages that happen to have loaded (Round 5, board 292).
@@ -330,7 +355,13 @@ export default function AlbumScreen() {
     [],
   );
 
-  const deleteFiles = useDeleteFiles(albumId);
+  // How far a delete of many has got, for the bar that stands in for the
+  // actions while it runs: 500 used to dim the bar and say nothing.
+  const [deleteProgress, setDeleteProgress] = useState<{ done: number; total: number } | null>(null);
+  const deleteFiles = useDeleteFiles(albumId, {
+    onProgress: (done, total) => setDeleteProgress({ done, total }),
+  });
+  const deletingNow = deleteFiles.isPending;
   const assign = useAssignSection(albumId);
   const createSection = useCreateSection(albumId);
   const renameSection = useRenameSection(albumId);
@@ -635,8 +666,10 @@ export default function AlbumScreen() {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: () =>
+          onPress: () => {
+            setDeleteProgress({ done: 0, total: count });
             deleteFiles.mutate(selection.keys(), {
+              onSettled: () => setDeleteProgress(null),
               onSuccess: (result) => {
                 void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                 leaveSelection();
@@ -648,7 +681,8 @@ export default function AlbumScreen() {
                 }
               },
               onError: (error) => Alert.alert('Couldn’t delete', problem(error)),
-            }),
+            });
+          },
         },
       ],
     );
@@ -1129,16 +1163,17 @@ export default function AlbumScreen() {
         return (
           <View className="flex-row px-5" style={{ gap: FILM_GAP, marginBottom: 16 }}>
             {row.items.map((file, column) => (
-              <FilmCard
-                key={file.key}
-                file={file}
-                width={filmWidth}
-                index={row.firstIndex + column}
-                selecting={selecting}
-                selected={selection.has(file.key)}
-                onPress={onTile}
-                onLongPress={onLongTile}
-              />
+              <View key={file.key} style={deletingNow && selection.has(file.key) ? FADED : undefined}>
+                <FilmCard
+                  file={file}
+                  width={filmWidth}
+                  index={row.firstIndex + column}
+                  selecting={selecting}
+                  selected={selection.has(file.key)}
+                  onPress={onTile}
+                  onLongPress={onLongTile}
+                />
+              </View>
             ))}
           </View>
         );
@@ -1146,16 +1181,17 @@ export default function AlbumScreen() {
       return (
         <View className="flex-row" style={{ gap: HAIRLINE, marginBottom: HAIRLINE }}>
           {row.items.map((file, column) => (
-            <MediaTile
-              key={file.key}
-              file={file}
-              size={tile}
-              index={row.firstIndex + column}
-              selecting={selecting}
-              selected={selection.has(file.key)}
-              onPress={onTile}
-              onLongPress={onLongTile}
-            />
+            <View key={file.key} style={deletingNow && selection.has(file.key) ? FADED : undefined}>
+              <MediaTile
+                file={file}
+                size={tile}
+                index={row.firstIndex + column}
+                selecting={selecting}
+                selected={selection.has(file.key)}
+                onPress={onTile}
+                onLongPress={onLongTile}
+              />
+            </View>
           ))}
           {row.items.length < columns &&
             Array.from({ length: columns - row.items.length }).map((_, gap) => (
@@ -1166,7 +1202,7 @@ export default function AlbumScreen() {
     },
     [
       kind, tile, columns, filmWidth, selecting, selection, onTile, onLongTile,
-      playingKey, audio.playing, audio.loading,
+      playingKey, audio.playing, audio.loading, deletingNow,
     ],
   );
 
@@ -1416,6 +1452,19 @@ export default function AlbumScreen() {
                 </>
               ) : null}
             </View>
+            {/* The client link too: it is how the album is sent, and it went
+                with the title as soon as the photographs were scrolled. */}
+            {folded && canShare && (
+              <Pressable
+                onPress={openLinkSheet}
+                accessibilityRole="button"
+                accessibilityLabel={existingLink ? 'Client link, on' : 'Client link'}
+                className="w-11 h-11 items-center justify-center active:opacity-60"
+              >
+                <LinkIcon size={21} className="text-foreground" />
+                {existingLink ? <View className="absolute right-2 top-2.5 w-[7px] h-[7px] rounded-full bg-success" /> : null}
+              </Pressable>
+            )}
             {folded && canUpload && (
               <Pressable
                 onPress={() => setUploadOpen(true)}
@@ -1541,6 +1590,7 @@ export default function AlbumScreen() {
         </>
       )}
 
+      <Animated.View style={[{ flex: 1, backgroundColor: palette.background }, liftStyle]}>
       {/* ── Sections, and one button for everything else that narrows ── */}
       <View className="flex-row items-center border-b border-border/50">
         <ScrollView
@@ -1629,7 +1679,7 @@ export default function AlbumScreen() {
             onScroll={onGridScroll}
             scrollEventThrottle={32}
             // Room under the last row for the upload bar, when there is one.
-            contentContainerStyle={{ paddingBottom: selecting ? 150 : 110 }}
+            contentContainerStyle={{ paddingBottom: (selecting ? 150 : 110) + (lifted ? headHeight : 0) }}
             ListHeaderComponent={
               <>
               {/* What is on its way in, above what is already here. */}
@@ -1700,10 +1750,28 @@ export default function AlbumScreen() {
           />
         </View>
       </GestureDetector>
+      </Animated.View>
 
       {/* ── What to do with the selection ── */}
       {selecting && selection.count > 0 && (
         <SafeAreaView edges={['bottom']} className="absolute left-0 right-0 bottom-0 bg-card border-t border-border/50">
+          {deletingNow && deleteProgress ? (
+            <View className="px-5 pt-3.5 pb-2" accessibilityRole="progressbar" accessibilityLiveRegion="polite"
+              accessibilityLabel={`Deleting ${deleteProgress.total}, ${deleteProgress.done} done`}>
+              <View className="flex-row items-center gap-2.5">
+                <ActivityIndicator size="small" color={palette.destructive} />
+                <Text className="flex-1 text-foreground text-body font-bold">Deleting {deleteProgress.total}…</Text>
+                {deleteProgress.total > 1 ? (
+                  <Text className="text-muted-foreground text-meta" style={{ fontVariant: ['tabular-nums'] }}>
+                    {deleteProgress.done} of {deleteProgress.total}
+                  </Text>
+                ) : null}
+              </View>
+              <View className="mt-2.5 h-1 rounded-full bg-muted overflow-hidden">
+                <View className="h-full rounded-full bg-destructive" style={{ width: `${Math.max(4, Math.round((deleteProgress.done / Math.max(deleteProgress.total, 1)) * 100))}%` }} />
+              </View>
+            </View>
+          ) : (
           <View className="flex-row px-2 pt-1 pb-1">
             {canManage && (
               <BulkButton icon={FolderInputIcon} label="Move" disabled={busy} onPress={() => setMoving(true)} />
@@ -1726,6 +1794,7 @@ export default function AlbumScreen() {
               <BulkButton icon={Trash2Icon} label="Delete" tone="destructive" disabled={busy} onPress={confirmDeleteSelection} />
             )}
           </View>
+          )}
         </SafeAreaView>
       )}
 
@@ -1770,7 +1839,7 @@ export default function AlbumScreen() {
       )}
 
       {/* ── Files on their way in ── */}
-      <UploadBar albumId={albumId} albumName={album.name} hidden={selecting} />
+      <UploadBar albumId={albumId} albumName={album.name} hidden={selecting} preparing={uploadPicker.preparing} />
       <UploadSourceSheet
         visible={uploadOpen}
         albumName={album.name}
@@ -2233,16 +2302,17 @@ function MediaTileBase({
 
       {kind === 'video' && (
         <View className="absolute right-1 bottom-1 flex-row items-center gap-1 rounded-md bg-foreground/70 px-1.5 py-0.5">
-          <PlayIcon size={9} className="text-background" fill="currentColor" />
+          {/* The colour itself: fill="currentColor" draws hollow on a phone. */}
+          <PlayIcon size={10} color={PALETTES.light.actionForeground} fill={PALETTES.light.actionForeground} />
           {file.durationMs ? (
-            <Text className="text-background text-eyebrow font-semibold">{clock(file.durationMs / 1000)}</Text>
+            <Text className="text-background text-[12px] leading-4 font-semibold">{clock(file.durationMs / 1000)}</Text>
           ) : null}
         </View>
       )}
 
       {file.picked && !selecting && (
-        <View className="absolute left-1 top-1 w-[18px] h-[18px] rounded-full bg-action items-center justify-center">
-          <HeartIcon size={10} className="text-action-foreground" fill="currentColor" />
+        <View className="absolute left-1 top-1 w-5 h-5 rounded-full bg-action items-center justify-center">
+          <HeartIcon size={11} color={PALETTES.light.actionForeground} fill={PALETTES.light.actionForeground} />
         </View>
       )}
 
@@ -2324,7 +2394,7 @@ function FilmCardBase({
         ) : null}
         {length ? (
           <View className="absolute right-1.5 bottom-1.5 rounded-md bg-foreground/70 px-1.5 py-0.5">
-            <Text className="text-background text-eyebrow font-semibold">{length}</Text>
+            <Text className="text-background text-[12px] leading-4 font-semibold">{length}</Text>
           </View>
         ) : null}
         {file.picked && !selecting ? (

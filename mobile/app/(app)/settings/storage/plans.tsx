@@ -626,15 +626,15 @@ export default function PlansScreen() {
               </Text>
             )}
             <View className="flex-row flex-wrap items-center gap-x-4 gap-y-2">
-              <Pressable onPress={() => void restore()} disabled={restoring} accessibilityRole="button" hitSlop={12}>
+              <Pressable className="active:opacity-60" onPress={() => void restore()} disabled={restoring} accessibilityRole="button" hitSlop={12}>
                 <Text className="text-primary text-meta font-semibold">
                   {restoring ? 'Restoring…' : 'Restore purchases'}
                 </Text>
               </Pressable>
-              <Pressable onPress={() => router.push('/legal')} accessibilityRole="link" hitSlop={12}>
+              <Pressable className="active:opacity-60" onPress={() => router.push('/legal')} accessibilityRole="link" hitSlop={12}>
                 <Text className="text-primary text-meta font-semibold">Terms of Use</Text>
               </Pressable>
-              <Pressable onPress={() => router.push('/legal?tab=privacy')} accessibilityRole="link" hitSlop={12}>
+              <Pressable className="active:opacity-60" onPress={() => router.push('/legal?tab=privacy')} accessibilityRole="link" hitSlop={12}>
                 <Text className="text-primary text-meta font-semibold">Privacy Policy</Text>
               </Pressable>
             </View>
