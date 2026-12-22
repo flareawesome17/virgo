@@ -11,9 +11,47 @@ import { scaleLongEdge } from './frame-scale';
 import { MediaLinkService, proxyKeyFor } from './media-link.service';
 import { remoteInputArgs } from './remote-input';
 import { StorageService } from './storage.service';
+import { ThumbnailsService } from './thumbnails.service';
 
 const run = promisify(execFile);
+
+/** Tries in a file's first quarter of an hour, while its owner may be watching. */
 const MAX_ATTEMPTS = 3;
+
+/**
+ * Hours before each later try of a film or sound file that used up the first
+ * three.
+ *
+ * Those three are over in about twenty minutes, which is no help when what
+ * failed was the line to B2: a burst of uploads from the server's own network
+ * can hold it up for longer than that. Four films uploaded on 2026-10-19 were
+ * marked failed that way, and all four read back perfectly afterwards.
+ */
+const LATER_RETRY_HOURS = [1, 6, 24];
+
+/** Every try a film gets. Past this it stays `failed`, and is left alone. */
+export const MAX_TOTAL_ATTEMPTS = MAX_ATTEMPTS + LATER_RETRY_HOURS.length;
+
+/**
+ * Minutes until the next try after `attempts` have failed, and the status the
+ * file waits in. A null delay means this worker is done with it.
+ */
+export function afterFailure(
+  attempts: number,
+  contentType: string | null,
+): {
+  status: 'pending' | 'failed';
+  delayMinutes: number | null;
+} {
+  if (attempts < MAX_ATTEMPTS) {
+    return { status: 'pending', delayMinutes: 5 * 2 ** Math.max(0, attempts - 1) };
+  }
+  // Only what CLAIM_FAILED_SQL takes. A photograph's later tries are
+  // PreviewRetryService's, on its own schedule, which a time here would delay.
+  const later = /^(video|audio)\//.test(contentType ?? '');
+  const hours = later ? LATER_RETRY_HOURS[attempts - MAX_ATTEMPTS] : undefined;
+  return { status: 'failed', delayMinutes: hours === undefined ? null : hours * 60 };
+}
 
 /**
  * How long a claim is held before another tick may take it.
@@ -26,15 +64,19 @@ const MAX_ATTEMPTS = 3;
 const CLAIM_LEASE_MINUTES = 45;
 
 /**
- * Two, not four.
+ * Files processed at once. Two, not four.
  *
  * Four was sized for pulling a poster frame, which is one seek and one
  * decode. A proxy encode is minutes of saturated CPU, and four at once on a
  * box also running Postgres, the API and two Next servers starves all of
  * them. Throughput here is worth less than the API staying responsive —
  * nothing is waiting on a film that has already finished uploading.
+ *
+ * Measured on production (6 cores): one 4K HEVC film uses 4.4 of them and
+ * 880 MB, and B2 delivers about 21 Mbit/s. Two already fill the machine, so a
+ * third would only make all three slower.
  */
-const BATCH_SIZE = 2;
+const SLOTS = 2;
 
 /**
  * Presigned source URLs have to outlive the whole job, not just the probe.
@@ -184,6 +226,55 @@ export async function probeMedia(sourceUrl: string): Promise<ProbeResult> {
   return JSON.parse(stdout) as ProbeResult;
 }
 
+const CLAIMED_COLUMNS = 'f.key, f.content_type, f.processing_attempts, f.poster_key';
+
+/** The next upload that is due, leased. $1 = lease minutes, $2 = RAW types. */
+export const CLAIM_PENDING_SQL = `update user_files f
+    set processing_attempts = f.processing_attempts + 1,
+        next_processing_at = now() + ($1 * interval '1 minute')
+  where f.key = (
+          select key
+            from user_files
+           where processing_status = 'pending'
+             and coalesce(next_processing_at, created_at) <= now()
+             -- A camera RAW is ThumbnailsService's alone: ffprobe reads a
+             -- TIFF-shaped one as its 160 px preview, and a CR3 as a film.
+             and (content_type is null or not (lower(content_type) = any($2::text[])))
+           order by coalesce(next_processing_at, created_at), created_at
+           for update skip locked
+           limit 1
+        )
+  returning ${CLAIMED_COLUMNS}`;
+
+/**
+ * The most recently failed film or sound file that is due again, leased.
+ *
+ * It stays `failed` while it is tried, so nothing on screen goes back to
+ * "Preparing" for a file that may well fail again. Photographs are
+ * PreviewRetryService's. A row from before later tries existed has no
+ * `next_processing_at`; its first wait is counted from when it failed.
+ *
+ * $1 = lease minutes, $2 = MAX_TOTAL_ATTEMPTS, $3 = first wait in hours.
+ */
+export const CLAIM_FAILED_SQL = `update user_files f
+    set processing_attempts = f.processing_attempts + 1,
+        next_processing_at = now() + ($1 * interval '1 minute')
+  where f.key = (
+          select key
+            from user_files
+           where processing_status = 'failed'
+             and (content_type like 'video/%' or content_type like 'audio/%')
+             and processing_attempts < $2
+             and coalesce(
+                   next_processing_at,
+                   coalesce(processed_at, created_at) + ($3 * interval '1 hour')
+                 ) <= now()
+           order by processed_at desc nulls last, key
+           for update skip locked
+           limit 1
+        )
+  returning ${CLAIMED_COLUMNS}`;
+
 /**
  * Durable, restart-safe metadata extraction for video and audio uploads, and
  * a film's playback copy.
@@ -195,72 +286,104 @@ export async function probeMedia(sourceUrl: string): Promise<ProbeResult> {
 @Injectable()
 export class MediaProcessingService {
   private readonly logger = new Logger(MediaProcessingService.name);
-  private running = false;
 
   constructor(
     private readonly db: DatabaseService,
     private readonly storage: StorageService,
     private readonly mediaLink: MediaLinkService,
     private readonly posters: FilmPosterService,
+    private readonly thumbs: ThumbnailsService,
   ) {}
 
-  /** Uploads being processed right now. */
+  /** Slots looking for a file or working on one. */
+  private open = 0;
+
+  /** Files being processed right now. */
   private working = 0;
+
+  /** A failed file is being claimed or tried again. One at a time. */
+  private retrying = false;
 
   /**
    * Processing uploads right now. FilmShapeSweep waits rather than add a
-   * third encode. Counted only once files are claimed: both run on the same
-   * minute, and `running` is also true while this finds the queue empty, which
+   * third encode. Counted only once a file is claimed: both run on the same
+   * minute, and a slot is also open while it finds the queue empty, which
    * would have kept the sweep waiting every minute for nothing.
    */
   get busy(): boolean {
     return this.working > 0;
   }
 
+  /**
+   * Opens whichever slots are free. Each keeps taking the next file until
+   * nothing is due, so a short clip's slot does not wait for a long film in
+   * the other one, as it did when files were taken two at a time.
+   */
   @Cron(CronExpression.EVERY_MINUTE)
   async processPending(): Promise<void> {
-    if (this.running) return;
-    this.running = true;
+    const slots: Promise<void>[] = [];
+    while (this.open < SLOTS) {
+      this.open += 1;
+      slots.push(this.runSlot());
+    }
+    await Promise.all(slots);
+  }
+
+  /** Never throws: what stops one slot must not take the other with it. */
+  private async runSlot(): Promise<void> {
     try {
-      const claimed = await this.claimBatch();
-      this.working = claimed.length;
-      await Promise.all(claimed.map((file) => this.processOne(file)));
+      while ((await this.processNext()) || (await this.retryNext()));
+    } catch (error) {
+      // The database, most likely. A claimed file comes round again when its
+      // lease runs out, and the slot opens again next minute.
+      this.logger.warn(
+        `Media queue stopped: ${error instanceof Error ? error.message : String(error)}`,
+      );
     } finally {
-      this.working = 0;
-      this.running = false;
+      this.open -= 1;
     }
   }
 
-  private claimBatch(): Promise<PendingMedia[]> {
-    return this.db.transaction(async (client) => {
-      const selected = await client.query<PendingMedia>(
-        `select key, content_type, processing_attempts, poster_key
-           from user_files
-          where processing_status = 'pending'
-            and coalesce(next_processing_at, created_at) <= now()
-            -- A camera RAW is ThumbnailsService's alone: ffprobe reads a
-            -- TIFF-shaped one as its 160 px preview, and a CR3 as a film.
-            and (content_type is null or not (lower(content_type) = any($2::text[])))
-          order by coalesce(next_processing_at, created_at), created_at
-          for update skip locked
-          limit $1`,
-        [BATCH_SIZE, RAW_CONTENT_TYPES],
-      );
-      if (selected.rows.length === 0) return [];
+  private async processNext(): Promise<boolean> {
+    const file = await this.db.queryOne<PendingMedia>(CLAIM_PENDING_SQL, [
+      CLAIM_LEASE_MINUTES,
+      RAW_CONTENT_TYPES,
+    ]);
+    if (!file) return false;
+    await this.work(file);
+    return true;
+  }
 
-      const keys = selected.rows.map((row) => row.key);
-      await client.query(
-        `update user_files
-            set processing_attempts = processing_attempts + 1,
-                next_processing_at = now() + ($2 * interval '1 minute')
-          where key = any($1::text[])`,
-        [keys, CLAIM_LEASE_MINUTES],
-      );
-      return selected.rows.map((row) => ({
-        ...row,
-        processing_attempts: row.processing_attempts + 1,
-      }));
-    });
+  /**
+   * One failed film again, when nothing else wants the machine or the line:
+   * no other file in a slot, and no upload being read back for its
+   * thumbnail. A burst is when it would fail again.
+   */
+  private async retryNext(): Promise<boolean> {
+    if (this.retrying || this.working > 0 || this.thumbs.busy) return false;
+    this.retrying = true;
+    try {
+      const file = await this.db.queryOne<PendingMedia>(CLAIM_FAILED_SQL, [
+        CLAIM_LEASE_MINUTES,
+        MAX_TOTAL_ATTEMPTS,
+        LATER_RETRY_HOURS[0],
+      ]);
+      if (!file) return false;
+      this.logger.log(`Trying ${file.key} again (try ${file.processing_attempts})`);
+      await this.work(file);
+      return true;
+    } finally {
+      this.retrying = false;
+    }
+  }
+
+  private async work(file: PendingMedia): Promise<void> {
+    this.working += 1;
+    try {
+      await this.processOne(file);
+    } finally {
+      this.working -= 1;
+    }
   }
 
   private async processOne(file: PendingMedia): Promise<void> {
@@ -454,19 +577,18 @@ export class MediaProcessingService {
   }
 
   private async fail(file: PendingMedia, detail: string): Promise<void> {
-    const exhausted = file.processing_attempts >= MAX_ATTEMPTS;
-    const delayMinutes = Math.min(60, 5 * 2 ** (file.processing_attempts - 1));
+    const { status, delayMinutes } = afterFailure(file.processing_attempts, file.content_type);
     await this.db.query(
       `update user_files
           set processing_status = $2,
-              next_processing_at = case when $2 = 'pending'
-                then now() + ($3 * interval '1 minute') else null end,
+              next_processing_at = now() + ($3::int * interval '1 minute'),
               processed_at = case when $2 = 'failed' then now() else processed_at end
         where key = $1`,
-      [file.key, exhausted ? 'failed' : 'pending', delayMinutes],
+      [file.key, status, delayMinutes],
     );
+    const next = delayMinutes === null ? 'given up' : `next try in ${delayMinutes} min`;
     this.logger.warn(
-      `Media processing ${exhausted ? 'failed' : 'will retry'} for ${file.key}: ${detail.slice(0, 240)}`,
+      `Media processing failed for ${file.key} (try ${file.processing_attempts}, ${next}): ${detail.slice(0, 240)}`,
     );
   }
 }
