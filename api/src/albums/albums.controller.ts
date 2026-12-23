@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { AlbumCoverService } from './album-cover.service';
 import { AlbumRetentionService } from './album-retention.service';
 import { AlbumsService } from './albums.service';
 import { CreateAlbumDto, ListAlbumsDto, UpdateAlbumDto } from './dto/album.dto';
@@ -20,6 +21,7 @@ export class AlbumsController {
   constructor(
     private readonly albums: AlbumsService,
     private readonly retention: AlbumRetentionService,
+    private readonly covers: AlbumCoverService,
   ) {}
 
   /**
@@ -65,6 +67,15 @@ export class AlbumsController {
       this.albums.count(userId, filters),
     ]);
     return { data, total };
+  }
+
+  /**
+   * Its cover, large enough to fill a phone's screen. `cover` is null when the
+   * album has no photograph to be one.
+   */
+  @Get(':id/cover')
+  async cover(@CurrentUser('id') userId: string, @Param('id') id: string) {
+    return { cover: await this.covers.cover(userId, id) };
   }
 
   @Get(':id')

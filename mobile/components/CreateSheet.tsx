@@ -99,7 +99,7 @@ const ROUTES: Record<CreateKind, Href> = {
 /**
  * The one way to start something new, from anywhere: what the four separate
  * + buttons — Feed, Jobs, Workspaces, Schedule, each its own shape — and the
- * Dashboard's quick-create row used to do between them.
+ * old Dashboard's quick-create row used to do between them.
  *
  * The choice is acted on once the sheet has gone, not as it is tapped: the
  * forms open as full-screen modals, and iOS will not present one over a sheet

@@ -8,11 +8,21 @@ import { OwnedResourceService } from '../common/owned-resource.service';
 import { canonicalLocation } from '../hiring/locations';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { EventAttendeesService } from './event-attendees.service';
+import { eventPlace, sunsetTime } from './sunset';
 import {
   ScheduleEventRow,
   ScheduleEventsRepository,
   VisibleScheduleEventRow,
 } from './schedule-events.repository';
+
+export interface EventSunset {
+  /** "17:29", in Philippine time. */
+  time: string;
+  /** The town it was worked out for. */
+  place: string;
+  /** The caller's own town, because the event names none. */
+  assumed: boolean;
+}
 
 @Injectable()
 export class ScheduleEventsService extends OwnedResourceService<ScheduleEventRow> {
@@ -294,6 +304,27 @@ export class ScheduleEventsService extends OwnedResourceService<ScheduleEventRow
     options: { workspaceId?: string; eventType?: string },
   ): Promise<number> {
     return this.events.countVisible(userId, options);
+  }
+
+  /**
+   * When the sun goes down on an event: where it is, or in the caller's own
+   * town when its location names no town we know. `assumed` says which, so the
+   * app can name the town instead of passing it off as the venue's.
+   */
+  async sunset(userId: string, id: string): Promise<EventSunset | null> {
+    const event = await this.getVisible(userId, id);
+    const there = eventPlace(event.location);
+    const home = there ? null : await this.events.homeTown(userId);
+    const place =
+      there ??
+      (home && {
+        name: home.address_place.split(',')[0].trim(),
+        latitude: home.address_latitude,
+        longitude: home.address_longitude,
+      });
+    if (!place) return null;
+    const time = sunsetTime(event.event_date, place.latitude, place.longitude);
+    return time ? { time, place: place.name, assumed: !there } : null;
   }
 
   /** One event, readable by its owner and by anyone attending it. */

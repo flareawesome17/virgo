@@ -471,12 +471,12 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
         // and View to open it (board 298). The feed kept its place before,
         // so the new post was out of view above and nothing said so. One
         // only you can see is in no feed, so it goes to your profile
-        // instead: the Work tab of the Dashboard.
+        // instead: your page, on its posts.
         onSuccess: (created) => {
           allowLeave();
           const view = { label: 'View', onPress: () => router.push(`/showcase/${created.id}`) };
           if (visibility === 'private') {
-            goToTab('/?tab=work');
+            router.dismissTo('/you');
             toast({ text: 'Saved. Only you can see it.', action: view });
             return;
           }

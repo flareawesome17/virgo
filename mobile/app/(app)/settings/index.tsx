@@ -1,17 +1,11 @@
-import { useEffect } from 'react';
-import { View } from 'react-native';
-import { goToTab } from '@/src/lib/navigation';
+import { Redirect } from 'expo-router';
 
 /**
- * Old address of the Settings tab.
+ * Old address of Settings: a tab of your own page now.
  *
- * Settings is a tab of the Dashboard now, under your profile. Anything still
- * sending people to /settings — `?view=app` included, from when it came in
- * two halves — lands there instead of on a screen that no longer exists.
+ * Anything still sending people to /settings — `?view=app` included, from
+ * when it came in two halves — lands there.
  */
 export default function SettingsRedirect() {
-  useEffect(() => {
-    goToTab('/?tab=settings');
-  }, []);
-  return <View className="flex-1 bg-background" />;
+  return <Redirect href="/you?tab=settings" />;
 }

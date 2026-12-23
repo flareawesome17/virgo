@@ -16,25 +16,28 @@ export interface PageTab<K extends string> {
  * The pages of one screen: words in a row, with a line under the one you are
  * on.
  *
- * The Dashboard had these first (Home, Work, About, Settings). Jobs and
+ * The Dashboard, as Home was called, had these first. Jobs and
  * Connect did the same job with the segmented control, so two screens' pages
  * looked like a switch and one's looked like tabs. This is the one way to
  * move between a screen's pages. The segmented control stays for a switch
  * inside a page (Posts and Taste), and chips for narrowing a list.
  *
  * Left-aligned and as wide as their words, so four fit a phone and two do
- * not stretch across it.
+ * not stretch across it. `equal` shares the width out instead, for a page
+ * whose tabs head a grid that runs edge to edge (You).
  */
 export function PageTabs<K extends string>({
   tabs,
   value,
   onChange,
+  equal = false,
 }: {
   // Inside JSX the keys widen to string unless the call names its type:
   // `<PageTabs<typeof tab> …>`.
   tabs: PageTab<K>[];
   value: K;
   onChange: (key: K) => void;
+  equal?: boolean;
 }) {
   // A new page can be shorter than the screen, and a list that cannot scroll
   // cannot bring hidden bars back; so a switch brings them back.
@@ -42,7 +45,7 @@ export function PageTabs<K extends string>({
 
   return (
     <View className="bg-background">
-      <View accessibilityRole="tablist" className="flex-row gap-7 px-5 border-b border-border/50">
+      <View accessibilityRole="tablist" className={`flex-row px-5 border-b border-border/50 ${equal ? '' : 'gap-7'}`}>
         {tabs.map((tab) => {
           const on = tab.key === value;
           const badge = tab.badge ?? 0;
@@ -61,10 +64,10 @@ export function PageTabs<K extends string>({
                 (badge > 0 ? `, ${badge} waiting` : tab.dot ? ', something waiting' : '')
               }
               // The words are short; the slop takes each to 44pt across.
-              hitSlop={{ left: 12, right: 12 }}
+              hitSlop={equal ? undefined : { left: 12, right: 12 }}
               className={`min-h-11 flex-row items-center gap-1.5 border-b-2 active:opacity-60 ${
-                on ? 'border-primary' : 'border-transparent'
-              }`}
+                equal ? 'flex-1 justify-center' : ''
+              } ${on ? 'border-primary' : 'border-transparent'}`}
               // Over the row's own hairline, so the line under the word
               // replaces it instead of sitting above it.
               style={{ marginBottom: -1 }}

@@ -69,15 +69,13 @@ interface SettingsRow {
 const APPEARANCE: Record<string, string> = { light: 'Light', dark: 'Dark', system: 'System' };
 
 /**
- * Every setting, in one list: the Settings tab of the Dashboard.
+ * Every setting, in one list: the Settings tab of your own page (You).
  *
- * It was a tab of its own, behind your photo in the top bar, split into
- * "Profile & account" and "App" halves. The Dashboard is your profile now, so
- * the photo left the bar and the halves became one list under it — a second
- * row of tabs inside a tab would have been one switch too many. The card that
- * opened "Your profile" went with it: the profile is the page this sits on.
+ * It was a tab in the bottom bar, then a tab of Home, split at first into
+ * "Profile & account" and "App" halves. One list, because a second row of
+ * tabs inside a tab would be one switch too many.
  *
- * It draws no scroll view; the Dashboard's carries it.
+ * It draws no scroll view; the page's carries it.
  */
 export function SettingsList() {
   const { user, profile, signOut } = useAuth();

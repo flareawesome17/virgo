@@ -30,6 +30,7 @@ export const queryKeys = {
     list: (params?: unknown) => ['albums', 'list', params ?? {}] as const,
     detail: (id: string) => ['albums', 'detail', id] as const,
     sections: (id: string) => ['albums', 'sections', id] as const,
+    cover: (id: string) => ['albums', 'cover', id] as const,
     /** The owner's Recently deleted albums. Under `all`, so every album change refreshes it. */
     deleted: ['albums', 'deleted'] as const,
   },
@@ -41,6 +42,7 @@ export const queryKeys = {
     /** Invitations addressed to the signed-in user. */
     invitations: ['schedule-events', 'invitations'] as const,
     attendees: (id: string) => ['schedule-events', 'attendees', id] as const,
+    sunset: (id: string) => ['schedule-events', 'sunset', id] as const,
   },
   collaborators: {
     all: ['collaborators'] as const,

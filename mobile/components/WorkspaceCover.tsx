@@ -2,28 +2,48 @@ import { View } from 'react-native';
 import { FolderIcon } from 'lucide-react-native';
 import { RemoteImage } from '@/components/RemoteImage';
 import { useAlbums, useTheme } from '@/src/hooks';
-import type { Workspace } from '@/src/api';
+import type { Album, Workspace } from '@/src/api';
 import { PALETTES } from '@/theme';
 
+function useWorkspaceAlbumList(workspace: Workspace | undefined) {
+  return useAlbums(
+    { workspace_id: workspace?.id, orderBy: 'created_at', direction: 'desc', limit: 100 },
+    { enabled: (workspace?.album_count ?? 0) > 0 },
+  );
+}
+
+const NO_ALBUMS: Album[] = [];
+
+/** A workspace's albums, newest first: the same request its own screen makes. */
+export function useWorkspaceAlbums(workspace: Workspace | undefined): Album[] {
+  const { albums } = useWorkspaceAlbumList(workspace);
+  // Asked about no workspace, the list's key is the one for all your albums,
+  // which another screen may have filled.
+  return workspace ? albums : NO_ALBUMS;
+}
+
 /**
- * A photograph to stand for a workspace: its chosen album's cover, or failing
- * that the newest album that has one. Null while loading and when there is
- * none.
+ * The album whose photograph stands for a workspace: the one chosen, or
+ * failing that the newest that has a cover. `undefined` while loading, null
+ * when there is none.
  *
  * The workspace itself carries no picture, only which album was chosen, so
  * this asks for the workspace's albums — the same request the workspace makes
  * when opened, so the tap after it lands on a list already loaded.
  */
-export function useWorkspaceCoverUrl(workspace: Workspace): string | null {
-  const { albums } = useAlbums(
-    { workspace_id: workspace.id, orderBy: 'created_at', direction: 'desc', limit: 100 },
-    { enabled: workspace.album_count > 0 },
-  );
+export function useWorkspaceCoverAlbum(workspace: Workspace | undefined): Album | null | undefined {
+  const { albums, isLoading } = useWorkspaceAlbumList(workspace);
+  if (!workspace || isLoading) return undefined;
   return (
-    albums.find((a) => a.id === workspace.cover_album_id)?.cover_url ??
-    albums.find((a) => a.cover_url)?.cover_url ??
+    albums.find((a) => a.id === workspace.cover_album_id && a.cover_url) ??
+    albums.find((a) => a.cover_url) ??
     null
   );
+}
+
+/** Its photograph alone. Null while loading and when there is none. */
+export function useWorkspaceCoverUrl(workspace: Workspace): string | null {
+  return useWorkspaceCoverAlbum(workspace)?.cover_url ?? null;
 }
 
 /**

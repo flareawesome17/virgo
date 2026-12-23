@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 // expo-image rather than RN Image, as everywhere else in this app.
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { ChevronLeftIcon, MessageCircleIcon, PlusIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
@@ -26,16 +26,16 @@ const LOGO = require('@/assets/splash-icon.png');
 /**
  * The bar every tab screen wears, and the only header a tab has.
  *
- * Left, where: the screen's name — or, on the Dashboard, the mark. Right, the
+ * Left, where: the screen's name — or, on Home, your photo. Right, the
  * things you reach for from anywhere: + to make something, your messages, and
  * what is new. Each tab used to put its own big title under this bar, so every
  * screen started with two headers; and four of them had their own + in four
  * different places and shapes.
  *
- * Your photo sat at the left and opened your profile and settings. Both are
- * tabs of the Dashboard now, under your profile, so the photo went. Three
- * icons is as many as a bar this size holds before they start to read as a
- * row of tabs.
+ * Your photo opens your profile and settings, and is on Home alone: Home
+ * wears its own bar over the cover (CoverBar), and this one once the cover
+ * has scrolled away. Three icons is as many as a bar this size holds before
+ * they start to read as a row of tabs.
  *
  * It has no motion of its own. TabScreen draws it and slides it away and back
  * by transform; it used to collapse its own height, which the native driver
@@ -48,14 +48,11 @@ export function AppTopBar({
   back,
   colors,
 }: {
-  /** The screen's name. Without one the bar shows the mark, as on the Dashboard. */
+  /** The screen's name. Without one the bar shows the mark. */
   title?: string;
   /** What this screen makes, marked in the Create sheet. */
   create?: CreateKind;
-  /**
-   * In place of the mark, when there is no title. The Dashboard passes one
-   * that turns into your name once your profile has scrolled away.
-   */
+  /** In place of the mark, when there is no title: your photo, on Home. */
   leading?: ReactNode;
   /**
    * A way back, before the title, on a screen reached from this bar rather
@@ -69,24 +66,11 @@ export function AppTopBar({
    */
   colors?: { foreground: string; background: string };
 }) {
-  const unread = useUnreadCount();
-  // Requests and hire enquiries that arrived since People was last opened.
-  // Enquiries are paid work and counted nowhere before; requests counted
-  // until answered, so an ignored one kept the dot lit for good.
-  const { count: people } = usePeopleUnseen();
-  // One dot for both: a message and a request are each somebody waiting on
-  // you, and two badges on one icon would be a puzzle rather than a count.
-  const connectAlerts = unread + people;
-  // The half the dot is about: People when only people are waiting.
-  const connectHref = unread === 0 && people > 0 ? '/connect?view=people' : '/connect?view=messages';
+  const connect = useConnectAlerts();
   const [creating, setCreating] = useState(false);
 
   const openCreate = () => {
-    // A light tap to say the sheet is this button's doing. Only here: the
-    // sheet's own rows navigate, and the screen they open says enough.
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    }
+    tapToCreate();
     setCreating(true);
   };
 
@@ -136,11 +120,9 @@ export function AppTopBar({
         </Pressable>
 
         <Pressable
-          onPress={() => router.navigate(connectHref)}
+          onPress={() => router.navigate(connect.href)}
           accessibilityRole="button"
-          accessibilityLabel={
-            connectAlerts > 0 ? `Messages and people, ${connectAlerts} waiting` : 'Messages and people'
-          }
+          accessibilityLabel={connect.label}
           className="w-11 h-11 items-center justify-center active:opacity-60"
         >
           {colors ? (
@@ -148,7 +130,7 @@ export function AppTopBar({
           ) : (
             <MessageCircleIcon size={22} className="text-foreground" />
           )}
-          {connectAlerts > 0 && <Dot count={connectAlerts} ring={colors?.background} />}
+          {connect.count > 0 && <Dot count={connect.count} ring={colors?.background} />}
         </Pressable>
 
         <NotificationBell colors={colors} />
@@ -159,13 +141,40 @@ export function AppTopBar({
   );
 }
 
-/** The mark and the name, which go to the Dashboard. */
+/** What the messages icon counts and opens, here and on Home's cover. */
+export function useConnectAlerts() {
+  const unread = useUnreadCount();
+  // Requests and hire enquiries that arrived since People was last opened.
+  // Enquiries are paid work and counted nowhere before; requests counted
+  // until answered, so an ignored one kept the dot lit for good.
+  const { count: people } = usePeopleUnseen();
+  // One dot for both: a message and a request are each somebody waiting on
+  // you, and two badges on one icon would be a puzzle rather than a count.
+  const count = unread + people;
+  return {
+    count,
+    // The half the dot is about: People when only people are waiting.
+    href: (unread === 0 && people > 0 ? '/connect?view=people' : '/connect?view=messages') as Href,
+    label: count > 0 ? `Messages and people, ${count} waiting` : 'Messages and people',
+  };
+}
+
+/**
+ * A light tap to say the Create sheet is the + button's doing. Only there:
+ * the sheet's own rows navigate, and the screen they open says enough.
+ */
+export function tapToCreate(): void {
+  if (Platform.OS === 'web') return;
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+}
+
+/** The mark and the name, which go to Home. */
 export function VirgoMark() {
   return (
     <Pressable
       onPress={() => router.navigate('/')}
       accessibilityRole="button"
-      accessibilityLabel="Virgo, go to Dashboard"
+      accessibilityLabel="Virgo, go to Home"
       hitSlop={8}
       className="min-h-11 flex-row items-center gap-2 active:opacity-60"
     >

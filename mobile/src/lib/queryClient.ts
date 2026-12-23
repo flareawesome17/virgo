@@ -239,6 +239,9 @@ function isPerishable(queryKey: readonly unknown[]): boolean {
   if (root === 'plans' || root === 'billing') return true
   // ['me', 'usage'] — the plan and its limits.
   if (root === 'me' && second === 'usage') return true
+  // A client link opens an album to whoever holds it, so it is asked for each
+  // time and never left on the disk.
+  if (root === 'albums' && second === 'share') return true
   // Everyone's feed is the one worth opening to. Each kind of work, person and
   // "since" is a key of its own, and nobody comes back to those tomorrow.
   if (root === 'feed' && second === 'pages') {

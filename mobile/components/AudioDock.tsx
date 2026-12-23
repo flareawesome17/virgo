@@ -22,8 +22,8 @@ const SPRING = { damping: 22, stiffness: 220 };
  * What is playing, wherever you are: one dark bar above the bottom of the
  * screen, and the full player behind it.
  *
- * The app's one inverted card, as "Next up" is on the Dashboard: there is one
- * thing playing, and it is the one thing on the screen drawn this way. It was
+ * The app's one inverted card: there is one thing playing, and it is the one
+ * thing on the screen drawn this way. It was
  * a strip of the page's own colour with a hairline, which read as part of
  * whatever screen it sat under.
  *

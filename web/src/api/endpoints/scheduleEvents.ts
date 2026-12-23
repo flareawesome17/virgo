@@ -8,6 +8,16 @@ import type {
   ScheduleEvent,
 } from '../types';
 
+/** Mirrors EventSunset in api/src/schedule-events/schedule-events.service.ts. */
+export interface EventSunset {
+  /** "17:29", in Philippine time. */
+  time: string;
+  /** The town it was worked out for. */
+  place: string;
+  /** Your own town, because the event names none. */
+  assumed: boolean;
+}
+
 export interface ListScheduleEventsParams extends ListParams {
   workspace_id?: string;
   event_type?: EventType;
@@ -72,6 +82,11 @@ export const scheduleEventsApi = {
 
   remove(id: string): Promise<void> {
     return api.delete<void>(`/schedule-events/${encodeURIComponent(id)}`);
+  },
+
+  /** When the sun sets on it. Null when nothing says where it is. */
+  sunset(id: string): Promise<{ sunset: EventSunset | null }> {
+    return api.get<{ sunset: EventSunset | null }>(`/schedule-events/${encodeURIComponent(id)}/sunset`);
   },
 
   // ─── Invitations ───────────────────────────────────────────────────────────

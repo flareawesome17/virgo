@@ -100,6 +100,25 @@ export class ScheduleEventsRepository extends OwnedRepository<ScheduleEventRow> 
                  from users o where o.id = e.user_id) as organiser_name,
               (select o.avatar_url from users o where o.id = e.user_id) as organiser_avatar_url`;
 
+  /**
+   * The centre of the town on somebody's own address, for an event that
+   * doesn't say where it is. Never a shared location: this is about where
+   * they work from, not where their phone is.
+   */
+  async homeTown(
+    userId: string,
+  ): Promise<{ address_place: string; address_latitude: number; address_longitude: number } | null> {
+    return this.db.queryOne(
+      `select address_place, address_latitude, address_longitude
+         from users
+        where id = $1
+          and address_place is not null
+          and address_latitude is not null
+          and address_longitude is not null`,
+      [userId],
+    );
+  }
+
   /** Calendar and agenda screens need a window, not offset pagination. */
   async findInRange(
     userId: string,

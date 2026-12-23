@@ -15,7 +15,7 @@ type ConnectView = 'messages' | 'people';
 
 /** What each tab is called, for "Back to Feed". */
 const TAB_NAMES: Record<string, string> = {
-  index: 'Dashboard',
+  index: 'Home',
   feed: 'Feed',
   jobs: 'Jobs',
   workspaces: 'Work',
@@ -51,7 +51,7 @@ function useCameFrom(focused: boolean): string | null {
  *
  * Which half shows is the address, not state kept beside it. The switch
  * writes it (setParams), and a link — a notification, "Find people", the
- * Dashboard's Connections tile — sets it. With state that only followed the
+ * connections count on your page — sets it. With state that only followed the
  * address when the address changed, switching to Messages by hand and then
  * following a second link to People left you on Messages.
  *
@@ -109,7 +109,7 @@ export default function ConnectScreen() {
       title="Messages"
       back={cameFrom ? { label: `Back to ${cameFrom}`, onPress: goBack } : undefined}
     >
-      {/* The screen's two pages, as the Dashboard's and Jobs' are: words
+      {/* The screen's two pages, as your own page's and Jobs' are: words
           with a line under the one you are on, each with what is waiting. */}
       <PageTabs<ConnectView>
         tabs={[

@@ -2,6 +2,7 @@ import { hasId, patchCachedRows, restoreCached } from './optimistic';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   queryKeys,
+  retryUnlessGone,
   scheduleEventsApi,
   type CreateScheduleEventInput,
   type ListScheduleEventsParams,
@@ -144,6 +145,16 @@ export function useEventAttendees(eventId: string | undefined) {
     loadFailed: query.isError || query.isPaused,
     attendees: query.data?.data ?? [],
   };
+}
+
+/** When the sun sets on an event. `undefined` until it is known. */
+export function useEventSunset(eventId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.scheduleEvents.sunset(eventId ?? ''),
+    queryFn: () => scheduleEventsApi.sunset(eventId as string),
+    enabled: !!eventId,
+    retry: retryUnlessGone,
+  }).data?.sunset;
 }
 
 export function useInviteToEvent() {
