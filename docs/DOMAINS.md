@@ -68,7 +68,7 @@ that means a full-tree search found nothing outside comments and documentation.
 |---|---|
 | **Purpose** | Every REST call and the WebSocket (`/ws`) |
 | **Environment** | Production |
-| **Target** | `api` container (NestJS), port 3000 |
+| **Target** | `api` container (NestJS), port 3000. The upload addresses go to `uploads` first, the load balancer of the upload workers, once its route is added ([UPLOAD_WORKERS.md](UPLOAD_WORKERS.md)) |
 | **Referenced** | [web/src/api/config.ts](web/src/api/config.ts), [mobile/src/api/config.ts](mobile/src/api/config.ts), [.github/workflows/release.yml:257](.github/workflows/release.yml:257) |
 | **Variables** | `NEXT_PUBLIC_API_URL` (web + dashboard builds), `EXPO_PUBLIC_API_URL` (mobile), `WEB_API_URL` (compose build arg) |
 | **Required for v1.0.0** | Yes |
@@ -343,10 +343,12 @@ nothing should. These are for you to do by hand.
 3. Confirm the routes still map as follows, and that **no route points at port
    5432**.
 
-   **Production tunnel** — seven routes, on the production host's token:
+   **Production tunnel** — seven routes, on the production host's token, and an
+   eighth once the upload workers are installed:
 
    | Hostname | Service |
    |---|---|
+   | `api.virgo.ph` with the path in [UPLOAD_WORKERS.md](UPLOAD_WORKERS.md#first-installation), above the next one | `http://uploads:80` |
    | `api.virgo.ph` | `http://api:3000` |
    | `web.virgo.ph` | `http://web:3000` |
    | `virgo.ph` | `http://web:3000` |

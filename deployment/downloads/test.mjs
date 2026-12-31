@@ -1,75 +1,18 @@
 /**
- * Runs nginx.conf on the image production runs, in front of stand-ins for the
- * API and the download workers, and checks what clients get.
+ * Tries nginx.conf on the real image, with stand-ins for the API and the
+ * download workers, and checks what clients get.
  *
  *   node deployment/downloads/test.mjs
  *
- * Needs Docker. CI runs it on every pull request; everything it starts is
- * named virgo-lbtest-* and removed at the end.
+ * Needs Docker. CI runs it on every pull request.
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import http from 'node:http';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ask, docker, inside, log, remove, runTests, standIn, until } from '../testing/balancer.mjs';
 
-const NGINX = 'nginx:1.27-alpine';
-const NODE = 'node:22-alpine';
-const NET = 'virgo-lbtest';
-const PORT = 18080;
 const TOKEN = 'secret-token-of-a-gallery';
-const here = dirname(fileURLToPath(import.meta.url));
-
-const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
-const started = new Set();
-
-function run(name, args, ...rest) {
-  docker('run', '-d', '--name', `virgo-lbtest-${name}`, '--network', NET, ...args, ...rest);
-  started.add(name);
-}
-
-function remove(name) {
-  docker('rm', '-f', `virgo-lbtest-${name}`);
-  started.delete(name);
-}
-
-/** A stand-in for the API or a worker. See stand-in.mjs. */
-function standIn(name, alias) {
-  run(
-    name,
-    ['--network-alias', alias, '-e', `WHO=${name}`, '-v', `${here}:/t:ro`],
-    NODE,
-    'node',
-    '/t/stand-in.mjs',
-  );
-}
-
-/** One request; `body` waits for the whole answer. */
-function ask(path, headers = {}) {
-  return new Promise((resolve, reject) => {
-    const req = http.get({ host: '127.0.0.1', port: PORT, path, headers, agent: false }, (res) => {
-      const chunks = [];
-      res.on('data', (c) => chunks.push(c));
-      const body = new Promise((ok, fail) => {
-        res.on('end', () => (res.complete ? ok(Buffer.concat(chunks).toString()) : fail(new Error('cut short'))));
-        res.on('error', fail);
-      });
-      body.catch(() => undefined);
-      resolve({ req, res, status: res.statusCode, who: res.headers['x-who'], body });
-    });
-    req.on('error', reject);
-  });
-}
-
-async function until(what, check, seconds = 20) {
-  for (let i = 0; i < seconds * 4; i++) {
-    if (await check().catch(() => false)) return;
-    await sleep(250);
-  }
-  throw new Error(`Never happened: ${what}`);
-}
-
 const FILE = `/s/${TOKEN}/files/7b0c/download`;
 const servedBy = async (path = FILE) => (await ask(path)).who;
 
@@ -141,33 +84,24 @@ const tests = {
   },
 
   async 'takes no more than a gallery sends'() {
-    const post = (bytes) =>
-      new Promise((resolve, reject) => {
-        const req = http.request(
-          { host: '127.0.0.1', port: PORT, path: '/s/x/picks', method: 'POST', agent: false },
-          (res) => resolve(res.resume().statusCode),
-        );
-        // Refused before all of it was sent.
-        req.on('error', (error) => (error.code === 'EPIPE' ? undefined : reject(error)));
-        req.end(Buffer.alloc(bytes));
-      });
+    const post = async (bytes) =>
+      (await ask('/s/x/picks', {}, { method: 'POST', send: Buffer.alloc(bytes) })).status;
     assert.equal(await post(100_000), 200);
     assert.equal(await post(2_000_000), 413);
   },
 
   async 'lets go of the worker when the client leaves'() {
     const { req, who } = await ask(`${FILE}?hold`);
-    const open = async () => JSON.parse(docker('exec', `virgo-lbtest-${who}`, 'wget', '-qO-', 'http://127.0.0.1:3000/open'));
-    assert.equal(await open(), 1);
+    assert.equal(inside(who, 'open'), 1);
     req.destroy();
-    await until('the worker hears of it', async () => (await open()) === 0, 5);
+    await until('the worker hears of it', async () => inside(who, 'open') === 0, 5);
   },
 
   async 'does not send faster than the client takes it'() {
     const { req, res, who } = await ask(`${FILE}?endless`);
     res.pause();
     await sleep(3000);
-    const sent = Number(docker('exec', `virgo-lbtest-${who}`, 'wget', '-qO-', 'http://127.0.0.1:3000/sent'));
+    const sent = inside(who, 'sent');
     req.destroy();
     // What the sockets on the way hold, and no more.
     assert.ok(sent < 40 * 1024 ** 2, `${sent} bytes went out to a client that took none`);
@@ -209,35 +143,10 @@ const tests = {
   },
 
   async 'never writes a gallery token to its log'() {
-    // After the 5 s the log is held for.
-    await sleep(6000);
-    const log = execFileSync('sh', ['-c', 'docker logs virgo-lbtest-nginx 2>&1'], { encoding: 'utf8' });
-    assert.match(log, / 200 GET \S+:3000 200 /);
-    assert.ok(!log.includes(TOKEN), 'the token is in the log');
+    const lines = await log();
+    assert.match(lines, / 200 GET \S+:3000 200 /);
+    assert.ok(!lines.includes(TOKEN), 'the token is in the log');
   },
 };
 
-let failed = 0;
-try {
-  docker('network', 'create', NET);
-  standIn('api', 'api');
-  run(
-    'nginx',
-    ['-p', `127.0.0.1:${PORT}:80`, '-v', `${here}:/etc/nginx/conf.d:ro`],
-    NGINX,
-  );
-  for (const [name, test] of Object.entries(tests)) {
-    try {
-      await test();
-      console.log(`ok      ${name}`);
-    } catch (error) {
-      failed += 1;
-      console.error(`FAILED  ${name}\n${error.stack}`);
-    }
-  }
-  if (failed) console.error(docker('logs', 'virgo-lbtest-nginx'));
-} finally {
-  for (const name of started) docker('rm', '-f', `virgo-lbtest-${name}`);
-  docker('network', 'rm', NET);
-}
-process.exit(failed ? 1 : 0);
+await runTests(dirname(fileURLToPath(import.meta.url)), tests);

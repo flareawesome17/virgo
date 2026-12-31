@@ -868,13 +868,23 @@ export class StorageService {
         }),
       );
     } catch (err) {
-      const status = (err as { $metadata?: { httpStatusCode?: number } }).$metadata
-        ?.httpStatusCode;
-      this.logger.error(`CompleteMultipartUpload failed for ${input.key}: ${String(err)}`);
-      if (status && status >= 400 && status < 500) {
-        throw new BadRequestException('The upload could not be assembled. Please try again.');
+      const status = httpStatusOf(err);
+      const refused = status !== undefined && status >= 400 && status < 500;
+      // Asked twice, because the answer to the first was lost on its way or
+      // whoever was giving it stopped: the parts are gone and the file is
+      // there. A key is used for one upload only, so it is this one.
+      const landed = refused
+        ? await this.headUpload(userId, input.key).catch(() => null)
+        : null;
+      if (!landed) {
+        this.logger.error(`CompleteMultipartUpload failed for ${input.key}: ${String(err)}`);
+        if (refused) {
+          throw new BadRequestException('The upload could not be assembled. Please try again.');
+        }
+        throw new ServiceUnavailableException('Could not reach storage');
       }
-      throw new ServiceUnavailableException('Could not reach storage');
+      // Counted already, so not held to the storage once more on top of itself.
+      if (await this.quota.isRecorded(input.key)) return { key: input.key, size: landed.size };
     }
 
     let size: number;

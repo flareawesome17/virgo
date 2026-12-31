@@ -14,8 +14,8 @@ export const WORKER_GONE_SECONDS = 45;
 /** Rows of workers that stopped are kept this long. See migration 143. */
 const KEEP_STOPPED_DAYS = 3;
 
-/** The two kinds of worker, each with a table of its own to report in to. */
-export type WorkerTable = 'media_workers' | 'download_workers';
+/** The kinds of worker, each with a table of its own to report in to. */
+export type WorkerTable = 'media_workers' | 'download_workers' | 'upload_workers';
 
 export const beatSql = (table: WorkerTable) => `insert into ${table} (id, version) values ($1, $2)
   on conflict (id) do update set seen_at = now(), stopped_at = null`;

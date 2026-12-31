@@ -27,6 +27,7 @@ const FINE: MediaHealth = {
   zips_done: 9,
   media: TWO,
   downloads: TWO,
+  uploads: TWO,
 };
 
 /** The service over a changeable health and an ops_alerts table in memory. */
@@ -39,6 +40,7 @@ function harness(start: Partial<MediaHealth> = {}) {
       for (const [table, workers] of [
         ['media_workers', now.media],
         ['download_workers', now.downloads],
+        ['upload_workers', now.uploads],
       ] as const) {
         if (sql === liveWorkersSql(table)) return { live: workers.live };
         if (sql.includes(table)) return { known: workers.known };
@@ -61,7 +63,11 @@ function harness(start: Partial<MediaHealth> = {}) {
     { send } as unknown as MailService,
     {
       get: (name: string) =>
-        String((name === 'MEDIA_WORKERS' ? now.media : now.downloads).expected),
+        String(
+          { MEDIA_WORKERS: now.media, DOWNLOAD_WORKERS: now.downloads, UPLOAD_WORKERS: now.uploads }[
+            name
+          ]?.expected,
+        ),
     } as unknown as ConfigService,
   );
   const subjects = () => send.mock.calls.map(([, email]) => email.subject);
@@ -105,6 +111,7 @@ describe('problemsIn', () => {
   it.each([
     ['media', 'workers-down', 'No media worker'],
     ['downloads', 'download-workers-down', 'No download worker'],
+    ['uploads', 'upload-workers-down', 'No upload worker'],
   ] as const)('counts the %s workers that should be there', (kind, problem, none) => {
     const found = (workers: Partial<Workers>) =>
       problemsIn({ ...FINE, [kind]: { ...TWO, ...workers } });

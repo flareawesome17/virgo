@@ -1,16 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AlbumsModule } from './albums/albums.module';
 import { AuthModule } from './auth/auth.module';
 import { BillingModule } from './billing/billing.module';
-import { EmailVerifiedGuard } from './auth/email-verified.guard';
-import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { CollaboratorsModule } from './collaborators/collaborators.module';
 import { DatabaseExceptionFilter } from './common/filters/database-exception.filter';
-import { CloudflareThrottlerGuard } from './common/guards/cloudflare-throttler.guard';
+import { REQUEST_GUARDS } from './common/guards/request-guards';
 import { validateEnv } from './config/env.validation';
 import { THROTTLING } from './config/throttling';
 import { DatabaseModule } from './database/database.module';
@@ -92,17 +90,7 @@ import { YearWrapModule } from './year-wrap/year-wrap.module';
     PhotoPresetsModule,
   ],
   providers: [
-    // Deny by default: every route requires a valid JWT unless it carries
-    // @Public(). Adding an endpoint without thinking about auth yields a locked
-    // endpoint, not an open one.
-    { provide: APP_GUARD, useClass: JwtAuthGuard },
-    // After JwtAuthGuard: it needs request.user, which that one attaches.
-    { provide: APP_GUARD, useClass: EmailVerifiedGuard },
-    // Last, and that ordering is load-bearing: it buckets an authenticated
-    // request by account, which needs the request.user that JwtAuthGuard
-    // attaches. Move it above JwtAuthGuard and every signed-in caller silently
-    // falls back to sharing one bucket per IP.
-    { provide: APP_GUARD, useClass: CloudflareThrottlerGuard },
+    ...REQUEST_GUARDS,
     { provide: APP_FILTER, useClass: DatabaseExceptionFilter },
   ],
 })
