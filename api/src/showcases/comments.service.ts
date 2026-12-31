@@ -84,7 +84,7 @@ const COMMENT_COLUMNS = `c.id, c.parent_id, c.showcase_id, c.body, c.created_at,
  * blocked has to look like the other person not being there, and a comment is
  * them being there.
  */
-const COMMENT_SHOWN = `not ${blockedBetween('$2', 'c.user_id')}
+export const COMMENT_SHOWN = `not ${blockedBetween('$2', 'c.user_id')}
           and u.suspended_at is null`;
 
 const presentComment = (r: CommentRow, viewerId: string, mine: boolean): Comment => ({
@@ -129,7 +129,7 @@ export interface CommentLikeState {
 }
 
 /** The comment, not the post: each app words the two differently. */
-const commentGone = () =>
+export const commentGone = () =>
   new NotFoundException({
     statusCode: 404,
     error: 'Not Found',

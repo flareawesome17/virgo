@@ -16,7 +16,7 @@ export const CATEGORY_LABELS: Record<NotificationCategory, string> = {
   albums: 'Albums',
   jobs: 'Jobs',
   hire: 'Hire enquiries',
-  network: 'Network',
+  network: 'Connections',
   schedule: 'Schedule',
   billing: 'Billing',
   updates: 'App updates',

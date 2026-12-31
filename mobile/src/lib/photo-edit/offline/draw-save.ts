@@ -2,6 +2,7 @@ import { File } from 'expo-file-system';
 import { Skia, type SkImage } from '@shopify/react-native-skia';
 import { storageApi, type StoredFile } from '@/src/api';
 import { downloadOriginal } from '@/src/lib/download-original';
+import { DownloadStopped } from '@/src/lib/download-parts';
 import { cameraDetails, withCameraDetails } from '../exif';
 import { uprightOriginal } from '../orientation';
 import type { PhotoEngine, Size } from '../skia-engine';
@@ -34,6 +35,7 @@ export function uprightSize(file: Pick<StoredFile, 'width' | 'height'>, preview:
 /**
  * Fetches the original into `folder`, draws the edit on it at full size and
  * returns the JPEG, carrying the camera's details. The original is deleted.
+ * Stopped by `signal`, it throws DownloadStopped, while fetching or drawing.
  */
 export async function drawSavedJpeg({
   engine,
@@ -43,6 +45,7 @@ export async function drawSavedJpeg({
   preview,
   folder,
   onProgress,
+  signal,
 }: {
   engine: PhotoEngine;
   /** The original's address. */
@@ -54,13 +57,16 @@ export async function drawSavedJpeg({
   /** A folder that exists, for the original while it is drawn. */
   folder: string;
   onProgress: (progress: DrawProgress) => void;
+  signal?: AbortSignal;
 }): Promise<Uint8Array> {
   const originalPath = `${folder}original`;
   onProgress({ label: 'Getting the original', share: 0 });
   await downloadOriginal(source, originalPath, {
     sizeBytes: file.sizeBytes,
     renew: () => storageApi.downloadUrl(file.key),
-    onProgress: (share) => onProgress({ label: 'Getting the original', share }),
+    // Whole percents, where the button takes a share: it read 4200%.
+    onProgress: (percent) => onProgress({ label: 'Getting the original', share: percent / 100 }),
+    signal,
   });
   try {
     const bytes = await new File(originalPath).bytes();
@@ -70,7 +76,11 @@ export async function drawSavedJpeg({
     const decoded = decodePhoto(bytes);
     if (!decoded) throw new Error('This phone couldn’t read the original file.');
     const full = uprightOriginal(decoded, bytes, preview);
-    const made = await engine.saveJpeg(full, recipe, 95, (share) => onProgress({ label: 'Drawing', share }));
+    const made = await engine.saveJpeg(full, recipe, 95, (share) => {
+      if (signal?.aborted) throw new DownloadStopped();
+      onProgress({ label: 'Drawing', share });
+    });
+    if (signal?.aborted) throw new DownloadStopped();
     const details = cameraDetails(bytes, made.width, made.height);
     return details ? withCameraDetails(made.bytes, details) : made.bytes;
   } finally {

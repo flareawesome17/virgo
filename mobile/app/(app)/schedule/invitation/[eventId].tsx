@@ -1,6 +1,6 @@
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useState } from 'react';
 import { CalendarDaysIcon, ClockIcon, MailOpenIcon, MapPinIcon, type LucideIcon } from 'lucide-react-native';
 import { useEventInvitations, useRespondToEventInvitation, useTheme } from '@/src/hooks';
@@ -9,6 +9,8 @@ import { eventColor, eventTypeLabel, formatTime } from '@/src/lib/calendar';
 import { dayLabel, shortDate } from '@/src/lib/dates';
 import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 import { AnswerButtons } from '@/components/connect/AnswerButtons';
+import { DeclinedUndo, useDecline } from '@/components/connect/Declining';
+import { GOING } from '@/components/EventInvites';
 import { DetailFallback } from '@/components/DetailFallback';
 import { EmptyState } from '@/components/EmptyState';
 import { PersonFace } from '@/components/PersonFace';
@@ -71,6 +73,27 @@ export default function InvitationScreen() {
   // on the tap, and the page it is read on went with it.
   const [sent, setSent] = useState<{ accept: boolean; invitation: EventInvitation } | null>(null);
   const invitation = invitations.find((i) => i.event_id === eventId) ?? sent?.invitation;
+  const navigation = useNavigation();
+
+  // Awaited, not callbacks handed to `mutate`: a Decline goes five seconds
+  // later, and this page may have been left by then.
+  const answer = async (accept: boolean): Promise<void> => {
+    if (!invitation) return;
+    setSent({ accept, invitation });
+    try {
+      await respond.mutateAsync({ eventId: invitation.event_id, accept });
+      if (accept) toast(GOING);
+      if (!navigation.isFocused()) return;
+      if (accept) router.replace(`/schedule/${invitation.event_id}`);
+      else goBackOr(SCHEDULE);
+    } catch (err) {
+      setSent(null);
+      toastError('Couldn’t send your answer', err, () => void answer(accept));
+    }
+  };
+  // The card on Schedule holds it by the same key: declined in one, it reads
+  // so in the other.
+  const declining = useDecline(`event:${eventId}`, () => answer(false));
 
   if (!invitation && (isLoading || loadFailed)) {
     return (
@@ -108,28 +131,6 @@ export default function InvitationScreen() {
   const goingCount = invitation.going_count ?? going.length;
   const day = shortDate(invitation.event_date);
   const near = dayLabel(invitation.event_date);
-
-  const answer = (accept: boolean) => {
-    setSent({ accept, invitation });
-    respond.mutate(
-      { eventId: invitation.event_id, accept },
-      {
-        onSuccess: () => {
-          if (accept) {
-            toast('You’re going. It’s on your calendar.');
-            router.replace(`/schedule/${invitation.event_id}`);
-          } else {
-            toast('Declined. We’ve told them.');
-            goBackOr(SCHEDULE);
-          }
-        },
-        onError: (err) => {
-          setSent(null);
-          toastError('Couldn’t send your answer', err, () => answer(accept));
-        },
-      },
-    );
-  };
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
@@ -213,13 +214,22 @@ export default function InvitationScreen() {
         className="px-5 pt-3 bg-background border-t border-border/40"
         style={{ paddingBottom: Math.max(insets.bottom, 12) }}
       >
-        <AnswerButtons
-          size="lg"
-          what={invitation.title}
-          answering={sent ? (sent.accept ? 'accept' : 'decline') : null}
-          onDecline={() => answer(false)}
-          onAccept={() => answer(true)}
-        />
+        {declining.state ? (
+          <DeclinedUndo
+            what={invitation.title}
+            line="Declined. We’ll tell them in a moment."
+            state={declining.state}
+            onUndo={declining.undo}
+          />
+        ) : (
+          <AnswerButtons
+            size="lg"
+            what={invitation.title}
+            answering={sent ? (sent.accept ? 'accept' : 'decline') : null}
+            onDecline={declining.start}
+            onAccept={() => void answer(true)}
+          />
+        )}
       </View>
     </SafeAreaView>
   );

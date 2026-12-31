@@ -9,6 +9,7 @@ import { Panel } from '@/components/home/HomePanel';
 import { SectionHeading } from '@/components/SectionHeading';
 import { usageApi } from '@/src/api';
 import { useAuth, usePlanLimits, useTheme } from '@/src/hooks';
+import { toast } from '@/src/lib/toast';
 import { PALETTES } from '@/theme';
 
 /**
@@ -133,6 +134,18 @@ export function FirstSteps() {
     writeSeen(userId, next);
     setSeen(next);
     setCheering(false);
+    // Hidden, it never comes back by itself.
+    toast({
+      text: 'Get started is hidden',
+      action: {
+        label: 'Undo',
+        onPress: () => {
+          const back = { ...next, hidden: false };
+          writeSeen(userId, back);
+          setSeen(back);
+        },
+      },
+    });
   };
 
   if (cheering) {

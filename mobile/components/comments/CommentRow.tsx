@@ -46,8 +46,9 @@ const SLOP = { left: 8, right: 8 };
  * with how many. The same under a post in the feed as in the sheet and on the
  * post's own screen.
  *
- * Holding the bubble opens its menu for anybody's; the "⋯" is drawn only on
- * the ones that can be taken out, which is what people look for it to do.
+ * Its menu opens by holding the bubble or by the "⋯", on anybody's: it was
+ * drawn only on the ones that can be taken out, and now any other can be
+ * reported (board 380), which nobody would find by holding.
  */
 export function CommentRow({
   comment,
@@ -167,7 +168,7 @@ export function CommentRow({
               ) : null}
             </Pressable>
           ) : null}
-          {openMenu && comment.canRemove ? (
+          {openMenu ? (
             <Pressable
               onPress={openMenu}
               accessibilityRole="button"

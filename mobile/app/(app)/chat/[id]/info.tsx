@@ -288,12 +288,12 @@ export default function ConversationInfoScreen() {
       explain: groupError,
     });
 
+  /** A chat with one person only: a group is left, which takes its history too. */
   const confirmDelete = () =>
     confirm.ask({
       title: 'Delete this conversation?',
-      message: isGroup
-        ? 'This removes the conversation and its history from your app, and leaves the group.'
-        : 'This clears the conversation from your app. The other person keeps their copy, and a new message from them will start the thread again.',
+      message:
+        'This clears the conversation from your app. The other person keeps their copy, and a new message from them will start the thread again.',
       onConfirm: () => remove.mutateAsync(id),
       onDone: toMessages,
       explain: chatError,
@@ -358,15 +358,6 @@ export default function ConversationInfoScreen() {
         {label}
       </Text>
     </Pressable>
-  );
-
-  const deleteAction = (
-    <View className="px-5 mt-5">
-      <TextButton tone="danger" label="Delete conversation" onPress={confirmDelete} />
-      <Text className="text-muted-foreground text-meta text-center">
-        {isGroup ? 'Clears the history and leaves' : 'Clears the history for you only'}
-      </Text>
-    </View>
   );
 
   return (
@@ -598,8 +589,6 @@ export default function ConversationInfoScreen() {
                   />
                 </FormCard>
               </View>
-
-              {deleteAction}
             </>
           ) : (
             <>
@@ -721,7 +710,12 @@ export default function ConversationInfoScreen() {
                 </View>
               ) : null}
 
-              {deleteAction}
+              <View className="px-5 mt-5">
+                <TextButton tone="danger" label="Delete conversation" onPress={confirmDelete} />
+                <Text className="text-muted-foreground text-meta text-center">
+                  Clears the history for you only
+                </Text>
+              </View>
             </>
           )}
         </KeyboardScroll>

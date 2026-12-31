@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { ClockIcon, CloudOffIcon } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
-import { Button } from '@/components/Button';
+import { Button, TextButton } from '@/components/Button';
 import { PickRow } from '@/components/PickRow';
 import { SheetHeader } from '@/components/SheetHeader';
 import { useTheme } from '@/src/hooks';
@@ -35,6 +35,7 @@ export function SavePhotoSheet({
   originalBytes = null,
   onClose,
   onSave,
+  onCancel,
 }: {
   visible: boolean;
   albumName: string | null;
@@ -51,6 +52,8 @@ export function SavePhotoSheet({
   originalBytes?: number | null;
   onClose: () => void;
   onSave: (where: SaveWhere) => void;
+  /** Stops a save on its way, which can be fetching a 40 MB original (board 387). */
+  onCancel: () => void;
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -119,6 +122,7 @@ export function SavePhotoSheet({
           busy={progress && `${progress.label}${progress.share !== null ? ` ${Math.round(progress.share * 100)}%` : ''}`}
           onPress={() => onSave(where)}
         />
+        {busy && <TextButton tone="quiet" label="Cancel" onPress={onCancel} accessibilityLabel="Cancel saving" />}
       </View>
     </BottomSheet>
   );

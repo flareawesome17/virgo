@@ -77,6 +77,18 @@ export async function localUriOf(assetId: string): Promise<string> {
   return uri;
 }
 
+/** Whether the photo itself is in iCloud, with only a small copy on the phone. */
+export async function inCloud(assetId: string): Promise<boolean> {
+  if (Platform.OS !== 'ios') return false;
+  try {
+    // Only told when it isn't being fetched as well.
+    const info = await MediaLibrary.getAssetInfoAsync(assetId, { shouldDownloadFromNetwork: false });
+    return info.isNetworkAsset === true;
+  } catch {
+    return false;
+  }
+}
+
 async function readJpeg(ref: ImageRef, compress: number): Promise<{ bytes: Uint8Array; width: number; height: number }> {
   const saved = await ref.saveAsync({ format: SaveFormat.JPEG, compress });
   try {

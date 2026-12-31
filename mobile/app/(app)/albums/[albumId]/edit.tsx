@@ -73,6 +73,9 @@ import { ExportSheet } from '@/components/photo-edit/export-sheet';
 import { PhotoEngine, MAX_SAVE_EDGE, type DrawExtras, type Size } from '@/src/lib/photo-edit/skia-engine';
 import { fallbackSource, makeSpot, MAX_SPOTS, searchBox, sourcesIn, SPOT_DEFAULTS, type Spot, type SpotKind } from '@/src/lib/photo-edit/spots';
 import { fillScale, findUpright, UPRIGHT_EDGE, type UprightMode } from '@/src/lib/photo-edit/upright';
+import { uprightOn, withoutUpright, withUpright } from '@/src/lib/photo-edit/upright-done';
+import { setUprightNotes, useUprightNotes } from '@/src/lib/photo-edit/upright-notes';
+import { DownloadStopped } from '@/src/lib/download-parts';
 import { mattesFor, missingMattes } from '@/src/lib/photo-edit/skia-masks';
 import { rememberFound, usePhotoMattes } from '@/src/lib/photo-edit/use-photo-mattes';
 import { findOnPhonePhoto } from '@/src/lib/photo-edit/phone/phone-mattes';
@@ -1176,6 +1179,14 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
 
   // ---- geometry (board 252): Upright from the photo's lines ----
   const [upright, setUpright] = useState<UprightMode | null>(null);
+  const uprightNotes = useUprightNotes(file.key);
+  const uprightDone = uprightOn(uprightNotes, recipe);
+  const onUprightOff = () => {
+    commit();
+    const now = historyRef.current.recipe;
+    const done = uprightOn(uprightNotes, now);
+    if (done) change(withoutUpright(now, done), 'Upright off');
+  };
   const onUpright = (mode: UprightMode) => {
     commit();
     setUpright(mode);
@@ -1189,19 +1200,14 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
           say('No lines to straighten by in this photo');
           return;
         }
-        const crs = { ...now.crs };
-        const set = (name: string, value: number) => {
-          if (Math.abs(value) < 0.05 || (name === 'PerspectiveScale' && value === 100)) delete crs[name];
-          else crs[name] = Math.round(value * 10) / 10;
-        };
-        set('PerspectiveRotate', found.rotate);
-        set('PerspectiveVertical', found.vertical);
-        set('PerspectiveHorizontal', found.horizontal);
-        set('PerspectiveScale', found.scale);
         // Upright levels it, so Straighten goes back to 0 and the crop is fitted again.
         const size = turnedSize(original.width, original.height, now.turns);
+        const made = withUpright(now, uprightNotes, mode, found, fitCrop(now.crop, 0, size.width, size.height));
+        setUprightNotes(file.key, made.notes);
         const label = mode === 'auto' ? 'Auto' : mode === 'level' ? 'Level' : mode === 'vertical' ? 'Vertical' : 'Full';
-        change({ ...now, crs, angle: 0, crop: fitCrop(now.crop, 0, size.width, size.height) }, `Upright ${label}`);
+        change(made.recipe, `Upright ${label}`);
+        // Nothing to move, so nothing lights up: say why.
+        if (!uprightOn(made.notes, made.recipe)) say('Already straight');
         void Haptics.selectionAsync();
       } finally {
         setUpright(null);
@@ -1737,6 +1743,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   const [saveSheet, setSaveSheet] = useState(false);
   const [progress, setProgress] = useState<SaveProgress | null>(null);
   const [saveProblem, setSaveProblem] = useState<string | null>(null);
+  const stopSave = useRef<AbortController | null>(null);
   const savedSize = useMemo(() => {
     const size = outputSize(history.recipe, original.width, original.height);
     const factor = Math.min(1, MAX_SAVE_EDGE / Math.max(size.width, size.height));
@@ -1794,12 +1801,16 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     const name = `${stem}-edit.jpg`;
     const target = `${folder}${name}`;
     let keepFolder = false;
+    const stop = new AbortController();
+    stopSave.current = stop;
     setSaveProblem(null);
+    // Cancel is there from the first moment.
+    setProgress({ label: 'Getting the original', share: 0 });
     try {
       await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
       engine.setMattes(mattes);
       engine.setLensProfile(lensProfile);
-      const jpeg = await drawSavedJpeg({ engine, source, file, recipe: toSave, preview, folder, onProgress: setProgress });
+      const jpeg = await drawSavedJpeg({ engine, source, file, recipe: toSave, preview, folder, onProgress: setProgress, signal: stop.signal });
       const out = new File(target);
       out.write(jpeg);
       if (where === 'album') {
@@ -1813,8 +1824,10 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setSaveSheet(false);
     } catch (err) {
-      setSaveProblem(sayErrorLine(err, 'Couldn’t save the edited photo'));
+      if (err instanceof DownloadStopped) setSaveSheet(false);
+      else setSaveProblem(sayErrorLine(err, 'Couldn’t save the edited photo'));
     } finally {
+      stopSave.current = null;
       // The upload reads the file later; it lives in the cache until then.
       if (!keepFolder) await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
       setProgress(null);
@@ -1886,7 +1899,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       case 'optics':
         return <OpticsPanel edit={peekEdit} lens={{ lookup: lensLookup, failed: lensFailed, onRetry: retryLens }} />;
       case 'geometry':
-        return <GeometryPanel edit={edit} finding={upright} onUpright={onUpright} onFill={onFillFrame} />;
+        return <GeometryPanel edit={edit} finding={upright} upright={uprightDone?.mode ?? null} onUpright={onUpright} onUprightOff={onUprightOff} onFill={onFillFrame} />;
       case 'remove':
         return (
           <RemovePanel
@@ -2437,6 +2450,8 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         pasteFrom={clip ? clip.from : null}
         edited={edited}
         histogram={histogramOn}
+        asks={!prefs.findWithoutAsking}
+        onAsks={(on) => setEditorPrefs({ findWithoutAsking: !on })}
         onPick={onMore}
         onClose={() => setMoreOpen(false)}
         onClosed={afterMore}
@@ -2495,13 +2510,13 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             const folder = `${FileSystem.cacheDirectory}photo-edit-${Date.now()}/`;
             try {
               const jpeg = await drawPhonePhoto(assetIdOf(file.key), options, historyRef.current.recipe, (share) => onProgress(0, share));
-              if (signal.aborted) return { saved: 0, problems: [] };
+              if (signal.aborted) return { saved: 0, left: [file.key], problems: [] };
               await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
               const target = `${folder}${stem}-edit.jpg`;
               new File(target).write(jpeg);
               await MediaLibrary.saveToLibraryAsync(target);
               void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              return { saved: 1, problems: [] };
+              return { saved: 1, left: [], problems: [] };
             } finally {
               await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
             }
@@ -2521,6 +2536,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         originalBytes={file.sizeBytes ?? null}
         onClose={() => setSaveSheet(false)}
         onSave={(where) => void saveCopy(where)}
+        onCancel={() => stopSave.current?.abort()}
       />
     </View>
     </TipsContext.Provider>

@@ -42,6 +42,7 @@ import { PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
 import { openHref } from '@/src/lib/navigation';
 import { CATEGORY_LABELS, FILTER_CATEGORIES, groupByDay } from '@/src/lib/notification-categories';
 import { destination } from '@/src/lib/notification-topics';
+import { sendLater, useHeld } from '@/src/lib/send-later';
 import { toastError } from '@/src/lib/toast';
 import { PALETTES, type Palette } from '@/theme';
 
@@ -185,6 +186,9 @@ function Row({
   );
 }
 
+/** What a deleted one is held as until its Undo is gone. */
+const heldKey = (id: string) => `notification:${id}`;
+
 /** Topics whose row opens the notification itself: its text is the news. */
 const WORDS_ARE_THE_POINT = new Set<AppNotification['topic']>(['app-update', 'announcement']);
 
@@ -222,14 +226,15 @@ export default function NotificationsScreen() {
   const markUnread = useMarkNotificationsUnread();
   const remove = useDeleteNotifications();
 
+  const held = useHeld();
   const sections = useMemo(
     () =>
-      groupByDay(notifications).map(({ items }) => ({
+      groupByDay(notifications.filter((n) => !held.has(heldKey(n.id)))).map(({ items }) => ({
         // The day as the whole app names it: "Yesterday", "Sat, Dec 19".
         title: dayLabel(items[0].createdAt),
         data: items,
       })),
-    [notifications],
+    [notifications, held],
   );
 
   const onRefresh = async () => {
@@ -254,12 +259,14 @@ export default function NotificationsScreen() {
       .mutateAsync(kind ? { category: kind } : undefined)
       .catch((error: unknown) => toastError('Couldn’t mark them all as read', error, () => markAllRead(kind)));
   };
-  // At once, with nothing to undo it: the server has no way to bring one back.
-  const deleteOne = (id: string): void => {
+  // Held while its Undo is up: the server has no way to bring one back.
+  const deleteNow = (id: string): Promise<unknown> =>
     remove
       .mutateAsync([id])
-      .catch((error: unknown) => toastError('Couldn’t delete the notification', error, () => deleteOne(id)));
-  };
+      .catch((error: unknown) =>
+        toastError('Couldn’t delete the notification', error, () => void deleteNow(id)),
+      );
+  const deleteOne = (id: string): void => sendLater(heldKey(id), 'Notification deleted', () => deleteNow(id));
 
   /**
    * A row opens what it is about (board 280), where a push for the same thing

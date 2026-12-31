@@ -18,6 +18,7 @@ import { DetailFallback } from '@/components/DetailFallback';
 import { FormCard } from '@/components/Form';
 import { ListRow } from '@/components/ListRow';
 import { dayInLine } from '@/components/money/MoneyRow';
+import { SavingLineSheet } from '@/components/money/SavingLineSheet';
 import { SavingBar, SavingMoveSheet, SavingTile } from '@/components/money/SavingBits';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SectionHeading } from '@/components/SectionHeading';
@@ -43,6 +44,8 @@ export default function MoneySavingScreen() {
   const removeMove = useDeleteMoneySavingMove();
   const confirm = useConfirm();
   const [direction, setDirection] = useState<'in' | 'out' | null>(null);
+  // The line that was tapped, and the menu for it.
+  const [line, setLine] = useState<MoneySavingMove | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const today = todayIso();
 
@@ -219,17 +222,15 @@ export default function MoneySavingScreen() {
                         {amount}
                       </Text>
                     }
-                    onLongPress={() => askRemove(move)}
+                    arrow
+                    onPress={() => setLine(move)}
                     accessibilityLabel={`${move.note ?? (added ? 'Added' : 'Taken out')}, ${added ? 'added' : 'taken out'} ${amount}, ${dayInLine(move.movedOn)}`}
-                    accessibilityHint="Hold to remove this line"
+                    accessibilityHint="Edit or delete it"
                   />
                 );
               })
             )}
           </FormCard>
-          {moves.length > 0 ? (
-            <Text className="text-muted-foreground text-meta">Hold a line to remove it.</Text>
-          ) : null}
         </View>
       </ScrollView>
 
@@ -251,6 +252,7 @@ export default function MoneySavingScreen() {
           );
         }}
       />
+      <SavingLineSheet saving={saving} line={line} onClose={() => setLine(null)} onDelete={askRemove} />
       {confirm.element}
     </SafeAreaView>
   );

@@ -2,17 +2,14 @@ import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { WalletIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { formatMoney, todayIso } from '@/src/api';
-import {
-  useDismissMoneySuggestion,
-  useMoneyForBooking,
-  useUpdateMoneyEntry,
-} from '@/src/hooks';
+import { formatMoney } from '@/src/api';
+import { useMoneyForBooking } from '@/src/hooks';
 import { Button } from '@/components/Button';
 import { FormCard } from '@/components/Form';
+import { useMarkPaid } from '@/components/money/MarkPaid';
 import { MoneyRow, rowOf } from '@/components/money/MoneyRow';
+import { useNotThis } from '@/components/money/useNotThis';
 import { SectionHeading } from '@/components/SectionHeading';
-import { toastError } from '@/src/lib/toast';
 
 cssInterop(WalletIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -27,14 +24,8 @@ cssInterop(WalletIcon, { className: { target: 'style', nativeStyleToProp: { colo
  */
 export function BookingMoney({ bookingId, cancelled }: { bookingId: string; cancelled: boolean }) {
   const { suggestion, entries } = useMoneyForBooking(bookingId);
-  const dismiss = useDismissMoneySuggestion();
-  const update = useUpdateMoneyEntry();
-
-  const markPaid = (id: string) =>
-    update.mutate(
-      { id, paidOn: todayIso() },
-      { onError: (error) => toastError('Couldn’t mark it paid', error, () => markPaid(id)) },
-    );
+  const { notThis, isLeftOut } = useNotThis();
+  const { markPaid, element: paidWhen } = useMarkPaid();
 
   if (entries.length > 0) {
     return (
@@ -48,7 +39,7 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
               first={i === 0}
               last={i === entries.length - 1}
               onPress={() => router.push(`/money/new?edit=${entry.id}`)}
-              onMarkPaid={entry.paidOn === null ? () => markPaid(entry.id) : undefined}
+              onMarkPaid={entry.paidOn === null ? () => markPaid(entry) : undefined}
             />
           ))}
         </View>
@@ -58,11 +49,12 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
             reservation fee you kept, say.
           </Text>
         ) : null}
+        {paidWhen}
       </View>
     );
   }
 
-  if (!suggestion) return null;
+  if (!suggestion || isLeftOut(suggestion)) return null;
   const income = suggestion.kind === 'income';
   const amount = suggestion.amountMinor !== null ? formatMoney(suggestion.amountMinor) : null;
 
@@ -87,8 +79,7 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
             tone="quiet"
             label="Not this"
             accessibilityLabel="Not this — don't offer this booking again"
-            disabled={dismiss.isPending}
-            onPress={() => dismiss.mutate(suggestion.bookingId)}
+            onPress={() => notThis(suggestion)}
             className="flex-1"
           />
           <Button

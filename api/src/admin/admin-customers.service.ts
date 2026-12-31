@@ -303,6 +303,7 @@ export class AdminCustomersService {
              where s.user_id = $1)::int as post_reports,
            (select count(*) from hiring_post_reports hr join hiring_posts p on p.id = hr.post_id
              where p.user_id = $1)::int as job_reports,
+           (select count(*) from comment_reports where author_id = $1)::int as comment_reports,
            (select count(*) from showcases where user_id = $1 and hidden_at is not null)::int as hidden_posts,
            (select count(*) from hiring_posts where user_id = $1 and hidden_at is not null)::int as hidden_jobs,
            (select count(*) from moderation_actions

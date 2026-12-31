@@ -159,4 +159,18 @@ describe('ModerationService.removeComment', () => {
     await service.removeComment(COMMENT.id, STAFF, {});
     expect(snapshot()).not.toHaveProperty('replies');
   });
+
+  it('takes a reported comment out the one way there is, and closes its reports', async () => {
+    const { service, queries, support, mail } = withComment([]);
+    const result = await service.resolve('comment', COMMENT.id, STAFF, { action: 'hide', note: 'Rude.' });
+    expect(result).toMatchObject({ action: 'hide', subjectId: PERSON, closed: 0 });
+    expect(support.openFromStaff).not.toHaveBeenCalled();
+    expect(mail.send).not.toHaveBeenCalled();
+    expect(queries.some((q) => q.sql.startsWith('delete from showcase_comments'))).toBe(true);
+    const close = queries.find((q) => q.sql.includes('update comment_reports'))!;
+    expect(close.sql).toContain("status = 'open'");
+    expect(close.args).toEqual([COMMENT.id, STAFF.id, 'Rude.']);
+    // One record of it, not one for the case and one for the comment.
+    expect(queries.filter((q) => q.sql.includes('insert into moderation_actions'))).toHaveLength(1);
+  });
 });

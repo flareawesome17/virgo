@@ -24,7 +24,7 @@ import { useConfirm } from '@/components/ConfirmSheet';
 import { FormNotice } from '@/components/Form';
 import { useKeepFlow } from '@/components/KeepFlow';
 import { ListRow } from '@/components/ListRow';
-import { ShowcaseReportSheet } from '@/components/ShowcaseReportSheet';
+import { ShowcaseReportSheet } from '@/components/WorkReportSheets';
 import type { ShowcaseCardActions } from '@/components/ShowcaseCard';
 import {
   NOT_SHAREABLE,
@@ -55,7 +55,7 @@ const ShareGlyph = Platform.OS === 'ios' ? ShareIcon : Share2Icon;
 export function useShowcaseCardHost(
   opts: {
     leave?: (then: () => void) => void;
-    /** After the owner deleted a post, for a host that showed only that one. */
+    /** After a post went, for a host that showed only that one: its owner deleted it, or was blocked. */
     onRemoved?: (id: string) => void;
   } = {},
 ) {
@@ -70,7 +70,7 @@ export function useShowcaseCardHost(
   } | null>(null);
   const [optionsFor, setOptionsFor] = useState<{ item: FeedItem; mine: boolean } | null>(null);
   const [shareFor, setShareFor] = useState<{ item: FeedItem; mine: boolean } | null>(null);
-  const [reporting, setReporting] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<FeedItem | null>(null);
 
   const live = useRef({ opts, keepFlow, update, setPublished, remove });
   live.current = { opts, keepFlow, update, setPublished, remove };
@@ -207,7 +207,7 @@ export function useShowcaseCardHost(
         const handle = makerOf(optionsFor.item).handle;
         if (handle) pick(() => go(`/u/${handle}`));
       }}
-      onReport={() => pick(() => setReporting(optionsFor.item.id))}
+      onReport={() => pick(() => setReporting(optionsFor.item))}
       onCopied={() => pick(() => toast('Link copied'))}
       onCancel={() => setOptionsFor(null)}
     />
@@ -247,7 +247,12 @@ export function useShowcaseCardHost(
         onOpenProfile={(handle) => go(`/u/${handle}`)}
       />
       {keepFlow.element}
-      <ShowcaseReportSheet showcaseId={reporting} onClose={() => setReporting(null)} />
+      <ShowcaseReportSheet
+        post={reporting}
+        onClose={() => setReporting(null)}
+        // Their posts leave with them, this one included.
+        onBlocked={(item) => live.current.opts.onRemoved?.(item.id)}
+      />
     </>
   );
 

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
   LinkIcon,
+  PencilIcon,
   PlusIcon,
   QrCodeIcon,
   ShareIcon,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react-native';
 import { MAX_PAY_METHODS, payMethodName, type MoneyPayMethod } from '@/src/api';
 import { useMoneyPayMethods, useTheme } from '@/src/hooks';
-import { Button } from '@/components/Button';
+import { Button, IconButton } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
 import { FormCard, FormNotice } from '@/components/Form';
 import { ListRow } from '@/components/ListRow';
@@ -47,6 +48,7 @@ export default function PayMethodsScreen() {
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const add = () => router.push('/money/pay-methods/edit');
   const show = (id: string) => router.push(`/money/pay-methods/show?id=${id}`);
+  const edit = (id: string) => router.push(`/money/pay-methods/edit?id=${id}`);
   const [main, ...others] = payMethods;
   const [sending, setSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -87,9 +89,9 @@ export default function PayMethodsScreen() {
             <View className="p-4 gap-4">
               <View className="flex-row gap-4 items-start">
                 <Pressable
-                  onPress={() => router.push(`/money/pay-methods/edit?id=${main.id}`)}
+                  onPress={() => show(main.id)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Edit your main way to pay: ${spoken(main)}`}
+                  accessibilityLabel={`Show your main way to pay: ${spoken(main)}`}
                   className="flex-1 min-w-0 active:opacity-60"
                 >
                   <View className="self-start mb-1.5">
@@ -109,7 +111,6 @@ export default function PayMethodsScreen() {
                       {main.accountNumber}
                     </Text>
                   ) : null}
-                  <Text className="text-primary text-meta font-semibold mt-1.5">Edit</Text>
                 </Pressable>
                 <Pressable
                   className="active:opacity-60"
@@ -129,6 +130,7 @@ export default function PayMethodsScreen() {
                   className="flex-1"
                 />
                 <Button icon={QrCodeIcon} label="Show QR" onPress={() => show(main.id)} className="flex-1" />
+                <IconButton icon={PencilIcon} label={`Edit ${payMethodName(main)}`} onPress={() => edit(main.id)} />
               </View>
             </View>
           </FormCard>
@@ -137,15 +139,30 @@ export default function PayMethodsScreen() {
             <SectionHeading>Other ways to pay</SectionHeading>
             <FormCard>
               {others.map((m, i) => (
-                <ListRow
+                // The row and its pencil side by side: a button inside a
+                // button cannot be reached by VoiceOver.
+                <View
                   key={m.id}
-                  first={i === 0}
-                  lead={<PayQr method={m} size={44} radius={10.5} />}
-                  title={payMethodName(m)}
-                  note={[m.accountNumber, m.qr ? null : 'no QR'].filter(Boolean).join(' · ') || 'QR code'}
-                  onPress={() => show(m.id)}
-                  accessibilityLabel={`Show ${spoken(m)}`}
-                />
+                  className={`flex-row items-center pr-1.5 ${i === 0 ? '' : 'border-t border-border/40'}`}
+                >
+                  <View className="flex-1 min-w-0">
+                    <ListRow
+                      first
+                      arrow={false}
+                      lead={<PayQr method={m} size={44} radius={10.5} />}
+                      title={payMethodName(m)}
+                      note={[m.accountNumber, m.qr ? null : 'no QR'].filter(Boolean).join(' · ') || 'QR code'}
+                      onPress={() => show(m.id)}
+                      accessibilityLabel={`Show ${spoken(m)}`}
+                    />
+                  </View>
+                  <IconButton
+                    icon={PencilIcon}
+                    tone="muted"
+                    label={`Edit ${payMethodName(m)}`}
+                    onPress={() => edit(m.id)}
+                  />
+                </View>
               ))}
               {payMethods.length < MAX_PAY_METHODS ? (
                 <ListRow
@@ -164,7 +181,7 @@ export default function PayMethodsScreen() {
             </FormCard>
             <Text className="text-muted-foreground text-meta">
               {others.length > 0
-                ? 'Tap one to show it. Make another your main from its edit screen.'
+                ? 'Tap one to show its QR. The pencil edits it, and can make it your main.'
                 : 'Add another, a bank or a second wallet, and it shows here.'}
             </Text>
           </View>

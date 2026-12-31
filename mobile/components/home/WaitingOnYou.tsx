@@ -4,6 +4,8 @@ import { router } from 'expo-router';
 import { CalendarPlusIcon, CloudDownloadIcon, HandCoinsIcon, HardDriveIcon, ReceiptIcon } from 'lucide-react-native';
 import { Button } from '@/components/Button';
 import { HomeRow, LeadFaces, LeadTile, Panel, PanelFailed, PanelMore } from '@/components/home/HomePanel';
+import { useMarkPaid } from '@/components/money/MarkPaid';
+import { nameOf, netOf } from '@/components/money/MoneyRow';
 import { PersonFace } from '@/components/PersonFace';
 import { RemoteImage } from '@/components/RemoteImage';
 import { SectionHeading } from '@/components/SectionHeading';
@@ -20,12 +22,10 @@ import {
   useMoneySuggestions,
   useMyJobs,
   useNotifications,
-  useUpdateMoneyEntry,
   useUsage,
 } from '@/src/hooks';
 import {
   bookingLabel,
-  categoryLabel,
   downloadsPaused,
   formatMoney,
   todayIso,
@@ -42,7 +42,6 @@ import { formatTime } from '@/src/lib/calendar';
 import { shortDate } from '@/src/lib/dates';
 import { daysFrom, dayWords } from '@/src/lib/home-day';
 import { goToTab } from '@/src/lib/navigation';
-import { toast, toastError } from '@/src/lib/toast';
 import { plural } from '@/src/lib/workspaces';
 
 /** How many show before "Show more", so a busy day keeps the week on screen. */
@@ -52,8 +51,6 @@ const OWED_SHOWN = 3;
 
 /** "Mon, Feb 1": a day in a row's small line, from a date or a moment. */
 export const shortDay = (date: string): string => shortDate(date.slice(0, 10));
-
-const netOf = (entry: MoneyEntry) => entry.amountMinor - (entry.withheldMinor ?? 0);
 
 /**
  * Everything waiting on you, a person or a job to each line, and the button
@@ -75,6 +72,7 @@ export function WaitingOnYou({ now, exceptBooking }: { now: Date; exceptBooking?
   const { usage, storageLimitBytes, storageFraction } = useUsage(enabled);
   const [showAll, setShowAll] = useState(false);
   const [askingAgain, setAskingAgain] = useState(false);
+  const { markPaid, element: paidWhen } = useMarkPaid();
 
   const enquiries = hire.pending;
   const { jobs } = posted;
@@ -114,7 +112,7 @@ export function WaitingOnYou({ now, exceptBooking }: { now: Date; exceptBooking?
     ...picks.map((note) => <PicksRow key={note.id} note={note} />),
     ...shoots.map((invite) => <ShootInviteRow key={invite.id} invite={invite} />),
     ...workspaces.map((invite) => <WorkspaceInviteRow key={invite.id} invite={invite} />),
-    ...late.map((entry) => <OwedRow key={entry.id} entry={entry} now={now} />),
+    ...late.map((entry) => <OwedRow key={entry.id} entry={entry} now={now} onPaid={markPaid} />),
   ];
   if (lateRest.length > 0) {
     rows.push(
@@ -135,7 +133,7 @@ export function WaitingOnYou({ now, exceptBooking }: { now: Date; exceptBooking?
   }
   if (toRecord.length > 0) rows.push(<RecordRow key="record" suggestions={toRecord} />);
 
-  if (rows.length === 0 && missing.length === 0 && !askingAgain) return null;
+  if (rows.length === 0 && missing.length === 0 && !askingAgain) return paidWhen;
   // One over the limit shows as itself: "Show 1 more" would take the same row.
   const collapsed = !showAll && rows.length > SHOWN + 1;
   const shown = collapsed ? rows.slice(0, SHOWN) : rows;
@@ -169,6 +167,7 @@ export function WaitingOnYou({ now, exceptBooking }: { now: Date; exceptBooking?
           <Skeleton style={{ width: '60%', height: 14 }} />
         </View>
       ) : null}
+      {paidWhen}
     </Panel>
   );
 }
@@ -195,7 +194,8 @@ function ApplicantsRow({ job, divided }: { job: JobPost; divided?: boolean }) {
   const { applications } = useApplicants(job.id);
   const waiting = applications.filter((application) => application.status === 'new');
   const n = job.newApplicantCount;
-  const open = () => goToTab('/(app)/(tabs)/jobs?tab=posted');
+  // On the post itself, with its applicants open: the list alone left you to find it.
+  const open = () => goToTab(`/(app)/(tabs)/jobs?tab=posted&post=${job.id}`);
   return (
     <HomeRow
       divided={divided}
@@ -292,35 +292,20 @@ function WorkspaceInviteRow({ invite, divided }: { invite: CollaboratorInvitatio
   );
 }
 
-/** Marks it paid today, on the spot, with the way back in the toast. */
-function OwedRow({ entry, now, divided }: { entry: MoneyEntry; now: Date; divided?: boolean }) {
-  const update = useUpdateMoneyEntry();
-  const name = entry.counterparty || categoryLabel(entry.kind, entry.category);
+/** Money that is late, and the way to say it came: which day is asked by the panel, not the row, which goes. */
+function OwedRow({
+  entry,
+  now,
+  onPaid,
+  divided,
+}: {
+  entry: MoneyEntry;
+  now: Date;
+  onPaid: (entry: MoneyEntry) => void;
+  divided?: boolean;
+}) {
+  const name = nameOf(entry);
   const days = -daysFrom(entry.occurredOn, now);
-  // Promises, not mutate's callbacks: the row leaves the list on the tap, and
-  // a component that has gone is never told that its save failed.
-  const markPaid = () => {
-    const saved = update.mutateAsync({ id: entry.id, paidOn: todayIso() }).then(
-      () => true,
-      (error) => {
-        toastError('Couldn’t mark it paid', error, markPaid);
-        return false;
-      },
-    );
-    toast({
-      text: `${name} marked paid today`,
-      action: {
-        label: 'Undo',
-        onPress: async () => {
-          // After the save it undoes, or the two could land the wrong way round.
-          if (!(await saved)) return;
-          await update
-            .mutateAsync({ id: entry.id, paidOn: null })
-            .catch((error) => toastError('Couldn’t undo that', error));
-        },
-      },
-    });
-  };
   return (
     <HomeRow
       divided={divided}
@@ -328,7 +313,7 @@ function OwedRow({ entry, now, divided }: { entry: MoneyEntry; now: Date; divide
       title={`${name} owes ${formatMoney(netOf(entry))}`}
       sub={days === 0 ? 'Due today' : days === 1 ? 'Due yesterday' : `Due ${days} days ago`}
       onPress={() => router.push({ pathname: '/money/new', params: { edit: entry.id } })}
-      end={<Button size="sm" label="Mark paid" accessibilityLabel={`Mark ${name} paid`} onPress={markPaid} />}
+      end={<Button size="sm" label="Mark paid" accessibilityLabel={`Mark ${name} paid`} onPress={() => onPaid(entry)} />}
     />
   );
 }

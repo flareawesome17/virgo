@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { KeyRoundIcon, MailIcon } from 'lucide-react-native';
+import { CheckIcon, KeyRoundIcon, MailIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { Button } from '@/components/Button';
+import { clock, useCountdown } from '@/components/auth/AuthFields';
 import { authApi } from '@/src/api';
 import { useAuth } from '@/src/hooks';
-import { toast, toastError } from '@/src/lib/toast';
+import { toastError } from '@/src/lib/toast';
 
 cssInterop(KeyRoundIcon, {
   className: { target: 'style', nativeStyleToProp: { color: true } },
@@ -19,11 +20,18 @@ cssInterop(KeyRoundIcon, {
  * Only where the server says the account never chose one (`hasPassword`
  * false); an older server leaves it undefined and nothing shows. Making the
  * password signs every device out, as any reset does, so the note says to
- * sign back in.
+ * sign back in. Once it has gone the card says where, and what to do with it
+ * (board 388): that was a toast, over a button that looked untouched.
  */
+
+/** Seconds before another can be asked for, as on Check your inbox. */
+const AGAIN_AFTER = 60;
+
 export function NoPasswordNote() {
   const { profile } = useAuth();
   const [sending, setSending] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [wait, restartWait] = useCountdown(AGAIN_AFTER, false);
 
   if (!profile || profile.hasPassword !== false) return null;
   const via = profile.signsInWithApple ? 'Apple' : profile.signsInWithGoogle ? 'Google' : null;
@@ -34,7 +42,10 @@ export function NoPasswordNote() {
     setSending(true);
     authApi
       .forgotPassword(profile.email)
-      .then(() => toast({ text: `Link sent to ${profile.email}.`, icon: 'none' }))
+      .then(() => {
+        setSentTo(profile.email);
+        restartWait();
+      })
       .catch((err) => toastError("Couldn't send the link", err, send))
       .finally(() => setSending(false));
   };
@@ -45,13 +56,21 @@ export function NoPasswordNote() {
         <KeyRoundIcon size={20} className="text-primary" />
         <View className="flex-1">
           <Text className="text-foreground text-body font-bold">You sign in with {via}</Text>
-          <Text className="text-muted-foreground text-meta mt-0.5">
-            So you don’t have a Virgo password yet. We’ll email you a link to make one. Making it
-            signs you out everywhere, so sign back in with {via}, then come back here.
+          <Text accessibilityLiveRegion="polite" className="text-muted-foreground text-meta mt-0.5">
+            {sentTo
+              ? `We sent a link to ${sentTo}. Open it on this phone to make a password, then sign back in with ${via}.`
+              : `So you don’t have a Virgo password yet. We’ll email you a link to make one. Making it signs you out everywhere, so sign back in with ${via}, then come back here.`}
           </Text>
         </View>
       </View>
-      <Button tone="quiet" icon={MailIcon} label="Email me a link" onPress={send} busy={sending && 'Sending…'} />
+      <Button
+        tone="quiet"
+        icon={wait > 0 ? CheckIcon : MailIcon}
+        label={wait > 0 ? `Link sent · again in ${clock(wait)}` : sentTo ? 'Send it again' : 'Email me a link'}
+        onPress={send}
+        disabled={wait > 0}
+        busy={sending && 'Sending…'}
+      />
     </View>
   );
 }

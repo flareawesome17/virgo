@@ -2,7 +2,7 @@ import { View, Text, ScrollView, Share, useWindowDimensions } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   ApiError,
   friendsApi,
@@ -27,7 +27,9 @@ import {
   Share2Icon, UserPlusIcon, UserSearchIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { PersonSafetySheet } from '@/components/PersonSafetySheet';
+import { PersonSafetySheet, removeConnectionQuestion } from '@/components/PersonSafetySheet';
+import { AnswerButtons } from '@/components/connect/AnswerButtons';
+import { DeclinedUndo, useDecline } from '@/components/connect/Declining';
 import { Button, IconButton } from '@/components/Button';
 import { useConfirm } from '@/components/ConfirmSheet';
 import { DetailFallback } from '@/components/DetailFallback';
@@ -71,6 +73,9 @@ export default function ProfileScreen() {
   // refuses it.
   const { settings: own } = useProfileSettings();
   const [safetyOpen, setSafetyOpen] = useState(false);
+  const confirm = useConfirm();
+  const removeFriend = useDeleteFriend();
+  const queryClient = useQueryClient();
 
   const person = q.profile;
   // Not found goes ahead of any cached copy: a block or an unpublish has to
@@ -113,6 +118,17 @@ export default function ProfileScreen() {
   // One button from where you stand with them (Connect, or Requested) leaves
   // room for Hire beside it. Two already fill the row, so Hire goes under.
   const connection = person.viewer?.connection;
+  const friendId = person.viewer?.friendId;
+  const askRemove = () => {
+    if (!friendId || !handle) return;
+    confirm.ask(
+      removeConnectionQuestion(
+        person.displayName,
+        () => removeFriend.mutateAsync(friendId),
+        () => writeViewer(queryClient, handle, { connection: 'none', friendId: null }),
+      ),
+    );
+  };
   const oneConnectButton = connection === 'none' || connection === 'pending_out';
   const showHire = !isSelf && (person.availableForBookings || !person.viewer);
   const sideBySide = !!person.viewer && oneConnectButton && showHire;
@@ -256,11 +272,26 @@ export default function ProfileScreen() {
           target={{ handle: person.handle }}
           source="profile"
           onBlocked={() => goBackOr()}
+          onRemove={connection === 'accepted' && friendId ? askRemove : undefined}
         />
       )}
+      {confirm.element}
     </SafeAreaView>
   );
 }
+
+/**
+ * Where you stand with them, written to the raw cached profile; the screen
+ * reads it back through withProfileDefaults like any other copy.
+ */
+const writeViewer = (
+  queryClient: QueryClient,
+  cacheHandle: string,
+  next: { connection: ViewerConnection; friendId: string | null },
+) =>
+  queryClient.setQueryData<PublicProfile>(queryKeys.publicProfiles.detail(cacheHandle), (raw) =>
+    raw ? { ...raw, viewer: { isSelf: false, ...raw.viewer, ...next } } : raw,
+  );
 
 /**
  * Something on a profile that did not go through, with the same tap again when
@@ -286,7 +317,7 @@ function sayFailure(
  *
  * A declined request keeps reading as Requested — the server reports it that
  * way on purpose, so nobody learns they were turned down by watching a button
- * change back. Removing a connection stays on People, where the whole list is.
+ * change back. Removing a connection is in the ⋯ menu, as it is on People.
  *
  * Message only once connected: chat needs a connection, and a button that
  * answers "you can only chat with people you're connected with" is a dead end.
@@ -315,18 +346,14 @@ function ConnectionActions({
   const openDirect = useOpenDirectChat();
   const [opening, setOpening] = useState(false);
 
-  // Written to the raw cached profile; the screen reads it back through
-  // withProfileDefaults like any other copy.
-  const writeViewer = (next: { connection: ViewerConnection; friendId: string | null }) =>
-    queryClient.setQueryData<PublicProfile>(queryKeys.publicProfiles.detail(cacheHandle), (raw) =>
-      raw ? { ...raw, viewer: { isSelf: false, ...raw.viewer, ...next } } : raw,
-    );
+  const stand = (next: { connection: ViewerConnection; friendId: string | null }) =>
+    writeViewer(queryClient, cacheHandle, next);
 
   const connect = () =>
     send.mutate(
       { handle: person.handle },
       {
-        onSuccess: (res) => writeViewer({ connection: 'pending_out', friendId: res.friend.id }),
+        onSuccess: (res) => stand({ connection: 'pending_out', friendId: res.friend.id }),
         onError: (err) => {
           // A 400 means it changed elsewhere — already connected, or already
           // asked — so the page is simply out of date. Refreshing it says so
@@ -341,25 +368,25 @@ function ConnectionActions({
       },
     );
 
-  const answer = (accept: boolean) => {
+  // Awaited, not callbacks handed to `mutate`: a Decline goes five seconds
+  // later, and this page may have been left by then.
+  const answer = async (accept: boolean) => {
     if (!friendId) return;
-    respond.mutate(
-      { id: friendId, accept },
-      {
-        onSuccess: () =>
-          writeViewer(accept ? { connection: 'accepted', friendId } : { connection: 'none', friendId: null }),
-        onError: (err) => {
-          onStale();
-          sayFailure(
-            accept ? "Couldn't accept the request" : "Couldn't decline the request",
-            err,
-            accept ? 'accept' : 'decline',
-            () => answer(accept),
-          );
-        },
-      },
-    );
+    try {
+      await respond.mutateAsync({ id: friendId, accept });
+      stand(accept ? { connection: 'accepted', friendId } : { connection: 'none', friendId: null });
+    } catch (err) {
+      onStale();
+      sayFailure(
+        accept ? "Couldn't accept the request" : "Couldn't decline the request",
+        err,
+        accept ? 'accept' : 'decline',
+        () => void answer(accept),
+      );
+    }
   };
+  // By the request's own id, as on People: declined there, it reads so here.
+  const declining = useDecline(`friend:${friendId ?? person.handle}`, () => answer(false));
 
   // "Requested" couldn’t be tapped, so taking a request back meant finding
   // it on another screen.
@@ -380,7 +407,7 @@ function ConnectionActions({
         }
       },
       explain: (err) => profileActionMessage(err, 'withdraw'),
-      onDone: () => writeViewer({ connection: 'none', friendId: null }),
+      onDone: () => stand({ connection: 'none', friendId: null }),
     });
   };
 
@@ -408,8 +435,7 @@ function ConnectionActions({
     }
   };
 
-  // Which answer is on its way: the other button waits, without words of its own.
-  const answering = respond.isPending ? (respond.variables?.accept ? 'accept' : 'decline') : null;
+  const accepting = respond.isPending && !!respond.variables?.accept;
 
   return (
     <>
@@ -431,28 +457,23 @@ function ConnectionActions({
           disabled={!friendId}
           onPress={withdraw}
         />
+      ) : connection === 'pending_in' && declining.state ? (
+        <DeclinedUndo
+          what={`${first}'s connection request`}
+          line={`Declined. ${first} isn’t told.`}
+          state={declining.state}
+          onUndo={declining.undo}
+        />
       ) : connection === 'pending_in' ? (
         // Accept had no Decline beside it, so the only way to say no was to
         // find the request on People.
-        <View className="flex-row gap-3">
-          <Button
-            tone="quiet"
-            label="Decline"
-            accessibilityLabel={`Decline ${first}'s connection request`}
-            busy={answering === 'decline' && 'Declining…'}
-            disabled={!!answering || !friendId}
-            onPress={() => answer(false)}
-            className="flex-1"
-          />
-          <Button
-            label="Accept"
-            accessibilityLabel={`Accept ${first}'s connection request`}
-            busy={answering === 'accept' && 'Accepting…'}
-            disabled={!!answering || !friendId}
-            onPress={() => answer(true)}
-            className="flex-1"
-          />
-        </View>
+        <AnswerButtons
+          what={`${first}'s connection request`}
+          answering={accepting ? 'accept' : null}
+          disabled={!friendId}
+          onDecline={declining.start}
+          onAccept={() => void answer(true)}
+        />
       ) : (
         <View className="flex-row gap-3">
           <Button

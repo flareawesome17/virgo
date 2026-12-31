@@ -132,11 +132,12 @@ import { PendingUploads, UploadBar } from '@/components/upload/UploadBar';
 import { UploadSourceSheet } from '@/components/upload/UploadSourceSheet';
 import { useUploadPicker } from '@/components/upload/useUploadPicker';
 import { KeepOfflineSheet } from '@/components/photo-edit/offline-sheet';
-import { keepAlbum, keptCopy, keptThumb, releaseAlbum, setKeptWifiOnly, useKeptAlbum } from '@/src/lib/photo-edit/offline/kept-albums';
+import { keepAlbum, keptCopy, keptThumb, releaseAlbum, setKeptWifiOnly, syncKeptAlbum, useKeptAlbum } from '@/src/lib/photo-edit/offline/kept-albums';
 import { clockTime } from '@/src/lib/dates';
 import { CARD_PADDING, PAGE_MARGIN } from '@/src/lib/layout';
 import { toast, toastError } from '@/src/lib/toast';
 import { AlbumReorderSheet } from '@/components/AlbumReorderSheet';
+import { AlbumSectionsSheet } from '@/components/AlbumSectionsSheet';
 import { fetchedShare, inBatches, newKeys, selectAllCount, stillToFetch } from '@/src/lib/album-selection';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
@@ -875,6 +876,15 @@ export default function AlbumScreen() {
     setSectionMenuFor(id);
   };
 
+  // Everything a chip's hold does, from the album's ⋯ (board 385).
+  const [managingSections, setManagingSections] = useState(false);
+  const askDeleteSection = (target: { id: string; name: string }) =>
+    confirm.ask({
+      title: `Delete “${target.name}”?`,
+      message: 'Only the section goes. Its files stay in the album, unsorted.',
+      onConfirm: () => deleteSection.mutateAsync(target.id),
+    });
+
   const menuSection = sectionsQuery.sections.find((s) => s.id === sectionMenuFor);
   const canReorder = sectionsQuery.sections.length > 1;
   const sectionActions = menuSection
@@ -887,12 +897,7 @@ export default function AlbumScreen() {
         {
           label: 'Delete section',
           destructive: true,
-          onPress: () =>
-            confirm.ask({
-              title: `Delete “${menuSection.name}”?`,
-              message: 'Only the section goes. Its files stay in the album, unsorted.',
-              onConfirm: () => deleteSection.mutateAsync(menuSection.id),
-            }),
+          onPress: () => askDeleteSection(menuSection),
         },
       ]
     : [];
@@ -1097,14 +1102,16 @@ export default function AlbumScreen() {
 
   const albumMenu = () => setMenuOpen(true);
 
-  // Owner-only, like the server: a collaborator was offered all of these and
-  // every one came back "Album not found".
-  const albumActions = [
+  const manageSections = { label: 'Manage sections', onPress: () => setManagingSections(true) };
+  // The rest is owner-only, like the server: a collaborator was offered all of
+  // these and every one came back "Album not found". Sections are also for the
+  // people who can manage the album.
+  const ownerActions = [
     { label: 'Edit name and description', onPress: openDetails },
     { label: 'Client link…', onPress: () => void openLinkSheet() },
     // Only when there is one to turn off (board 293).
     ...(existingLink ? [{ label: 'Turn off client link', onPress: revokeLink }] : []),
-    ...(canReorder ? [{ label: 'Reorder sections…', onPress: openReorder }] : []),
+    manageSections,
     {
       label: 'Choose cover',
       onPress: () => {
@@ -1117,6 +1124,10 @@ export default function AlbumScreen() {
     { label: 'Keep the files…', onPress: () => router.push(`/albums/${albumId}/retention`) },
     { label: kept ? 'Offline editing…' : 'Edit offline…', onPress: () => setOfflineOpen(true) },
     { label: 'Delete album', destructive: true, onPress: confirmDeleteAlbum },
+  ];
+  const albumActions = isOwner ? ownerActions : [
+    ...(canShare ? [{ label: 'Client link…', onPress: () => void openLinkSheet() }] : []),
+    manageSections,
   ];
 
   const saveDetails = (name: string, description: string) => {
@@ -1467,7 +1478,7 @@ export default function AlbumScreen() {
               {folded && files.length > 0 && canSelect && (
                 <IconButton icon={CircleCheckIcon} label="Select files" onPress={() => setSelecting(true)} />
               )}
-              {isOwner && <IconButton icon={MoreHorizontalIcon} label="Album options" onPress={albumMenu} />}
+              {canManage && <IconButton icon={MoreHorizontalIcon} label="Album options" onPress={albumMenu} />}
             </View>
           </View>
           <OfflineStrip />
@@ -1910,6 +1921,7 @@ export default function AlbumScreen() {
         status={kept}
         onKeep={(wifiOnly) => keepAlbum(albumId, album?.name ?? 'Album', wifiOnly)}
         onWifiOnly={(wifiOnly) => setKeptWifiOnly(albumId, wifiOnly)}
+        onRetry={() => void syncKeptAlbum(albumId, { force: true })}
         // An alert, not the app's own card: this sheet is still open, and iOS
         // puts no second one up beside it.
         onRelease={() =>
@@ -1986,6 +1998,18 @@ export default function AlbumScreen() {
         sections={sectionsQuery.sections.map((s) => ({ id: s.id, name: s.name, count: s.count }))}
         onDone={saveOrder}
         onClose={() => setReordering(false)}
+      />
+
+      <AlbumSectionsSheet
+        visible={managingSections}
+        sections={sectionsQuery.sections}
+        canShare={canShare}
+        onLink={(target) => void sharePart({ sectionId: target.id })}
+        onRename={(target) => setNaming({ id: target.id, initial: target.name })}
+        onDelete={askDeleteSection}
+        onReorder={openReorder}
+        onAdd={() => setNaming({ initial: '' })}
+        onClose={() => setManagingSections(false)}
       />
 
       {/* ── Name a section ── */}
@@ -2144,7 +2168,7 @@ export default function AlbumScreen() {
                 </FormCard>
               ) : (
                 <Text className="text-muted-foreground text-meta">
-                  To send only part of the album, select files and tap Link, or hold a section and choose Client link.
+                  To send only part of the album, select files and tap Link, or open Manage sections in the album’s menu and choose Client link.
                 </Text>
               )}
             </View>

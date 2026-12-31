@@ -1,6 +1,6 @@
 import { View, Text, ScrollView, Pressable, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import { useState } from 'react';
 import { useAnswerEnquiry, useHireEnquiries, useTheme } from '@/src/hooks';
 import type { HireEnquiry } from '@/src/api';
@@ -19,7 +19,7 @@ import { SectionHeading } from '@/components/SectionHeading';
 import { CardListSkeleton } from '@/components/Skeleton';
 import { Pill } from '@/components/WorkspaceBits';
 import { AnswerButtons } from '@/components/connect/AnswerButtons';
-import { DeclinedUndo, useDelayedDecline } from '@/components/connect/PeopleView';
+import { DeclinedUndo, useDecline } from '@/components/connect/Declining';
 import { shortDate } from '@/src/lib/dates';
 import { CARD_GAP, PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
 import { toastError } from '@/src/lib/toast';
@@ -132,36 +132,33 @@ function EnquiryCard({
   onMore?: () => void;
 }) {
   const answer = useAnswerEnquiry();
-  const [acting, setActing] = useState<'accept' | 'decline' | null>(null);
+  const [accepting, setAccepting] = useState(false);
 
   const isIncoming = enquiry.direction === 'received';
   const waiting = enquiry.status === 'new';
 
-  const respond = (accept: boolean) => {
-    setActing(accept ? 'accept' : 'decline');
-    answer.mutate(
-      { id: enquiry.id, accept },
-      {
-        onSuccess: (result) => {
-          if (accept && result.conversationId) {
-            router.push(`/chat/${result.conversationId}`);
-          }
-        },
-        onError: (error) =>
-          toastError(
-            accept ? "Couldn't accept the enquiry" : "Couldn't decline the enquiry",
-            error,
-            () => respond(accept),
-          ),
-        onSettled: () => {
-          setActing(null);
-          if (!accept) declining.settle();
-        },
-      },
-    );
+  const navigation = useNavigation();
+  // Awaited, not callbacks handed to `mutate`: a Decline is sent five seconds
+  // later, and this page may have been left by then.
+  const respond = async (accept: boolean) => {
+    if (accept) setAccepting(true);
+    try {
+      const result = await answer.mutateAsync({ id: enquiry.id, accept });
+      if (accept && result.conversationId && navigation.isFocused()) {
+        router.push(`/chat/${result.conversationId}`);
+      }
+    } catch (error) {
+      toastError(
+        accept ? "Couldn't accept the enquiry" : "Couldn't decline the enquiry",
+        error,
+        () => void respond(accept),
+      );
+    } finally {
+      if (accept) setAccepting(false);
+    }
   };
-  // Decline waits with Undo, as it does on the People tab (board 325).
-  const declining = useDelayedDecline(() => respond(false));
+  // Decline waits with Undo, as it does on the People tab.
+  const declining = useDecline(`enquiry:${enquiry.id}`, () => respond(false));
   // Their name opens their profile, where there is one to open.
   const openSender = enquiry.personHandle ? () => router.push(`/u/${enquiry.personHandle}`) : undefined;
 
@@ -241,15 +238,21 @@ function EnquiryCard({
           <Text className="text-foreground text-meta">{enquiry.message}</Text>
         </View>
 
-        {isIncoming && waiting && declining.waiting && (
-          <DeclinedUndo name={enquiry.personName} onUndo={declining.undo} />
+        {isIncoming && waiting && declining.state && (
+          <DeclinedUndo
+            what={`${enquiry.personName}'s enquiry`}
+            // It stays in this list, marked Declined.
+            line="Declined. It’s sent in a moment."
+            state={declining.state}
+            onUndo={declining.undo}
+          />
         )}
-        {isIncoming && waiting && !declining.waiting && (
+        {isIncoming && waiting && !declining.state && (
           <AnswerButtons
             what={`${enquiry.personName}'s enquiry`}
-            answering={acting}
+            answering={accepting ? 'accept' : null}
             onDecline={declining.start}
-            onAccept={() => respond(true)}
+            onAccept={() => void respond(true)}
           />
         )}
 

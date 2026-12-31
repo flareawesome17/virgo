@@ -41,8 +41,10 @@ import { FeedService, type FeedScope } from './feed.service';
 import { CommentsService } from './comments.service';
 import { LikesService } from './likes.service';
 import {
+  COMMENT_REPORT_REASONS,
   SHOWCASE_REPORT_REASONS,
   ShowcaseReportsService,
+  type CommentReportReason,
   type ShowcaseReportReason,
 } from './showcase-reports.service';
 import { ShelvesService } from './shelves.service';
@@ -439,6 +441,35 @@ export class ShowcaseReportsController {
     @Body() dto: ReportShowcaseDto,
   ) {
     return this.reports.report(userId, id, dto.reason, dto.note);
+  }
+}
+
+export class ReportCommentDto {
+  @IsIn(COMMENT_REPORT_REASONS)
+  reason!: CommentReportReason;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+/** Reporting something said under a post, by what was said. */
+@Controller('showcases/:id/comments/:commentId/report')
+export class CommentReportsController {
+  constructor(private readonly reports: ShowcaseReportsService) {}
+
+  // As for a post.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post()
+  @HttpCode(200)
+  report(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('commentId', ParseUUIDPipe) commentId: string,
+    @Body() dto: ReportCommentDto,
+  ) {
+    return this.reports.reportComment(userId, id, commentId, dto.reason, dto.note);
   }
 }
 

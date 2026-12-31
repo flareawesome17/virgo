@@ -76,11 +76,11 @@ export function useNotificationRouting(enabled: boolean): void {
           else goToTab('/(app)/(tabs)/workspaces');
           return;
 
-        // Both sides of a hire enquiry are answered from the same list, and an
-        // accepted one is the only notification here that has a chat waiting
-        // on the other end of it.
+        // Both sides of a hire enquiry are answered from the same list, the one
+        // Home opens too, and an accepted one is the only notification here
+        // that has a chat waiting on the other end of it.
         case 'hire_enquiry':
-          goToTab('/(app)/(tabs)/connect?view=people');
+          router.push('/friends/enquiries');
           return;
         case 'hire_response':
           if (payload.conversationId) router.push(`/chat/${payload.conversationId}`);

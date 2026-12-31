@@ -55,8 +55,8 @@ const TOPICS: Record<
     icon: CalendarIcon,
     href: (d) => (typeof d.eventId === 'string' ? `/schedule/${d.eventId}` : '/schedule'),
   },
-  // Waiting enquiries are answered on People, beside connection requests.
-  'hire-enquiry': { icon: MessageCircleIcon, href: '/(app)/(tabs)/connect?view=people' },
+  // The list Home opens too: one place to answer them.
+  'hire-enquiry': { icon: MessageCircleIcon, href: '/friends/enquiries' },
   'hire-response': {
     icon: MessageCircleIcon,
     href: (d) =>

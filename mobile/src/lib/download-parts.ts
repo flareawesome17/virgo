@@ -51,6 +51,13 @@ export class DownloadFailed extends Error {
   }
 }
 
+/** Whoever asked for the file stopped it. Nothing went wrong, and nothing is said. */
+export class DownloadStopped extends Error {
+  constructor() {
+    super('The download was stopped.');
+  }
+}
+
 /** How a part's request was answered, once its file is on the phone. */
 export interface PartAnswer {
   status: number;
@@ -110,7 +117,11 @@ export async function downloadParts(
   url: string,
   plan: PartsPlan,
   device: PartsDevice,
-  { started = AT_ONCE, onBytes }: { started?: number; onBytes?: (total: number) => void } = {},
+  {
+    started = AT_ONCE,
+    onBytes,
+    signal,
+  }: { started?: number; onBytes?: (total: number) => void; signal?: AbortSignal } = {},
 ): Promise<number> {
   const { count, length } = plan;
   const last = count - 1;
@@ -138,6 +149,10 @@ export async function downloadParts(
     for (const request of running) request.cancel();
     for (const part of arrived) part.reject(error);
   };
+
+  const stop = () => fail(new DownloadStopped());
+  if (signal?.aborted) stop();
+  signal?.addEventListener('abort', stop);
 
   // One link for every part. Whoever finds it has run out asks for another,
   // and the rest use that one.
@@ -233,14 +248,18 @@ export async function downloadParts(
 
   // Awaited here and nowhere else, so that by the time a failure reaches the
   // caller nothing is still writing to the file it is about to remove.
-  for (let index = 0; index < count; index++) {
-    await arrived[index].promise;
-    try {
-      await device.append(index);
-    } catch (error) {
-      fail(error);
-      throw error;
+  try {
+    for (let index = 0; index < count; index++) {
+      await arrived[index].promise;
+      try {
+        await device.append(index);
+      } catch (error) {
+        fail(error);
+        throw error;
+      }
     }
+  } finally {
+    signal?.removeEventListener('abort', stop);
   }
   return object!.total;
 }

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  BackHandler,
   FlatList,
   Pressable,
   ScrollView,
@@ -41,6 +40,7 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { goBackOr } from '@/components/ScreenHeader';
 import { CardListSkeleton, Skeleton } from '@/components/Skeleton';
 import { firstNameOf } from '@/components/chat/chat-words';
+import { useStepBack } from '@/src/lib/step-back';
 import { toast } from '@/src/lib/toast';
 import { useCardSender } from '@/components/chat/cards/useCardSender';
 import { PALETTES } from '@/theme';
@@ -52,6 +52,10 @@ for (const Icon of [ImagesIcon, MusicIcon, PlayIcon]) {
 /** The space between tiles, as on the album's own grid. */
 const GAP = 2;
 const COLUMNS = 3;
+
+/** What is chosen in one album, by key. */
+type Picks = ReadonlyMap<string, MediaKind>;
+const NO_PICKS: Picks = new Map();
 
 /** "12 photos", "2 films", "14 files" for a mix — the server names the card the same way. */
 function countWords(kinds: Iterable<MediaKind>, n: number): string {
@@ -75,22 +79,23 @@ export default function ShareAlbumScreen() {
   const { participants } = useParticipants(id);
   const { conversation } = useConversation(id);
   const [album, setAlbum] = useState<Album | null>(null);
+  // Kept here, album by album, so going back to the albums loses nothing.
+  const [picks, setPicks] = useState<ReadonlyMap<string, Picks>>(() => new Map());
+  const pickIn = useCallback((albumId: string, change: (was: Picks) => Picks) => {
+    setPicks((all) => {
+      const was = all.get(albumId) ?? NO_PICKS;
+      const next = change(was);
+      return next === was ? all : new Map(all).set(albumId, next);
+    });
+  }, []);
 
   const others = participants.filter((p) => p.id !== user?.id);
   const isGroup = conversation?.isGroup ?? participants.length > 2;
   const first = others[0]?.name ?? conversation?.title ?? '';
   const audience = isGroup ? null : first ? firstNameOf(first) : null;
 
-  // Android's back button on the photos goes back to the albums, as the
-  // X does, rather than out with the choice.
-  useEffect(() => {
-    if (!album) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setAlbum(null);
-      return true;
-    });
-    return () => sub.remove();
-  }, [album]);
+  const backToAlbums = () => setAlbum(null);
+  const allowLeave = useStepBack(album !== null, backToAlbums);
 
   if (!id) return null;
 
@@ -102,10 +107,16 @@ export default function ShareAlbumScreen() {
           conversationId={id}
           album={album}
           audience={audience}
-          onBack={() => setAlbum(null)}
+          chosen={picks.get(album.id) ?? NO_PICKS}
+          onChoose={pickIn}
+          onBack={backToAlbums}
+          onSent={() => {
+            allowLeave();
+            goBackOr(`/chat/${id}`);
+          }}
         />
       ) : (
-        <AlbumChooser userId={user?.id} onPick={setAlbum} />
+        <AlbumChooser userId={user?.id} picks={picks} onPick={setAlbum} />
       )}
     </InsetFrame>
   );
@@ -120,7 +131,16 @@ function canShare(album: Album, userId: string | undefined): boolean {
   return album.my_access === undefined && !!userId && album.user_id === userId;
 }
 
-function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: (album: Album) => void }) {
+function AlbumChooser({
+  userId,
+  picks,
+  onPick,
+}: {
+  userId: string | undefined;
+  /** What is chosen in each already, said on its row. */
+  picks: ReadonlyMap<string, Picks>;
+  onPick: (album: Album) => void;
+}) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const pageBottom = usePageBottom();
@@ -138,6 +158,7 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
   const renderItem = useCallback(
     ({ item }: { item: Album }) => {
       const counts = item.counts ? describeAlbumCount(item.counts) : `${item.item_count} files`;
+      const chosen = picks.get(item.id)?.size ?? 0;
       return (
         <ListRow
           sheet
@@ -153,13 +174,13 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
             </View>
           }
           title={item.name}
-          note={counts}
+          note={chosen > 0 ? `${counts} · ${chosen} chosen` : counts}
           onPress={() => onPick(item)}
           accessibilityHint="Choose photos from it"
         />
       );
     },
-    [onPick],
+    [onPick, picks],
   );
 
   let body;
@@ -217,13 +238,19 @@ function PhotoPicker({
   conversationId,
   album,
   audience,
+  chosen,
+  onChoose,
   onBack,
+  onSent,
 }: {
   conversationId: string;
   album: Album;
   /** In a direct chat, the other person's first name; null in a group. */
   audience: string | null;
+  chosen: Picks;
+  onChoose: (albumId: string, change: (was: Picks) => Picks) => void;
   onBack: () => void;
+  onSent: () => void;
 }) {
   const { width } = useWindowDimensions();
   const { isDark } = useTheme();
@@ -232,7 +259,7 @@ function PhotoPicker({
   const { sections } = useAlbumSections(album.id);
   const files = useAlbumFiles(album.id, section === 'all' ? {} : { section });
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = files;
-  const [chosen, setChosen] = useState<Map<string, MediaKind>>(() => new Map());
+  const setChosen = useCallback((change: (was: Picks) => Picks) => onChoose(album.id, change), [onChoose, album.id]);
   const [gathering, setGathering] = useState(false);
   const sender = useCardSender(conversationId);
 
@@ -257,7 +284,7 @@ function PhotoPicker({
         return next;
       });
     },
-    [],
+    [setChosen],
   );
 
   /** Everything in what is shown — the section, or the whole album — up to the limit. */
@@ -311,7 +338,7 @@ function PhotoPicker({
     if (n === 0 || sender.isPending) return;
     sender.send(
       { kind: 'album-photos', albumId: album.id, keys: [...chosen.keys()] },
-      { onSuccess: () => goBackOr(`/chat/${conversationId}`), onError: (words) => toast({ text: words, icon: 'failed' }) },
+      { onSuccess: onSent, onError: (words) => toast({ text: words, icon: 'failed' }) },
     );
   };
 

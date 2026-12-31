@@ -21,7 +21,7 @@ export default function ModerationPage() {
     <>
       <PageHeader
         title="Moderation"
-        description="Everything people reported — accounts, posts and job posts — one case per thing reported. A decision closes every report on it."
+        description="Everything people reported — accounts, posts, comments and job posts — one case per thing reported. A decision closes every report on it."
       />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
@@ -186,6 +186,7 @@ function CasesTab({ state }: { state: 'open' | 'closed' }) {
             { value: '', label: 'Everything' },
             { value: 'user', label: 'People', count: state === 'open' ? counts.user : undefined },
             { value: 'showcase', label: 'Posts', count: state === 'open' ? counts.showcase : undefined },
+            { value: 'comment', label: 'Comments', count: state === 'open' ? counts.comment : undefined },
             { value: 'job', label: 'Job posts', count: state === 'open' ? counts.job : undefined },
           ]}
         />

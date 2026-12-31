@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Platform, Pressable, RefreshControl, ScrollView, SectionList, Text, View } from 'react-native';
-import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, SectionList, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
@@ -15,11 +14,8 @@ import {
   WalletIcon,
 } from 'lucide-react-native';
 import {
-  categoryLabel,
-  dateOfIso,
   formatMoney,
   isOverdue,
-  isoDay,
   monthLabel,
   monthOf,
   monthRange,
@@ -31,7 +27,6 @@ import {
   type MoneySuggestion,
 } from '@/src/api';
 import {
-  useDismissMoneySuggestion,
   useMoneyEntries,
   useMoneyExport,
   useMoneyPackages,
@@ -40,10 +35,8 @@ import {
   useMoneySuggestions,
   useMoneySummary,
   useTheme,
-  useUpdateMoneyEntry,
 } from '@/src/hooks';
 import { PayPickSheet } from '@/components/money/PayPickSheet';
-import { BottomSheet } from '@/components/BottomSheet';
 import {
   Button,
   CardListSkeleton,
@@ -53,26 +46,24 @@ import {
   ListRow,
   ScreenHeader,
   SectionHeading,
-  SheetHeader,
   Skeleton,
   TextButton,
-  useConfirm,
 } from '@/components';
 import { DateTile } from '@/components/DateTile';
 import { FormCard } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PageTabs } from '@/components/PageTabs';
-import { PickRow } from '@/components/PickRow';
 import { InsightsPage } from '@/components/money/InsightsPage';
-import { MoneyRow, StillToPay, moneyDay, rowOf, rowOfQueued } from '@/components/money/MoneyRow';
+import { useMarkPaid } from '@/components/money/MarkPaid';
+import { MoneyRow, StillToPay, moneyDay, nameOf, netOf, rowOf, rowOfQueued } from '@/components/money/MoneyRow';
 import { PackageRow } from '@/components/money/PackageRow';
+import { RefusedEntrySheet, refusedWhy } from '@/components/money/RefusedEntrySheet';
 import { SetAsideSheet } from '@/components/money/SavingBits';
 import { SavingsPage } from '@/components/money/SavingsPage';
 import { SuggestionRow } from '@/components/money/SuggestionRow';
-import { shortDate } from '@/src/lib/dates';
+import { useNotThis } from '@/components/money/useNotThis';
 import { CARD_GAP, PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
-import { discardQueuedMoneyEntry, useMoneyOutbox, type QueuedMoneyEntry } from '@/src/lib/money-outbox';
-import { isDeveloperText } from '@/src/lib/say-error';
+import { useMoneyOutbox, type QueuedMoneyEntry } from '@/src/lib/money-outbox';
 import { setAsidePrompt, useSetAsideOffer } from '@/src/lib/set-aside-prompt';
 import { PALETTES } from '@/theme';
 import { toast, toastError } from '@/src/lib/toast';
@@ -110,10 +101,6 @@ function dueLine(day: string, today: string): { text: string; late: boolean } {
   if (days === 0) return { text: 'Due today', late: false };
   return { text: `Due in ${days} ${days === 1 ? 'day' : 'days'}`, late: false };
 }
-
-/** What an unpaid entry is still worth to the person: the fee less what the client withholds. */
-const netOf = (entry: MoneyEntry) => entry.amountMinor - (entry.withheldMinor ?? 0);
-const nameOf = (entry: MoneyEntry) => entry.counterparty || categoryLabel(entry.kind, entry.category);
 
 /**
  * An amount, or what stands for it until it is known: its shape while it is on
@@ -227,127 +214,6 @@ function OwedRow({
   );
 }
 
-/** The day before `day`, both YYYY-MM-DD. */
-function dayBefore(day: string): string {
-  const date = dateOfIso(day);
-  date.setDate(date.getDate() - 1);
-  return isoDay(date);
-}
-
-/**
- * "When did Ana pay?" (board 303). Paid used to mark a client paid today,
- * even when they paid last week, with no way back. Today is picked, so one
- * tap and Mark still does it; Another day… opens the date picker the forms
- * use. Nothing later than today: a payment that has not happened is not paid.
- */
-function PaidWhenSheet({
-  entry,
-  onClose,
-  onConfirm,
-}: {
-  entry: MoneyEntry | null;
-  onClose: () => void;
-  onConfirm: (entry: MoneyEntry, day: string) => void;
-}) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const today = todayIso();
-  const yesterday = dayBefore(today);
-  const [choice, setChoice] = useState<'today' | 'yesterday' | 'other'>('today');
-  const [other, setOther] = useState<string | null>(null);
-  const [androidPicker, setAndroidPicker] = useState(false);
-  // Fresh for each payment asked about: reset as it opens on a new one.
-  const [askedFor, setAskedFor] = useState<string | null>(null);
-  if (entry && entry.id !== askedFor) {
-    setAskedFor(entry.id);
-    setChoice('today');
-    setOther(null);
-    setAndroidPicker(false);
-  } else if (!entry && askedFor !== null) {
-    setAskedFor(null);
-  }
-
-  const day = choice === 'today' ? today : choice === 'yesterday' ? yesterday : other;
-  const name = entry ? nameOf(entry) : '';
-  const income = entry?.kind === 'income';
-
-  const pickOther = () => {
-    setChoice('other');
-    if (Platform.OS === 'android') setAndroidPicker(true);
-    // iOS shows the wheel in the sheet, and the wheel only reports a change
-    // once it moves: what it opens on is the answer until then.
-    else if (!other) setOther(dayBefore(yesterday));
-  };
-
-  const picked = (event: DateTimePickerEvent, selected?: Date) => {
-    if (Platform.OS === 'android') {
-      setAndroidPicker(false);
-      if (event.type === 'set' && selected) setOther(isoDay(selected));
-      else if (!other) setChoice('today');
-      return;
-    }
-    if (selected) setOther(isoDay(selected));
-  };
-
-  return (
-    <BottomSheet visible={entry !== null} onClose={onClose}>
-      <SheetHeader title={income ? `When did ${name} pay?` : `When did you pay ${name}?`} />
-      <View className="px-5 pb-3 gap-4">
-        <View accessibilityRole="radiogroup">
-          <PickRow
-            bare
-            title="Today"
-            note={shortDate(today)}
-            on={choice === 'today'}
-            onPress={() => setChoice('today')}
-          />
-          <PickRow
-            bare
-            title="Yesterday"
-            note={shortDate(yesterday)}
-            on={choice === 'yesterday'}
-            onPress={() => setChoice('yesterday')}
-          />
-          <PickRow
-            bare
-            title="Another day…"
-            note={choice === 'other' && other ? shortDate(other) : undefined}
-            on={choice === 'other'}
-            onPress={pickOther}
-          />
-        </View>
-        {Platform.OS === 'ios' && choice === 'other' && other ? (
-          <DateTimePicker
-            value={dateOfIso(other)}
-            mode="date"
-            display="spinner"
-            maximumDate={dateOfIso(today)}
-            onChange={picked}
-            themeVariant={isDark ? 'dark' : 'light'}
-            textColor={palette.foreground}
-            accentColor={palette.primary}
-          />
-        ) : null}
-        {androidPicker ? (
-          <DateTimePicker
-            value={dateOfIso(other ?? yesterday)}
-            mode="date"
-            display="default"
-            maximumDate={dateOfIso(today)}
-            onChange={picked}
-          />
-        ) : null}
-        <Button
-          size="lg"
-          label={day && entry ? `Mark ${formatMoney(netOf(entry))} paid` : 'Choose the day'}
-          disabled={!day}
-          onPress={() => entry && day && onConfirm(entry, day)}
-        />
-      </View>
-    </BottomSheet>
-  );
-}
-
 /**
  * Money: one person's own ledger, in four pages.
  *
@@ -361,10 +227,22 @@ export default function MoneyScreen() {
   const pageBottom = usePageBottom();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; year?: string; at?: string }>();
   const today = todayIso();
   const [tab, setTab] = useState<Tab>(() => (TABS.includes(params.tab as Tab) ? (params.tab as Tab) : 'activity'));
   const [month, setMonth] = useState(() => monthOf(today));
+  // Tax help sends you back to Insights on the year it was showing. `at` is
+  // the asking itself: the same year asked for twice is still asked for.
+  const [asked, setAsked] = useState<{ year: string; at: string } | null>(null);
+  useEffect(() => {
+    if (!params.at || !params.year) return;
+    setAsked({ year: params.year, at: params.at });
+    setTab('insights');
+  }, [params.at, params.year]);
+  const showTab = (next: Tab) => {
+    if (next !== 'insights') setAsked(null);
+    setTab(next);
+  };
   const [filter, setFilter] = useState<Filter>('all');
   const [refreshing, setRefreshing] = useState(false);
   const range = monthRange(month);
@@ -377,12 +255,12 @@ export default function MoneyScreen() {
   const offers = useMoneySuggestions();
   const owed = useMoneyPackages('open');
   const saved = useMoneySavings(month);
-  const dismiss = useDismissMoneySuggestion();
-  const update = useUpdateMoneyEntry();
+  const { notThis, isLeftOut } = useNotThis();
   const exporter = useMoneyExport();
   const methods = useMoneyPayMethods();
   const { payMethods } = methods;
-  const confirm = useConfirm();
+  // One the server turned down: what to do about it.
+  const [refused, setRefused] = useState<QueuedMoneyEntry | null>(null);
   const [picking, setPicking] = useState(false);
   // Where to go once the picker has fully closed: iOS will not present the
   // full-screen QR over a sheet that is still on its way down.
@@ -424,7 +302,7 @@ export default function MoneyScreen() {
     const out: Section[] = [];
     // Agreed bookings not recorded yet: first, because each is a tap away
     // from being right, and the longest-lived thing on the page otherwise.
-    const offered = offers.suggestions.filter((s) => !kind || s.kind === kind);
+    const offered = offers.suggestions.filter((s) => (!kind || s.kind === kind) && !isLeftOut(s));
     if (offered.length > 0) {
       out.push({
         key: 'suggestions',
@@ -457,46 +335,11 @@ export default function MoneyScreen() {
       });
     }
     return out;
-  }, [offers.suggestions, queued, list.entries, kind, today]);
+  }, [offers.suggestions, isLeftOut, queued, list.entries, kind, today]);
 
-  // Paid asks which day first (board 303).
-  const [paying, setPaying] = useState<MoneyEntry | null>(null);
-  // Payments undone from the toast: their late answer offers no set-aside.
-  const undone = useRef(new Set<string>());
-
-  const markPaid = useCallback(
-    (entry: MoneyEntry, day: string) => {
-      undone.current.delete(entry.id);
-      const name = nameOf(entry);
-      update.mutate(
-        { id: entry.id, paidOn: day },
-        {
-          onSuccess: () => {
-            // Money that has just arrived is the moment to put some aside.
-            if (entry.kind === 'income' && !undone.current.has(entry.id)) {
-              setAsidePrompt.offer({ amountMinor: netOf(entry), from: entry.counterparty ?? null });
-            }
-          },
-          onError: (error) => toastError('Couldn’t mark it paid', error, () => markPaid(entry, day)),
-        },
-      );
-      toast({
-        text: `${name} marked paid`,
-        action: {
-          label: 'Undo',
-          onPress: () => {
-            undone.current.add(entry.id);
-            setAsidePrompt.clear();
-            update.mutate(
-              { id: entry.id, paidOn: null },
-              { onError: (error) => toastError('Couldn’t undo that', error) },
-            );
-          },
-        },
-      });
-    },
-    [update],
-  );
+  // Paid asks which day first (board 303); once it is saved, Money asks
+  // whether some of it should be set aside.
+  const { markPaid, element: paidWhen } = useMarkPaid({ offerSetAside: true });
 
   const openExport = (url: string) => {
     // Its own words are a phone's, with the whole address in them.
@@ -734,34 +577,20 @@ export default function MoneyScreen() {
               first={first}
               last={last}
               onRecord={() => router.push(`/money/new?booking=${booking.bookingId}`)}
-              onDismiss={() => dismiss.mutate(booking.bookingId)}
+              onDismiss={() => notThis(booking)}
             />
           );
         }
         if (item.type === 'queued') {
           const q = item.queued;
-          // The server's reason, unless it was written for a developer.
-          const refused = q.error && isDeveloperText(q.error) ? 'It couldn’t be saved.' : q.error;
           return (
             <MoneyRow
               row={rowOfQueued(q.input)}
               first={first}
               last={last}
               waiting={!q.error}
-              refused={refused}
-              onPress={
-                refused
-                  ? () =>
-                      confirm.ask({
-                        title: 'This entry couldn’t be saved',
-                        message: refused,
-                        cancelLabel: 'Keep it',
-                        confirmLabel: 'Discard',
-                        busyLabel: 'Discarding…',
-                        onConfirm: () => discardQueuedMoneyEntry(q.input.id),
-                      })
-                  : undefined
-              }
+              refused={refusedWhy(q)}
+              onPress={q.error ? () => setRefused(q) : undefined}
             />
           );
         }
@@ -862,7 +691,7 @@ export default function MoneyScreen() {
               first={at === 0}
               last={at === owedToMe.length - 1}
               onPress={() => router.push(`/money/new?edit=${entry.id}`)}
-              onPaid={() => setPaying(entry)}
+              onPaid={() => markPaid(entry)}
             />
           ))}
         </>
@@ -916,7 +745,7 @@ export default function MoneyScreen() {
               first={at === 0}
               last={at === iOwe.length - 1}
               onPress={() => router.push(`/money/new?edit=${entry.id}`)}
-              onPaid={() => setPaying(entry)}
+              onPaid={() => markPaid(entry)}
             />
           ))}
         </>
@@ -952,7 +781,7 @@ export default function MoneyScreen() {
           { key: 'insights', label: 'Insights' },
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={showTab}
       />
       <View className="flex-1">
         {tab === 'activity' ? (
@@ -962,17 +791,15 @@ export default function MoneyScreen() {
         ) : tab === 'savings' ? (
           <SavingsPage month={month} today={today} keptMinor={s ? keptMinor : null} />
         ) : (
-          <InsightsPage year={month.slice(0, 4)} month={month} />
+          <InsightsPage
+            key={asked?.at ?? 'month'}
+            year={asked?.year ?? month.slice(0, 4)}
+            month={asked ? undefined : month}
+          />
         )}
       </View>
-      <PaidWhenSheet
-        entry={paying}
-        onClose={() => setPaying(null)}
-        onConfirm={(entry, day) => {
-          setPaying(null);
-          markPaid(entry, day);
-        }}
-      />
+      {paidWhen}
+      <RefusedEntrySheet queued={refused} onClose={() => setRefused(null)} />
       <SetAsideSheet offer={asking} savings={saved.savings} onClose={setAsidePrompt.clear} />
       <PayPickSheet
         visible={picking}
@@ -992,7 +819,6 @@ export default function MoneyScreen() {
           setPicking(false);
         }}
       />
-      {confirm.element}
     </SafeAreaView>
   );
 }

@@ -9,6 +9,7 @@ import { ShelvesService } from './shelves.service';
 import {
   FeedController,
   CommentLikesController,
+  CommentReportsController,
   CommentsController,
   LikesController,
   ShowcaseReportsController,
@@ -47,6 +48,7 @@ import { ShowcaseMediaService } from './showcase-media.service';
     ShowcaseReportsController,
     CommentsController,
     CommentLikesController,
+    CommentReportsController,
   ],
   providers: [
     ShowcasesService,

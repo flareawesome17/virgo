@@ -11,7 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { CreateSavingDto, CreateSavingMoveDto, ListSavingsDto, UpdateSavingDto } from './dto/saving.dto';
+import { CreateSavingDto, CreateSavingMoveDto, ListSavingsDto, UpdateSavingDto, UpdateSavingMoveDto } from './dto/saving.dto';
 import { MoneySavingsService } from './money-savings.service';
 
 /**
@@ -61,6 +61,17 @@ export class MoneySavingsController {
     @Body() dto: CreateSavingMoveDto,
   ) {
     return this.savings.move(userId, id, dto);
+  }
+
+  /** Puts right a line written down wrong: its amount, its note or its day. */
+  @Patch(':id/moves/:moveId')
+  updateMove(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('moveId', ParseUUIDPipe) moveId: string,
+    @Body() dto: UpdateSavingMoveDto,
+  ) {
+    return this.savings.updateMove(userId, id, moveId, dto);
   }
 
   @Delete(':id/moves/:moveId')

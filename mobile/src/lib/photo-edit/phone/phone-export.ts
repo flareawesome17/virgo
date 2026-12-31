@@ -13,7 +13,7 @@ import { mattesFor, type MatteSet } from '../skia-masks';
 import { matteFor } from '../use-photo-mattes';
 import { decodePhoto } from '../offline/draw-save';
 import { photoEditsApi } from '@/src/api/endpoints/photoEdits';
-import { localUriOf, phoneCopy, phoneFileSize, phoneJpeg, phoneKey, phoneOriginalBytes, contentTypeOf } from './phone-photos';
+import { inCloud, localUriOf, phoneCopy, phoneFileSize, phoneJpeg, phoneKey, phoneOriginalBytes, contentTypeOf } from './phone-photos';
 import { phoneMark, setPhoneMark } from './phone-marks';
 
 /**
@@ -136,19 +136,29 @@ async function written(jpeg: Uint8Array, name: string): Promise<string> {
   return target;
 }
 
+export interface ExportResult {
+  saved: number;
+  /** The photos not saved, by id: what failed, and what a cancel left. */
+  left: string[];
+  /** Why any failed, a sentence each. */
+  problems: string[];
+}
+
 /**
  * Saves a new edited copy of each photo into Photos; the originals stay as
- * they are. Answers how many went and why any didn't. A cancel stops before
- * the next photo is saved, so nothing lands after Cancel is tapped.
+ * they are. Answers which went and why any didn't, so asking again can be for
+ * those alone. A cancel stops before the next photo is saved, so nothing
+ * lands after Cancel is tapped.
  */
 export async function exportPhonePhotos(
   photos: readonly { id: string; filename: string }[],
   options: ExportOptions,
   onProgress: (done: number, share: number) => void,
   signal?: AbortSignal,
-): Promise<{ saved: number; problems: string[] }> {
-  let saved = 0;
+): Promise<ExportResult> {
+  const left = new Set(photos.map((photo) => photo.id));
   const problems: string[] = [];
+  let cloud = 0;
   for (const [index, photo] of photos.entries()) {
     if (signal?.aborted) break;
     try {
@@ -157,13 +167,17 @@ export async function exportPhonePhotos(
       const target = await written(jpeg, `${stemOf(photo.filename)}-edit.jpg`);
       await MediaLibrary.saveToLibraryAsync(target);
       await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
-      saved++;
+      left.delete(photo.id);
     } catch (error) {
-      problems.push(`${photo.filename}: ${error instanceof Error ? error.message : 'it couldn’t be exported.'}`);
+      if (await inCloud(photo.id)) cloud++;
+      else problems.push(`${photo.filename}: ${error instanceof Error ? error.message : 'it couldn’t be exported.'}`);
     }
     onProgress(index + 1, 0);
   }
-  return { saved, problems };
+  if (cloud > 0) {
+    problems.unshift(cloud === 1 ? '1 photo is still in iCloud and couldn’t be fetched.' : `${cloud} photos are still in iCloud and couldn’t be fetched.`);
+  }
+  return { saved: photos.length - left.size, left: [...left], problems };
 }
 
 /**

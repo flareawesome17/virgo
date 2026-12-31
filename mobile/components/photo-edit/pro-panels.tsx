@@ -118,17 +118,26 @@ const UPRIGHTS: { mode: UprightMode; label: string; detail: string }[] = [
   { mode: 'full', label: 'Full', detail: 'Levels it and straightens both ways' },
 ];
 
-/** Geometry (board 252): Upright, found from the photo's lines, and the perspective sliders by hand. */
+/**
+ * Geometry (board 252): Upright, found from the photo's lines, and the
+ * perspective sliders by hand. Upright shows which one is on, and Off takes
+ * back only what it set (board 386): Off was Reset under another name.
+ */
 export function GeometryPanel({
   edit,
   finding,
+  upright,
   onUpright,
+  onUprightOff,
   onFill,
 }: {
   edit: EditApi;
   /** Which Upright is being worked out, or null. */
   finding: UprightMode | null;
+  /** Which one is on, or null. */
+  upright: UprightMode | null;
   onUpright: (mode: UprightMode) => void;
+  onUprightOff: () => void;
   /** Sets Scale so no empty corners show. */
   onFill: () => void;
 }) {
@@ -141,9 +150,9 @@ export function GeometryPanel({
       </PanelHead>
       <SectionTitle title="Upright" />
       <ChipRow>
-        <Chip label="Off" on={untouched && !finding} onPress={() => resetGroup(edit, 'geometry', 'Upright off')} accessibilityLabel="Upright off: no perspective change" />
+        <Chip label="Off" on={!upright && !finding} onPress={onUprightOff} accessibilityLabel="Upright off: takes back what Upright set" />
         {UPRIGHTS.map(({ mode, label, detail }) => (
-          <Chip key={mode} label={finding === mode ? `${label}…` : label} on={finding === mode} onPress={() => onUpright(mode)} accessibilityLabel={`${label}: ${detail}`} />
+          <Chip key={mode} label={finding === mode ? `${label}…` : label} on={(finding ?? upright) === mode} onPress={() => onUpright(mode)} accessibilityLabel={`${label}: ${detail}`} />
         ))}
       </ChipRow>
       {finding ? (
@@ -152,7 +161,11 @@ export function GeometryPanel({
           <Text style={{ color: EDITOR.soft, fontSize: 13 }}>Finding the lines in the photo…</Text>
         </View>
       ) : (
-        <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>Upright sets the sliders below from the lines in the photo. The grid helps judge what stands straight.</Text>
+        <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>
+          {upright
+            ? `${UPRIGHTS.find(({ mode }) => mode === upright)!.detail}.`
+            : 'Upright sets the sliders below from the lines in the photo. The grid helps judge what stands straight.'}
+        </Text>
       )}
       <CrsSlider name="PerspectiveVertical" edit={edit} />
       <CrsSlider name="PerspectiveHorizontal" edit={edit} />
