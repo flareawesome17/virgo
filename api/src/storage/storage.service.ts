@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { Agent as HttpsAgent } from 'node:https';
 import type { Readable } from 'node:stream';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { closeWhenIdle } from './idle-read';
+import { StorageAgent } from './storage-agent';
+import { isStorageUnreachable } from './storage-outage';
 import {
   BadRequestException,
   ForbiddenException,
@@ -235,6 +236,12 @@ const BACKGROUND_IDLE_MS = 60_000;
  */
 const OPEN_TIMEOUT_MS = 90_000;
 
+/** How often to log that connections to storage are slow to open. */
+const SLOW_REPORT_MS = 10 * 60_000;
+
+/** Times a film is sent before its upload is failed; see putDerivedFile. */
+const FILE_UPLOAD_TRIES = 3;
+
 /** How an object is read; see readStreamWithSize. */
 export interface ReadOptions {
   /** Somebody is waiting for it: use the connections kept for downloads. */
@@ -268,6 +275,9 @@ export class StorageService {
    * of twenty seconds answer inside that, one way or the other.
    */
   private readonly downloadClient: S3Client | null;
+  /** Slow connections since that was last logged; see noteSlowConnection. */
+  private slowConnections = 0;
+  private slowReportedAt = 0;
 
   constructor(
     private readonly config: StorageConfig,
@@ -275,6 +285,7 @@ export class StorageService {
     private readonly mediaLink: MediaLinkService,
     private readonly feed: WorkspaceActivityService,
   ) {
+    const onSlow = () => this.noteSlowConnection();
     this.client = config.isConfigured
       ? new S3Client({
           endpoint: config.endpoint,
@@ -300,11 +311,14 @@ export class StorageService {
            * waiting longer costs nothing but a slower failure in the
            * genuinely-broken case. The keep-alive agent means the expensive
            * handshake is paid once rather than per request.
+           *
+           * Some connections never open at all, and waiting does not help
+           * those: StorageAgent opens another beside one that is slow.
            */
           requestHandler: new NodeHttpHandler({
             connectionTimeout: 20_000,
             requestTimeout: 30_000,
-            httpsAgent: new HttpsAgent({ keepAlive: true, maxSockets: 50 }),
+            httpsAgent: new StorageAgent({ keepAlive: true, maxSockets: 50, onSlow }),
           }),
           // Three attempts with the SDK's own backoff, so one slow handshake
           // does not fail a confirm that would have worked on a retry.
@@ -323,7 +337,7 @@ export class StorageService {
           requestHandler: new NodeHttpHandler({
             connectionTimeout: 20_000,
             requestTimeout: 30_000,
-            httpsAgent: new HttpsAgent({ keepAlive: true, maxSockets: 12 }),
+            httpsAgent: new StorageAgent({ keepAlive: true, maxSockets: 12, onSlow }),
           }),
           maxAttempts: 4,
         })
@@ -343,7 +357,7 @@ export class StorageService {
             // Without this the handler only logs that the time is up, and
             // goes on waiting for an answer that may never come.
             throwOnRequestTimeout: true,
-            httpsAgent: new HttpsAgent({ keepAlive: true, maxSockets: 64 }),
+            httpsAgent: new StorageAgent({ keepAlive: true, maxSockets: 64, onSlow }),
           }),
           maxAttempts: 2,
         })
@@ -445,6 +459,21 @@ export class StorageService {
     );
     if (failed > 0) this.logger.warn(`${context}: ${failed} object(s) could not be deleted (${reason})`);
     return gone;
+  }
+
+  /**
+   * Says that connections to storage are slow to open, once every ten minutes
+   * at most. Each costs a second or two now rather than failing something, so
+   * this line is the only sign of a bad connection to the internet.
+   */
+  private noteSlowConnection(): void {
+    this.slowConnections += 1;
+    if (Date.now() - this.slowReportedAt < SLOW_REPORT_MS) return;
+    this.logger.warn(
+      `${this.slowConnections} new connection(s) to storage were slow to open or never did; opened others beside them`,
+    );
+    this.slowConnections = 0;
+    this.slowReportedAt = Date.now();
   }
 
   private requireClient(): S3Client {
@@ -1750,21 +1779,41 @@ export class StorageService {
    * putDerived for something too big to hold in memory: a film, streamed from
    * the file ffmpeg wrote. The length is sent up front, which a stream body
    * needs for the upload to be signed at all.
+   *
+   * Sent again from its start when storage could not be reached, or was lost
+   * part way. The SDK does not do that for a stream, which it cannot read
+   * twice, and without it one lost connection threw away the whole encode.
    */
   async putDerivedFile(key: string, file: string, contentType: string): Promise<void> {
     const client = this.requireClient();
     this.assertSafeKey(key);
     const { size } = await stat(file);
-    await client.send(
-      new PutObjectCommand({
-        Bucket: this.config.bucketForKey(key),
-        Key: key,
-        Body: createReadStream(file),
-        ContentLength: size,
-        ContentType: contentType,
-        CacheControl: IMMUTABLE_CACHE_CONTROL,
-      }),
-    );
+    for (let tries = 1; ; tries++) {
+      const body = createReadStream(file);
+      const upload = new AbortController();
+      try {
+        await client.send(
+          new PutObjectCommand({
+            Bucket: this.config.bucketForKey(key),
+            Key: key,
+            Body: body,
+            ContentLength: size,
+            ContentType: contentType,
+            CacheControl: IMMUTABLE_CACHE_CONTROL,
+          }),
+          { abortSignal: upload.signal },
+        );
+        return;
+      } catch (err) {
+        // Storage can answer "no" before it has read the film, and the rest
+        // of it would then hold the connection with nobody to read it.
+        upload.abort();
+        if (tries === FILE_UPLOAD_TRIES || !isStorageUnreachable(err)) throw err;
+        this.logger.warn(`Sending ${key} again: ${String(err).slice(0, 160)}`);
+      } finally {
+        body.destroy();
+      }
+    }
   }
 
   /**
