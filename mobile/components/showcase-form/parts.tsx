@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { AlertCircleIcon, PlayIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { IconButton } from '@/components/Button';
 import { clock } from '@/src/lib/media-grid';
 
-for (const Icon of [AlertCircleIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(AlertCircleIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /** A piece of a post: a photograph, or a film. */
 export type PieceKind = 'image' | 'video';
@@ -52,14 +51,11 @@ export function FilmMark({ durationMs }: { durationMs?: number | null }) {
   return (
     <View
       pointerEvents="none"
-      className="absolute left-1.5 bottom-1.5 flex-row items-center gap-1 rounded-full px-[7px] py-0.5"
-      style={{ backgroundColor: 'rgba(20,16,13,0.55)' }}
+      className="absolute left-1.5 bottom-1.5 flex-row items-center gap-1 rounded-full px-[7px] py-0.5 bg-scrim/55"
     >
       <PlayIcon size={9} color="#FFFFFF" fill="#FFFFFF" />
       {durationMs ? (
-        <Text className="text-eyebrow font-semibold" style={{ color: '#FFFFFF' }}>
-          {clock(durationMs / 1000)}
-        </Text>
+        <Text className="text-white text-eyebrow font-semibold">{clock(durationMs / 1000)}</Text>
       ) : null}
     </View>
   );
@@ -85,26 +81,18 @@ export function PickerNotice({
   const surface =
     tone === 'wrong' ? 'bg-destructive/10' : tone === 'warning' ? 'bg-warning/10' : 'bg-muted';
   return (
-    <View className={`mx-5 flex-row items-start gap-2.5 rounded-2xl p-3.5 ${surface}`}>
+    <View className={`mx-5 flex-row items-start gap-3 rounded-[14px] p-4 ${surface}`}>
       {tone === 'quiet' ? null : (
         <AlertCircleIcon
-          size={18}
+          size={20}
           className={tone === 'wrong' ? 'text-destructive' : 'text-warning'}
-          style={{ marginTop: 1 }}
         />
       )}
       <View className="flex-1 min-w-0">{children}</View>
       {trailing}
       {onDismiss ? (
-        <Pressable
-          onPress={onDismiss}
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss"
-          hitSlop={8}
-          className="w-8 h-8 -mr-1.5 -mt-1.5 items-center justify-center active:opacity-60"
-        >
-          <XIcon size={16} className="text-muted-foreground" />
-        </Pressable>
+        // 44 to the finger, its cross on the first line and at the padding's edge.
+        <IconButton icon={XIcon} tone="muted" label="Dismiss" onPress={onDismiss} className="-mr-3 -my-3" />
       ) : null}
     </View>
   );
@@ -112,5 +100,5 @@ export function PickerNotice({
 
 /** The words in a notice. */
 export function NoticeText({ children }: { children: ReactNode }) {
-  return <Text className="text-foreground text-body leading-5">{children}</Text>;
+  return <Text className="text-foreground text-body">{children}</Text>;
 }

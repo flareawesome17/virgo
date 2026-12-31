@@ -4,7 +4,6 @@ import {
   Modal,
   PixelRatio,
   Platform,
-  Pressable,
   StatusBar,
   Text,
   View,
@@ -25,11 +24,15 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Share2Icon, ShareIcon, XIcon } from 'lucide-react-native';
+import { Share2Icon, ShareIcon } from 'lucide-react-native';
+import { IconButton } from '@/components/Button';
 import { RemoteImage } from '@/components/RemoteImage';
 import { ShowcaseFilm } from '@/components/ShowcaseFilm';
 import { naturalAspect } from '@/components/ShowcaseMedia';
+import { ViewerBar } from '@/components/ViewerBar';
+import { ToastInModal } from '@/components/ToastHost';
 import { pieceSource, type ShowcasePiece } from '@/src/api';
+import { SCRIM } from '@/theme';
 
 /** Each platform's own picture for "share", as on the card. */
 const ShareGlyph = Platform.OS === 'ios' ? ShareIcon : Share2Icon;
@@ -254,10 +257,10 @@ export function ZoomBadge({ scale, bottom }: { scale: number; bottom: number }) 
       className="absolute left-0 right-0 items-center"
       style={{ bottom }}
     >
-      <View className="px-3 py-1.5 rounded-xl" style={{ backgroundColor: 'rgba(255,255,255,0.16)' }}>
+      <View className="px-3 py-1.5 rounded-full bg-scrim/55">
         <Text
-          className="text-meta leading-[18px] font-semibold"
-          style={{ color: '#FFFFFF', fontVariant: ['tabular-nums'] }}
+          className="text-white text-meta font-semibold"
+          style={{ fontVariant: ['tabular-nums'] }}
           accessibilityLabel={`Zoomed ${Math.round(scale * 10) / 10} times`}
         >
           {Math.round(scale * 10) / 10}×
@@ -302,14 +305,14 @@ function ZoomMap({
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      className="absolute left-4 overflow-hidden rounded-lg"
+      className="absolute left-5 overflow-hidden rounded-lg"
       style={{
         bottom,
         width: MAP_WIDTH,
         height: mapHeight,
         borderWidth: 1,
         borderColor: 'rgba(255,255,255,0.5)',
-        backgroundColor: 'rgba(0,0,0,0.6)',
+        backgroundColor: `${SCRIM}99`,
       }}
     >
       <RemoteImage source={{ uri }} style={{ width: '100%', height: '100%' }} contentFit="contain" />
@@ -429,8 +432,8 @@ export function ShowcaseViewer({
   const photo = current?.kind !== 'video';
   // A magnified photograph is being looked at closely, so everything written
   // over it steps aside, and how far in it is and where take its place. The
-  // cross stays: it is the way out. A film has its own controls along the
-  // bottom, and nothing is laid over those either.
+  // bar and its cross stay: it is the way out. A film has its own controls
+  // along the bottom, and nothing is laid over those either.
   const chrome = !zoomed;
   const bottom = chrome && photo;
   const footRoom = Math.max(insets.bottom, 12) + 12;
@@ -489,50 +492,23 @@ export function ShowcaseViewer({
           }}
         />
 
-        {chrome ? (
-          <LinearGradient
-            colors={['rgba(0,0,0,0.6)', 'rgba(0,0,0,0)']}
-            style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + 76 }}
-            pointerEvents="none"
+        <View className="absolute left-0 right-0 top-0">
+          <ViewerBar
+            top={insets.top}
+            title={chrome && many ? `${index + 1} of ${pieces.length}` : undefined}
+            onClose={onClose}
+            right={
+              chrome && onShare ? (
+                <IconButton
+                  icon={ShareGlyph}
+                  color="#FFFFFF"
+                  label="Share this post"
+                  onPress={onShare}
+                />
+              ) : undefined
+            }
           />
-        ) : null}
-
-        {chrome && many ? (
-          <View
-            className="absolute left-0 right-0 h-11 items-center justify-center"
-            style={{ top: insets.top + 4 }}
-            pointerEvents="none"
-          >
-            <Text className="text-body leading-5 font-semibold" style={{ color: '#FFFFFF' }}>
-              {index + 1} of {pieces.length}
-            </Text>
-          </View>
-        ) : null}
-
-        <Pressable
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          // A 40 pt disc in a 44 pt target.
-          hitSlop={4}
-          className="absolute w-10 h-10 rounded-full items-center justify-center active:opacity-60"
-          style={{ top: insets.top + 6, left: 12, backgroundColor: 'rgba(20,16,13,0.55)' }}
-        >
-          <XIcon size={20} color="#FFFFFF" />
-        </Pressable>
-
-        {chrome && onShare ? (
-          <Pressable
-            onPress={onShare}
-            accessibilityRole="button"
-            accessibilityLabel="Share this post"
-            hitSlop={4}
-            className="absolute w-10 h-10 rounded-full items-center justify-center active:opacity-60"
-            style={{ top: insets.top + 6, right: 12, backgroundColor: 'rgba(20,16,13,0.55)' }}
-          >
-            <ShareGlyph size={19} color="#FFFFFF" />
-          </Pressable>
-        ) : null}
+        </View>
 
         {zoomed && photo && current ? (
           <>
@@ -551,8 +527,8 @@ export function ShowcaseViewer({
           <LinearGradient
             colors={
               words
-                ? ['rgba(0,0,0,0)', 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0.8)']
-                : ['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)', 'rgba(0,0,0,0.5)']
+                ? [`${SCRIM}00`, `${SCRIM}CC`, `${SCRIM}CC`]
+                : [`${SCRIM}00`, `${SCRIM}80`, `${SCRIM}80`]
             }
             locations={[0, 0.45, 1]}
             style={{
@@ -570,20 +546,12 @@ export function ShowcaseViewer({
             {words ? (
               <View>
                 {title ? (
-                  <Text
-                    className="text-body leading-5 font-semibold"
-                    style={{ color: '#FFFFFF' }}
-                    numberOfLines={2}
-                  >
+                  <Text className="text-white text-body font-semibold" numberOfLines={2}>
                     {title}
                   </Text>
                 ) : null}
                 {credit ? (
-                  <Text
-                    className="text-meta leading-[18px]"
-                    style={{ color: 'rgba(255,255,255,0.7)' }}
-                    numberOfLines={1}
-                  >
+                  <Text className="text-white/70 text-meta" numberOfLines={1}>
                     {credit}
                   </Text>
                 ) : null}
@@ -607,8 +575,7 @@ export function ShowcaseViewer({
             {/* Said once on the screen, for whoever has not met the gesture:
                 the cross is not the only way out. */}
             <Text
-              className="text-meta leading-[18px] text-center"
-              style={{ color: 'rgba(255,255,255,0.7)' }}
+              className="text-white/70 text-meta text-center"
               importantForAccessibility="no"
               accessibilityElementsHidden
             >
@@ -617,6 +584,7 @@ export function ShowcaseViewer({
           </LinearGradient>
         ) : null}
       </GestureHandlerRootView>
+      <ToastInModal active={visible} />
     </Modal>
   );
 }

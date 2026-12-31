@@ -11,6 +11,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { ToastInModal, useToastAbove } from '@/components/ToastHost';
 import { useWindowInsets } from '@/src/lib/window-insets';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
@@ -96,8 +97,9 @@ export function BottomSheet({
    */
   dismissible?: boolean;
   /**
-   * The bar across the top that says it can be pulled down. Off for a sheet
-   * that is never dismissed that way; its content then brings its own space.
+   * The bar across the top that says it can be pulled down. Its room stays but
+   * the bar goes while the sheet is not `dismissible`: a send under way. Off
+   * for a sheet that is never pulled; its content then brings its own space.
    */
   handle?: boolean;
   surface?: 'card' | 'background';
@@ -128,6 +130,7 @@ export function BottomSheet({
   const drag = useRef(new Animated.Value(0)).current;
   const keyboardShift = useRef(new Animated.Value(0)).current;
   const measured = useRef(0);
+  const toastAbove = useToastAbove();
   const opened = useRef(false);
   // Set when it was flicked away: where the finger left it, and how fast.
   const flung = useRef<{ from: number; velocity: number } | null>(null);
@@ -174,9 +177,13 @@ export function BottomSheet({
     if (visible) {
       setMounted(true);
       // Asked for again while it was still leaving: back up from where it is.
-      if (opened.current) rise();
+      if (opened.current) {
+        toastAbove(measured.current);
+        rise();
+      }
       return;
     }
+    toastAbove(0);
     if (!opened.current) {
       measured.current = 0;
       setMounted(false);
@@ -337,7 +344,9 @@ export function BottomSheet({
     [progress, distance, drag, keyboardShift],
   );
 
-  const surfaceColor = surface === 'card' ? 'bg-card' : 'bg-background';
+  // The page's own color needs an edge: in the dark theme the shade over the
+  // page behind is the same color, and the sheet had no top.
+  const surfaceColor = surface === 'card' ? 'bg-card' : 'bg-background border-t border-border';
 
   const requestClose = () => {
     if (latest.current.dismissible) latest.current.onClose();
@@ -381,6 +390,7 @@ export function BottomSheet({
           onLayout={(e) => {
             const height = e.nativeEvent.layout.height;
             measured.current = height;
+            if (latest.current.visible) toastAbove(height);
             // Up the first time it has a height to come up from.
             if (height > 0 && !opened.current && latest.current.visible) start(height);
           }}
@@ -408,13 +418,14 @@ export function BottomSheet({
                 accessible={false}
                 className="items-center pt-3 pb-3 -mb-2"
               >
-                <View className="w-9 h-1 rounded-full bg-border" />
+                <View className={`w-9 h-1 rounded-full ${dismissible ? 'bg-border' : ''}`} />
               </View>
             ) : null}
             {visible ? children : lastShown}
           </View>
         </Animated.View>
       </View>
+      <ToastInModal active={visible} />
     </Modal>
   );
 }

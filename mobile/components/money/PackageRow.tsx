@@ -2,7 +2,8 @@ import { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { CircleCheckIcon, LinkIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { dayLabel, formatMoney, type MoneyPackage } from '@/src/api';
+import { formatMoney, type MoneyPackage } from '@/src/api';
+import { dayInLine } from '@/components/money/MoneyRow';
 
 for (const Icon of [CircleCheckIcon, LinkIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -12,7 +13,7 @@ for (const Icon of [CircleCheckIcon, LinkIcon]) {
 export function packageStatus(p: MoneyPackage): string {
   if (p.paidInFull) return `Paid in full · ${formatMoney(p.totalMinor)}`;
   const left = `${formatMoney(p.balanceMinor)} left`;
-  if (p.nextDueOn) return `${left} · ${p.overdue ? 'overdue since' : 'due'} ${dayLabel(p.nextDueOn)}`;
+  if (p.nextDueOn) return `${left} · ${p.overdue ? 'overdue since' : 'due'} ${dayInLine(p.nextDueOn)}`;
   return `${left} · no date set`;
 }
 
@@ -41,8 +42,8 @@ export const PackageRow = memo(function PackageRow({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${pkg.title}. ${packageStatus(pkg)}`}
-      className={`bg-card border-x border-b border-border/40 px-4 py-3.5 active:opacity-60 ${first ? 'rounded-t-[20px] border-t' : ''} ${last ? 'rounded-b-[20px]' : ''}`}
+      accessibilityLabel={[pkg.title, pkg.clientName, packageStatus(pkg)].filter(Boolean).join('. ')}
+      className={`bg-card border-x border-b border-border/40 p-4 active:opacity-60 ${first ? 'rounded-t-[20px] border-t' : ''} ${last ? 'rounded-b-[20px]' : ''}`}
     >
       <View className="flex-row items-center gap-2">
         <Text className="text-foreground text-body font-semibold flex-1" numberOfLines={1}>

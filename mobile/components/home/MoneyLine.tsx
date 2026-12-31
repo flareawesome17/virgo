@@ -1,7 +1,7 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Panel } from '@/components/home/HomePanel';
-import { PressableScale } from '@/components/PressableScale';
+import { Panel, PanelFailed } from '@/components/home/HomePanel';
+import { PressableFade } from '@/components/PressableFade';
 import { Skeleton } from '@/components/Skeleton';
 import { useAuth, useMoneyInsights, useMoneySummary } from '@/src/hooks';
 import { formatMoney, monthOf, monthRange, todayIso } from '@/src/api';
@@ -33,20 +33,20 @@ export function MoneyLine() {
   const { summary } = useMoneySummary(range.from, range.to, enabled);
 
   if (!current || (spansYears && !before)) {
+    if (loadFailed) {
+      return (
+        <Panel className="py-1.5">
+          <PanelFailed what="your money" onRetry={() => refetch()} />
+        </Panel>
+      );
+    }
     return (
-      <Panel className="px-4 py-4">
-        {loadFailed ? (
-          <Pressable onPress={() => refetch()} accessibilityRole="button" className="min-h-14 justify-center active:opacity-60">
-            <Text className="text-foreground text-body font-semibold">Couldn’t load your money</Text>
-            <Text className="text-primary text-body font-semibold mt-0.5">Try again</Text>
-          </Pressable>
-        ) : (
-          <View accessible accessibilityLabel="Loading your money">
-            <Skeleton style={{ width: 130, height: 13 }} />
-            <Skeleton style={{ width: 110, height: 24, marginTop: 8 }} />
-            <Skeleton style={{ width: 150, height: 13, marginTop: 8 }} />
-          </View>
-        )}
+      <Panel className="px-5 py-4">
+        <View accessible accessibilityLabel="Loading your money">
+          <Skeleton style={{ width: 130, height: 13 }} />
+          <Skeleton style={{ width: 110, height: 24, marginTop: 8 }} />
+          <Skeleton style={{ width: 150, height: 13, marginTop: 8 }} />
+        </View>
       </Panel>
     );
   }
@@ -57,22 +57,23 @@ export function MoneyLine() {
   const thisMonth = income[5];
   const peak = Math.max(...income, 1);
   const name = MONTH_NAMES[Number(months[5].slice(5, 7)) - 1];
-  const owed = summary?.owedToYouMinor ?? 0;
-  const under =
-    owed > 0
-      ? `${formatMoney(owed)} still to come`
+  // Left out until it is known: "Nothing left to collect" while it was still
+  // being asked, or could not be, was a claim about somebody's money.
+  const under = !summary
+    ? null
+    : summary.owedToYouMinor > 0
+      ? `${formatMoney(summary.owedToYouMinor)} still to come`
       : income.some((amount) => amount > 0)
         ? 'Nothing left to collect'
         : 'Record what a job paid';
 
   return (
     <Panel className="">
-      <PressableScale
+      <PressableFade
         onPress={() => router.push('/money')}
         accessibilityRole="button"
-        accessibilityLabel={`Money. Earned in ${name}, ${formatMoney(thisMonth)}. ${under}`}
-        scaleTo={0.99}
-        className="flex-row items-center gap-4 px-4 py-4"
+        accessibilityLabel={[`Money. Earned in ${name}, ${formatMoney(thisMonth)}`, under].filter(Boolean).join('. ')}
+        className="flex-row items-center gap-4 px-5 py-4"
       >
         <View className="flex-1 min-w-0">
           <Text className="text-muted-foreground text-meta">Earned in {name}</Text>
@@ -85,18 +86,18 @@ export function MoneyLine() {
           >
             {formatMoney(thisMonth)}
           </Text>
-          <Text className="text-muted-foreground text-meta">{under}</Text>
+          {under ? <Text className="text-muted-foreground text-meta">{under}</Text> : null}
         </View>
         <View className="flex-row items-end gap-1.5" style={{ height: BAR.height }}>
           {income.map((amount, i) => (
             <View
               key={months[i]}
-              className={`rounded-md ${i === 5 ? 'bg-action' : 'bg-action-soft'}`}
+              className={`rounded-sm ${i === 5 ? 'bg-primary' : 'bg-action-soft'}`}
               style={{ width: BAR.width, height: Math.max(4, Math.round((amount / peak) * BAR.height)) }}
             />
           ))}
         </View>
-      </PressableScale>
+      </PressableFade>
     </Panel>
   );
 }

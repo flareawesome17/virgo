@@ -1,20 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { CheckIcon, ForwardIcon, SearchIcon, XIcon } from 'lucide-react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { ForwardIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
-import { usePlaceholderColor } from '@/components/Form';
+import { Button, IconButton } from '@/components/Button';
+import { LoadFailed } from '@/components/LoadFailed';
+import { PickRow } from '@/components/PickRow';
+import { SearchField } from '@/components/SearchField';
+import { SectionHeading } from '@/components/SectionHeading';
+import { SheetHeader } from '@/components/SheetHeader';
+import { RowsSkeleton } from '@/components/Skeleton';
 import { isStorageFull, MAX_FORWARD_TARGETS, type ConversationMessage } from '@/src/api';
-import { useTheme } from '@/src/hooks';
 import { useConversations, useForwardMessage } from '@/src/hooks/useChat';
-import { PALETTES } from '@/theme';
+import { toast } from '@/src/lib/toast';
 import { ChatAvatar } from './ChatAvatar';
 import { chatError } from './chat-words';
 import { alertStorageFull, quoteLine } from './files/files-words';
 
-for (const Icon of [CheckIcon, ForwardIcon, SearchIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(ForwardIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * Forward: the message quoted at the top, your chats to pick from, and one
@@ -68,9 +71,7 @@ function ForwardContent({
   onSent: (sent: number, skipped: number) => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholder = usePlaceholderColor();
+
   const { conversations, loadingFirst, loadFailed, refetch } = useConversations();
   const forward = useForwardMessage(conversationId);
   useEffect(() => {
@@ -109,7 +110,7 @@ function ForwardContent({
         onError: (err) => {
           // Photos, a file and a voice note go on as your own copies, so they need room.
           if (isStorageFull(err)) alertStorageFull();
-          else Alert.alert("Couldn't forward it", chatError(err));
+          else toast({ text: `Couldn't forward it. ${chatError(err)}`, icon: 'failed' });
         },
       },
     );
@@ -119,102 +120,58 @@ function ForwardContent({
 
   return (
     <View style={{ flexShrink: 1 }}>
-      <View className="flex-row items-center pl-5 pr-2">
-        <Text className="flex-1 text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
-          Forward to
-        </Text>
-        <Pressable
-          onPress={onClose}
-          disabled={forward.isPending}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <XIcon size={18} className="text-secondary-foreground" />
-        </Pressable>
-      </View>
+      <SheetHeader
+        title="Forward to"
+        right={<IconButton icon={XIcon} label="Close" onPress={onClose} disabled={forward.isPending} />}
+      />
 
       {/* What is going. */}
-      <View className="mx-5 mt-1 mb-3 px-3 py-2.5 rounded-[14px] bg-background flex-row items-start gap-2.5">
-        <ForwardIcon size={16} className="text-muted-foreground" style={{ marginTop: 2 }} />
-        <Text className="flex-1 text-secondary-foreground text-body leading-5" numberOfLines={3}>
+      <View className="mx-5 mb-3 p-3 rounded-[14px] bg-background flex-row items-start gap-2.5">
+        <ForwardIcon size={17} className="text-muted-foreground" style={{ marginTop: 2 }} />
+        <Text className="flex-1 text-secondary-foreground text-body" numberOfLines={3}>
           {quoteLine(message)}
         </Text>
       </View>
 
-      <View className="mx-5 mb-1.5 h-11 rounded-[14px] bg-muted flex-row items-center gap-2.5 px-3.5">
-        <SearchIcon size={17} className="text-muted-foreground" />
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search chats"
-          placeholderTextColor={placeholder}
-          accessibilityLabel="Search chats"
-          autoCorrect={false}
-          returnKeyType="search"
-          className="flex-1 text-foreground text-body"
-        />
-      </View>
+      <SearchField value={search} onChangeText={setSearch} placeholder="Search chats" className="mx-5" />
 
-      <Text className="px-5 pt-2.5 pb-1 text-muted-foreground text-eyebrow font-bold uppercase tracking-[1px]">
+      <SectionHeading quiet className="px-5 pt-4 pb-1">
         {search.trim() ? 'Chats' : 'Recent'}
-      </Text>
+      </SectionHeading>
 
       <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled">
         {loadingFirst ? (
-          <View className="py-8 items-center">
-            <ActivityIndicator size="small" color={palette.primary} />
-          </View>
+          <RowsSkeleton count={4} label="Loading your chats" />
         ) : loadFailed && chats.length === 0 ? (
-          <Pressable onPress={() => refetch()} accessibilityRole="button" className="px-5 py-6 active:opacity-60">
-            <Text className="text-muted-foreground text-body text-center">
-              {"Couldn't load your chats. Tap to try again."}
-            </Text>
-          </Pressable>
+          <LoadFailed what="your chats" onRetry={() => refetch()} compact />
         ) : chats.length === 0 ? (
-          <Text className="px-5 py-6 text-muted-foreground text-body text-center">
+          <Text className="px-5 py-8 text-muted-foreground text-meta text-center">
             {search.trim() ? `No chats called “${search.trim()}”.` : 'No other chats yet.'}
           </Text>
         ) : (
           chats.map((c) => {
             const on = picked.includes(c.id);
-            const off = !on && full;
             return (
-              <Pressable
+              <PickRow
                 key={c.id}
+                many
+                bare
+                className="px-5"
+                lead={<ChatAvatar name={c.title} url={c.avatarUrl} size={40} group={c.isGroup} />}
+                title={c.title}
+                note={c.isGroup ? `${c.participantCount} people` : undefined}
+                on={on}
+                disabled={!on && full}
+                locked={forward.isPending}
                 onPress={() => toggle(c.id)}
-                disabled={off || forward.isPending}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: on, disabled: off }}
-                accessibilityLabel={c.isGroup ? `${c.title}, group of ${c.participantCount}` : c.title}
-                className={`min-h-[60px] px-5 flex-row items-center gap-3 active:opacity-60 ${off ? 'opacity-40' : ''}`}
-              >
-                <ChatAvatar name={c.title} url={c.avatarUrl} size={44} group={c.isGroup} />
-                <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
-                    {c.title}
-                  </Text>
-                  {c.isGroup ? (
-                    <Text className="text-muted-foreground text-meta leading-[18px]">
-                      {c.participantCount} people
-                    </Text>
-                  ) : null}
-                </View>
-                {on ? (
-                  <View className="w-6 h-6 rounded-full bg-action items-center justify-center">
-                    <CheckIcon size={14} className="text-action-foreground" />
-                  </View>
-                ) : (
-                  <View className="w-6 h-6 rounded-full border-2 border-border" />
-                )}
-              </Pressable>
+              />
             );
           })
         )}
       </ScrollView>
 
-      <View className="px-5 pt-3 gap-2 border-t border-border/50">
-        <Text className="text-muted-foreground text-meta leading-[18px]">
+      <View className="px-5 pt-3 pb-3 gap-2 border-t border-border/40">
+        <Text className="text-muted-foreground text-meta">
           {full
             ? `Up to ${MAX_FORWARD_TARGETS} chats at a time. Sent as your own message, marked Forwarded`
             : 'Sent as your own message, marked Forwarded'}
@@ -224,25 +181,13 @@ function ForwardContent({
               ? '. Your own copy goes, and counts toward your storage'
               : ''}
         </Text>
-        <Pressable
+        <Button
+          size="lg"
+          label={count === 0 ? 'Pick a chat' : `Send to ${count} chat${count === 1 ? '' : 's'}`}
           onPress={send}
-          disabled={count === 0 || forward.isPending}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: count === 0, busy: forward.isPending }}
-          className={`h-[52px] rounded-[14px] items-center justify-center active:opacity-60 ${
-            count > 0 ? 'bg-action' : 'bg-muted'
-          }`}
-        >
-          {forward.isPending ? (
-            <ActivityIndicator size="small" color={palette.actionForeground} />
-          ) : (
-            <Text
-              className={`text-body font-semibold ${count > 0 ? 'text-action-foreground' : 'text-muted-foreground'}`}
-            >
-              {count === 0 ? 'Pick a chat' : `Send to ${count} chat${count === 1 ? '' : 's'}`}
-            </Text>
-          )}
-        </Pressable>
+          disabled={count === 0}
+          busy={forward.isPending && 'Sending…'}
+        />
       </View>
     </View>
   );

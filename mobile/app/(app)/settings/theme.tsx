@@ -1,37 +1,24 @@
-import { View, Text, ScrollView, Pressable } from 'react-native';
+import { View, Text, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-  SunIcon,
-  MoonIcon,
-  SmartphoneIcon,
-  CheckIcon,
-  FolderIcon,
-  CalendarIcon,
-  MessageCircleIcon,
-} from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { CalendarIcon, FolderIcon, MessageCircleIcon } from 'lucide-react-native';
 import { useTheme } from '@/src/hooks';
-import { PALETTES, type Palette } from '@/theme';
-import type { ThemePreference } from '@/src/lib/themePreference';
+import { FormCard } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
+import { PickRow } from '@/components/PickRow';
 import { ScreenHeader } from '@/components/ScreenHeader';
-
-for (const Icon of [
-  SunIcon, MoonIcon, SmartphoneIcon, CheckIcon,
-  FolderIcon, CalendarIcon, MessageCircleIcon,
-]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import type { ThemePreference } from '@/src/lib/themePreference';
+import { PALETTES, softFill, type Palette } from '@/theme';
 
 const OPTIONS: {
   key: ThemePreference;
   label: string;
-  icon: typeof SunIcon;
   /** Which palette the swatch shows. `system` reads as split. */
   swatch: 'light' | 'dark' | 'split';
 }[] = [
-  { key: 'light', label: 'Light', icon: SunIcon, swatch: 'light' },
-  { key: 'dark', label: 'Dark', icon: MoonIcon, swatch: 'dark' },
-  { key: 'system', label: 'System', icon: SmartphoneIcon, swatch: 'split' },
+  { key: 'light', label: 'Light', swatch: 'light' },
+  { key: 'dark', label: 'Dark', swatch: 'dark' },
+  { key: 'system', label: 'System', swatch: 'split' },
 ];
 
 /**
@@ -40,13 +27,18 @@ const OPTIONS: {
  * Replaces three abstract grey bars that told you nothing about what you were
  * choosing. Every colour comes from `PALETTES`, the same values the app runs
  * on, so what this shows is genuinely what you get.
+ *
+ * A picture, so its sizes are its own and a screen reader passes over it: it
+ * read out three workspaces and 128 photos that are not anybody's.
  */
 function Preview({ palette }: { palette: Palette }) {
   return (
     <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
       style={{
         backgroundColor: palette.background,
-        borderRadius: 18,
+        borderRadius: 20,
         borderWidth: 1,
         borderColor: palette.border,
         overflow: 'hidden',
@@ -65,7 +57,7 @@ function Preview({ palette }: { palette: Palette }) {
         <View
           style={{
             width: 26, height: 26, borderRadius: 13,
-            backgroundColor: `${palette.primary}26`,
+            backgroundColor: softFill(palette.primary),
             alignItems: 'center', justifyContent: 'center',
           }}
         >
@@ -88,7 +80,7 @@ function Preview({ palette }: { palette: Palette }) {
         <View
           style={{
             width: 34, height: 34, borderRadius: 9,
-            backgroundColor: `${palette.primary}26`,
+            backgroundColor: softFill(palette.primary),
             alignItems: 'center', justifyContent: 'center',
           }}
         >
@@ -98,8 +90,8 @@ function Preview({ palette }: { palette: Palette }) {
           <View style={{ height: 7, width: '62%', borderRadius: 4, backgroundColor: palette.foreground, opacity: 0.75 }} />
           <View style={{ height: 5, width: '40%', borderRadius: 3, backgroundColor: palette.mutedForeground, opacity: 0.6 }} />
         </View>
-        <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: palette.primary }}>
-          <Text style={{ color: palette.primaryForeground, fontSize: 9, fontWeight: '700' }}>Open</Text>
+        <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: palette.action }}>
+          <Text style={{ color: palette.actionForeground, fontSize: 9, fontWeight: '700' }}>Open</Text>
         </View>
       </View>
 
@@ -141,8 +133,8 @@ function Preview({ palette }: { palette: Palette }) {
   );
 }
 
-/** The colour chip on an option card. */
-function Swatch({ kind, size = 44 }: { kind: 'light' | 'dark' | 'split'; size?: number }) {
+/** The colour chip that leads an option's row. */
+function Swatch({ kind, size = 40 }: { kind: 'light' | 'dark' | 'split'; size?: number }) {
   const half = size / 2;
   const chip = (palette: Palette, style: object) => (
     <View style={[{ backgroundColor: palette.background }, style]}>
@@ -165,7 +157,7 @@ function Swatch({ kind, size = 44 }: { kind: 'light' | 'dark' | 'split'; size?: 
           width: size * 0.32,
           height: size * 0.16,
           borderRadius: 99,
-          backgroundColor: palette.primary,
+          backgroundColor: palette.action,
         }}
       />
     </View>
@@ -201,103 +193,66 @@ function Swatch({ kind, size = 44 }: { kind: 'light' | 'dark' | 'split'; size?: 
  * espresso background, so in dark mode two of them sat on the page as bright
  * white slabs, and the System card always previewed light regardless of what
  * the device was set to. This shows one honest preview of the *selected*
- * theme, with the three choices as compact swatches under it.
+ * theme, with the three choices as rows under it, each led by its swatch.
  */
 export default function AppearanceScreen() {
   const { preference, setPreference, isDark } = useTheme();
+  const bottom = usePageBottom();
 
   // What the app is actually rendering right now — for System that is the
   // device's answer, which is the only truthful thing to preview.
   const resolved: 'light' | 'dark' = isDark ? 'dark' : 'light';
   const palette = preference === 'system' ? PALETTES[resolved] : PALETTES[preference];
 
-  const cardShadow = {
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  } as const;
-
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
+      <ScreenHeader title="Appearance" subtitle="How Virgo looks on this device" />
       <ScrollView
         className="flex-1"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 60 }}
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: 12,
+          paddingBottom: bottom,
+          gap: SECTION_GAP,
+        }}
       >
-        <ScreenHeader title="Appearance" subtitle="How Virgo looks on this device" />
+        <Preview palette={palette} />
 
-        {/* Live preview */}
-        <View className="px-5 mt-5">
-          <Preview palette={palette} />
-        </View>
-
-        {/* The choice */}
-        <View className="px-5 mt-5 flex-row gap-3">
-          {OPTIONS.map((option) => {
-            const active = preference === option.key;
-            const Icon = option.icon;
-            return (
-              <Pressable
+        <FormCard>
+          <View accessibilityRole="radiogroup">
+            {OPTIONS.map((option, i) => (
+              <PickRow
                 key={option.key}
+                first={i === 0}
+                lead={<Swatch kind={option.swatch} />}
+                title={option.label}
+                on={preference === option.key}
                 onPress={() => setPreference(option.key)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: active }}
-                accessibilityLabel={option.label}
-                className={`flex-1 rounded-2xl p-3 items-center active:scale-[0.97] ${
-                  active ? 'bg-primary/[0.08]' : 'bg-card'
-                }`}
-                style={[
-                  cardShadow,
-                  {
-                    borderWidth: 2,
-                    borderColor: active
-                      ? isDark
-                        ? PALETTES.dark.primary
-                        : PALETTES.light.primary
-                      : 'transparent',
-                  },
-                ]}
-              >
-                <Swatch kind={option.swatch} />
-                <View className="flex-row items-center gap-1.5 mt-2.5">
-                  <Icon size={12} className={active ? 'text-primary' : 'text-muted-foreground'} />
-                  <Text
-                    className={`text-meta font-bold ${active ? 'text-primary' : 'text-foreground'}`}
-                  >
-                    {option.label}
-                  </Text>
-                </View>
-                {/* Reserved height either way, so picking an option does not
-                    nudge the row's height as the tick appears. */}
-                <View className="h-5 justify-center">
-                  {active && (
-                    <View className="w-5 h-5 rounded-full bg-action items-center justify-center">
-                      <CheckIcon size={11} className="text-action-foreground" />
-                    </View>
-                  )}
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
+              />
+            ))}
+          </View>
+        </FormCard>
 
         {/* What the choice means */}
-        <View className="mx-5 mt-4 bg-card rounded-2xl px-4 py-3.5" style={cardShadow}>
-          <Text className="text-foreground text-body font-semibold">
-            {preference === 'system'
-              ? `Following your device — ${resolved === 'dark' ? 'Dark' : 'Light'} right now`
-              : preference === 'dark'
-                ? 'Always dark'
-                : 'Always light'}
-          </Text>
-          <Text className="text-muted-foreground text-meta mt-1 leading-5">
-            {preference === 'system'
-              ? 'Switches with your device, including on a schedule if you have one set.'
-              : 'Stays this way whatever your device is set to. Saved on this device.'}
-          </Text>
-        </View>
+        <FormCard>
+          <ListRow
+            first
+            lines={2}
+            title={
+              preference === 'system'
+                ? `Following your device — ${resolved === 'dark' ? 'Dark' : 'Light'} right now`
+                : preference === 'dark'
+                  ? 'Always dark'
+                  : 'Always light'
+            }
+            note={
+              preference === 'system'
+                ? 'Switches with your device, including on a schedule if you have one set.'
+                : 'Stays this way whatever your device is set to. Saved on this device.'
+            }
+          />
+        </FormCard>
       </ScrollView>
     </SafeAreaView>
   );

@@ -18,6 +18,9 @@ export function AppSwitch(props: Omit<SwitchProps, 'trackColor' | 'thumbColor' |
   return (
     <Switch
       {...props}
+      // Yes or no, never undefined: Android goes on telling TalkBack that a
+      // switch is disabled when it stops being told either way.
+      disabled={!!props.disabled}
       trackColor={{ false: palette.input, true: palette.action }}
       ios_backgroundColor={palette.input}
       thumbColor="#FFFFFF"

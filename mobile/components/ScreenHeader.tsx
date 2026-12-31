@@ -1,12 +1,9 @@
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { ArrowLeftIcon, type LucideIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import { useTheme } from '@/src/hooks';
-import { PALETTES } from '@/theme';
-
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+import { ArrowLeftIcon } from 'lucide-react-native';
+import { IconButton } from '@/components/Button';
+import { OfflineStrip } from '@/components/OfflineStrip';
 
 /**
  * Leaves the screen, even when there is nowhere to go back to.
@@ -20,6 +17,11 @@ export function goBackOr(fallback: Href = '/(app)/(tabs)') {
   else router.replace(fallback);
 }
 
+/** The way back, on every pushed screen: an arrow on a quiet square, at the page's margin. */
+export function BackButton({ onPress, label = 'Go back' }: { onPress?: () => void; label?: string }) {
+  return <IconButton icon={ArrowLeftIcon} label={label} onPress={onPress ?? (() => goBackOr())} filled />;
+}
+
 /**
  * The header for a pushed screen: a back button, a title, and room on the right.
  *
@@ -27,7 +29,8 @@ export function goBackOr(fallback: Href = '/(app)/(tabs)') {
  * that only set `<Stack.Screen options={{ title }} />` drew no title and no way
  * back at all — on iOS a dead end for anybody who does not know the edge swipe.
  * This is the header those screens were missing, and the one to use for new
- * ones.
+ * ones. It stands above the scroller, never in it: `right` takes up to two
+ * IconButtons, or one small Button.
  */
 export function ScreenHeader({
   title,
@@ -42,63 +45,23 @@ export function ScreenHeader({
   right?: ReactNode;
 }) {
   return (
-    <View className="px-5 pt-3 pb-2 flex-row items-center gap-3">
-      <Pressable
-        onPress={onBack ?? (() => goBackOr())}
-        accessibilityRole="button"
-        accessibilityLabel="Go back"
-        className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:scale-[0.97]"
-      >
-        <ArrowLeftIcon size={18} className="text-foreground" />
-      </Pressable>
-      <View className="flex-1 min-w-0">
-        <Text
-          accessibilityRole="header"
-          numberOfLines={1}
-          className="text-foreground text-title font-bold tracking-tight"
-        >
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text numberOfLines={1} className="text-muted-foreground text-meta mt-0.5">
-            {subtitle}
+    <>
+      <View className="px-5 pt-3 pb-2 flex-row items-center gap-3">
+        <BackButton onPress={onBack} />
+        <View className="flex-1 min-w-0">
+          <Text accessibilityRole="header" numberOfLines={1} className="text-foreground text-title font-bold tracking-tight">
+            {title}
           </Text>
-        ) : null}
+          {subtitle ? (
+            <Text numberOfLines={1} className="text-muted-foreground text-meta">
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+        {/* Its icon's own room would otherwise set it in from the margin. */}
+        {right ? <View className="flex-row items-center -mr-2">{right}</View> : null}
       </View>
-      {right}
-    </View>
-  );
-}
-
-/**
- * A button for ScreenHeader's right side: 44pt, an icon, a name for
- * VoiceOver. Headers used to draw their own at 28–40pt, some with no name at
- * all, and the Notifications screen spent a row on two of them.
- */
-export function HeaderIconButton({
-  icon: Icon,
-  label,
-  onPress,
-  disabled,
-}: {
-  icon: LucideIcon;
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled }}
-      hitSlop={4}
-      className={`w-11 h-11 rounded-xl items-center justify-center active:opacity-60 ${disabled ? 'opacity-40' : ''}`}
-    >
-      <Icon size={20} color={palette.foreground} />
-    </Pressable>
+      <OfflineStrip />
+    </>
   );
 }

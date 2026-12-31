@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
-  ChevronRightIcon,
   LinkIcon,
   PlusIcon,
   QrCodeIcon,
@@ -12,25 +11,25 @@ import {
   SmartphoneIcon,
   WalletIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import { MAX_PAY_METHODS, payMethodName } from '@/src/api';
-import { useMoneyPayMethods } from '@/src/hooks';
-import { CardListSkeleton, EmptyState, ScreenHeader } from '@/components';
+import { MAX_PAY_METHODS, payMethodName, type MoneyPayMethod } from '@/src/api';
+import { useMoneyPayMethods, useTheme } from '@/src/hooks';
+import { Button } from '@/components/Button';
+import { EmptyState } from '@/components/EmptyState';
+import { FormCard, FormNotice } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PayQr } from '@/components/money/PayQr';
 import { PaySendSheet } from '@/components/money/PaySendSheet';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CardListSkeleton } from '@/components/Skeleton';
+import { Pill } from '@/components/WorkspaceBits';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { PALETTES } from '@/theme';
 
-for (const Icon of [
-  ChevronRightIcon,
-  LinkIcon,
-  PlusIcon,
-  QrCodeIcon,
-  ShareIcon,
-  ShieldCheckIcon,
-  SmartphoneIcon,
-  WalletIcon,
-]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+/** Whose it is and where it goes, for a screen reader: "Maya, Marco S., 0917 555 0142, no QR code". */
+function spoken(m: MoneyPayMethod): string {
+  return [payMethodName(m), m.accountName, m.accountNumber, m.qr ? null : 'no QR code'].filter(Boolean).join(', ');
 }
 
 /**
@@ -43,19 +42,25 @@ for (const Icon of [
  */
 export default function PayMethodsScreen() {
   const { payMethods, isLoading, loadFailed, refetch } = useMoneyPayMethods();
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const add = () => router.push('/money/pay-methods/edit');
   const show = (id: string) => router.push(`/money/pay-methods/show?id=${id}`);
   const [main, ...others] = payMethods;
   const [sending, setSending] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    await refetch();
+    setRefreshing(false);
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScreenHeader title="How clients pay you" subtitle="Show your QR, or send it to a client" />
       {isLoading ? (
-        <View className="px-5 mt-4">
-          <CardListSkeleton count={2} />
-        </View>
+        <CardListSkeleton count={2} />
       ) : loadFailed && payMethods.length === 0 ? (
         <LoadFailed what="your payment details" onRetry={() => void refetch()} />
       ) : !main ? (
@@ -69,101 +74,95 @@ export default function PayMethodsScreen() {
         </View>
       ) : (
         <ScrollView
-          contentContainerClassName="px-5 pt-4 gap-7"
-          contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
+          contentContainerStyle={{
+            paddingHorizontal: PAGE_MARGIN,
+            paddingTop: 8,
+            paddingBottom: pageBottom,
+            gap: SECTION_GAP,
+          }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.primary} />}
         >
           {/* The main way to pay: the one thing on the page that matters. */}
-          <View className="bg-card rounded-[20px] border border-border/40 p-4 gap-4">
-            <View className="flex-row gap-4 items-start">
-              <Pressable
-                onPress={() => router.push(`/money/pay-methods/edit?id=${main.id}`)}
-                accessibilityRole="button"
-                accessibilityLabel={`Edit ${payMethodName(main)}`}
-                className="flex-1 min-w-0 active:opacity-60"
-              >
-                <View className="self-start rounded-full bg-action/10 px-2 py-0.5 mb-1.5">
-                  <Text className="text-action text-eyebrow font-bold uppercase tracking-[1px]">Main</Text>
-                </View>
-                <Text className="text-foreground text-heading font-bold">{payMethodName(main)}</Text>
-                {main.accountName ? (
-                  <Text className="text-muted-foreground text-meta" numberOfLines={1}>
-                    {main.accountName}
-                  </Text>
-                ) : null}
-                {main.accountNumber ? (
-                  <Text
-                    className="text-foreground text-heading font-bold mt-0.5"
-                    style={{ fontVariant: ['tabular-nums'], letterSpacing: 0.4 }}
-                  >
-                    {main.accountNumber}
-                  </Text>
-                ) : null}
-                <Text className="text-action text-meta font-semibold mt-1.5">Edit</Text>
-              </Pressable>
-              <Pressable className="active:opacity-60" onPress={() => show(main.id)} accessibilityRole="button" accessibilityLabel="Show QR">
-                <PayQr method={main} size={112} radius={12} />
-              </Pressable>
+          <FormCard>
+            <View className="p-4 gap-4">
+              <View className="flex-row gap-4 items-start">
+                <Pressable
+                  onPress={() => router.push(`/money/pay-methods/edit?id=${main.id}`)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit your main way to pay: ${spoken(main)}`}
+                  className="flex-1 min-w-0 active:opacity-60"
+                >
+                  <View className="self-start mb-1.5">
+                    <Pill>Main</Pill>
+                  </View>
+                  <Text className="text-foreground text-heading font-bold">{payMethodName(main)}</Text>
+                  {main.accountName ? (
+                    <Text className="text-muted-foreground text-meta" numberOfLines={1}>
+                      {main.accountName}
+                    </Text>
+                  ) : null}
+                  {main.accountNumber ? (
+                    <Text
+                      className="text-foreground text-heading font-bold mt-0.5"
+                      style={{ fontVariant: ['tabular-nums'] }}
+                    >
+                      {main.accountNumber}
+                    </Text>
+                  ) : null}
+                  <Text className="text-primary text-meta font-semibold mt-1.5">Edit</Text>
+                </Pressable>
+                <Pressable
+                  className="active:opacity-60"
+                  onPress={() => show(main.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Show ${payMethodName(main)} full size`}
+                >
+                  <PayQr method={main} size={112} />
+                </Pressable>
+              </View>
+              <View className="flex-row gap-3">
+                <Button
+                  tone="quiet"
+                  icon={ShareIcon}
+                  label="Send"
+                  onPress={() => setSending(true)}
+                  className="flex-1"
+                />
+                <Button icon={QrCodeIcon} label="Show QR" onPress={() => show(main.id)} className="flex-1" />
+              </View>
             </View>
-            <View className="flex-row gap-2.5">
-              <Pressable
-                onPress={() => show(main.id)}
-                accessibilityRole="button"
-                className="flex-1 h-12 rounded-[14px] bg-foreground flex-row items-center justify-center gap-2 active:opacity-60"
-              >
-                <QrCodeIcon size={18} className="text-background" />
-                <Text className="text-background text-body font-semibold">Show QR</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setSending(true)}
-                accessibilityRole="button"
-                className="flex-1 h-12 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 active:opacity-60"
-              >
-                <ShareIcon size={18} className="text-foreground" />
-                <Text className="text-foreground text-body font-semibold">Send</Text>
-              </Pressable>
-            </View>
-          </View>
+          </FormCard>
 
           <View className="gap-2.5">
-            <Text className="text-foreground text-heading font-bold">Other ways to pay</Text>
-            <View className="bg-card rounded-[20px] border border-border/40 overflow-hidden">
+            <SectionHeading>Other ways to pay</SectionHeading>
+            <FormCard>
               {others.map((m, i) => (
-                <Pressable
+                <ListRow
                   key={m.id}
+                  first={i === 0}
+                  lead={<PayQr method={m} size={44} radius={10.5} />}
+                  title={payMethodName(m)}
+                  note={[m.accountNumber, m.qr ? null : 'no QR'].filter(Boolean).join(' · ') || 'QR code'}
                   onPress={() => show(m.id)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Show ${payMethodName(m)}`}
-                  className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-3.5 active:opacity-60 ${
-                    i > 0 ? 'border-t border-border/40' : ''
-                  }`}
-                >
-                  <PayQr method={m} size={44} radius={10} />
-                  <View className="flex-1 min-w-0">
-                    <Text className="text-foreground text-body font-semibold">{payMethodName(m)}</Text>
-                    <Text className="text-muted-foreground text-meta" numberOfLines={1}>
-                      {[m.accountNumber, m.qr ? null : 'no QR'].filter(Boolean).join(' · ') || 'QR code'}
-                    </Text>
-                  </View>
-                  <ChevronRightIcon size={16} className="text-muted-foreground" />
-                </Pressable>
+                  accessibilityLabel={`Show ${spoken(m)}`}
+                />
               ))}
               {payMethods.length < MAX_PAY_METHODS ? (
-                <Pressable
+                <ListRow
+                  first={others.length === 0}
+                  // On a tile as wide as the codes above it, so the names line up.
+                  lead={
+                    <View className="w-11 h-11 rounded-xl bg-muted items-center justify-center">
+                      <PlusIcon size={20} color={palette.foreground} />
+                    </View>
+                  }
+                  title="Add a way to pay"
+                  value={`${payMethods.length} of ${MAX_PAY_METHODS}`}
                   onPress={add}
-                  accessibilityRole="button"
-                  className={`min-h-[52px] flex-row items-center gap-3 px-5 active:opacity-60 ${
-                    others.length > 0 ? 'border-t border-border/40' : ''
-                  }`}
-                >
-                  <PlusIcon size={17} className="text-action" />
-                  <Text className="flex-1 text-action text-body font-semibold">Add a way to pay</Text>
-                  <Text className="text-muted-foreground text-meta">
-                    {payMethods.length} of {MAX_PAY_METHODS}
-                  </Text>
-                </Pressable>
+                />
               ) : null}
-            </View>
-            <Text className="text-muted-foreground text-meta leading-[18px] px-1">
+            </FormCard>
+            <Text className="text-muted-foreground text-meta">
               {others.length > 0
                 ? 'Tap one to show it. Make another your main from its edit screen.'
                 : 'Add another, a bank or a second wallet, and it shows here.'}
@@ -171,37 +170,23 @@ export default function PayMethodsScreen() {
           </View>
 
           <View className="gap-2.5">
-            <Text className="text-foreground text-heading font-bold">Where clients see it</Text>
-            <View className="bg-card rounded-[20px] border border-border/40 overflow-hidden">
-              <WhereRow icon={SmartphoneIcon} text="On your phone, when you tap Show QR" />
-              <WhereRow icon={ShareIcon} text="Wherever you send it: Messenger, Viber, a text" divided />
-              <WhereRow icon={LinkIcon} text="On a package's statement link" divided />
-            </View>
+            <SectionHeading>Where clients see it</SectionHeading>
+            <FormCard>
+              <ListRow first lines={2} icon={SmartphoneIcon} title="On your phone, when you tap Show QR" />
+              <ListRow lines={2} icon={ShareIcon} title="Wherever you send it: Messenger, Viber, a text" />
+              <ListRow lines={2} icon={LinkIcon} title="On a package's statement link" />
+            </FormCard>
           </View>
 
           {/* What keeps it safe, said plainly. */}
-          <View className="bg-secondary rounded-[20px] px-4 py-3.5 flex-row gap-3">
-            <ShieldCheckIcon size={20} className="text-foreground mt-0.5" />
-            <View className="flex-1">
-              <Text className="text-foreground text-body font-semibold">Locked to you</Text>
-              <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
-                Adding or changing a way to pay asks for your password, and we email you when it changes.
-                Virgo never holds a payment: clients pay you directly.
-              </Text>
-            </View>
-          </View>
+          <FormNotice
+            icon={ShieldCheckIcon}
+            title="Locked to you"
+            body="Adding or changing a way to pay asks for your password, and we email you when it changes. Virgo never holds a payment: clients pay you directly."
+          />
         </ScrollView>
       )}
       <PaySendSheet visible={sending} method={main ?? null} onClose={() => setSending(false)} />
     </SafeAreaView>
-  );
-}
-
-function WhereRow({ icon: Icon, text, divided }: { icon: typeof LinkIcon; text: string; divided?: boolean }) {
-  return (
-    <View className={`min-h-[52px] flex-row items-center gap-3 px-4 py-3 ${divided ? 'border-t border-border/40' : ''}`}>
-      <Icon size={19} className="text-muted-foreground" />
-      <Text className="flex-1 text-foreground text-body leading-5">{text}</Text>
-    </View>
   );
 }

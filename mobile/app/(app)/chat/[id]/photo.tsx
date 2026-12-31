@@ -24,12 +24,11 @@ import {
   ClockIcon,
   DownloadIcon,
   ForwardIcon,
+  ImageOffIcon,
   ImagesIcon,
   ReplyIcon,
-  XIcon,
   type LucideIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import {
   ApiError,
   filesCaption,
@@ -42,22 +41,25 @@ import { useAuth, useConversation, useParticipants } from '@/src/hooks';
 import { findThreadMessage } from '@/src/hooks/useChat';
 import { attachmentLink, useAddToAlbum } from '@/src/hooks/useChatFiles';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
+import { EmptyState } from '@/components/EmptyState';
 import { InsetFrame } from '@/components/InsetFrame';
+import { LightStatusBar } from '@/components/LightStatusBar';
 import { ZoomBadge, ZoomableFrame } from '@/components/ShowcaseViewer';
 import { goBackOr } from '@/components/ScreenHeader';
-import { chatError } from '@/components/chat/chat-words';
-import { useChatToast } from '@/components/chat/ChatToast';
+import { ViewerBar } from '@/components/ViewerBar';
+import { chatError, groupError } from '@/components/chat/chat-words';
+import { dayLabel } from '@/src/lib/dates';
+import { toast } from '@/src/lib/toast';
 import { ForwardSheet } from '@/components/chat/ForwardSheet';
 import { AlbumPickSheet } from '@/components/chat/files/AlbumPickSheet';
 import { chatPhotoKey } from '@/components/chat/files/FilesMessage';
 import { alertStorageFull } from '@/components/chat/files/files-words';
 import { forgetChatPhoto, shownChatPhoto } from '@/components/chat/files/viewer-handoff';
 import { requestInThread } from '@/components/chat/thread-requests';
-import { dayLabel, timeLabel } from '@/components/chat/ThreadRows';
+import { timeLabel } from '@/components/chat/ThreadRows';
 
-for (const Icon of [AlertCircleIcon, CheckIcon, ClockIcon, DownloadIcon, ForwardIcon, ImagesIcon, ReplyIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+/** White in both themes: this screen is always dark. */
+const INK = '#FFFFFF';
 
 /**
  * The message as the thread holds it now — a reaction, an unsend — or as it
@@ -121,7 +123,6 @@ function ChatPhotoViewer({
   const { participants } = useParticipants(conversationId);
   const { conversation } = useConversation(conversationId);
   const message = useLiveMessage(conversationId, messageId);
-  const toast = useChatToast(96);
   const addToAlbum = useAddToAlbum(conversationId);
 
   const photos = useMemo(
@@ -199,14 +200,16 @@ function ChatPhotoViewer({
       if (result.status < 200 || result.status >= 300) throw new Error('not downloaded');
       await MediaLibrary.saveToLibraryAsync(result.uri);
       markSavedToDevice([`chat:${current.id}`]);
-      toast.show('Saved to your Photos');
+      toast('Saved to your Photos');
     } catch (err) {
       // Gone (unsent meanwhile) says so; anything else is the connection.
-      toast.show(
-        err instanceof ApiError && err.status === 404
-          ? chatError(err)
-          : "Couldn't save it. Check your connection and try again.",
-      );
+      toast({
+        text:
+          err instanceof ApiError && err.status === 404
+            ? chatError(err)
+            : "Couldn't save it. Check your connection and try again.",
+        icon: 'failed',
+      });
     } finally {
       if (local) void FileSystem.deleteAsync(local, { idempotent: true }).catch(() => undefined);
       setSaving(false);
@@ -221,7 +224,7 @@ function ChatPhotoViewer({
       {
         onSuccess: () => {
           setPicking(false);
-          toast.show(`Added to ${album.name}`);
+          toast(`Added to ${album.name}`);
         },
         onError: (err) => {
           setPicking(false);
@@ -229,11 +232,8 @@ function ChatPhotoViewer({
             alertStorageFull();
             return;
           }
-          toast.show(
-            err instanceof ApiError && err.status === 403 && err.message
-              ? err.message
-              : chatError(err),
-          );
+          // An album you may no longer add to: the server's 403 says which.
+          toast({ text: groupError(err), icon: 'failed' });
         },
         onSettled: () => setAddingTo(null),
       },
@@ -264,19 +264,15 @@ function ChatPhotoViewer({
               contentFit="contain"
               transition={160}
               style={{ width: '100%', height: '100%' }}
+              accessible
+              accessibilityRole="image"
               accessibilityLabel={`${item.name}. Pinch or double tap to zoom.`}
             />
           </ZoomableFrame>
         ) : item.status === 'failed' ? (
-          <View className="items-center gap-2 px-10">
-            <AlertCircleIcon size={26} className="text-white/70" />
-            <Text className="text-white/80 text-body text-center">{"This photo didn't arrive."}</Text>
-          </View>
+          <EmptyState compact onDark icon={AlertCircleIcon} title="This photo didn’t arrive" />
         ) : (
-          <View className="items-center gap-2 px-10">
-            <ClockIcon size={26} className="text-white/70" />
-            <Text className="text-white/80 text-body text-center">Still on its way.</Text>
-          </View>
+          <EmptyState compact onDark icon={ClockIcon} title="Still on its way" />
         )}
       </View>
     ),
@@ -285,36 +281,30 @@ function ChatPhotoViewer({
 
   return (
     <InsetFrame edges={['top', 'bottom']} className="flex-1 bg-black">
+      <LightStatusBar />
       {/* Who, when and where; and which of them. */}
-      <View className="min-h-14 flex-row items-center gap-1 pl-1 pr-4">
-        <Pressable
-          onPress={() => goBackOr()}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <XIcon size={22} className="text-white" />
-        </Pressable>
-        <View className="flex-1 min-w-0">
-          <Text className="text-white text-control leading-5 font-bold" numberOfLines={1}>
-            {who}
-          </Text>
-          <Text className="text-white/70 text-meta leading-4" numberOfLines={1}>
-            {when}
-          </Text>
-        </View>
-        {photos.length > 1 ? (
-          <Text className="text-white/80 text-body font-bold" accessibilityLabel={`Photo ${page + 1} of ${photos.length}`}>
-            {page + 1} of {photos.length}
-          </Text>
-        ) : null}
-      </View>
+      <ViewerBar
+        solid
+        title={who}
+        detail={when}
+        onClose={() => goBackOr()}
+        right={
+          photos.length > 1 ? (
+            <Text
+              className="text-white/75 text-meta font-semibold self-center pr-3"
+              style={{ fontVariant: ['tabular-nums'] }}
+              accessibilityLabel={`Photo ${page + 1} of ${photos.length}`}
+            >
+              {page + 1} of {photos.length}
+            </Text>
+          ) : undefined
+        }
+      />
 
       <View className="flex-1" onLayout={onLayout}>
         {gone ? (
-          <View className="flex-1 items-center justify-center px-10">
-            <Text className="text-white/80 text-body text-center">{"This photo isn't here any more."}</Text>
+          <View className="flex-1 justify-center">
+            <EmptyState onDark icon={ImageOffIcon} title="This photo isn’t here any more" />
           </View>
         ) : pageSize.height > 0 ? (
           <FlatList
@@ -345,7 +335,7 @@ function ChatPhotoViewer({
       </View>
 
       {caption ? (
-        <Text className="text-white text-body leading-[21px] px-4 pt-3" numberOfLines={4}>
+        <Text className="text-white text-body px-5 pt-3" numberOfLines={4}>
           {caption}
         </Text>
       ) : null}
@@ -368,15 +358,13 @@ function ChatPhotoViewer({
           disabled={gone || current?.status !== 'ready'}
         />
       </View>
-      {toast.element}
-
       <ForwardSheet
         message={forwarding && message ? message : null}
         conversationId={conversationId}
         onClose={() => setForwarding(false)}
         onSent={(sent, skipped) => {
           setForwarding(false);
-          toast.show(
+          toast(
             skipped > 0
               ? `Forwarded to ${sent} of ${sent + skipped} chats. The others can't take messages right now.`
               : `Forwarded to ${sent} chat${sent === 1 ? '' : 's'}`,
@@ -409,11 +397,10 @@ function BarButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled, busy: !!busy }}
-      className="min-w-[72px] min-h-[52px] items-center justify-center gap-1.5 px-2 active:opacity-60"
-      style={{ opacity: disabled ? 0.4 : 1 }}
+      className={`min-w-[72px] min-h-[52px] items-center justify-center gap-1 px-2 active:opacity-60 ${disabled ? 'opacity-50' : ''}`}
     >
-      {busy ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Icon size={20} className="text-white" />}
-      <Text className="text-white text-meta leading-4 font-bold">{label}</Text>
+      {busy ? <ActivityIndicator size="small" color={INK} /> : <Icon size={22} color={INK} />}
+      <Text className="text-white text-meta font-semibold">{label}</Text>
     </Pressable>
   );
 }

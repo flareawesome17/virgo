@@ -1,18 +1,24 @@
 import { useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { PlusIcon } from 'lucide-react-native';
+import { PiggyBankIcon, PlusIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { formatMoney, monthLabel, savingProgress, type MoneySaving } from '@/src/api';
 import { useMoneySavings, useTheme } from '@/src/hooks';
-import { CardListSkeleton } from '@/components';
+import { CardListSkeleton, EmptyState } from '@/components';
+import { FormCard } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
-import { PressableScale } from '@/components/PressableScale';
+import { PressableFade } from '@/components/PressableFade';
 import { SavingBar, SavingTile } from '@/components/money/SavingBits';
+import { CARD_GAP, PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
 
 cssInterop(PlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+
+/** A place in the grid: half the page, with half the gap on every side of it. */
+const CELL = { width: '50%', padding: CARD_GAP / 2 } as const;
+/** As tall as its neighbour in the row, and taller than the least when the text is large. */
+const TILE = 'grow min-h-[172px] rounded-[20px]';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -37,19 +43,19 @@ export function savingLine(saving: MoneySaving, today: string, dated = false): s
 function SavingCard({ saving, today }: { saving: MoneySaving; today: string }) {
   const progress = savingProgress(saving);
   return (
-    <PressableScale
+    <PressableFade
       onPress={() => router.push(`/money/savings/${saving.id}`)}
-      scaleTo={0.97}
       accessibilityRole="button"
       accessibilityLabel={`${saving.name}, ${formatMoney(saving.balanceMinor)}. ${savingLine(saving, today, true)}`}
-      className="h-[172px] rounded-[20px] border border-border/40 bg-card p-4"
+      style={{ flexGrow: 1 }}
+      className={`${TILE} border border-border/40 bg-card p-4`}
     >
       <SavingTile saving={saving} />
-      <Text className="text-foreground text-body leading-5 font-semibold mt-3" numberOfLines={1}>
+      <Text className="text-foreground text-body font-semibold mt-3" numberOfLines={1}>
         {saving.name}
       </Text>
       <Text
-        className="text-foreground text-title leading-[26px] font-bold tracking-tight mt-0.5"
+        className="text-foreground text-title font-bold tracking-tight mt-0.5"
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.8}
@@ -57,16 +63,16 @@ function SavingCard({ saving, today }: { saving: MoneySaving; today: string }) {
       >
         {formatMoney(saving.balanceMinor)}
       </Text>
-      <View className="flex-1" />
+      <View className="grow" />
       {progress !== null ? (
         <View className="mt-2.5">
           <SavingBar progress={progress} />
         </View>
       ) : null}
-      <Text className="text-muted-foreground text-meta leading-4 mt-2" numberOfLines={1}>
+      <Text className="text-muted-foreground text-meta mt-2" numberOfLines={1}>
         {savingLine(saving, today)}
       </Text>
-    </PressableScale>
+    </PressableFade>
   );
 }
 
@@ -88,7 +94,7 @@ export function SavingsPage({
   /** In less out for that month; null while it is not known. */
   keptMinor: number | null;
 }) {
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { savings, totalMinor, monthMinor, isLoading, loadFailed, refetch } = useMoneySavings(month);
@@ -105,110 +111,97 @@ export function SavingsPage({
 
   if (isLoading && savings.length === 0) {
     return (
-      <View className="mt-4">
+      <View className="mt-1">
         <CardListSkeleton count={3} />
       </View>
     );
   }
   if (loadFailed && savings.length === 0) {
-    return (
-      <View className="mt-10">
-        <LoadFailed what="your savings" onRetry={() => void refetch()} />
-      </View>
-    );
+    return <LoadFailed what="your savings" onRetry={() => void refetch()} />;
   }
 
   return (
     <ScrollView
-      contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: insets.bottom + 32 }}
+      contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: CARD_GAP, paddingBottom: pageBottom }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.primary} />}
     >
       {savings.length === 0 ? (
         // Nothing yet: what it is for, and the one thing to do about it.
-        <View className="rounded-[20px] border border-border/40 bg-card p-5">
-          <Text className="text-foreground text-title leading-[30px] font-bold tracking-tight" accessibilityRole="header">
-            Put some aside
-          </Text>
-          <Text className="text-muted-foreground text-body leading-[22px] mt-2">
-            For the next lens, the tax bill, the slow months. Make as many as you like, and move a share into them
-            whenever a client pays.
-          </Text>
-          <Pressable
-            onPress={add}
-            accessibilityRole="button"
-            className="h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 mt-5 active:opacity-60"
-          >
-            <PlusIcon size={18} className="text-action-foreground" />
-            <Text className="text-action-foreground text-body font-semibold">New saving</Text>
-          </Pressable>
-        </View>
+        <EmptyState
+          icon={PiggyBankIcon}
+          title="Put some aside"
+          body="For the next lens, the tax bill, the slow months. Make as many as you like, and move a share into them whenever a client pays."
+          action={{ label: 'New saving', icon: PlusIcon, onPress: add }}
+        />
       ) : (
         <>
-          <View className="rounded-[20px] border border-border/40 bg-card p-5">
-            <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">Set aside</Text>
-            <Text
-              className="text-foreground text-display font-bold tracking-tight mt-0.5"
-              style={{ fontVariant: ['tabular-nums'] }}
-              accessibilityRole="header"
-            >
-              {formatMoney(totalMinor)}
-            </Text>
-            <View className="flex-row gap-4 mt-4 pt-4 border-t border-border/40">
-              <View className="flex-1 min-w-0">
-                <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
-                  {thisMonth ? 'Added this month' : `Added in ${monthLabel(month, today)}`}
-                </Text>
-                <Text
-                  className={`text-heading leading-6 font-bold mt-0.5 ${monthMinor > 0 ? 'text-success' : 'text-foreground'}`}
-                  numberOfLines={1}
-                  style={{ fontVariant: ['tabular-nums'] }}
-                >
-                  {monthMinor > 0 ? '+' : ''}
-                  {formatMoney(monthMinor)}
-                </Text>
-              </View>
-              {free !== null ? (
+          <FormCard>
+            <View className="p-4">
+              {/* The words are the heading; the amount is only read. */}
+              <Text className="text-muted-foreground text-meta font-semibold" accessibilityRole="header">
+                Set aside
+              </Text>
+              <Text
+                className="text-foreground text-display font-bold tracking-tight mt-0.5"
+                style={{ fontVariant: ['tabular-nums'] }}
+              >
+                {formatMoney(totalMinor)}
+              </Text>
+              <View className="flex-row gap-4 mt-4 pt-4 border-t border-border/40">
                 <View className="flex-1 min-w-0">
-                  <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
-                    Kept, not set aside
+                  <Text className="text-muted-foreground text-meta" numberOfLines={1}>
+                    {thisMonth ? 'Added this month' : `Added in ${monthLabel(month, today)}`}
                   </Text>
                   <Text
-                    className="text-foreground text-heading leading-6 font-bold mt-0.5"
+                    className={`text-heading font-bold mt-0.5 ${monthMinor > 0 ? 'text-success' : 'text-foreground'}`}
                     numberOfLines={1}
                     style={{ fontVariant: ['tabular-nums'] }}
                   >
-                    {formatMoney(Math.max(free, 0))}
+                    {monthMinor > 0 ? '+' : ''}
+                    {formatMoney(monthMinor)}
                   </Text>
                 </View>
-              ) : null}
+                {free !== null ? (
+                  <View className="flex-1 min-w-0">
+                    <Text className="text-muted-foreground text-meta" numberOfLines={1}>
+                      Kept, not set aside
+                    </Text>
+                    <Text
+                      className="text-foreground text-heading font-bold mt-0.5"
+                      numberOfLines={1}
+                      style={{ fontVariant: ['tabular-nums'] }}
+                    >
+                      {formatMoney(Math.max(free, 0))}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
-          </View>
+          </FormCard>
 
-          <View className="flex-row flex-wrap mt-3" style={{ marginHorizontal: -6 }}>
+          <View className="flex-row flex-wrap" style={{ marginHorizontal: -CARD_GAP / 2, marginTop: CARD_GAP / 2 }}>
             {savings.map((saving) => (
-              <View key={saving.id} style={{ width: '50%', padding: 6 }}>
+              <View key={saving.id} style={CELL}>
                 <SavingCard saving={saving} today={today} />
               </View>
             ))}
-            <View style={{ width: '50%', padding: 6 }}>
-              <PressableScale
+            <View style={CELL}>
+              <PressableFade
                 onPress={add}
-                scaleTo={0.97}
                 accessibilityRole="button"
                 accessibilityLabel="New saving"
-                className="h-[172px] rounded-[20px] border border-dashed border-border items-center justify-center gap-2"
+                style={{ flexGrow: 1 }}
+                className={`${TILE} border border-dashed border-border items-center justify-center gap-2`}
               >
-                <View className="w-10 h-10 rounded-xl bg-muted items-center justify-center">
-                  <PlusIcon size={18} className="text-foreground" />
-                </View>
-                <Text className="text-foreground text-body font-semibold">New saving</Text>
-              </PressableScale>
+                <PlusIcon size={20} className="text-primary" />
+                <Text className="text-primary text-body font-semibold">New saving</Text>
+              </PressableFade>
             </View>
           </View>
         </>
       )}
 
-      <Text className="text-muted-foreground text-meta leading-[17px] text-center mt-6 px-2">
+      <Text className="text-muted-foreground text-meta text-center mt-5 px-2">
         Virgo doesn’t hold your money. These are your own notes of what you’ve put aside, wherever you keep it.
       </Text>
     </ScrollView>

@@ -5,6 +5,7 @@ import { cssInterop } from 'nativewind';
 import { budgetRangeLabel, planDayLabel, type JobPostCardContext } from '@/src/api';
 import { CardButton, CardFrame, CardGone, CardKindLabel, holdActions } from './CardFrame';
 import type { CardProps } from './types';
+import { Pill } from '@/components/WorkspaceBits';
 
 cssInterop(BriefcaseIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -53,21 +54,19 @@ export function JobPostCard({ message, mine, senderName, meta, cardRef, onHold, 
           label="Job post"
           right={
             status ? (
-              <View className="rounded-full bg-muted px-2 py-px">
-                <Text className="text-muted-foreground text-eyebrow font-bold">{status}</Text>
-              </View>
+              <Pill tone="muted">{status}</Pill>
             ) : null
           }
         />
-        <Text className="text-foreground text-control leading-[22px] font-bold" numberOfLines={2}>
+        <Text className="text-foreground text-body font-bold" numberOfLines={2}>
           {job.title}
         </Text>
         {details ? (
-          <Text className="text-secondary-foreground text-meta leading-[18px]" numberOfLines={2}>
+          <Text className="text-secondary-foreground text-meta" numberOfLines={2}>
             {details}
           </Text>
         ) : null}
-        {budget ? <Text className="text-foreground text-body leading-5 font-bold">{budget}</Text> : null}
+        {budget ? <Text className="text-foreground text-body font-bold">{budget}</Text> : null}
       </View>
       <CardButton
         label="View job"

@@ -2,12 +2,12 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, Pressable, Text, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { MusicIcon, PauseIcon, PlayIcon, SkipForwardIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { NowPlaying } from '@/components/NowPlaying';
-import { useTheme } from '@/src/hooks';
+import { ToastInModal } from '@/components/ToastHost';
 import { clock } from '@/src/lib/media-grid';
 import { useAlbumAudio } from '@/src/providers/AlbumAudioProvider';
 import { PALETTES } from '@/theme';
@@ -18,13 +18,18 @@ for (const Icon of [MusicIcon, PauseIcon, PlayIcon, SkipForwardIcon]) {
 
 const SPRING = { damping: 22, stiffness: 220 };
 
+/** The bar is dark in both themes, like the toast; this is its ink. */
+const BAR = PALETTES.light.foreground;
+const INK = PALETTES.light.background;
+/** On a dark bar the light theme's terracotta is too dark to read. */
+const PROGRESS = PALETTES.dark.primary;
+
 /**
  * What is playing, wherever you are: one dark bar above the bottom of the
  * screen, and the full player behind it.
  *
- * The app's one inverted card: there is one thing playing, and it is the one
- * thing on the screen drawn this way. It was
- * a strip of the page's own colour with a hairline, which read as part of
+ * Dark whatever the theme, as everything that floats over a page is. It was a
+ * strip of the page's own colour with a hairline, which read as part of
  * whatever screen it sat under.
  *
  * It answers three gestures of its own. A tap, or a swipe up, opens the
@@ -35,8 +40,7 @@ const SPRING = { damping: 22, stiffness: 220 };
 export function AudioDock({ children }: { children: ReactNode }) {
   const audio = useAlbumAudio();
   const insets = useSafeAreaInsets();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
 
   const showing = !!audio.current;
@@ -76,10 +80,6 @@ export function AudioDock({ children }: { children: ReactNode }) {
   const leanStyle = useAnimatedStyle(() => ({ transform: [{ translateX: lean.value }] }));
 
   const file = audio.current;
-  // On the dark card of the light theme the light theme's terracotta is too
-  // dark to read, so it borrows the dark theme's; on the cream card of the
-  // dark theme its own is right.
-  const progress = isDark ? palette.primary : PALETTES.dark.primary;
 
   return (
     <View className="flex-1">
@@ -88,34 +88,40 @@ export function AudioDock({ children }: { children: ReactNode }) {
       </SafeAreaInsetsContext.Provider>
 
       {file && (
-        <View className="bg-background px-3 pt-1.5" style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
-          <View className="h-16 rounded-[20px] bg-foreground overflow-hidden flex-row items-center pr-1">
+        <View className="bg-background px-5 pt-1.5" style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
+          <View
+            className="min-h-[60px] rounded-[20px] overflow-hidden flex-row items-center pr-1"
+            style={{ backgroundColor: BAR }}
+          >
             {/* The swipes on the outside, the tap an ordinary press inside them:
                 a press gives way to a drag by itself, and the row keeps the
                 layout every other pressable row has. */}
             <GestureDetector gesture={swipe}>
-              <Animated.View style={[{ flex: 1, minWidth: 0, height: '100%' }, leanStyle]}>
+              <Animated.View style={[{ flex: 1, minWidth: 0 }, leanStyle]}>
               <Pressable
                 onPress={expand}
-                className="flex-1 flex-row items-center gap-3 pl-3 active:opacity-60"
+                className="min-h-[60px] flex-row items-center gap-3 pl-3 py-2 active:opacity-60"
                 accessibilityRole="button"
                 accessibilityLabel={`${file.mediaTitle || file.originalName}. Open the player`}
                 accessibilityHint="Swipe sideways for the next or the previous recording"
               >
-                <View className="w-10 h-10 rounded-xl bg-background/15 items-center justify-center">
-                  <MusicIcon size={18} color={palette.background} />
+                <View
+                  className="w-10 h-10 rounded-xl items-center justify-center"
+                  style={{ backgroundColor: `${INK}26` }}
+                >
+                  <MusicIcon size={18} color={INK} />
                 </View>
                 <View className="flex-1 min-w-0">
-                  <Text className="text-background text-body leading-5 font-semibold" numberOfLines={1}>
+                  <Text className="text-body font-semibold" style={{ color: INK }} numberOfLines={1}>
                     {file.mediaTitle || file.originalName}
                   </Text>
                   <Text
-                    className="text-background/65 text-meta leading-4"
+                    className="text-meta"
                     numberOfLines={1}
-                    style={{ fontVariant: ['tabular-nums'] }}
+                    style={{ color: `${INK}B3`, fontVariant: ['tabular-nums'] }}
                   >
                     {audio.unplayable
-                      ? "Couldn't play this one"
+                      ? 'Couldn’t play this one'
                       : audio.loading
                         ? 'Loading…'
                         : audio.duration > 0
@@ -136,11 +142,11 @@ export function AudioDock({ children }: { children: ReactNode }) {
               className="w-11 h-11 items-center justify-center active:opacity-60"
             >
               {audio.loading ? (
-                <ActivityIndicator size="small" color={palette.background} />
+                <ActivityIndicator size="small" color={INK} />
               ) : audio.playing ? (
-                <PauseIcon size={20} color={palette.background} fill={palette.background} />
+                <PauseIcon size={20} color={INK} fill={INK} />
               ) : (
-                <PlayIcon size={20} color={palette.background} fill={palette.background} />
+                <PlayIcon size={20} color={INK} fill={INK} />
               )}
             </Pressable>
             <Pressable
@@ -149,13 +155,13 @@ export function AudioDock({ children }: { children: ReactNode }) {
               accessibilityLabel="Next recording"
               className="w-11 h-11 items-center justify-center active:opacity-60"
             >
-              <SkipForwardIcon size={20} color={palette.background} fill={palette.background} />
+              <SkipForwardIcon size={20} color={INK} fill={INK} />
             </Pressable>
             <View pointerEvents="none" className="absolute left-0 right-0 bottom-0 h-[3px]">
               <View
                 className="h-full"
                 style={{
-                  backgroundColor: progress,
+                  backgroundColor: PROGRESS,
                   width: `${audio.duration > 0 ? Math.min(100, (audio.position / audio.duration) * 100) : 0}%`,
                 }}
               />
@@ -166,11 +172,13 @@ export function AudioDock({ children }: { children: ReactNode }) {
 
       <Modal
         visible={open && showing}
-        animationType="slide"
+        // Sliding a whole screen is motion; with Reduce Motion on it fades.
+        animationType={reduceMotion ? 'fade' : 'slide'}
         presentationStyle="fullScreen"
         onRequestClose={() => setOpen(false)}
       >
         <NowPlaying onClose={() => setOpen(false)} />
+        <ToastInModal active={open && showing} />
       </Modal>
     </View>
   );

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { MusicIcon, UploadIcon } from 'lucide-react-native';
@@ -10,6 +10,8 @@ import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { PlayAllBar, RecordingRow } from '@/components/Recordings';
+import { CardListSkeleton } from '@/components/Skeleton';
+import { PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
 import { type StoredFile } from '@/src/api';
 
@@ -34,7 +36,7 @@ export default function AudioScreen() {
   }>();
   const { albumId } = params;
   const { isDark } = useTheme();
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [refreshing, setRefreshing] = useState(false);
   const { data: album, refetch: refetchAlbum } = useAlbum(albumId);
@@ -89,19 +91,23 @@ export default function AudioScreen() {
   }, [refetchAlbum, filesQuery]);
 
   const count = filesQuery.counts.audio;
+  // Not "0 recordings" while they are on their way.
+  const countLine = filesQuery.data
+    ? `${count.toLocaleString()} ${count === 1 ? 'recording' : 'recordings'}${minutes > 0 ? ` · ${minutes} min` : ''}`
+    : undefined;
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
       <ScreenHeader
         title={album?.name || 'Recordings'}
-        subtitle={`${count.toLocaleString()} ${count === 1 ? 'recording' : 'recordings'}${minutes > 0 ? ` · ${minutes} min` : ''}`}
+        subtitle={countLine}
         onBack={() => goBackOr(`/albums/${albumId}`)}
       />
 
       <FlatList
         data={files}
         keyExtractor={(item) => item.key}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(40, insets.bottom + 32) }}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: PAGE_MARGIN, paddingTop: 12, paddingBottom: pageBottom }}
         renderItem={({ item, index }) => (
           <RecordingRow
             file={item}
@@ -147,15 +153,15 @@ export default function AudioScreen() {
         }
         ListEmptyComponent={
           filesQuery.isLoading ? (
-            <View className="py-16">
-              <ActivityIndicator color={palette.primary} />
+            // It brings the page's margin itself.
+            <View className="-mx-5">
+              <CardListSkeleton />
             </View>
           ) : filesQuery.loadFailed ? (
-            <View className="pt-10">
-              <LoadFailed what="these recordings" onRetry={() => void filesQuery.refetch()} />
-            </View>
+            <LoadFailed what="these recordings" onRetry={() => void filesQuery.refetch()} />
           ) : (
             <EmptyState
+              fill
               icon={MusicIcon}
               title="No recordings yet"
               body="Upload vows, a speech or a finished track and it plays from here."

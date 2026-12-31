@@ -1,12 +1,15 @@
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Share2Icon, UserMinusIcon, UserPlusIcon } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useWorkspaceActivity } from '@/src/hooks';
 import type { WorkspaceActivityItem } from '@/src/api';
-import { describeActivity, relativeTime } from '@/src/lib/workspaces';
+import { agoLabel } from '@/src/lib/dates';
+import { describeActivity } from '@/src/lib/workspaces';
+import { FormCard } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
-import { PersonAvatar } from '@/components/WorkspaceBits';
+import { PersonFace } from '@/components/PersonFace';
+import { CardListSkeleton } from '@/components/Skeleton';
 
 cssInterop(Share2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 cssInterop(UserMinusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -19,15 +22,15 @@ cssInterop(UserPlusIcon, { className: { target: 'style', nativeStyleToProp: { co
 const MARKS: Partial<
   Record<WorkspaceActivityItem['kind'], { icon: LucideIcon; bg: string; fg: string }>
 > = {
-  invited: { icon: UserPlusIcon, bg: 'bg-warning/15', fg: 'text-warning' },
+  invited: { icon: UserPlusIcon, bg: 'bg-warning/10', fg: 'text-warning' },
   declined: { icon: UserMinusIcon, bg: 'bg-muted', fg: 'text-muted-foreground' },
   removed: { icon: UserMinusIcon, bg: 'bg-muted', fg: 'text-muted-foreground' },
-  shared: { icon: Share2Icon, bg: 'bg-info/15', fg: 'text-info' },
+  shared: { icon: Share2Icon, bg: 'bg-info/10', fg: 'text-info' },
 };
 
 /**
  * What has been happening in a workspace, newest first: who uploaded what,
- * who joined, which album was made.
+ * who joined, which album was made. In a card of its own, at the page's margin.
  *
  * `waiting` holds the people whose invitation is unanswered, so an old
  * invitation line can say whether it still is.
@@ -36,37 +39,41 @@ export function WorkspaceActivity({
   workspaceId,
   waiting,
   limit = 8,
-  divider,
 }: {
   workspaceId: string;
   waiting?: ReadonlySet<string>;
   limit?: number;
-  /** The rule between lines. */
-  divider: string;
 }) {
   const { activity, isLoading, loadFailed, refetch } = useWorkspaceActivity(workspaceId);
   const items = activity.slice(0, limit);
 
   if (isLoading) {
     return (
-      <View className="py-6 items-center">
-        <ActivityIndicator />
+      // The skeleton brings the page's margin and the space above it.
+      <View className="-mx-5 -mt-3">
+        <CardListSkeleton count={3} />
       </View>
     );
   }
   if (loadFailed && activity.length === 0) {
-    return <LoadFailed what="what has been happening" onRetry={() => refetch()} compact />;
+    return (
+      <FormCard>
+        <LoadFailed what="what has been happening" onRetry={() => refetch()} compact />
+      </FormCard>
+    );
   }
   if (items.length === 0) {
     return (
-      <Text className="text-muted-foreground text-meta py-4">
-        Nothing yet. Uploads, new albums and people joining show up here.
-      </Text>
+      <FormCard>
+        <Text className="text-muted-foreground text-meta p-4">
+          Nothing yet. Uploads, new albums and people joining show up here.
+        </Text>
+      </FormCard>
     );
   }
 
   return (
-    <View>
+    <FormCard>
       {items.map((item, i) => {
         const { parts, subline } = describeActivity(item, waiting);
         const mark = MARKS[item.kind];
@@ -74,18 +81,17 @@ export function WorkspaceActivity({
         return (
           <View
             key={item.id}
-            className="flex-row items-start gap-3 py-3"
-            style={i > 0 ? { borderTopWidth: 1, borderTopColor: divider } : undefined}
+            className={`flex-row items-start gap-3 px-4 py-3 ${i > 0 ? 'border-t border-border/40' : ''}`}
           >
             {mark && Icon ? (
-              <View className={`w-8 h-8 rounded-full items-center justify-center ${mark.bg}`}>
+              <View className={`w-[32px] h-[32px] rounded-full items-center justify-center ${mark.bg}`}>
                 <Icon size={15} className={mark.fg} />
               </View>
             ) : (
-              <PersonAvatar name={item.actor?.name ?? 'Client'} url={item.actor?.avatar_url} size={32} />
+              <PersonFace name={item.actor?.name ?? 'Client'} url={item.actor?.avatar_url} size={32} />
             )}
             <View className="flex-1 min-w-0">
-              <Text className="text-foreground text-body leading-5">
+              <Text className="text-foreground text-body">
                 {parts.map((part, j) => (
                   <Text key={j} className={part.strong ? 'font-bold' : undefined}>
                     {part.text}
@@ -96,10 +102,10 @@ export function WorkspaceActivity({
                 <Text className="text-muted-foreground text-meta mt-0.5">{subline}</Text>
               ) : null}
             </View>
-            <Text className="text-muted-foreground text-meta">{relativeTime(item.created_at)}</Text>
+            <Text className="text-muted-foreground text-meta">{agoLabel(item.created_at)}</Text>
           </View>
         );
       })}
-    </View>
+    </FormCard>
   );
 }

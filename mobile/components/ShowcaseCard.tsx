@@ -30,6 +30,7 @@ import {
   SendIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { Button, IconButton } from '@/components/Button';
 import { LikedBy, PostTalk } from '@/components/feed/PostTalk';
 import { townOf } from '@/components/feed/parts';
 import { PersonFace } from '@/components/PersonFace';
@@ -47,12 +48,13 @@ import {
 } from '@/src/api';
 import type { FilmTurn } from '@/src/lib/film-turn';
 import { postedAgo } from '@/src/lib/posted-time';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { isShareable, shareShowcase } from '@/src/lib/showcase-share';
-import { PALETTES } from '@/theme';
+import { toastError } from '@/src/lib/toast';
+import { PALETTES, SCRIM } from '@/theme';
 
 for (const Icon of [
-  BookmarkIcon, ChevronDownIcon, ChevronUpIcon, EllipsisIcon, HeartIcon, LockIcon,
-  MessageCircleIcon, SendIcon,
+  BookmarkIcon, ChevronDownIcon, ChevronUpIcon, HeartIcon, LockIcon, MessageCircleIcon, SendIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
@@ -133,7 +135,10 @@ export const ShowcaseCard = memo(function ShowcaseCard({
   filmTurn?: FilmTurn;
   /** Whether the screen the card is on is the one being looked at. */
   filmActive?: boolean;
-  /** Off for the post's own screen, which has the whole thread under the card. */
+  /**
+   * Off for the post's own screen, which has the whole thread under the card
+   * and the ⋯ in its header.
+   */
   talk?: boolean;
 }) {
   const { isDark } = useTheme();
@@ -157,7 +162,16 @@ export const ShowcaseCard = memo(function ShowcaseCard({
     else if (maker.handle) actions.go(`/u/${maker.handle}`);
   };
 
-  const toggleLike = () => like.mutate({ showcaseId: item.id, liked: !item.likedByMe });
+  // mutateAsync: a per-call callback is dropped once the card has scrolled out
+  // of the list, and the heart would go back without a word.
+  const setLiked = (liked: boolean) => {
+    like
+      .mutateAsync({ showcaseId: item.id, liked })
+      .catch((error: unknown) =>
+        toastError(liked ? 'Couldn’t like it' : 'Couldn’t unlike it', error),
+      );
+  };
+  const toggleLike = () => setLiked(!item.likedByMe);
   // A double tap only ever likes. Unliking by accident, with a gesture made
   // while looking at the photograph rather than the heart, is not undoable at
   // a glance.
@@ -165,7 +179,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
-    if (!item.likedByMe) like.mutate({ showcaseId: item.id, liked: true });
+    if (!item.likedByMe) setLiked(true);
   };
 
   const connectionsOnly = item.visibility === 'connections';
@@ -177,7 +191,8 @@ export const ShowcaseCard = memo(function ShowcaseCard({
 
   return (
     <View className="mb-2 pb-3.5 bg-card">
-      <View className="flex-row items-center pl-4 pr-1.5 min-h-[60px]">
+      {/* Beside the ⋯ the margin is less by the room around its dots. */}
+      <View className={`flex-row items-center pl-5 min-h-[60px] ${talk ? 'pr-2' : 'pr-5'}`}>
         <Pressable
           onPress={openMaker}
           disabled={!mine && !maker.handle}
@@ -191,7 +206,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
         >
           <PersonFace name={maker.displayName} url={maker.avatarUrl} size={40} />
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+            <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
               {mine ? 'You' : maker.displayName}
             </Text>
             {line || posted.short ? (
@@ -212,25 +227,20 @@ export const ShowcaseCard = memo(function ShowcaseCard({
           </View>
         </Pressable>
         {item.showHire && maker.handle && !mine ? (
-          <Pressable
-            onPress={() => actions.go(`/hire/${maker.handle}`)}
-            accessibilityRole="button"
+          <Button
+            size="sm"
+            label="Hire"
             accessibilityLabel={`Hire ${maker.displayName}`}
-            // 34 pt to look at, 44 pt to touch.
-            hitSlop={{ top: 5, bottom: 5 }}
-            className="min-h-[34px] px-3.5 rounded-full bg-action-soft items-center justify-center active:opacity-60"
-          >
-            <Text className="text-action-soft-foreground text-[14px] leading-5 font-semibold">Hire</Text>
-          </Pressable>
+            onPress={() => actions.go(`/hire/${maker.handle}`)}
+          />
         ) : null}
-        <Pressable
-          onPress={() => actions.options(item, mine)}
-          accessibilityRole="button"
-          accessibilityLabel="More options for this post"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <EllipsisIcon size={20} className="text-secondary-foreground" />
-        </Pressable>
+        {talk ? (
+          <IconButton
+            icon={EllipsisIcon}
+            label="More options for this post"
+            onPress={() => actions.options(item, mine)}
+          />
+        ) : null}
       </View>
 
       <CardMedia
@@ -240,12 +250,13 @@ export const ShowcaseCard = memo(function ShowcaseCard({
         filmTurn={filmTurn}
         filmActive={filmActive}
         onDoubleTap={likeFromPhoto}
-        label={item.title ?? `${maker.displayName}'s showcase`}
+        label={item.title ?? `${maker.displayName}'s post`}
         makerName={maker.displayName}
         onShare={shareable ? () => void shareShowcase(item, maker.displayName) : undefined}
       />
 
-      <View className="h-12 flex-row items-center gap-1 px-2">
+      {/* With the 7 inside each button, 20: the page's margin. */}
+      <View className="h-12 flex-row items-center gap-1 px-[13px]">
         <CountButton
           onPress={toggleLike}
           selected={item.likedByMe}
@@ -304,7 +315,7 @@ export const ShowcaseCard = memo(function ShowcaseCard({
               // "kept" and an outline that means "keep" are the same picture.
               fill={item.keptByMe ? palette.foreground : 'none'}
             />
-            <Text className="text-foreground text-body leading-5 font-semibold">
+            <Text className="text-foreground text-body font-semibold">
               {item.keptByMe ? 'Kept' : 'Keep'}
             </Text>
           </Pressable>
@@ -339,11 +350,11 @@ function CountButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={selected === undefined ? undefined : { selected }}
-      className="h-11 min-w-[44px] px-2 flex-row items-center justify-center gap-[7px] active:opacity-60"
+      className="h-11 min-w-[44px] px-2 flex-row items-center gap-[7px] active:opacity-60"
     >
       {children}
       {count > 0 ? (
-        <Text className="text-foreground text-body leading-5 font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+        <Text className="text-foreground text-body font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
           {count > 9999 ? `${Math.floor(count / 1000)}k` : count}
         </Text>
       ) : null}
@@ -516,12 +527,10 @@ function PrivateBadge({ removed, label }: { removed: boolean; label: string }) {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       className="absolute left-3 top-3 flex-row items-center gap-1 rounded-full px-2.5 py-1"
-      style={{ backgroundColor: removed ? palette.destructiveSolid : 'rgba(0,0,0,0.55)' }}
+      style={{ backgroundColor: removed ? palette.destructiveSolid : `${SCRIM}8C` }}
     >
       <LockIcon size={11} color="#FFFFFF" />
-      <Text className="text-eyebrow font-bold" style={{ color: '#FFFFFF' }}>
-        {label}
-      </Text>
+      <Text className="text-white text-eyebrow font-bold">{label}</Text>
     </View>
   );
 }
@@ -580,7 +589,11 @@ function Made({ note, tags }: { note: string | null; tags: string[] }) {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 10, gap: 6 }}
+        // The chips are 28 high and 44 to touch. A touch outside the scroller is
+        // not given to them on Android, so the lower 8 are inside it, and taken
+        // back from the space under the row.
+        style={{ marginBottom: -8, zIndex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: 10, paddingBottom: 8, gap: 7 }}
       >
         {note ? (
           <Pressable
@@ -588,7 +601,7 @@ function Made({ note, tags }: { note: string | null; tags: string[] }) {
             accessibilityRole="button"
             accessibilityState={{ expanded: open }}
             hitSlop={{ top: 8, bottom: 8 }}
-            className={`h-7 pl-[11px] pr-2 rounded-full flex-row items-center gap-1 active:opacity-60 ${open ? 'bg-foreground' : 'bg-muted'}`}
+            className={`min-h-[28px] pl-[11px] pr-2 rounded-full flex-row items-center gap-1 active:opacity-60 ${open ? 'bg-foreground' : 'bg-muted'}`}
           >
             <Text className={`text-meta font-semibold ${open ? 'text-background' : 'text-foreground'}`}>
               How it was made
@@ -597,13 +610,13 @@ function Made({ note, tags }: { note: string | null; tags: string[] }) {
           </Pressable>
         ) : null}
         {tags.map((tag) => (
-          <View key={tag} className="h-7 px-[11px] rounded-full bg-muted justify-center">
-            <Text className="text-secondary-foreground text-meta font-medium">{tag}</Text>
+          <View key={tag} className="min-h-[28px] px-[11px] rounded-full bg-muted justify-center">
+            <Text className="text-secondary-foreground text-meta font-semibold">{tag}</Text>
           </View>
         ))}
       </ScrollView>
       {note && open ? (
-        <Text className="px-4 pt-2.5 text-secondary-foreground text-body leading-[22px]">{note}</Text>
+        <Text className="px-5 pt-2.5 text-secondary-foreground text-body">{note}</Text>
       ) : null}
     </>
   );
@@ -666,14 +679,14 @@ function Words({ title, caption }: { title: string | null; caption: string | nul
   );
 
   return (
-    <View className="mx-4 mt-[7px]">
+    <View className="mx-5 mt-[7px]">
       {!expanded && cut === null && Platform.OS !== 'web' ? (
         <Text
           onTextLayout={onMeasure}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           pointerEvents="none"
-          className="absolute left-0 right-0 top-0 text-body leading-[21px] opacity-0"
+          className="absolute left-0 right-0 top-0 text-body opacity-0"
         >
           {drawn(text)}
         </Text>
@@ -685,7 +698,7 @@ function Words({ title, caption }: { title: string | null; caption: string | nul
         // Still clamped while it is being measured, so the first frame is not
         // the whole caption collapsing into three lines.
         numberOfLines={expanded || cut === '' ? undefined : WORDS_LINES}
-        className="text-secondary-foreground text-body leading-[21px]"
+        className="text-secondary-foreground text-body"
       >
         {drawn(shownText)}
         {clamped ? <Text className="text-muted-foreground">more</Text> : null}

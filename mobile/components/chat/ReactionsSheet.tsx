@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { BottomSheet } from '@/components/BottomSheet';
+import { FilterChip } from '@/components/FilterChip';
+import { ListRow } from '@/components/ListRow';
+import { PersonFace } from '@/components/PersonFace';
+import { SheetHeader } from '@/components/SheetHeader';
 import {
   groupReactions,
   REACTION_EMOJI,
@@ -9,7 +13,7 @@ import {
   type Participant,
   type ReactionKey,
 } from '@/src/api';
-import { ChatAvatar } from './ChatAvatar';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { quoteLine } from './files/files-words';
 
 /**
@@ -38,7 +42,7 @@ export function ReactionsSheet({
     setFilter('all');
   }
 
-  const reactions = message?.reactions ?? [];
+  const reactions = useMemo(() => message?.reactions ?? [], [message?.reactions]);
   const groups = useMemo(() => groupReactions(message?.reactions, myId), [message?.reactions, myId]);
   const people = useMemo(() => new Map(participants.map((p) => [p.id, p])), [participants]);
   // The kind picked can run out while the sheet is open.
@@ -53,34 +57,24 @@ export function ReactionsSheet({
     [reactions, shownFilter, myId],
   );
 
-  const chip = (key: ReactionKey | 'all', label: string, a11y: string) => {
-    const on = shownFilter === key;
-    return (
-      <Pressable
-        key={key}
-        onPress={() => setFilter(key)}
-        accessibilityRole="tab"
-        accessibilityLabel={a11y}
-        accessibilityState={{ selected: on }}
-        className={`h-9 px-3.5 rounded-full items-center justify-center active:opacity-60 ${
-          on ? 'bg-foreground' : 'bg-muted'
-        }`}
-      >
-        <Text className={`text-body font-semibold ${on ? 'text-background' : 'text-foreground'}`}>
-          {label}
-        </Text>
-      </Pressable>
-    );
-  };
+  const chip = (key: ReactionKey | 'all', label: string, count: number, name: string) => (
+    <FilterChip
+      key={key}
+      label={label}
+      total={count}
+      on={shownFilter === key}
+      onPress={() => setFilter(key)}
+      accessibilityLabel={`${name}, ${count}`}
+    />
+  );
 
   return (
     <BottomSheet visible={!!message} onClose={onClose}>
-      <View className="pt-1 pb-3" style={{ flexShrink: 1 }}>
-        <Text className="text-foreground text-heading leading-6 font-bold px-5" accessibilityRole="header">
-          Reactions
-        </Text>
+      <View className="pb-3" style={{ flexShrink: 1 }}>
+        <SheetHeader title="Reactions" />
         {message?.body ? (
-          <Text className="text-muted-foreground text-meta leading-[18px] px-5 mt-0.5" numberOfLines={1}>
+          // Not the header's own note, which would show a long message whole.
+          <Text className="text-muted-foreground text-meta px-5 -mt-2.5 pb-3" numberOfLines={1}>
             {quoteLine(message)}
           </Text>
         ) : null}
@@ -88,14 +82,11 @@ export function ReactionsSheet({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          accessibilityRole="tablist"
-          contentContainerStyle={{ gap: 8, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6 }}
-          style={{ flexGrow: 0 }}
+          contentContainerStyle={{ gap: 8, paddingHorizontal: PAGE_MARGIN, paddingVertical: 6 }}
+          style={{ flexGrow: 0, flexShrink: 0 }}
         >
-          {chip('all', `All ${reactions.length}`, `All, ${reactions.length}`)}
-          {groups.map((g) =>
-            chip(g.reaction, `${REACTION_EMOJI[g.reaction]} ${g.count}`, `${REACTION_LABEL[g.reaction]}, ${g.count}`),
-          )}
+          {chip('all', 'All', reactions.length, 'All')}
+          {groups.map((g) => chip(g.reaction, REACTION_EMOJI[g.reaction], g.count, REACTION_LABEL[g.reaction]))}
         </ScrollView>
 
         <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }}>
@@ -104,25 +95,24 @@ export function ReactionsSheet({
             const you = r.userId === myId;
             const name = you ? 'You' : (person?.name ?? 'Someone who left');
             return (
-              <View
-                key={r.userId}
-                accessible
-                accessibilityLabel={`${name}, ${REACTION_LABEL[r.reaction]}`}
-                className="min-h-[60px] px-5 flex-row items-center gap-3"
-              >
-                <ChatAvatar name={person?.name ?? name} url={person?.avatar_url} size={40} />
-                <Text className="flex-1 text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
-                  {name}
-                </Text>
-                <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 22, lineHeight: 28 }}>
-                  {REACTION_EMOJI[r.reaction]}
-                </Text>
+              // Read as one: the emoji alone is not what the reaction is called.
+              <View key={r.userId} accessible accessibilityLabel={`${name}, ${REACTION_LABEL[r.reaction]}`}>
+                <ListRow
+                  sheet
+                  lead={<PersonFace name={person?.name ?? name} url={person?.avatar_url} size={40} />}
+                  title={name}
+                  trailing={
+                    <Text maxFontSizeMultiplier={1.3} className="text-title">
+                      {REACTION_EMOJI[r.reaction]}
+                    </Text>
+                  }
+                />
               </View>
             );
           })}
         </ScrollView>
 
-        <Text className="text-muted-foreground text-meta leading-[18px] px-5 pt-2">
+        <Text className="text-muted-foreground text-meta px-5 pt-2">
           A ringed reaction is yours. Tap it on the message to take it back.
         </Text>
       </View>

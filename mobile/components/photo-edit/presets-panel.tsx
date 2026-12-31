@@ -8,9 +8,10 @@ import { useMemo } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { Canvas, Group, Picture, type SkPicture } from '@shopify/react-native-skia';
-import { ChevronDownIcon, PlusIcon } from 'lucide-react-native';
+import { ChevronDownIcon, PlusIcon, RotateCwIcon } from 'lucide-react-native';
 import type { Preset } from '@/src/lib/photo-edit/presets';
 import { EditSlider } from './EditSlider';
+import { SmallButton } from './bits';
 import { EDITOR } from './theme';
 
 /** A preset's look on this photo, sized to cover a tile. */
@@ -30,6 +31,7 @@ export function PresetsPanel({
   amount,
   loading,
   failed,
+  onRetry,
   onGroups,
   onNew,
   onTry,
@@ -46,6 +48,7 @@ export function PresetsPanel({
   amount: number;
   loading: boolean;
   failed: boolean;
+  onRetry: () => void;
   onGroups: () => void;
   onNew: () => void;
   onTry: (preset: Preset) => void;
@@ -62,6 +65,7 @@ export function PresetsPanel({
           onPress={onGroups}
           accessibilityRole="button"
           accessibilityLabel={`Preset group: ${group ?? 'none'}. Choose another`}
+          hitSlop={5}
           style={({ pressed }) => ({
             height: 34,
             maxWidth: '80%',
@@ -72,10 +76,10 @@ export function PresetsPanel({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 6,
-            opacity: pressed ? 0.7 : 1,
+            opacity: pressed ? 0.6 : 1,
           })}
         >
-          <Text numberOfLines={1} style={{ flexShrink: 1, color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>
             {group ?? 'Presets'}
           </Text>
           <ChevronDownIcon size={16} color="#FFFFFF" />
@@ -85,7 +89,7 @@ export function PresetsPanel({
           onPress={onNew}
           accessibilityRole="button"
           accessibilityLabel="Save these edits as a new preset"
-          hitSlop={6}
+          hitSlop={5}
           style={({ pressed }) => ({
             width: 34,
             height: 34,
@@ -93,7 +97,7 @@ export function PresetsPanel({
             backgroundColor: EDITOR.raised,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: pressed ? 0.7 : 1,
+            opacity: pressed ? 0.6 : 1,
           })}
         >
           <PlusIcon size={18} color="#FFFFFF" />
@@ -114,10 +118,13 @@ export function PresetsPanel({
             onDraft={onAmountDraft}
             onCommit={onAmountCommit}
           />
+        ) : failed ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text style={{ flex: 1, color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>Your presets didn’t load. Virgo’s own are here.</Text>
+            <SmallButton label="Try again" icon={RotateCwIcon} onPress={onRetry} accessibilityLabel="Load your presets again" />
+          </View>
         ) : (
-          <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>
-            {failed ? 'Your presets didn’t load. Virgo’s own are here; check the connection for yours.' : 'Tap one to try it on the photo. Hold one for more.'}
-          </Text>
+          <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>Tap one to try it on the photo. Hold one for more.</Text>
         )}
       </View>
       <ScrollView
@@ -160,7 +167,7 @@ function PresetTile({
       accessibilityLabel={preset.name}
       accessibilityHint="Tries it on the photo. Hold for more."
       accessibilityState={{ selected: on }}
-      style={({ pressed }) => ({ width: TILE, gap: 5, opacity: pressed ? 0.75 : 1 })}
+      style={({ pressed }) => ({ width: TILE, gap: 5, opacity: pressed ? 0.6 : 1 })}
     >
       <View
         style={{
@@ -181,7 +188,7 @@ function PresetTile({
           </Canvas>
         )}
       </View>
-      <Text numberOfLines={1} style={{ color: on ? EDITOR.text : EDITOR.soft, fontSize: 12, fontWeight: on ? '700' : '500' }}>
+      <Text numberOfLines={1} style={{ color: on ? EDITOR.text : EDITOR.soft, fontSize: 13, fontWeight: on ? '700' : '500' }}>
         {preset.name}
       </Text>
     </Pressable>

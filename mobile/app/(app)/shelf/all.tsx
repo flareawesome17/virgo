@@ -1,14 +1,12 @@
-import { ActivityIndicator, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { BookmarkIcon } from 'lucide-react-native';
 import { EmptyState } from '@/components/EmptyState';
-import { KeptGrid } from '@/components/KeptGrid';
+import { KeptGrid, KeptGridSkeleton } from '@/components/KeptGrid';
 import { LoadFailed } from '@/components/LoadFailed';
-import { ShelfBar, ShelfHeading } from '@/components/shelves/ShelfHeading';
-import { useAllKept, useShelfActions, useTheme } from '@/src/hooks';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { useAllKept, useShelfActions } from '@/src/hooks';
 import { queryKeys, shelvesApi } from '@/src/api';
-import { PALETTES } from '@/theme';
 
 /**
  * Everything you have kept, whichever shelf it is on, newest first and once
@@ -21,8 +19,6 @@ import { PALETTES } from '@/theme';
  * A route of its own beside shelf/[id], which a static name outranks.
  */
 export default function AllKeptScreen() {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { entries, total, isLoading, loadFailed, refetch } = useAllKept();
   const { unkeep } = useShelfActions();
   const queryClient = useQueryClient();
@@ -43,29 +39,24 @@ export default function AllKeptScreen() {
     }
   };
 
-  // Drawn as a shelf is: a plain bar, then the name and who sees it.
-  const heading = (
-    <ShelfHeading
-      name="All kept"
-      isPublic={false}
-      meta={`${total > 0 ? `${total} ${total === 1 ? 'piece' : 'pieces'} · ` : ''}only you see this list`}
-    />
-  );
-
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <ShelfBar title="Kept" />
-      {/* On the grid it is the list's header, and scrolls with it. */}
-      {entries.length === 0 ? heading : null}
+      <ScreenHeader
+        title="All kept"
+        subtitle={
+          total > 0
+            ? `${total} ${total === 1 ? 'piece' : 'pieces'} · only you see this list`
+            : 'Only you see this list'
+        }
+      />
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={palette.primary} />
-        </View>
+        <KeptGridSkeleton />
       ) : loadFailed && entries.length === 0 ? (
         <LoadFailed what="what you have kept" onRetry={() => refetch()} />
       ) : entries.length === 0 ? (
         <EmptyState
+          fill
           icon={BookmarkIcon}
           title="Nothing kept yet"
           body="Tap the bookmark on a post in the feed to keep it. Whatever shelf it goes on, it shows up here too."
@@ -73,7 +64,6 @@ export default function AllKeptScreen() {
       ) : (
         <KeptGrid
           entries={entries}
-          header={heading}
           onRemove={removeEverywhere}
           postTitle="From your shelves"
           noteLabel="Why you kept it"

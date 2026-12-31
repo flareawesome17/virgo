@@ -1,34 +1,25 @@
-import { PressableScale } from '@/components/PressableScale';
-import {
-  View,
-  Text,
-  Pressable,
-  Alert,
-  ActivityIndicator,
-  TextInput,
-  } from 'react-native';
+import { View, Text } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { InsetFrame } from '@/components/InsetFrame';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useState } from 'react';
-import { ArchiveIcon, CheckIcon, ChevronDownIcon, Trash2Icon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { ArchiveIcon } from 'lucide-react-native';
 import { useAlbums, useDeleteWorkspace, useTheme, useUpdateWorkspace, useWorkspace } from '@/src/hooks';
-import { ACCENT_COLORS, deleteConsequence } from '@/src/lib/workspaces';
+import { deleteConsequence } from '@/src/lib/workspaces';
+import { Button, TextButton } from '@/components/Button';
 import { DetailFallback } from '@/components/DetailFallback';
+import { ListRow } from '@/components/ListRow';
 import { RemoteImage } from '@/components/RemoteImage';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
-import { ConfirmSheet } from '@/components/ConfirmSheet';
-import { PALETTES } from '@/theme';
-import { alertError } from '@/src/lib/toast';
+import { WorkspaceColors } from '@/components/WorkspaceColors';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { PALETTES, softFill } from '@/theme';
+import { toast, toastError } from '@/src/lib/toast';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
-import { FormSaveError, usePlaceholderColor } from '@/components/Form';
-import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
-
-cssInterop(ArchiveIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ChevronDownIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(Trash2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { FormCard, FormField, FormFooter, FormInput, FormSaveError } from '@/components/Form';
+import { FormHeader } from '@/components/FormHeader';
+import { goBackOr } from '@/components/ScreenHeader';
 
 /** The cover choice for "no album chosen". */
 const NEWEST = 'newest';
@@ -44,12 +35,11 @@ export default function EditWorkspaceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholder = usePlaceholderColor();
-  const insets = useSafeAreaInsets();
   const { data: workspace, error, isError, isPaused, refetch } = useWorkspace(id);
   const { albums } = useAlbums({ workspace_id: id, orderBy: 'created_at', direction: 'desc', limit: 100 }, { enabled: !!id });
   const update = useUpdateWorkspace();
   const remove = useDeleteWorkspace();
+  const confirm = useConfirm();
 
   // Null until edited: the workspace's own values show until then, so the
   // form is right from the render the workspace arrives.
@@ -58,7 +48,6 @@ export default function EditWorkspaceScreen() {
   const [color, setColor] = useState<string | null>(null);
   const [cover, setCover] = useState<string | null>(null);
   const [choosingCover, setChoosingCover] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   // Why the last Save failed, said above the button (boards 262, 263).
   const [saveError, setSaveError] = useState<unknown>(null);
   // Back, the swipe and Android's back left a half-edited workspace without a
@@ -70,7 +59,8 @@ export default function EditWorkspaceScreen() {
   if (!workspace) {
     return (
       <DetailFallback
-        title="Edit workspace"
+        form
+        title="Workspace settings"
         what="this workspace"
         gone="It was deleted, or you no longer have access to it."
         error={error}
@@ -94,6 +84,10 @@ export default function EditWorkspaceScreen() {
     descriptionNow.trim() !== (workspace.description ?? '') ||
     colorNow !== workspace.accent_color ||
     coverNow !== (workspace.cover_album_id ?? NEWEST);
+  // Save and Archive are the same request with different things in it: only
+  // the button that was pressed says it is working.
+  const archiving = update.isPending && update.variables?.archived !== undefined;
+  const saving = update.isPending && !archiving;
   const ready = dirty && nameNow.trim().length > 0 && !update.isPending;
   const archived = !!workspace.archived_at;
 
@@ -110,7 +104,8 @@ export default function EditWorkspaceScreen() {
       {
         onSuccess: () => {
           allowLeave();
-          router.back();
+          goBackOr(`/workspaces/${id}`);
+          toast('Saved');
         },
         onError: (err: Error) => setSaveError(err),
       },
@@ -122,172 +117,129 @@ export default function EditWorkspaceScreen() {
       { id: workspace.id, archived: !archived },
       {
         onSuccess: () => {
-          if (!archived) {
-            Alert.alert(
-              `${workspace.name} is archived`,
-              'Find it under Archived at the bottom of your workspaces. Albums and sharing are as they were.',
-            );
-            allowLeave();
-            router.dismissTo('/(app)/(tabs)/workspaces');
+          if (archived) {
+            toast(`${workspace.name} is back in your workspaces`);
+            return;
           }
+          allowLeave();
+          router.dismissTo('/(app)/(tabs)/workspaces');
+          toast(`${workspace.name} is archived. Find it under Archived, at the bottom of your workspaces.`);
         },
-        onError: (err: Error) => alertError('Couldn’t change that', err),
+        onError: (err: Error) =>
+          toastError(archived ? 'Couldn’t bring it back' : 'Couldn’t archive it', err, toggleArchive),
       },
     );
 
-  // Asks for the password (and the emailed code with two-factor on) first.
-  const confirmDelete = () => setDeleting(true);
-
-  const field = 'bg-card rounded-2xl px-4 py-3.5 text-foreground text-control border border-input';
+  const confirmDelete = () =>
+    confirm.ask({
+      title: `Delete ${workspace.name}?`,
+      message: deleteConsequence(workspace),
+      onConfirm: () => remove.mutateAsync({ id: workspace.id }),
+      onDone: () => {
+        allowLeave();
+        router.dismissTo('/(app)/(tabs)/workspaces');
+        toast(`${workspace.name} is in Recently deleted`);
+      },
+    });
 
   return (
-    <SafeAreaView edges={['top']} className="flex-1 bg-background">
+    <InsetFrame edges={['top']}>
+      <FormHeader title="Workspace settings" onClose={() => goBackOr(`/workspaces/${id}`)} />
       <KeyboardFrame>
-        <ScreenHeader title="Workspace settings" onBack={() => goBackOr(`/workspaces/${id}`)} />
-
         <KeyboardScroll
           className="flex-1"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 32, gap: 18 }}
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
           showsVerticalScrollIndicator={false}
         >
-          <View className="gap-2">
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mx-1">Name</Text>
-            <TextInput
-              value={nameNow}
-              onChangeText={setName}
-              maxLength={200}
-              className={field}
-              accessibilityLabel="Name"
-            />
-          </View>
+          <FormField label="Name">
+            <FormInput value={nameNow} onChangeText={setName} maxLength={200} returnKeyType="done" />
+          </FormField>
 
-          <View className="gap-2">
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mx-1">
-              Description
-            </Text>
-            <TextInput
+          {/* The same words as New workspace, which asks for the same thing. */}
+          <FormField label="About it" optional>
+            <FormInput
               value={descriptionNow}
               onChangeText={setDescription}
-              placeholder="Optional"
-              placeholderTextColor={placeholder}
+              placeholder="December wedding at Carcar. Two shooters, same-day edit."
               maxLength={2000}
               multiline
-              textAlignVertical="top"
-              className={field}
-              style={{ minHeight: 76 }}
-              accessibilityLabel="Description"
             />
-          </View>
+          </FormField>
 
-          <View className="gap-2">
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mx-1">Colour</Text>
-            <View className="flex-row flex-wrap gap-3 px-1" accessibilityRole="radiogroup">
-              {ACCENT_COLORS.map((c) => {
-                const on = c.hex.toLowerCase() === colorNow.toLowerCase();
-                return (
-                  <Pressable
-                    key={c.hex}
-                    onPress={() => setColor(c.hex)}
-                    accessibilityRole="radio"
-                    accessibilityLabel={c.name}
-                    accessibilityState={{ checked: on }}
-                    className="w-11 h-11 rounded-full items-center justify-center active:opacity-60"
-                    style={{
-                      backgroundColor: c.hex,
-                      borderWidth: on ? 3 : 0,
-                      borderColor: palette.background,
-                    }}
+          <FormField label="Colour">
+            <WorkspaceColors value={colorNow} onChange={setColor} />
+          </FormField>
+
+          <FormField label="Cover">
+            <FormCard>
+              <ListRow
+                first
+                lead={
+                  <View
+                    className="w-20 h-12 rounded-xl overflow-hidden"
+                    style={{ backgroundColor: coverUrl ? palette.muted : softFill(colorNow) }}
                   >
-                    {on && <CheckIcon size={18} className="text-white" />}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+                    {coverUrl ? <RemoteImage source={{ uri: coverUrl }} style={{ width: 80, height: 48 }} /> : null}
+                  </View>
+                }
+                title={coverLabel}
+                accessibilityLabel={`Cover, ${coverLabel}`}
+                onPress={() => setChoosingCover(true)}
+              />
+            </FormCard>
+          </FormField>
 
-          <View className="gap-2">
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mx-1">Cover</Text>
-            <Pressable
-              onPress={() => setChoosingCover(true)}
-              accessibilityRole="button"
-              className="flex-row items-center gap-3 bg-card rounded-2xl p-2.5 border border-border/40 active:opacity-60"
-            >
-              <View
-                className="w-20 h-12 rounded-xl overflow-hidden"
-                style={{ backgroundColor: coverUrl ? palette.muted : `${colorNow}26` }}
-              >
-                {coverUrl ? <RemoteImage source={{ uri: coverUrl }} style={{ width: 80, height: 48 }} /> : null}
+          <FormCard>
+            <View className="flex-row items-center gap-3 p-4">
+              <ArchiveIcon size={20} color={palette.secondaryForeground} />
+              <View className="flex-1 min-w-0">
+                <Text className="text-foreground text-body font-semibold">
+                  {archived ? 'Archived' : 'Archive workspace'}
+                </Text>
+                <Text className="text-muted-foreground text-meta">
+                  {archived
+                    ? 'Out of your list since the job finished. Bring it back to work in it again.'
+                    : 'Moves it out of your list when the job is done. Albums and sharing stay as they are.'}
+                </Text>
               </View>
-              <Text className="text-foreground text-body flex-1" numberOfLines={1}>
-                {coverLabel}
-              </Text>
-              <ChevronDownIcon size={16} className="text-muted-foreground" />
-            </Pressable>
-          </View>
-
-          {saveError ? (
-            <FormSaveError
-              error={saveError}
-              title="Couldn’t save"
-              thing="workspace"
-              onReload={() => {
-                setSaveError(null);
-                void refetch();
-              }}
-            />
-          ) : null}
-
-          <Pressable
-            onPress={save}
-            disabled={!ready}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !ready }}
-            className={`h-[50px] rounded-2xl items-center justify-center flex-row gap-2 ${ready ? 'bg-action' : 'bg-muted'}`}
-          >
-            {update.isPending && <ActivityIndicator size="small" color={palette.actionForeground} />}
-            <Text className={`text-control font-bold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
-              Save
-            </Text>
-          </Pressable>
-
-          <View className="flex-row items-center gap-3 p-3.5 rounded-2xl bg-secondary">
-            <ArchiveIcon size={18} className="text-secondary-foreground" />
-            <View className="flex-1">
-              <Text className="text-foreground text-meta font-semibold">{archived ? 'Archived' : 'Archive'}</Text>
-              <Text className="text-muted-foreground text-meta mt-0.5">
-                {archived
-                  ? 'Out of your list since the job finished. Bring it back to work in it again.'
-                  : 'Moves it out of your list when the job is done. Albums and sharing stay as they are.'}
-              </Text>
+              <Button
+                size="sm"
+                tone="quiet"
+                label={archived ? 'Bring back' : 'Archive'}
+                accessibilityLabel={archived ? 'Bring back from the archive' : 'Archive workspace'}
+                busy={archiving && (archived ? 'Bringing back…' : 'Archiving…')}
+                disabled={saving}
+                onPress={toggleArchive}
+              />
             </View>
-            <PressableScale
-              onPress={toggleArchive}
-              disabled={update.isPending}
-              accessibilityRole="button"
-              hitSlop={4}
-              className="h-9 px-3 rounded-xl bg-card border border-border items-center justify-center"
-            >
-              <Text className="text-foreground text-meta font-semibold">{archived ? 'Bring back' : 'Archive'}</Text>
-            </PressableScale>
-          </View>
+          </FormCard>
 
-          <View className="gap-3 p-3.5 rounded-2xl border border-destructive/30">
-            <View className="flex-row items-center gap-3">
-              <Trash2Icon size={18} className="text-destructive" />
-              <Text className="text-destructive text-meta font-semibold flex-1">Delete workspace</Text>
-            </View>
-            <Text className="text-muted-foreground text-meta leading-[17px]">{deleteConsequence(workspace)}</Text>
-            <PressableScale
-              onPress={confirmDelete}
-              disabled={remove.isPending}
-              accessibilityRole="button"
-              className="h-11 rounded-xl bg-destructive/10 items-center justify-center"
-            >
-              <Text className="text-destructive text-body font-bold">Delete…</Text>
-            </PressableScale>
+          <View>
+            <TextButton tone="danger" label="Delete workspace" onPress={confirmDelete} />
+            <Text className="text-muted-foreground text-meta text-center">{deleteConsequence(workspace)}</Text>
           </View>
         </KeyboardScroll>
+
+        <FormFooter
+          label={saving ? 'Saving…' : 'Save'}
+          onPress={save}
+          disabled={!ready}
+          busy={saving}
+          notice={
+            saveError ? (
+              <FormSaveError
+                error={saveError}
+                title="Couldn’t save"
+                thing="workspace"
+                onReload={() => {
+                  setSaveError(null);
+                  void refetch();
+                }}
+              />
+            ) : undefined
+          }
+        />
       </KeyboardFrame>
 
       <ChoiceSheet<string>
@@ -302,18 +254,7 @@ export default function EditWorkspaceScreen() {
         onChoose={setCover}
         onClose={() => setChoosingCover(false)}
       />
-      <ConfirmSheet
-        visible={deleting}
-        title={`Delete ${workspace.name}?`}
-        message={deleteConsequence(workspace)}
-        onCancel={() => setDeleting(false)}
-        onConfirm={() => remove.mutateAsync({ id: workspace.id })}
-        onDone={() => {
-          setDeleting(false);
-          allowLeave();
-          router.dismissTo('/(app)/(tabs)/workspaces');
-        }}
-      />
-    </SafeAreaView>
+      {confirm.element}
+    </InsetFrame>
   );
 }

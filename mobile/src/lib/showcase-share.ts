@@ -30,7 +30,7 @@ export async function shareShowcase(
   makerName: string,
 ): Promise<void> {
   const url = showcaseShareUrl(showcase.id, SITE);
-  const text = `${showcase.title?.trim() || 'A showcase'} by ${makerName} on Virgo`;
+  const text = `${showcase.title?.trim() || 'A post'} by ${makerName} on Virgo`;
   try {
     await Share.share(
       Platform.OS === 'ios' ? { url, message: text } : { message: `${text}: ${url}` },

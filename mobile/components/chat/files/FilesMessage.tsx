@@ -21,7 +21,9 @@ import {
 } from '@/src/api';
 import type { UploadFile, UploadJob } from '@/src/lib/chat-uploads';
 import { useTheme } from '@/src/hooks';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
+import { useCardWidth } from '../cards/CardFrame';
 import { NotSentFrame, notSentOutline } from '../NotSent';
 import {
   PendingVoiceNote,
@@ -39,9 +41,6 @@ for (const Icon of [AlertCircleIcon, ClockIcon, DownloadIcon, ForwardIcon, Image
 /** The grid's width on the boards; never past 80% of the thread. */
 const GRID_WIDTH = 240;
 const GAP = 2;
-/** Over a photograph the shade is dark in either theme. */
-const SCRIM = `${PALETTES.light.foreground}66`;
-const PILL = `${PALETTES.light.foreground}B3`;
 
 /** The image cache's key for a chat photo: its id, since its links change every six hours. */
 export function chatPhotoKey(attachmentId: string, size: 'thumb' | 'full'): string {
@@ -173,8 +172,8 @@ export function PhotoGrid({
               >
                 <TileImage tile={tile} />
                 {i === 3 && more > 0 ? (
-                  <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: SCRIM }}>
-                    <Text className="text-action-foreground text-title font-bold">+{more}</Text>
+                  <View className="absolute inset-0 items-center justify-center bg-scrim/55">
+                    <Text className="text-white text-title font-bold">+{more}</Text>
                   </View>
                 ) : (
                   <TileOver over={tile.over} big={n === 1} />
@@ -186,9 +185,9 @@ export function PhotoGrid({
       ))}
       {waitingForTap ? (
         <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-          <View className="flex-row items-center gap-1.5 rounded-full px-3 py-1.5" style={{ backgroundColor: PILL }}>
-            <ImageIcon size={14} className="text-action-foreground" />
-            <Text className="text-action-foreground text-meta font-semibold">Tap to load</Text>
+          <View className="flex-row items-center gap-1.5 rounded-full bg-scrim/70 px-3 py-1.5">
+            <ImageIcon size={14} className="text-white" />
+            <Text className="text-white text-meta font-semibold">Tap to load</Text>
           </View>
         </View>
       ) : null}
@@ -239,14 +238,14 @@ function TileOver({ over, big }: { over: Tile['over']; big: boolean }) {
           : null
         : null;
   return (
-    <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: SCRIM }}>
-      <View className="flex-row items-center gap-1.5 rounded-full px-2.5 py-1" style={{ backgroundColor: PILL }}>
+    <View className="absolute inset-0 items-center justify-center bg-scrim/40">
+      <View className="flex-row items-center gap-1.5 rounded-full bg-scrim/70 px-2.5 py-1">
         {over.kind === 'waiting' ? (
-          <WifiOffIcon size={13} className="text-action-foreground" />
+          <WifiOffIcon size={14} className="text-white" />
         ) : over.kind === 'queued' ? (
-          <ClockIcon size={13} className="text-action-foreground" />
+          <ClockIcon size={14} className="text-white" />
         ) : null}
-        {words ? <Text className="text-action-foreground text-meta font-semibold">{words}</Text> : null}
+        {words ? <Text className="text-white text-meta font-semibold">{words}</Text> : null}
       </View>
     </View>
   );
@@ -256,14 +255,14 @@ function TileOver({ over, big }: { over: Tile['over']; big: boolean }) {
 function PdfTile() {
   return (
     <View className="w-11 h-[52px] rounded-[10px] bg-destructive/10 items-center justify-end pb-2">
-      <Text className="text-destructive text-meta font-extrabold">PDF</Text>
+      <Text className="text-destructive text-meta font-bold">PDF</Text>
     </View>
   );
 }
 
 /**
  * A PDF in the thread: what it is and how big, before anyone downloads it.
- * The card, or its round button, opens it.
+ * The whole card opens it; the round arrow only shows that it does.
  */
 export function FileCard({
   name,
@@ -282,8 +281,7 @@ export function FileCard({
   onLongPress?: () => void;
   children?: ReactNode;
 }) {
-  const { width } = useWindowDimensions();
-  const cardWidth = Math.min(268, Math.floor((width - 32) * 0.8));
+  const cardWidth = useCardWidth(268);
   return (
     <Pressable
       onPress={canOpen ? onOpen : undefined}
@@ -295,29 +293,23 @@ export function FileCard({
       className="rounded-[20px] bg-card border border-border/40 active:opacity-60"
       style={{ width: cardWidth }}
     >
-      <View className="flex-row items-center gap-3 p-2.5">
+      <View className="flex-row items-center gap-3 p-3">
         <PdfTile />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {name}
           </Text>
           <Text
-            className={`text-meta leading-[18px] ${failed ? 'text-destructive' : 'text-muted-foreground'}`}
+            className={`text-meta ${failed ? 'text-destructive' : 'text-muted-foreground'}`}
             numberOfLines={1}
           >
             {detail}
           </Text>
         </View>
         {canOpen ? (
-          <Pressable
-            onPress={onOpen}
-            onLongPress={onLongPress}
-            accessibilityRole="button"
-            accessibilityLabel={`Download ${name}`}
-            className="w-11 h-11 rounded-full bg-muted items-center justify-center active:opacity-60"
-          >
-            <DownloadIcon size={18} className="text-foreground" />
-          </Pressable>
+          <View className="w-11 h-11 rounded-full bg-muted items-center justify-center">
+            <DownloadIcon size={20} className="text-foreground" />
+          </View>
         ) : null}
       </View>
       {children}
@@ -353,12 +345,14 @@ export function sendingLine(upload: UploadJob | null | undefined, isOffline: boo
 
 /** A reply's quote, over the photos or the file. */
 function Quote({ sender, line, mine }: { sender: string; line: string; mine: boolean }) {
+  const { isDark } = useTheme();
   return (
     <View
       className={`rounded-xl px-2.5 py-1.5 mb-1 ${mine ? 'bg-muted' : 'bg-card border border-border/40'}`}
-      style={{ borderLeftWidth: 2, borderLeftColor: PALETTES.light.primary, maxWidth: 260 }}
+      style={{ borderLeftWidth: 2, borderLeftColor: (isDark ? PALETTES.dark : PALETTES.light).primary, maxWidth: 260 }}
     >
-      <Text className="text-primary text-meta font-bold" numberOfLines={1}>
+      {/* The accent is too faint to read on the grey of your own. */}
+      <Text className={`text-meta font-bold ${mine ? 'text-foreground' : 'text-primary'}`} numberOfLines={1}>
         {sender}
       </Text>
       <Text className="text-muted-foreground text-meta" numberOfLines={1}>
@@ -419,8 +413,10 @@ export const FilesMessage = memo(function FilesMessage({
   accessibilityActions,
   onAccessibilityAction,
 }: FilesMessageProps) {
+  const { isDark } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
-  const width = Math.min(GRID_WIDTH, Math.floor((windowWidth - 32) * 0.8));
+  const room = windowWidth - PAGE_MARGIN * 2;
+  const width = useCardWidth(GRID_WIDTH);
   const [asked, setAsked] = useState(false);
   const caption = filesCaption(message);
   const attachments = message.attachments ?? [];
@@ -463,9 +459,22 @@ export const FilesMessage = memo(function FilesMessage({
 
   // A voice note plays from the bubble itself: double-tap is Play or Pause,
   // and the speed is one of its actions while it is the note playing.
-  const actions = isVoice ? [...voiceNoteActions(voice), ...accessibilityActions] : accessibilityActions;
+  // Photos and a file are read as one thing with their words, so what a tap
+  // on them does is an action too: the parts cannot be reached one by one.
+  const firstReady = isVoice ? -1 : attachments.findIndex((a) => a.status === 'ready');
+  const openLabel = !isPhotos ? 'Open the file' : waitingForTap ? 'Load the photos' : 'Open the photos';
+  const actions = isVoice
+    ? [...voiceNoteActions(voice), ...accessibilityActions]
+    : firstReady >= 0
+      ? [{ name: 'open', label: openLabel }, ...accessibilityActions]
+      : accessibilityActions;
   const onAction = (e: AccessibilityActionEvent) => {
     if (isVoice && runVoiceNoteAction(voice, e.nativeEvent.actionName)) return;
+    if (e.nativeEvent.actionName === 'open' && firstReady >= 0) {
+      if (isPhotos) pressTile(firstReady);
+      else onOpenFile(message, attachments[firstReady]);
+      return;
+    }
     onAccessibilityAction(e);
   };
   const hint =
@@ -500,7 +509,7 @@ export const FilesMessage = memo(function FilesMessage({
           onLongPress={onHold}
         >
           {captionInCard ? (
-            <Text className="text-foreground text-body leading-5 px-3 pb-2.5">{caption}</Text>
+            <Text className="text-foreground text-body px-3 pb-2.5">{caption}</Text>
           ) : null}
         </FileCard>
       );
@@ -531,7 +540,13 @@ export const FilesMessage = memo(function FilesMessage({
         className={mine ? 'items-end gap-1' : 'items-start gap-1'}
         style={
           lit
-            ? { outlineWidth: 2.5, outlineStyle: 'solid', outlineOffset: 3, outlineColor: PALETTES.light.ring, borderRadius: 20 }
+            ? {
+                outlineWidth: 2.5,
+                outlineStyle: 'solid',
+                outlineOffset: 3,
+                outlineColor: (isDark ? PALETTES.dark : PALETTES.light).ring,
+                borderRadius: 20,
+              }
             : undefined
         }
       >
@@ -540,7 +555,7 @@ export const FilesMessage = memo(function FilesMessage({
           <View className="rounded-[20px] bg-card border border-border/40 overflow-hidden" style={{ width: width + 2 }}>
             {body}
             <Pressable onLongPress={onHold} delayLongPress={300}>
-              <Text className="text-foreground text-body leading-5 px-3 pt-2 pb-2.5">{caption}</Text>
+              <Text className="text-foreground text-body px-3 pt-2 pb-2.5">{caption}</Text>
             </Pressable>
           </View>
         ) : (
@@ -551,9 +566,9 @@ export const FilesMessage = memo(function FilesMessage({
             onLongPress={onHold}
             delayLongPress={300}
             className="rounded-[20px] bg-action px-3.5 py-2.5"
-            style={{ maxWidth: Math.max(width, Math.floor((windowWidth - 32) * 0.78)) }}
+            style={{ maxWidth: Math.max(width, Math.floor(room * 0.78)) }}
           >
-            <Text className="text-action-foreground text-body leading-5">{caption}</Text>
+            <Text className="text-action-foreground text-body">{caption}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -561,8 +576,8 @@ export const FilesMessage = memo(function FilesMessage({
         <Pressable
           onPress={() => onSendingPress(upload)}
           accessibilityRole="button"
-          hitSlop={8}
-          className="mt-1 px-1 active:opacity-60"
+          hitSlop={{ left: 8, right: 8 }}
+          className="min-h-[44px] justify-center px-1 active:opacity-60"
         >
           <Text className="text-meta text-primary font-semibold">{metaLine}</Text>
         </Pressable>
@@ -588,14 +603,15 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
 }: {
   upload: UploadJob;
   isOffline: boolean;
-  /** A tap: try again or discard when it failed, once more when it is waiting. */
+  /** A tap: retry or discard when it failed, once more when it is waiting. */
   onPress: (upload: UploadJob) => void;
   /** The round retry button beside one that didn't go (board 300). */
   onRetry?: (upload: UploadJob) => void;
 }) {
   const { isDark } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
-  const width = Math.min(GRID_WIDTH, Math.floor((windowWidth - 32) * 0.8));
+  const room = windowWidth - PAGE_MARGIN * 2;
+  const width = useCardWidth(GRID_WIDTH);
   const status = sendingLine(upload, isOffline) ?? 'Sending…';
   const failed = upload.status === 'failed';
   const tappable = failed || upload.status === 'waiting';
@@ -622,7 +638,7 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
   /*
    * Didn't go (board 300): the same dashed destructive outline, "Not sent" and
    * round retry button as a line of words that didn't. A tap on it still
-   * offers Try again and Discard.
+   * offers Retry and Discard.
    */
   if (failed) {
     const words = upload.failure === 'storage-full' ? 'Not sent · Out of storage' : 'Not sent';
@@ -635,14 +651,14 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
           onPress={() => onPress(upload)}
           accessibilityRole="button"
           accessibilityLabel={`You: ${what}${upload.caption ? `, ${upload.caption}` : ''}, ${words}`}
-          accessibilityHint="Shows try again and discard"
+          accessibilityHint="Shows retry and discard"
           className="items-end gap-1 rounded-[22px] p-1 active:opacity-60"
           style={notSentOutline(isDark)}
         >
           {upload.kind === 'photos' ? (
             <View pointerEvents="none" style={{ opacity: 0.75 }}>
               {/* Inside the outline, and narrower: the retry button takes a share of the row. */}
-              <PhotoGrid tiles={tiles} width={Math.min(width, Math.floor((windowWidth - 32) * 0.72)) - 12} />
+              <PhotoGrid tiles={tiles} width={Math.min(width, Math.floor(room * 0.72)) - 12} />
             </View>
           ) : upload.kind === 'voice' ? (
             <View pointerEvents="none">
@@ -654,8 +670,8 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
             </View>
           ) : null}
           {upload.caption ? (
-            <View className="rounded-[18px] bg-muted px-3.5 py-2.5" style={{ maxWidth: Math.floor((windowWidth - 32) * 0.7) }}>
-              <Text className="text-foreground text-body leading-5">{upload.caption}</Text>
+            <View className="rounded-[18px] bg-muted px-3.5 py-2.5" style={{ maxWidth: Math.floor(room * 0.7) }}>
+              <Text className="text-foreground text-body">{upload.caption}</Text>
             </View>
           ) : null}
         </Pressable>
@@ -694,8 +710,8 @@ export const PendingFilesBubble = memo(function PendingFilesBubble({
           </View>
         ) : null}
         {upload.caption ? (
-          <View className="rounded-[20px] bg-action px-3.5 py-2.5" style={{ maxWidth: Math.floor((windowWidth - 32) * 0.78) }}>
-            <Text className="text-action-foreground text-body leading-5">{upload.caption}</Text>
+          <View className="rounded-[20px] bg-action px-3.5 py-2.5" style={{ maxWidth: Math.floor(room * 0.78) }}>
+            <Text className="text-action-foreground text-body">{upload.caption}</Text>
           </View>
         ) : null}
         <View className="flex-row items-center gap-1 mt-0.5 px-1">

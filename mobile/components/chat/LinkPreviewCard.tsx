@@ -1,10 +1,12 @@
-import { memo, useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { memo, useEffect, useState } from 'react';
+import { Pressable, Text, View, useWindowDimensions, type AccessibilityActionEvent } from 'react-native';
 import { BriefcaseIcon, FileTextIcon, ImageIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { describeAlbumCount, type LinkPreview } from '@/src/api';
 import { useLinkPreview } from '@/src/hooks/useChat';
 import { RemoteImage } from '@/components/RemoteImage';
+import { shortDate } from '@/src/lib/dates';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { ChatAvatar } from './ChatAvatar';
 import { openChatLink } from './links';
 
@@ -12,26 +14,18 @@ for (const Icon of [BriefcaseIcon, FileTextIcon, ImageIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
+/** What a bubble of words keeps clear on each side. The card's width is worked out from it. */
+export const BUBBLE_PAD = 12.25;
+/** A hairline each side, on somebody else's bubble. */
+const BUBBLE_EDGES = 2;
+/** How much of the thread's width a bubble or a card may take. */
+export const BUBBLE_SHARE = 0.84;
+
 /**
- * The card's width inside a bubble. A bubble is at most 80% of the thread's
- * width (16 in from each edge) and pads 14 on each side; the card fills that
- * up to this.
+ * The card's width inside a bubble. A bubble is at most BUBBLE_SHARE of the thread's
+ * width; the card fills what its padding leaves, up to this.
  */
 const PREVIEW_MAX = 240;
-
-/** "Sat, 14 Feb" from a plain YYYY-MM-DD, read as a local day. */
-function jobDay(date: string | null): string | null {
-  if (!date) return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const d = match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : new Date(date);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {}),
-  });
-}
 
 /** What a screen reader says for the card. */
 function describe(preview: LinkPreview): string {
@@ -43,7 +37,7 @@ function describe(preview: LinkPreview): string {
     case 'post':
       return `Post, ${preview.title}, by ${preview.subtitle}`;
     case 'job':
-      return `Job, ${preview.title}${preview.date ? `, ${jobDay(preview.date)}` : ''}`;
+      return `Job, ${preview.title}${preview.date ? `, ${shortDate(preview.date)}` : ''}`;
     case 'statement':
       return 'Package statement';
   }
@@ -59,13 +53,14 @@ function describe(preview: LinkPreview): string {
  *
  * On a slow line, or with "Only when I tap", the picture is not asked for at
  * all: the card is its words, with "Tap to load picture" for this one card.
- * A profile shows its initials rather than its photograph.
+ * A profile shows its initial rather than its photograph.
  */
 export const LinkPreviewCard = memo(function LinkPreviewCard({
   url,
   onBubble,
   onLongPress,
   autoLoad,
+  onPictureWaiting,
 }: {
   url: string;
   /** Which bubble it sits in: a white card on yours, a paper one on theirs. */
@@ -73,12 +68,23 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
   onLongPress?: () => void;
   /** Whether its picture loads without a tap, on this connection and setting. */
   autoLoad: boolean;
+  /** Told how to load the picture while it waits for a tap, and null once it does not. */
+  onPictureWaiting?: (load: (() => void) | null) => void;
 }) {
   const { data: preview } = useLinkPreview(url);
   const [asked, setAsked] = useState(false);
   const showPicture = autoLoad || asked;
   const { width: windowWidth } = useWindowDimensions();
-  const width = Math.min(PREVIEW_MAX, Math.floor((windowWidth - 32) * 0.8) - 28);
+  const bubble = Math.floor((windowWidth - PAGE_MARGIN * 2) * BUBBLE_SHARE);
+  const width = Math.min(PREVIEW_MAX, bubble - BUBBLE_PAD * 2 - (onBubble === 'theirs' ? BUBBLE_EDGES : 0));
+  const image =
+    preview?.kind === 'album' ? (preview.thumbs[0] ?? null) : preview?.kind === 'post' ? preview.imageUrl : null;
+  const waiting = !!image && !showPicture;
+  useEffect(() => {
+    if (!waiting || !onPictureWaiting) return;
+    onPictureWaiting(() => setAsked(true));
+    return () => onPictureWaiting(null);
+  }, [waiting, onPictureWaiting]);
   if (!preview) return null;
 
   const surface = onBubble === 'mine' ? 'bg-card' : 'bg-background';
@@ -90,10 +96,19 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
     accessibilityRole: 'link' as const,
     accessibilityLabel: describe(preview),
     accessibilityHint: 'Opens the link',
+    accessibilityActions: [
+      ...(onLongPress ? [{ name: 'longpress', label: 'Message actions' }] : []),
+      ...(waiting ? [{ name: 'loadPicture', label: 'Load the picture' }] : []),
+    ],
+    onAccessibilityAction: (e: AccessibilityActionEvent) => {
+      if (e.nativeEvent.actionName === 'longpress') onLongPress?.();
+      if (e.nativeEvent.actionName === 'loadPicture') setAsked(true);
+    },
   };
+  // In a group a face stands beside the bubble, which leaves it less room.
+  const size = { width, maxWidth: '100%' as const };
 
   if (preview.kind === 'album' || preview.kind === 'post') {
-    const image = preview.kind === 'album' ? (preview.thumbs[0] ?? null) : preview.imageUrl;
     const subtitle =
       preview.kind === 'album'
         ? `${describeAlbumCount(preview.counts)} · Client link`
@@ -101,26 +116,26 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
     return (
       <Pressable
         {...common}
-        className={`mt-2 rounded-2xl overflow-hidden ${surface} active:opacity-60`}
-        style={{ width: width }}
+        className={`mt-2 rounded-[14px] overflow-hidden ${surface} active:opacity-60`}
+        style={size}
       >
         {image && showPicture ? (
-          <RemoteImage source={{ uri: image }} style={{ width: width, height: 112 }} contentFit="cover" />
+          <RemoteImage source={{ uri: image }} style={{ width: '100%', height: 112 }} contentFit="cover" />
         ) : !image ? (
           <View className="bg-muted items-center justify-center" style={{ height: 112 }}>
             <ImageIcon size={24} className="text-muted-foreground" />
           </View>
         ) : null}
-        <View className="px-3 pt-2.5 pb-3">
-          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
+        <View className="p-3">
+          <Text className="text-foreground text-body font-semibold" numberOfLines={2}>
             {preview.title}
           </Text>
           {subtitle ? (
-            <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta" numberOfLines={1}>
               {subtitle}
             </Text>
           ) : null}
-          {image && !showPicture ? (
+          {waiting ? (
             <Pressable
               onPress={() => setAsked(true)}
               accessibilityRole="button"
@@ -129,7 +144,7 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
               className="mt-2 self-start flex-row items-center gap-1.5 active:opacity-60"
             >
               <ImageIcon size={14} className="text-primary" />
-              <Text className="text-primary text-meta leading-[18px] font-semibold">
+              <Text className="text-primary text-meta font-semibold">
                 Tap to load picture
               </Text>
             </Pressable>
@@ -140,7 +155,7 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
   }
 
   // A profile, a job or a statement: a tile and two lines.
-  const day = preview.kind === 'job' ? jobDay(preview.date) : null;
+  const day = preview.kind === 'job' && preview.date ? shortDate(preview.date) : null;
   const subtitle =
     preview.kind === 'profile'
       ? preview.subtitle
@@ -150,15 +165,14 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
   return (
     <Pressable
       {...common}
-      className={`mt-2 rounded-[14px] p-2.5 flex-row items-center gap-2.5 ${surface} active:opacity-60`}
-      style={{ width: width }}
+      className={`mt-2 rounded-[14px] p-3 flex-row items-center gap-3 ${surface} active:opacity-60`}
+      style={size}
     >
       {preview.kind === 'profile' ? (
         <ChatAvatar
           name={preview.title}
           url={showPicture ? preview.imageUrl : null}
           size={40}
-          initials={2}
         />
       ) : (
         <View className="w-10 h-10 rounded-full bg-primary/10 items-center justify-center">
@@ -170,11 +184,11 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
         </View>
       )}
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
           {preview.kind === 'statement' ? 'Package statement' : preview.title}
         </Text>
         {subtitle ? (
-          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta" numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}

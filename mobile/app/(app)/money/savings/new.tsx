@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
-import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
+import { Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Trash2Icon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import {
-  ApiError,
   SAVING_ICONS,
   isoDay,
   minorToPesos,
@@ -16,9 +12,13 @@ import {
   useCreateMoneySaving,
   useDeleteMoneySaving,
   useMoneySaving,
+  useTheme,
   useUpdateMoneySaving,
 } from '@/src/hooks';
-import { DateTimeField } from '@/components';
+import { TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { DateTimeField } from '@/components/DateTimeField';
+import { DetailFallback } from '@/components/DetailFallback';
 import {
   ChoiceChip,
   ChoiceChips,
@@ -26,18 +26,20 @@ import {
   FormField,
   FormFooter,
   FormInput,
+  FormSaveError,
 } from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
-import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
+import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
+import { goBackOr } from '@/components/ScreenHeader';
 import { SAVING_STARTS, savingGlyph } from '@/components/money/SavingBits';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
-import { errorLine } from '@/src/lib/say-error';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { PALETTES } from '@/theme';
 
-cssInterop(Trash2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-for (const icon of SAVING_ICONS) {
-  cssInterop(savingGlyph(icon), { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+/** Where the form closes to when nothing is behind it. */
+const SAVINGS = '/money?tab=savings';
 
 const ICON_NAMES: Record<SavingIcon, string> = {
   gear: 'Gear',
@@ -56,10 +58,6 @@ function dateOf(day: string): Date {
   return new Date(y, m - 1, d);
 }
 
-function problem(error: unknown): string {
-  return errorLine(error);
-}
-
 const Peso = () => <Text className="text-muted-foreground text-control font-semibold">₱</Text>;
 
 /**
@@ -71,7 +69,10 @@ const Peso = () => <Text className="text-muted-foreground text-control font-semi
 export default function SavingFormScreen() {
   const { edit } = useLocalSearchParams<{ edit?: string }>();
   const isEdit = !!edit;
-  const { saving: existing } = useMoneySaving(edit);
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const confirm = useConfirm();
+  const { saving: existing, error: existingError, loadFailed, refetch } = useMoneySaving(edit);
   const create = useCreateMoneySaving();
   const update = useUpdateMoneySaving();
   const remove = useDeleteMoneySaving();
@@ -83,6 +84,8 @@ export default function SavingFormScreen() {
   const [keptIn, setKeptIn] = useState('');
   const [starting, setStarting] = useState('');
   const [loaded, setLoaded] = useState(!isEdit);
+  // Why the last save failed, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
 
   useEffect(() => {
     if (!existing || loaded) return;
@@ -97,7 +100,7 @@ export default function SavingFormScreen() {
   const { allowLeave } = useDiscardGuard({ name, icon, goal, by: by?.getTime() ?? null, keptIn, starting }, loaded);
   const leave = () => {
     allowLeave();
-    router.back();
+    goBackOr(SAVINGS);
   };
 
   const goalMinor = goal.trim() ? pesosToMinor(goal) : null;
@@ -106,9 +109,18 @@ export default function SavingFormScreen() {
   const startingWrong = starting.trim().length > 0 && startingMinor === null;
   const busy = create.isPending || update.isPending;
   const canSave = loaded && name.trim().length > 0 && !goalWrong && !startingWrong;
+  // Said under the button while it waits.
+  const stillNeeds = !name.trim()
+    ? 'Still needs a name.'
+    : goalWrong
+      ? 'Check how much you need.'
+      : startingWrong
+        ? 'Check how much you already have.'
+        : undefined;
 
   const save = () => {
     if (!canSave || busy) return;
+    setSaveError(null);
     const fields = {
       name: name.trim(),
       icon,
@@ -119,7 +131,7 @@ export default function SavingFormScreen() {
     if (isEdit && edit) {
       update.mutate(
         { id: edit, ...fields },
-        { onSuccess: leave, onError: (error) => Alert.alert("Couldn't save it", problem(error)) },
+        { onSuccess: leave, onError: (error) => setSaveError(error) },
       );
       return;
     }
@@ -130,44 +142,50 @@ export default function SavingFormScreen() {
           allowLeave();
           router.replace(`/money/savings/${saving.id}`);
         },
-        onError: (error) => Alert.alert("Couldn't create it", problem(error)),
+        onError: (error) => setSaveError(error),
       },
     );
   };
 
-  const confirmDelete = () =>
-    Alert.alert(
-      'Delete this saving?',
-      'The saving and its history go. Your money is wherever you keep it: Virgo never held it.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () =>
-            edit &&
-            remove.mutate(edit, {
-              onSuccess: () => {
-                allowLeave();
-                // Past the saving's own screen, which has nothing to show now.
-                router.dismissTo('/money?tab=savings');
-              },
-              onError: (error) => Alert.alert("Couldn't delete it", problem(error)),
-            }),
-        },
-      ],
+  const askDelete = () =>
+    confirm.ask({
+      title: 'Delete this saving?',
+      message: 'The saving and its history go. Your money is wherever you keep it: Virgo never held it.',
+      onConfirm: () => remove.mutateAsync(edit as string),
+      onDone: () => {
+        allowLeave();
+        // Past the saving's own screen, which has nothing to show now.
+        router.dismissTo(SAVINGS);
+      },
+    });
+
+  // Until it is there: the form was empty, with a Save that stayed grey.
+  // Once filled it stays, whatever happens to the saving behind it.
+  if (isEdit && !existing && !loaded) {
+    return (
+      <DetailFallback
+        form
+        title="Edit saving"
+        what="this saving"
+        gone="It was deleted."
+        fallback={SAVINGS}
+        error={existingError}
+        failed={loadFailed}
+        onRetry={() => void refetch()}
+      />
     );
+  }
 
   return (
     <InsetFrame edges={['top']}>
-      <FormHeader title={isEdit ? 'Edit saving' : 'New saving'} />
+      <FormHeader title={isEdit ? 'Edit saving' : 'New saving'} onClose={() => goBackOr(SAVINGS)} />
       <KeyboardFrame>
         <KeyboardScroll
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           className="flex-1"
-          contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 24 }}
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
         >
           <FormField label="What is it for?">
             <FormInput
@@ -197,7 +215,7 @@ export default function SavingFormScreen() {
           </FormField>
 
           <FormField label="Picture">
-            <View className="flex-row flex-wrap gap-2.5" accessibilityRole="radiogroup">
+            <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup">
               {SAVING_ICONS.map((value) => {
                 const Glyph = savingGlyph(value);
                 const on = icon === value;
@@ -208,11 +226,11 @@ export default function SavingFormScreen() {
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on }}
                     accessibilityLabel={ICON_NAMES[value]}
-                    className={`w-11 h-11 rounded-xl items-center justify-center active:opacity-60 ${
+                    className={`w-[44px] h-[44px] rounded-[14px] items-center justify-center active:opacity-60 ${
                       on ? 'bg-foreground' : 'bg-muted'
                     }`}
                   >
-                    <Glyph size={20} className={on ? 'text-background' : 'text-foreground'} />
+                    <Glyph size={20} color={on ? palette.background : palette.foreground} />
                   </Pressable>
                 );
               })}
@@ -274,27 +292,28 @@ export default function SavingFormScreen() {
               />
             </FormField>
           ) : (
-            <Pressable
-              onPress={confirmDelete}
-              disabled={remove.isPending}
-              accessibilityRole="button"
-              className="min-h-12 flex-row items-center justify-center gap-2 rounded-[14px] active:opacity-60"
-            >
-              <Trash2Icon size={16} className="text-destructive" />
-              <Text className="text-destructive text-body font-semibold">
-                {remove.isPending ? 'Deleting…' : 'Delete saving'}
-              </Text>
-            </Pressable>
+            <TextButton tone="danger" label="Delete saving" onPress={askDelete} />
           )}
         </KeyboardScroll>
 
         <FormFooter
-          label={isEdit ? 'Save changes' : 'Create saving'}
+          label={busy ? 'Saving…' : isEdit ? 'Save changes' : 'Create saving'}
           onPress={save}
           disabled={!canSave}
+          note={stillNeeds}
           busy={busy}
+          notice={
+            saveError ? (
+              <FormSaveError
+                error={saveError}
+                title={isEdit ? 'Couldn’t save it' : 'Couldn’t create it'}
+                thing="saving"
+              />
+            ) : undefined
+          }
         />
       </KeyboardFrame>
+      {confirm.element}
     </InsetFrame>
   );
 }

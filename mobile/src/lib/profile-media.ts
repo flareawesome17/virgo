@@ -255,7 +255,7 @@ export function profileActionMessage(err: unknown, action: ProfileAction): strin
     return "Photos and a film can't share a post. A film is posted on its own.";
   }
   if (code === 'SHOWCASE_LIMIT') {
-    return 'You have 100 showcases, which is the most there can be. Delete one to post another.';
+    return 'You have 100 posts, which is the most there can be. Delete one to post another.';
   }
   if (code === 'COMMENTS_OFF') return 'Comments are off for this post.';
   if (code === 'SHELF_NAME_TAKEN' || (action === 'shelf' && status === 409)) {
@@ -290,7 +290,7 @@ export function profileActionMessage(err: unknown, action: ProfileAction): strin
   if (status === 429) return "You're doing that a lot. Wait a moment and try again.";
   if (action === 'connect' && status === 404) return "This profile isn't available any more.";
   if ((action === 'comment' || action === 'keep' || action === 'report') && status === 404) {
-    return "This showcase isn't available any more.";
+    return "This post isn't available any more.";
   }
   return ACTION_COPY[action];
 }

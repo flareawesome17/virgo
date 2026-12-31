@@ -1,4 +1,3 @@
-import { View, Pressable } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { InsetFrame } from '@/components/InsetFrame';
 import { useCreateWorkspace, usePlanLimits } from '@/src/hooks';
@@ -9,7 +8,9 @@ import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormHeader } from '@/components/FormHeader';
 import { useState } from 'react';
 import { FormField, FormFooter, FormInput, FormNotice, FormSaveError } from '@/components/Form';
+import { WorkspaceColors } from '@/components/WorkspaceColors';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 // The colours a workspace can wear: data people choose, kept with the rest
 // of the workspace code rather than typed out again here.
 import { ACCENT_COLORS } from '@/src/lib/workspaces';
@@ -47,10 +48,10 @@ export default function CreateWorkspaceScreen() {
           allowLeave();
           if (forAlbum) {
             router.dismissTo({ pathname: '/albums/create', params: { workspaceId: workspace.id } });
-            toast(`${workspace.name} is ready`);
-            return;
+          } else {
+            router.replace(`/workspaces/${workspace.id}`);
           }
-          router.replace(`/workspaces/${workspace.id}`);
+          toast(`${workspace.name} is ready`);
         },
         // Said above the button. A 403 here is the workspace limit (the count
         // on this screen was stale), and its message is written for people, so
@@ -74,7 +75,7 @@ export default function CreateWorkspaceScreen() {
           keyboardDismissMode="on-drag"
           className="flex-1"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 24 }}
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
           keyboardShouldPersistTaps="handled"
         >
           {forAlbum && !atWorkspaceLimit ? (
@@ -115,39 +116,24 @@ export default function CreateWorkspaceScreen() {
             />
           </FormField>
 
-          {/* The swatch alone, ringed when chosen. Each had its name under it
-              in ten-point type, and a preview card below repeated the choice. */}
           <FormField label="Colour" hint="Shown on its tile until it has a cover photo.">
-            <View className="flex-row flex-wrap gap-3.5 py-1" accessibilityRole="radiogroup">
-              {ACCENT_COLORS.map((c) => {
-                const on = accentColor === c.hex;
-                return (
-                  <Pressable
-                    key={c.hex}
-                    onPress={() => setAccentColor(c.hex)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: on }}
-                    accessibilityLabel={c.name}
-                    hitSlop={4}
-                    className={`w-11 h-11 rounded-full items-center justify-center border-2 active:opacity-60 ${
-                      on ? 'border-foreground' : 'border-transparent'
-                    }`}
-                  >
-                    <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: c.hex }} />
-                  </Pressable>
-                );
-              })}
-            </View>
+            <WorkspaceColors value={accentColor} onChange={setAccentColor} />
           </FormField>
         </KeyboardScroll>
 
         <FormFooter
-          label={forAlbum ? 'Create and go back to the album' : 'Create workspace'}
+          label={
+            createWorkspace.isPending
+              ? 'Creating…'
+              : forAlbum
+                ? 'Create and go back to the album'
+                : 'Create workspace'
+          }
           onPress={() => {
             setSaveError(null);
             handleCreate();
           }}
-          notice={saveError ? <FormSaveError error={saveError} title={'Couldn’t create the workspace'} /> : undefined}
+          notice={saveError ? <FormSaveError error={saveError} title="Couldn’t create the workspace" /> : undefined}
           disabled={!canSave}
           busy={createWorkspace.isPending}
         />

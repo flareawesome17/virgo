@@ -22,6 +22,7 @@ import { Cover, COVER_DARK, useCoverHeight } from '@/components/home/Cover';
 import { YouButton } from '@/components/home/CoverBar';
 import { FinishSetupBanner } from '@/components/home/FinishSetupBanner';
 import { FirstSteps } from '@/components/home/FirstSteps';
+import { OfflineStrip } from '@/components/OfflineStrip';
 import { ForThisShoot } from '@/components/home/ForThisShoot';
 import { MoneyLine } from '@/components/home/MoneyLine';
 import { NewFromPeople } from '@/components/home/NewFromPeople';
@@ -132,6 +133,7 @@ export default function HomeScreen() {
         <Cover day={day} now={now} loading={loading} failed={failed} onRetry={() => void refetch()} />
 
         <View className="flex-1 bg-background" style={{ paddingBottom: tabBarHeight + CLEARANCE }}>
+          <OfflineStrip className="mt-4" />
           <UpdateBanner />
           {/* Above everything of the day, for a new account: what the job
               board and Nearby need, then the steps to a first delivery. */}

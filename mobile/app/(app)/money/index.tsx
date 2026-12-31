@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, RefreshControl, ScrollView, SectionList, Text, View } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import {
@@ -14,12 +14,9 @@ import {
   QrCodeIcon,
   WalletIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import {
-  ApiError,
   categoryLabel,
   dateOfIso,
-  dayLabel,
   formatMoney,
   isOverdue,
   isoDay,
@@ -47,26 +44,38 @@ import {
 } from '@/src/hooks';
 import { PayPickSheet } from '@/components/money/PayPickSheet';
 import { BottomSheet } from '@/components/BottomSheet';
-import { CardListSkeleton, EmptyState, FilterChip, ScreenHeader } from '@/components';
+import {
+  Button,
+  CardListSkeleton,
+  EmptyState,
+  FilterChip,
+  IconButton,
+  ListRow,
+  ScreenHeader,
+  SectionHeading,
+  SheetHeader,
+  Skeleton,
+  TextButton,
+  useConfirm,
+} from '@/components';
 import { DateTile } from '@/components/DateTile';
+import { FormCard } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PageTabs } from '@/components/PageTabs';
+import { PickRow } from '@/components/PickRow';
 import { InsightsPage } from '@/components/money/InsightsPage';
-import { MoneyRow, rowOf, rowOfQueued } from '@/components/money/MoneyRow';
+import { MoneyRow, StillToPay, moneyDay, rowOf, rowOfQueued } from '@/components/money/MoneyRow';
 import { PackageRow } from '@/components/money/PackageRow';
 import { SetAsideSheet } from '@/components/money/SavingBits';
 import { SavingsPage } from '@/components/money/SavingsPage';
 import { SuggestionRow } from '@/components/money/SuggestionRow';
+import { shortDate } from '@/src/lib/dates';
+import { CARD_GAP, PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
 import { discardQueuedMoneyEntry, useMoneyOutbox, type QueuedMoneyEntry } from '@/src/lib/money-outbox';
+import { isDeveloperText } from '@/src/lib/say-error';
 import { setAsidePrompt, useSetAsideOffer } from '@/src/lib/set-aside-prompt';
 import { PALETTES } from '@/theme';
-import { alertError, toast, toastError } from '@/src/lib/toast';
-
-for (const Icon of [
-  ChevronLeftIcon, ChevronRightIcon, ClockAlertIcon, DownloadIcon, PackagePlusIcon, PlusIcon, QrCodeIcon, WalletIcon,
-]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+import { toast, toastError } from '@/src/lib/toast';
 
 type Tab = 'activity' | 'owed' | 'savings' | 'insights';
 const TABS: Tab[] = ['activity', 'owed', 'savings', 'insights'];
@@ -106,48 +115,60 @@ function dueLine(day: string, today: string): { text: string; late: boolean } {
 const netOf = (entry: MoneyEntry) => entry.amountMinor - (entry.withheldMinor ?? 0);
 const nameOf = (entry: MoneyEntry) => entry.counterparty || categoryLabel(entry.kind, entry.category);
 
-/** A section's title: 17 bold, with a quiet note or an action beside it. */
-function SectionTitle({
-  title,
-  note,
-  action,
+/**
+ * An amount, or what stands for it until it is known: its shape while it is on
+ * its way, a dash once it could not be read. A nought would be a claim about
+ * somebody's month.
+ */
+function Amount({
+  minor,
+  failed,
+  lead,
+  ink = 'text-foreground',
+  dash = 'text-muted-foreground',
+  onDark,
 }: {
-  title: string;
-  note?: string;
-  action?: { label: string; onPress: () => void };
+  minor: number | null;
+  failed: boolean;
+  /** The one figure a card is about, rather than one of three under it. */
+  lead?: boolean;
+  ink?: string;
+  dash?: string;
+  onDark?: boolean;
 }) {
+  if (minor === null && !failed) {
+    return (
+      <View
+        accessible
+        accessibilityLabel="Loading"
+        className={`justify-center ${lead ? 'min-h-[34px]' : 'min-h-[21px]'}`}
+      >
+        <Skeleton onDark={onDark} style={lead ? { width: 150, height: 26 } : { width: 64, height: 15 }} />
+      </View>
+    );
+  }
   return (
-    <View className="flex-row items-center justify-between gap-3 mt-7 mb-2.5">
-      <Text className="text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
-        {title}
-      </Text>
-      {action ? (
-        <Pressable onPress={action.onPress} accessibilityRole="button" hitSlop={10} className="active:opacity-60">
-          <Text className="text-primary text-body font-semibold">{action.label}</Text>
-        </Pressable>
-      ) : note ? (
-        <Text className="text-muted-foreground text-meta leading-[18px]">{note}</Text>
-      ) : null}
-    </View>
+    <Text
+      accessibilityLabel={minor === null ? 'Not loaded' : undefined}
+      className={`${lead ? 'text-display font-bold tracking-tight' : 'text-body font-semibold'} ${minor === null ? dash : ink}`}
+      numberOfLines={lead ? undefined : 1}
+      adjustsFontSizeToFit={!lead}
+      minimumFontScale={0.85}
+      style={{ fontVariant: ['tabular-nums'] }}
+    >
+      {minor === null ? '–' : formatMoney(minor)}
+    </Text>
   );
 }
 
 /** One of the three figures under the month's lead. */
-function Figure({ label, minor, tone }: { label: string; minor: number; tone?: 'in' }) {
+function Figure({ label, minor, failed, ink }: { label: string; minor: number | null; failed: boolean; ink?: string }) {
   return (
-    <View className="flex-1 min-w-0">
-      <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
+    <View className="flex-1 min-w-0 gap-0.5">
+      <Text className="text-muted-foreground text-meta" numberOfLines={1}>
         {label}
       </Text>
-      <Text
-        className={`text-body leading-5 font-semibold mt-0.5 ${tone === 'in' ? 'text-success' : 'text-foreground'}`}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.85}
-        style={{ fontVariant: ['tabular-nums'] }}
-      >
-        {formatMoney(minor)}
-      </Text>
+      <Amount minor={minor} failed={failed} ink={ink} />
     </View>
   );
 }
@@ -169,11 +190,10 @@ function OwedRow({
   onPaid: () => void;
 }) {
   const due = dueLine(entry.occurredOn, today);
-  const income = entry.kind === 'income';
   const name = nameOf(entry);
   return (
     <View
-      className={`bg-card border-x border-b border-border/40 flex-row items-center gap-3 pl-4 pr-3 ${
+      className={`bg-card border-x border-b border-border/40 flex-row items-center gap-3 px-4 ${
         first ? 'rounded-t-[20px] border-t' : ''
       } ${last ? 'rounded-b-[20px]' : ''}`}
     >
@@ -185,36 +205,26 @@ function OwedRow({
       >
         <DateTile small={MONTH_SHORT[Number(entry.occurredOn.slice(5, 7)) - 1]} large={entry.occurredOn.slice(8, 10)} />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={2}>
             {name}
           </Text>
           <Text
-            className={`text-meta leading-[18px] mt-0.5 ${due.late ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}
+            className={`text-meta mt-0.5 ${due.late ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}
             numberOfLines={1}
           >
             {due.text}
           </Text>
         </View>
-        <Text className="text-foreground text-body font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
-          {formatMoney(netOf(entry))}
-        </Text>
       </Pressable>
-      <Pressable
-        onPress={onPaid}
-        accessibilityRole="button"
-        accessibilityLabel={income ? `Mark ${name} as paid to you` : `Mark ${name} as paid`}
-        accessibilityHint="Asks which day"
-        className="min-h-[44px] rounded-xl bg-secondary px-3.5 justify-center active:opacity-60"
-      >
-        <Text className="text-foreground text-body font-semibold">Paid</Text>
-      </Pressable>
+      <StillToPay
+        amount={formatMoney(netOf(entry))}
+        name={name}
+        hint="Asks which day"
+        onPress={onPress}
+        onMarkPaid={onPaid}
+      />
     </View>
   );
-}
-
-/** "Thu, Dec 18". */
-function shortDay(day: string): string {
-  return dateOfIso(day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 /** The day before `day`, both YYYY-MM-DD. */
@@ -222,37 +232,6 @@ function dayBefore(day: string): string {
   const date = dateOfIso(day);
   date.setDate(date.getDate() - 1);
   return isoDay(date);
-}
-
-/** One answer to "When did they pay?": a round mark, the day, its date. */
-function WhenChoice({
-  label,
-  detail,
-  on,
-  onPress,
-}: {
-  label: string;
-  detail?: string;
-  on: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: on }}
-      accessibilityLabel={detail ? `${label}, ${detail}` : label}
-      className={`min-h-[56px] flex-row items-center gap-3 px-3.5 py-1.5 rounded-[14px] border active:opacity-60 ${
-        on ? 'border-primary/40 bg-primary/10' : 'border-border/60 bg-background'
-      }`}
-    >
-      <View className={`w-[22px] h-[22px] rounded-full ${on ? 'border-[7px] border-action' : 'border-2 border-input'}`} />
-      <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-body font-semibold">{label}</Text>
-        {detail ? <Text className="text-muted-foreground text-meta mt-0.5">{detail}</Text> : null}
-      </View>
-    </Pressable>
-  );
 }
 
 /**
@@ -312,21 +291,27 @@ function PaidWhenSheet({
 
   return (
     <BottomSheet visible={entry !== null} onClose={onClose}>
-      <View className="px-5 pt-1 pb-3 gap-4">
-        <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
-          {income ? `When did ${name} pay?` : `When did you pay ${name}?`}
-        </Text>
-        <View className="gap-2" accessibilityRole="radiogroup">
-          <WhenChoice label="Today" detail={shortDay(today)} on={choice === 'today'} onPress={() => setChoice('today')} />
-          <WhenChoice
-            label="Yesterday"
-            detail={shortDay(yesterday)}
+      <SheetHeader title={income ? `When did ${name} pay?` : `When did you pay ${name}?`} />
+      <View className="px-5 pb-3 gap-4">
+        <View accessibilityRole="radiogroup">
+          <PickRow
+            bare
+            title="Today"
+            note={shortDate(today)}
+            on={choice === 'today'}
+            onPress={() => setChoice('today')}
+          />
+          <PickRow
+            bare
+            title="Yesterday"
+            note={shortDate(yesterday)}
             on={choice === 'yesterday'}
             onPress={() => setChoice('yesterday')}
           />
-          <WhenChoice
-            label="Another day…"
-            detail={choice === 'other' && other ? shortDay(other) : undefined}
+          <PickRow
+            bare
+            title="Another day…"
+            note={choice === 'other' && other ? shortDate(other) : undefined}
             on={choice === 'other'}
             onPress={pickOther}
           />
@@ -352,17 +337,12 @@ function PaidWhenSheet({
             onChange={picked}
           />
         ) : null}
-        <Pressable
-          onPress={() => entry && day && onConfirm(entry, day)}
+        <Button
+          size="lg"
+          label={day && entry ? `Mark ${formatMoney(netOf(entry))} paid` : 'Choose the day'}
           disabled={!day}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !day }}
-          className={`h-[52px] rounded-[14px] items-center justify-center ${day ? 'bg-action active:opacity-60' : 'bg-muted'}`}
-        >
-          <Text className={`text-control font-semibold ${day ? 'text-action-foreground' : 'text-muted-foreground'}`}>
-            {day && entry ? `Mark ${formatMoney(netOf(entry))} paid` : 'Choose the day'}
-          </Text>
-        </Pressable>
+          onPress={() => entry && day && onConfirm(entry, day)}
+        />
       </View>
     </BottomSheet>
   );
@@ -378,7 +358,7 @@ function PaidWhenSheet({
  * icon; nothing on it said which number mattered.
  */
 export default function MoneyScreen() {
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const params = useLocalSearchParams<{ tab?: string }>();
@@ -400,17 +380,27 @@ export default function MoneyScreen() {
   const dismiss = useDismissMoneySuggestion();
   const update = useUpdateMoneyEntry();
   const exporter = useMoneyExport();
-  const { payMethods } = useMoneyPayMethods();
+  const methods = useMoneyPayMethods();
+  const { payMethods } = methods;
+  const confirm = useConfirm();
   const [picking, setPicking] = useState(false);
   // Where to go once the picker has fully closed: iOS will not present the
   // full-screen QR over a sheet that is still on its way down.
   const afterPick = useRef<string | null>(null);
 
   // Show QR: straight to the code with one saved, a choice with more, and
-  // the form with none, since there is nothing yet to show.
+  // the form with none, since there is nothing yet to show. None is only known
+  // once the list is here: unread, it sent people with a QR saved to add one.
   const showQr = () => {
-    if (payMethods.length === 0) router.push('/money/pay-methods/edit');
-    else if (payMethods.length === 1) router.push(`/money/pay-methods/show?id=${payMethods[0].id}`);
+    const saved = methods.data;
+    if (!saved) {
+      toast({
+        text: 'Couldn’t load your ways to pay. Check your connection and try again.',
+        icon: 'offline',
+        action: { label: 'Try again', onPress: () => void methods.refetch() },
+      });
+    } else if (saved.length === 0) router.push('/money/pay-methods/edit');
+    else if (saved.length === 1) router.push(`/money/pay-methods/show?id=${saved[0].id}`);
     else setPicking(true);
   };
 
@@ -461,7 +451,7 @@ export default function MoneyScreen() {
     for (const [day, entries] of byDay) {
       out.push({
         key: day,
-        title: dayLabel(day, today),
+        title: moneyDay(day, today),
         note: `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`,
         data: entries.map((entry) => ({ type: 'entry' as const, entry })),
       });
@@ -508,13 +498,16 @@ export default function MoneyScreen() {
     [update],
   );
 
+  const openExport = (url: string) => {
+    // Its own words are a phone's, with the whole address in them.
+    Linking.openURL(url).catch(() => toastError('Couldn’t open the spreadsheet', null, () => openExport(url)));
+  };
   const exportRange = (from: string, to: string) =>
     exporter.mutate(
       { from, to },
       {
-        onSuccess: (url) => void Linking.openURL(url),
-        onError: (error) =>
-          alertError("Couldn't export", error),
+        onSuccess: openExport,
+        onError: (error) => toastError('Couldn’t export', error, () => exportRange(from, to)),
       },
     );
 
@@ -524,9 +517,10 @@ export default function MoneyScreen() {
       'Export as a spreadsheet',
       'A CSV your accountant or bookkeeper can open in Excel or Google Sheets. It opens in your browser to save.',
       [
+        // First, or Android puts it where the button that goes ahead stands.
+        { text: 'Cancel', style: 'cancel' },
         { text: monthLabel(month, today), onPress: () => exportRange(range.from, range.to) },
         { text: `All of ${year}`, onPress: () => exportRange(`${year}-01-01`, `${year}-12-31`) },
-        { text: 'Cancel', style: 'cancel' },
       ],
     );
   };
@@ -559,124 +553,120 @@ export default function MoneyScreen() {
   const keptMinor = inMinor - outMinor;
   const moved = inMinor + outMinor;
   const worst = late[0];
+  // Failed, with nothing kept from before to show instead.
+  const monthFailed = summary.loadFailed && !s;
+  const savedFailed = saved.loadFailed && !saved.data;
 
   const activityHeader = (
     <View>
       {/* The month: what was kept leads, and the rest explains it. */}
-      <View className="rounded-[20px] border border-border/40 bg-card p-5">
-        <View className="flex-row items-center gap-2">
-          <Text className="flex-1 text-muted-foreground text-meta leading-[18px] font-semibold" numberOfLines={1}>
-            Kept in {monthLabel(month, today)}
-          </Text>
-          {!isThisMonth ? (
-            <Pressable
-              onPress={() => setMonth(monthOf(today))}
-              accessibilityRole="button"
-              hitSlop={8}
-              className="px-1 active:opacity-60"
+      <FormCard>
+        <View className="p-4">
+          <View className="flex-row items-center gap-2">
+            {/* Two lines: "Kept in September 2025" beside both arrows, on a small phone. */}
+            <Text
+              className="flex-1 text-muted-foreground text-meta font-semibold"
+              numberOfLines={2}
+              accessibilityRole="header"
             >
-              <Text className="text-primary text-meta font-semibold">This month</Text>
-            </Pressable>
-          ) : null}
-          <Pressable
-            onPress={() => setMonth((m) => shiftMonth(m, -1))}
-            accessibilityRole="button"
-            accessibilityLabel="Previous month"
-            hitSlop={6}
-            className="w-9 h-9 rounded-full bg-muted items-center justify-center active:opacity-60"
+              Kept in {monthLabel(month, today)}
+            </Text>
+            {!isThisMonth ? (
+              <TextButton small label="This month" onPress={() => setMonth(monthOf(today))} className="px-1" />
+            ) : null}
+            <IconButton
+              filled
+              icon={ChevronLeftIcon}
+              label="Previous month"
+              onPress={() => setMonth((m) => shiftMonth(m, -1))}
+            />
+            <IconButton
+              filled
+              icon={ChevronRightIcon}
+              label="Next month"
+              disabled={isThisMonth}
+              onPress={() => setMonth((m) => shiftMonth(m, 1))}
+            />
+          </View>
+          <View className="mt-1">
+            <Amount
+              lead
+              minor={s ? keptMinor : null}
+              failed={monthFailed}
+              ink={keptMinor < 0 ? 'text-destructive' : 'text-foreground'}
+            />
+          </View>
+          {/* In against out, as one bar: how much of what came in is still here. */}
+          <View
+            className="h-2 rounded-full bg-muted overflow-hidden flex-row mt-4"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
           >
-            <ChevronLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <Pressable
-            onPress={() => setMonth((m) => shiftMonth(m, 1))}
-            disabled={isThisMonth}
-            accessibilityRole="button"
-            accessibilityLabel="Next month"
-            hitSlop={6}
-            className="w-9 h-9 rounded-full bg-muted items-center justify-center active:opacity-60"
-            style={{ opacity: isThisMonth ? 0.4 : 1 }}
-          >
-            <ChevronRightIcon size={18} className="text-foreground" />
-          </Pressable>
-        </View>
-        <Text
-          className={`text-display font-bold tracking-tight mt-1 ${keptMinor < 0 ? 'text-destructive' : 'text-foreground'}`}
-          style={{ fontVariant: ['tabular-nums'] }}
-          accessibilityRole="header"
-        >
-          {formatMoney(keptMinor)}
-        </Text>
-        {/* In against out, as one bar: how much of what came in is still here. */}
-        <View className="h-2 rounded-full bg-muted overflow-hidden flex-row mt-4" accessibilityElementsHidden>
-          {moved > 0 ? (
-            <>
-              <View className="h-full bg-success" style={{ flex: inMinor }} />
-              <View className="h-full bg-muted-foreground/40" style={{ flex: outMinor }} />
-            </>
+            {moved > 0 ? (
+              <>
+                <View className="h-full bg-success" style={{ flex: inMinor }} />
+                <View className="h-full bg-muted-foreground/40" style={{ flex: outMinor }} />
+              </>
+            ) : null}
+          </View>
+          <View className="flex-row gap-3 mt-4">
+            <Figure label="In" minor={s ? inMinor : null} failed={monthFailed} ink="text-success" />
+            <Figure label="Out" minor={s ? outMinor : null} failed={monthFailed} />
+            <Figure label="Set aside" minor={saved.data ? saved.monthMinor : null} failed={savedFailed} />
+          </View>
+          {s && s.withheldMinor > 0 ? (
+            <Text className="text-muted-foreground text-meta mt-4">
+              {formatMoney(s.withheldMinor)} of the income was withheld by clients as tax. Keep their 2307s.
+            </Text>
           ) : null}
         </View>
-        <View className="flex-row gap-3 mt-3.5">
-          <Figure label="In" minor={inMinor} tone="in" />
-          <Figure label="Out" minor={outMinor} />
-          <Figure label="Set aside" minor={saved.monthMinor} />
-        </View>
-        {s && s.withheldMinor > 0 ? (
-          <Text className="text-muted-foreground text-meta leading-[17px] mt-3.5">
-            {formatMoney(s.withheldMinor)} of the income was withheld by clients as tax. Keep their 2307s.
-          </Text>
-        ) : null}
-      </View>
+      </FormCard>
 
       {/* The one thing that is late, said once, and the way to the rest. */}
       {worst ? (
-        <Pressable
-          onPress={() => setTab('owed')}
-          accessibilityRole="button"
-          accessibilityHint="Opens what is owed to you"
-          className="mt-3 rounded-[20px] border border-border/40 bg-card pl-4 pr-3 min-h-[60px] flex-row items-center gap-3 active:opacity-60"
-        >
-          <ClockAlertIcon size={20} className="text-destructive" />
-          <View className="flex-1 min-w-0 py-2.5">
-            <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
-              {formatMoney(lateMinor)} is {dueLine(worst.occurredOn, today).text}.
-            </Text>
-            <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5" numberOfLines={1}>
-              {late.length === 1 ? nameOf(worst) : `${nameOf(worst)} and ${late.length - 1} more`}
-            </Text>
-          </View>
-          <ChevronRightIcon size={16} className="text-muted-foreground" />
-        </Pressable>
+        <View className="mt-4">
+          <FormCard>
+            <ListRow
+              first
+              lead={<ClockAlertIcon size={20} color={palette.destructive} />}
+              title={`${formatMoney(lateMinor)} is ${dueLine(worst.occurredOn, today).text}.`}
+              note={late.length === 1 ? nameOf(worst) : `${nameOf(worst)} and ${late.length - 1} more`}
+              accessibilityHint="Opens what is owed to you"
+              onPress={() => setTab('owed')}
+            />
+          </FormCard>
+        </View>
       ) : null}
 
-      {/* Adding is the point of the page: one filled button. Show QR beside it,
-          labelled and quiet, for a quick send: a client in front of you
-          scans the account you pick. */}
-      <View className="flex-row gap-2.5 mt-3">
-        <Pressable
+      {/* Adding is the point of the page: one filled button, on a line of its
+          own, since three with words do not fit across a small phone. Under it
+          Show QR, for a quick send: a client in front of you scans the account
+          you pick. */}
+      <View className="gap-3 mt-4">
+        <Button
+          icon={PlusIcon}
+          label="Add entry"
           onPress={() => router.push(`/money/new?kind=${filter === 'expense' ? 'expense' : 'income'}`)}
-          accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-        >
-          <PlusIcon size={18} className="text-action-foreground" />
-          <Text className="text-action-foreground text-body font-semibold">Add entry</Text>
-        </Pressable>
-        <Pressable
-          onPress={showQr}
-          accessibilityRole="button"
-          accessibilityLabel="Show QR: your GCash, Maya or bank code for a client to scan"
-          className="flex-1 h-11 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 active:opacity-60"
-        >
-          <QrCodeIcon size={18} className="text-foreground" />
-          <Text className="text-foreground text-body font-semibold">Show QR</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => router.push('/money/packages/new')}
-          accessibilityRole="button"
-          accessibilityLabel="New package: a total, a deposit and a balance"
-          className="w-11 h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
-        >
-          <PackagePlusIcon size={19} className="text-foreground" />
-        </Pressable>
+        />
+        <View className="flex-row gap-3">
+          <Button
+            tone="quiet"
+            icon={QrCodeIcon}
+            label="Show QR"
+            accessibilityLabel="Show QR: your GCash, Maya or bank code for a client to scan"
+            busy={methods.isLoading && 'Loading…'}
+            onPress={showQr}
+            className="flex-1"
+          />
+          <Button
+            tone="quiet"
+            icon={PackagePlusIcon}
+            label="New package"
+            accessibilityLabel="New package: a total, a deposit and a balance"
+            onPress={() => router.push('/money/packages/new')}
+            className="flex-1"
+          />
+        </View>
       </View>
 
       <View className="flex-row gap-2 mt-5">
@@ -689,7 +679,16 @@ export default function MoneyScreen() {
 
   const loading = list.isLoading;
   const failed = list.loadFailed && list.entries.length === 0;
-  const empty = !loading && !failed && sections.length === 0;
+  // What became of the entries, when they are not here. With a booking to
+  // record or an entry still on this phone the list is not empty, and a load
+  // that failed went unsaid: it stands under those then.
+  const listState = loading ? (
+    <View className="-mx-5 mt-2">
+      <CardListSkeleton count={3} />
+    </View>
+  ) : failed ? (
+    <LoadFailed what="your money entries" onRetry={() => void refresh()} compact />
+  ) : null;
 
   const activity = (
     <SectionList
@@ -703,9 +702,16 @@ export default function MoneyScreen() {
       }
       stickySectionHeadersEnabled={false}
       ListHeaderComponent={activityHeader}
-      contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: insets.bottom + 32 }}
+      contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: CARD_GAP, paddingBottom: pageBottom }}
       refreshControl={refreshControl}
-      renderSectionHeader={({ section }) => <SectionTitle title={section.title} note={section.note} />}
+      renderSectionHeader={({ section }) => (
+        <SectionHeading
+          className="mt-5 mb-2.5"
+          right={section.note ? <Text className="text-muted-foreground text-meta">{section.note}</Text> : undefined}
+        >
+          {section.title}
+        </SectionHeading>
+      )}
       renderItem={({ item, index, section }) => {
         const first = index === 0;
         const last = index === section.data.length - 1;
@@ -723,20 +729,26 @@ export default function MoneyScreen() {
         }
         if (item.type === 'queued') {
           const q = item.queued;
+          // The server's reason, unless it was written for a developer.
+          const refused = q.error && isDeveloperText(q.error) ? 'It couldn’t be saved.' : q.error;
           return (
             <MoneyRow
               row={rowOfQueued(q.input)}
               first={first}
               last={last}
               waiting={!q.error}
-              refused={q.error}
+              refused={refused}
               onPress={
-                q.error
+                refused
                   ? () =>
-                      Alert.alert("This entry couldn't be saved", q.error ?? undefined, [
-                        { text: 'Keep it', style: 'cancel' },
-                        { text: 'Discard', style: 'destructive', onPress: () => discardQueuedMoneyEntry(q.input.id) },
-                      ])
+                      confirm.ask({
+                        title: 'This entry couldn’t be saved',
+                        message: refused,
+                        cancelLabel: 'Keep it',
+                        confirmLabel: 'Discard',
+                        busyLabel: 'Discarding…',
+                        onConfirm: () => discardQueuedMoneyEntry(q.input.id),
+                      })
                   : undefined
               }
             />
@@ -753,71 +765,84 @@ export default function MoneyScreen() {
         );
       }}
       ListEmptyComponent={
-        loading ? (
-          <View className="-mx-5 mt-6">
-            <CardListSkeleton count={3} />
-          </View>
-        ) : failed ? (
-          <View className="mt-8">
-            <LoadFailed what="your money entries" onRetry={() => void refresh()} />
-          </View>
-        ) : empty ? (
-          <View className="mt-8">
-            <EmptyState
-              icon={WalletIcon}
-              title={`Nothing in ${monthLabel(month, today)} yet`}
-              body="Log a job fee or an expense as it happens — the pamasahe, the meal, the second shooter. It takes a few seconds, and only you can see it."
-            />
-          </View>
-        ) : null
+        listState ?? (
+          <EmptyState
+            icon={WalletIcon}
+            title={`Nothing in ${monthLabel(month, today)} yet`}
+            body="Log a job fee or an expense as it happens — the pamasahe, the meal, the second shooter. It takes a few seconds, and only you can see it."
+          />
+        )
       }
       ListFooterComponent={
-        <Text className="mt-8 px-2 text-muted-foreground text-meta leading-[17px] text-center">
-          Totals are what you’ve recorded, counted on the day each was paid. They are for planning — not tax
-          advice, and not a BIR book of accounts.
-        </Text>
+        <>
+          {sections.length > 0 ? listState : null}
+          <Text className="mt-5 px-2 text-muted-foreground text-meta text-center">
+            Totals are what you’ve recorded, counted on the day each was paid. They are for planning — not tax
+            advice, and not a BIR book of accounts.
+          </Text>
+        </>
       }
     />
   );
 
-  const nothingOwed = owedToMe.length === 0 && iOwe.length === 0 && owed.packages.length === 0;
+  // Known is not the same as none: nothing is said about who owes what until
+  // the list is here, nor over the line that says it could not be read.
+  const owedFailed = unpaid.loadFailed && waiting.length === 0;
+  const owedKnown = unpaid.data !== undefined && !owedFailed;
+  const packagesFailed = owed.loadFailed && owed.packages.length === 0;
+  const nothingOwed =
+    owedKnown &&
+    owed.data !== undefined &&
+    !packagesFailed &&
+    owedToMe.length === 0 &&
+    iOwe.length === 0 &&
+    owed.packages.length === 0;
   const owedPage = (
     <ScrollView
-      contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: insets.bottom + 32 }}
+      contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: CARD_GAP, paddingBottom: pageBottom }}
       refreshControl={refreshControl}
     >
       {/* The one dark card on the screen: the number a freelancer chases. */}
-      <View className="rounded-[20px] bg-foreground p-5">
-        <Text className="text-background/70 text-meta leading-[18px] font-semibold">Owed to you</Text>
-        <Text
-          className="text-background text-display font-bold tracking-tight mt-0.5"
-          style={{ fontVariant: ['tabular-nums'] }}
-          accessibilityRole="header"
-        >
-          {formatMoney(owedMinor)}
+      <View className="rounded-[20px] bg-foreground p-4">
+        <Text className="text-background/70 text-meta font-semibold" accessibilityRole="header">
+          Owed to you
         </Text>
-        <Text className="text-background/70 text-meta leading-[18px] mt-1.5">
-          {owedToMe.length === 0
-            ? 'Nobody owes you anything right now.'
-            : lateMinor > 0
-              ? `${formatMoney(lateMinor)} of it is past its due date`
-              : 'None of it is late'}
-        </Text>
+        <View className="mt-0.5">
+          {/* The card is the theme turned round: light in dark mode, where the
+              placeholder's own dark fill would be a slab. */}
+          <View className={isDark && !owedKnown && !owedFailed ? 'opacity-20' : ''}>
+            <Amount
+              lead
+              minor={owedKnown ? owedMinor : null}
+              failed={owedFailed}
+              ink="text-background"
+              dash="text-background/70"
+              onDark={!isDark}
+            />
+          </View>
+        </View>
+        {owedKnown ? (
+          <Text className="text-background/70 text-meta mt-1.5">
+            {owedToMe.length === 0
+              ? 'Nobody owes you anything right now.'
+              : lateMinor > 0
+                ? `${formatMoney(lateMinor)} of it is past its due date`
+                : 'None of it is late'}
+          </Text>
+        ) : null}
       </View>
 
       {unpaid.isLoading && waiting.length === 0 ? (
-        <View className="-mx-5 mt-6">
+        <View className="-mx-5 mt-2">
           <CardListSkeleton count={2} />
         </View>
-      ) : unpaid.loadFailed && waiting.length === 0 ? (
-        <View className="mt-8">
-          <LoadFailed what="what is owed" onRetry={() => void refresh()} compact />
-        </View>
+      ) : owedFailed ? (
+        <LoadFailed what="what is owed" onRetry={() => void refresh()} compact />
       ) : null}
 
       {owedToMe.length > 0 ? (
         <>
-          <SectionTitle title="Waiting for payment" />
+          <SectionHeading className="mt-5 mb-2.5">Waiting for payment</SectionHeading>
           {owedToMe.map((entry, at) => (
             <OwedRow
               key={entry.id}
@@ -832,7 +857,16 @@ export default function MoneyScreen() {
         </>
       ) : null}
 
-      <SectionTitle title="Packages" action={{ label: 'New', onPress: () => router.push('/money/packages/new') }} />
+      <SectionHeading
+        className="mt-5 mb-2.5"
+        action={{
+          label: 'New',
+          accessibilityLabel: 'New package',
+          onPress: () => router.push('/money/packages/new'),
+        }}
+      >
+        Packages
+      </SectionHeading>
       {owed.packages.length > 0 ? (
         owed.packages.map((pkg: MoneyPackage, at) => (
           <PackageRow
@@ -843,18 +877,26 @@ export default function MoneyScreen() {
             onPress={() => router.push(`/money/packages/${pkg.id}`)}
           />
         ))
-      ) : (
-        <View className="rounded-[20px] border border-border/40 bg-card p-4">
-          <Text className="text-muted-foreground text-meta leading-[19px]">
-            A package is one job paid in parts: the total, the deposit and the balance. Virgo keeps track of what is
-            left and when it is due.
-          </Text>
+      ) : owed.isLoading ? (
+        <View className="-mx-5 -mt-3">
+          <CardListSkeleton count={2} />
         </View>
+      ) : (
+        <FormCard>
+          {packagesFailed ? (
+            <LoadFailed what="your packages" onRetry={() => void owed.refetch()} inline />
+          ) : (
+            <Text className="text-muted-foreground text-meta p-4">
+              A package is one job paid in parts: the total, the deposit and the balance. Virgo keeps track of what is
+              left and when it is due.
+            </Text>
+          )}
+        </FormCard>
       )}
 
       {iOwe.length > 0 ? (
         <>
-          <SectionTitle title="You still owe" />
+          <SectionHeading className="mt-5 mb-2.5">You still owe</SectionHeading>
           {iOwe.map((entry, at) => (
             <OwedRow
               key={entry.id}
@@ -869,9 +911,9 @@ export default function MoneyScreen() {
         </>
       ) : null}
 
-      {nothingOwed && !unpaid.isLoading ? (
-        <Text className="mt-6 px-2 text-muted-foreground text-meta leading-[19px] text-center">
-          When you record income that has not been paid yet, it waits here until you mark it as received.
+      {nothingOwed ? (
+        <Text className="mt-5 px-2 text-muted-foreground text-meta text-center">
+          When you record income that has not been paid yet, it waits here until you mark it paid.
         </Text>
       ) : null}
     </ScrollView>
@@ -883,16 +925,12 @@ export default function MoneyScreen() {
         title="Money"
         subtitle="Only you can see this"
         right={
-          <Pressable
+          <IconButton
+            icon={DownloadIcon}
+            label="Export as a spreadsheet"
+            busy={exporter.isPending}
             onPress={askExport}
-            disabled={exporter.isPending}
-            accessibilityRole="button"
-            accessibilityLabel="Export as a spreadsheet"
-            className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:opacity-60"
-            style={{ opacity: exporter.isPending ? 0.5 : 1 }}
-          >
-            <DownloadIcon size={18} className="text-foreground" />
-          </Pressable>
+          />
         }
       />
       <PageTabs<Tab>
@@ -943,6 +981,7 @@ export default function MoneyScreen() {
           setPicking(false);
         }}
       />
+      {confirm.element}
     </SafeAreaView>
   );
 }

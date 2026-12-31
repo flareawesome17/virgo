@@ -10,7 +10,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import {
-  ChevronDownIcon,
   MusicIcon,
   PauseIcon,
   PlayIcon,
@@ -23,15 +22,17 @@ import {
   SkipForwardIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { Button } from '@/components/Button';
 import { InsetFrame } from '@/components/InsetFrame';
 import { MediaScrubber } from '@/components/MediaScrubber';
 import { RemoteImage } from '@/components/RemoteImage';
 import { recordedLabel } from '@/components/Recordings';
+import { ViewerBar } from '@/components/ViewerBar';
 import { useAlbumAudio } from '@/src/providers/AlbumAudioProvider';
 import { PALETTES } from '@/theme';
 
 for (const Icon of [
-  ChevronDownIcon, MusicIcon, PauseIcon, PlayIcon, Repeat1Icon, RepeatIcon,
+  MusicIcon, PauseIcon, PlayIcon, Repeat1Icon, RepeatIcon,
   RotateCcwIcon, RotateCwIcon, ShuffleIcon, SkipBackIcon, SkipForwardIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -46,7 +47,8 @@ for (const Icon of [
  */
 const GROUND = PALETTES.dark.card;
 const INK = PALETTES.light.background;
-const QUIET = 'rgba(255,248,244,0.62)';
+/** The same ink at 70%: small text on the dark ground has to stay readable. */
+const QUIET = `${INK}B3`;
 /** On the dark ground the light theme's terracotta is too dark, so the dark theme's. */
 const ON = PALETTES.dark.primary;
 
@@ -154,38 +156,30 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: GROUND }}>
       <InsetFrame edges={['top', 'bottom']} className="flex-1" modal>
         <GestureDetector gesture={headerDown}>
-          <View className="px-2 pt-1 flex-row items-center">
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close player"
-              className="w-11 h-11 items-center justify-center active:opacity-60"
-            >
-              <ChevronDownIcon size={26} color={INK} />
-            </Pressable>
-            <View className="flex-1 min-w-0 items-center">
-              <Text style={{ color: INK }} className="text-body leading-5 font-semibold" numberOfLines={1}>
-                {audio.albumName}
-              </Text>
-              <Text style={{ color: QUIET }} className="text-meta leading-4">
-                {audio.currentIndex + 1} of {audio.queue.length}
-              </Text>
-            </View>
-            {/* Stopping is here, in words. The bar had a cross for it, beside
-                pause, where it was hit by mistake. */}
-            <Pressable
-              onPress={() => {
-                onClose();
-                audio.stop();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Stop and close"
-              className="h-11 px-3 items-center justify-center active:opacity-60"
-            >
-              <Text style={{ color: QUIET }} className="text-body font-semibold">
-                Stop
-              </Text>
-            </Pressable>
+          <View>
+            <ViewerBar
+              solid
+              title={audio.albumName}
+              detail={`${audio.currentIndex + 1} of ${audio.queue.length}`}
+              minimises
+              onClose={onClose}
+              // Stopping is here, in words. The bar had a cross for it, beside
+              // pause, where it was hit by mistake.
+              right={
+                <Button
+                  size="sm"
+                  tone="quiet"
+                  onDark
+                  label="Stop"
+                  className="mr-3"
+                  accessibilityLabel="Stop and close"
+                  onPress={() => {
+                    onClose();
+                    audio.stop();
+                  }}
+                />
+              }
+            />
           </View>
         </GestureDetector>
 
@@ -199,13 +193,13 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
               {audio.artworkUrl ? (
                 <RemoteImage
                   source={{ uri: audio.artworkUrl }}
-                  style={{ width: art, height: art, borderRadius: 24 }}
+                  style={{ width: art, height: art, borderRadius: 20 }}
                   contentFit="cover"
                   transition={160}
                 />
               ) : (
                 <View
-                  style={{ width: art, height: art, borderRadius: 24, backgroundColor: 'rgba(255,248,244,0.08)' }}
+                  style={{ width: art, height: art, borderRadius: 20, backgroundColor: `${INK}14` }}
                   className="items-center justify-center"
                 >
                   {/* Outlined: Lucide draws the stems and beam as one open
@@ -217,17 +211,17 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
           </GestureDetector>
         </Animated.View>
 
-        <View className="px-7 pb-3">
+        <View className="px-5 pb-3">
           <Text
             style={{ color: INK }}
-            className="text-title leading-[30px] font-bold tracking-[-0.5px]"
+            className="text-title font-bold tracking-tight"
             numberOfLines={1}
             accessibilityRole="header"
           >
             {file.mediaTitle || file.originalName}
           </Text>
-          <Text style={{ color: audio.unplayable ? ON : QUIET }} className="text-body leading-5 mt-0.5" numberOfLines={1}>
-            {audio.unplayable ? "This file can't be played" : file.mediaArtist || recordedLabel(file)}
+          <Text style={{ color: audio.unplayable ? ON : QUIET }} className="text-body mt-0.5" numberOfLines={1}>
+            {audio.unplayable ? 'This file can’t be played' : file.mediaArtist || recordedLabel(file)}
           </Text>
 
           <View className="mt-5">
@@ -263,7 +257,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
               accessibilityRole="button"
               accessibilityLabel={audio.playing ? 'Pause' : 'Play'}
               style={{ backgroundColor: INK }}
-              className="w-[68px] h-[68px] rounded-full items-center justify-center active:scale-[0.97]"
+              className="w-[68px] h-[68px] rounded-full items-center justify-center active:opacity-60"
             >
               {audio.loading ? (
                 <ActivityIndicator color={GROUND} />
@@ -308,29 +302,25 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
               className="h-11 flex-row items-center gap-1.5 active:opacity-60"
             >
               <RotateCcwIcon size={18} color={QUIET} />
-              <Text style={{ color: QUIET }} className="text-body font-medium">
+              <Text style={{ color: QUIET }} className="text-body font-semibold">
                 {SEEK} s
               </Text>
             </Pressable>
-            <Pressable
-              onPress={nextRate}
-              accessibilityRole="button"
+            <Button
+              size="sm"
+              tone="quiet"
+              onDark
+              label={`${audio.rate}× speed`}
               accessibilityLabel={`Playback speed, ${audio.rate} times`}
-              hitSlop={4}
-              style={{ backgroundColor: 'rgba(255,248,244,0.12)' }}
-              className="h-9 px-3.5 rounded-full items-center justify-center active:opacity-60"
-            >
-              <Text style={{ color: INK }} className="text-body font-semibold">
-                {audio.rate}× speed
-              </Text>
-            </Pressable>
+              onPress={nextRate}
+            />
             <Pressable
               onPress={() => audio.seekBy(SEEK)}
               accessibilityRole="button"
               accessibilityLabel={`Forward ${SEEK} seconds`}
               className="h-11 flex-row items-center gap-1.5 active:opacity-60"
             >
-              <Text style={{ color: QUIET }} className="text-body font-medium">
+              <Text style={{ color: QUIET }} className="text-body font-semibold">
                 {SEEK} s
               </Text>
               <RotateCwIcon size={18} color={QUIET} />

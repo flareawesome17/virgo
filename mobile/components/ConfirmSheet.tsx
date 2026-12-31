@@ -1,19 +1,16 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, Text, View } from 'react-native';
-import { useWindowInsets } from '@/src/lib/window-insets';
-import { useShade } from '@/components/BottomSheet';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { View } from 'react-native';
+import { Button } from '@/components/Button';
+import { DialogCard, DialogError } from '@/components/DialogCard';
+import { announce } from '@/src/lib/announce';
 import { errorLine } from '@/src/lib/say-error';
 
-function messageOf(err: unknown): string {
-  return errorLine(err);
-}
-
 /**
- * "Delete X?", and nothing more: what deleting does, Cancel, and the button.
+ * "Delete X?", and nothing more: what it does, Cancel, and the button.
  *
- * For what a restore undoes: an album or a workspace goes to Recently deleted
- * for 30 days. Changing where a client's money goes still asks for the
- * password, through DeleteConfirmSheet, which this matches card for card.
+ * For what a restore undoes, and for what has to be asked first because
+ * nothing undoes it. Changing where a client's money goes still asks for the
+ * password, through DeleteConfirmSheet, which looks the same.
  *
  * It stays open while `onConfirm` runs, so a refusal is said here rather than
  * after it closed; `onDone` follows once it went through.
@@ -23,25 +20,37 @@ export function ConfirmSheet({
   title,
   message,
   confirmLabel = 'Delete',
+  busyLabel = 'Deleting…',
+  cancelLabel = 'Cancel',
+  tone = 'danger',
   onCancel,
   onConfirm,
   onDone,
+  explain = errorLine,
+  children,
 }: {
   visible: boolean;
   title: string;
-  /** What deleting it does, in a sentence or two. */
+  /** What it does, in a sentence or two. */
   message: string;
   confirmLabel?: string;
+  /** What the button says while it works. Give it with `confirmLabel`. */
+  busyLabel?: string;
+  cancelLabel?: string;
+  /** 'main' for a question whose answer loses nothing: "Send it to 12 people?" */
+  tone?: 'danger' | 'main';
   onCancel: () => void;
-  /** The delete itself. */
-  onConfirm: () => Promise<unknown>;
+  /** The thing itself. */
+  onConfirm: () => Promise<unknown> | void;
   /** After it went through. */
   onDone: () => void;
+  /** What a failure says, where the usual line would not fit. */
+  explain?: (err: unknown) => string;
+  /** Something to fill in or read before the buttons: a reason, a switch. */
+  children?: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const insets = useWindowInsets();
-  const shade = useShade();
 
   // Each opening starts clean: no error left over from the last one.
   useEffect(() => {
@@ -58,7 +67,9 @@ export function ConfirmSheet({
     try {
       await onConfirm();
     } catch (err) {
-      setError(messageOf(err));
+      const line = explain(err);
+      setError(line);
+      announce(line);
       setBusy(false);
       return;
     }
@@ -67,61 +78,83 @@ export function ConfirmSheet({
   };
 
   const cancel = () => {
-    if (busy) return;
-    onCancel();
+    if (!busy) onCancel();
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={cancel}>
-      <View className="flex-1">
-        <Pressable
-          className="absolute inset-0"
-          style={{ backgroundColor: shade }}
-          onPress={cancel}
-          accessibilityRole="button"
-          accessibilityLabel="Cancel"
-        />
-        {/* box-none: a tap beside the card falls through to the scrim and closes it. */}
-        <View pointerEvents="box-none" className="px-4" style={{ paddingTop: insets.top + 24 }}>
-          <View className="bg-card rounded-3xl px-5 pt-5 pb-4">
-            <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
-              {title}
-            </Text>
-            <Text className="text-muted-foreground text-meta mt-1.5">{message}</Text>
-
-            {error ? (
-              <View className="bg-destructive/10 rounded-xl px-3 py-2.5 mt-3">
-                <Text className="text-destructive text-body" accessibilityLiveRegion="polite">
-                  {error}
-                </Text>
-              </View>
-            ) : null}
-
-            <View className="flex-row gap-3 mt-5">
-              <Pressable
-                onPress={cancel}
-                disabled={busy}
-                accessibilityRole="button"
-                className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-60"
-              >
-                <Text className="text-foreground text-control font-semibold">Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => void confirm()}
-                disabled={busy}
-                accessibilityRole="button"
-                className="flex-[2] rounded-2xl py-3.5 items-center justify-center bg-destructive-solid active:opacity-60"
-              >
-                {busy ? (
-                  <ActivityIndicator color="white" />
-                ) : (
-                  <Text className="text-control font-bold text-white">{confirmLabel}</Text>
-                )}
-              </Pressable>
-            </View>
-          </View>
+    <DialogCard
+      visible={visible}
+      title={title}
+      message={message}
+      onClose={cancel}
+      buttons={
+        <>
+          <Button tone="quiet" label={cancelLabel} onPress={cancel} disabled={busy} className="flex-1" />
+          <Button tone={tone} label={confirmLabel} busy={busy && busyLabel} onPress={() => void confirm()} className="flex-1" />
+        </>
+      }
+    >
+      {children || error ? (
+        <View className="gap-3">
+          {children}
+          {error ? <DialogError>{error}</DialogError> : null}
         </View>
-      </View>
-    </Modal>
+      ) : null}
+    </DialogCard>
   );
+}
+
+/** What `ask` is given: a ConfirmSheet's own words and work. */
+export interface Question {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  busyLabel?: string;
+  cancelLabel?: string;
+  tone?: 'danger' | 'main';
+  onConfirm: () => Promise<unknown> | void;
+  /** After it went through and the card has closed: a toast, a way back. */
+  onDone?: () => void;
+  onCancel?: () => void;
+  explain?: (err: unknown) => string;
+}
+
+/**
+ * The same card, asked for from a handler rather than kept in a screen's
+ * state: `const confirm = useConfirm()`, `confirm.ask({ … })`, and
+ * `{confirm.element}` once in what the screen draws.
+ *
+ * In place of an Alert with a red button. An Alert closes before the work has
+ * begun, so a delete that failed was a second alert over a screen that had
+ * already moved on, and Android draws its red button like any other.
+ */
+export function useConfirm() {
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [visible, setVisible] = useState(false);
+  const ask = useCallback((next: Question) => {
+    setQuestion(next);
+    setVisible(true);
+  }, []);
+  const element = question ? (
+    <ConfirmSheet
+      visible={visible}
+      title={question.title}
+      message={question.message}
+      confirmLabel={question.confirmLabel}
+      busyLabel={question.busyLabel}
+      cancelLabel={question.cancelLabel}
+      tone={question.tone}
+      onConfirm={question.onConfirm}
+      explain={question.explain}
+      onCancel={() => {
+        setVisible(false);
+        question.onCancel?.();
+      }}
+      onDone={() => {
+        setVisible(false);
+        question.onDone?.();
+      }}
+    />
+  ) : null;
+  return { ask, element };
 }

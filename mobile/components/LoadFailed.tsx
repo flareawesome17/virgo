@@ -1,11 +1,10 @@
-import { View, Text, Pressable } from 'react-native';
+import { View, Text } from 'react-native';
 import { CloudOffIcon, RotateCwIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { Button, TextButton } from '@/components/Button';
 import { useTabObstruction } from '@/components/TabScreen';
+import { useTheme } from '@/src/hooks';
 import { useRevealOnMount } from '@/src/providers/ChromeProvider';
-
-cssInterop(CloudOffIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(RotateCwIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+import { PALETTES } from '@/theme';
 
 /**
  * A list that couldn’t load, said plainly.
@@ -24,39 +23,47 @@ export function LoadFailed({
   what,
   onRetry,
   compact = false,
+  inline = false,
+  onDark = false,
 }: {
   /** What failed, in a noun phrase: "the job board", "your applications". */
   what: string;
   onRetry: () => void;
-  /** For inline use inside a card, where a full-height block would be odd. */
+  /** As tall as it needs to be, in a list or a card, rather than filling the screen. */
   compact?: boolean;
+  /** One row, for one part of a page that is otherwise there. */
+  inline?: boolean;
+  /** On a screen that is dark in both themes (the films, the viewer): the same, in light ink. Not with `inline`. */
+  onDark?: boolean;
 }) {
   // Nothing here scrolls, so it is the one place hidden bars can come back.
   useRevealOnMount();
   const obstruction = useTabObstruction();
+  const { isDark } = useTheme();
+  const ink = (isDark || onDark ? PALETTES.dark : PALETTES.light).mutedForeground;
+  if (inline) {
+    return (
+      <View className="min-h-[52px] flex-row items-center gap-3 px-4">
+        <CloudOffIcon size={18} color={ink} />
+        <Text className="flex-1 text-muted-foreground text-meta py-2">Couldn’t load {what}</Text>
+        <TextButton small label="Try again" onPress={onRetry} />
+      </View>
+    );
+  }
   return (
     <View
-      className={`items-center px-10 ${compact ? 'py-6' : 'flex-1 justify-center'}`}
+      className={`items-center px-10 ${compact ? 'py-8' : 'flex-1 justify-center'}`}
       // Centred in what can be seen, not in a frame that runs under the tab bar.
       style={compact ? undefined : { paddingBottom: obstruction }}
     >
-      <CloudOffIcon size={compact ? 22 : 30} className="text-muted-foreground" />
-      <Text className="text-foreground text-body font-bold mt-3 text-center">
+      <CloudOffIcon size={compact ? 24 : 30} color={ink} />
+      <Text accessibilityRole="header" className={`${onDark ? 'text-white' : 'text-foreground'} text-heading font-bold mt-3 text-center`}>
         Couldn’t load {what}
       </Text>
-      <Text className="text-muted-foreground text-meta text-center mt-1.5 leading-5">
+      <Text className={`${onDark ? 'text-white/65' : 'text-muted-foreground'} text-meta text-center mt-1.5`}>
         Check your connection and try again.
       </Text>
-      <Pressable
-        className="mt-4 rounded-xl px-5 py-2.5 flex-row items-center gap-2 border border-primary active:opacity-60"
-        onPress={onRetry}
-        accessibilityRole="button"
-      >
-        <RotateCwIcon size={14} className="text-primary" />
-        <Text className="text-primary text-meta font-bold">
-          Try again
-        </Text>
-      </Pressable>
+      <Button tone="quiet" onDark={onDark} icon={RotateCwIcon} label="Try again" onPress={onRetry} className="mt-5" />
     </View>
   );
 }

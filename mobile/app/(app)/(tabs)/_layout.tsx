@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { Tabs } from 'expo-router';
 import { BottomTabBar, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { PlatformPressable } from '@react-navigation/elements';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   FolderIcon,
@@ -17,7 +18,7 @@ import {
   useEventInvitations,
   useUnseenJobs,
 } from '@/src/hooks';
-import { AppTabBar } from '@/components/AppTabBar';
+import { AppTabBar, TabName } from '@/components/AppTabBar';
 import { ChromeProvider, useChrome } from '@/src/providers/ChromeProvider';
 import { PALETTES } from '@/theme';
 
@@ -25,9 +26,9 @@ for (const Icon of [FolderIcon, CalendarIcon, HomeIcon, GalleryVerticalEndIcon, 
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
-/** Icon area, excluding padding. Shorter since the labels came off. */
-const TAB_CONTENT_HEIGHT = 38;
-const TAB_PADDING_TOP = 8;
+/** The icon and, under the selected one, its name. Excludes padding. */
+const TAB_CONTENT_HEIGHT = 50;
+const TAB_PADDING_TOP = 2;
 
 const badgeCount = (n: number) => (n > 0 ? (n > 99 ? '99+' : n) : undefined);
 
@@ -138,11 +139,13 @@ function TabsLayoutInner() {
         },
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.mutedForeground,
-        // Icons alone, at five destinations. "Photo editor" and "Workspaces" do
-        // not fit a fifth of a phone at a legible size, and shrinking the type
-        // until they did would have made them unreadable rather than helpful.
-        // The title still names each tab to a screen reader.
-        tabBarShowLabel: false,
+        // The selected tab says its name; the others are icons. Five names do
+        // not fit a phone at a legible size, and one does. AppTabBar does the
+        // same on iOS. `named` is what a screen reader hears.
+        tabBarLabel: ({ focused, children }) => (focused ? <TabName>{children}</TabName> : null),
+        // In the middle of the bar, so an icon with no name under it is not
+        // left hanging at the top.
+        tabBarButton: (props) => <PlatformPressable {...props} style={[props.style, { justifyContent: 'center' }]} />,
       }}
     >
       {/* The five places the work happens, in the order a day runs through
@@ -153,7 +156,7 @@ function TabsLayoutInner() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
+          ...named('Home'),
           tabBarIcon: ({ focused, color }) => (
             <HomeIcon color={color} size={23} strokeWidth={focused ? 2.5 : 2} />
           ),
@@ -162,10 +165,10 @@ function TabsLayoutInner() {
       <Tabs.Screen
         name="feed"
         options={{
-          title: 'Feed',
+          ...named('Feed'),
           // A stack of cards, which is what the Feed is. It was a grid of
-          // squares, which is what it is not — and with no labels on the bar,
-          // the picture is all that says where a tab goes.
+          // squares, which is what it is not — and only the tab you are on has
+          // its name under it, so the picture says where the others go.
           tabBarIcon: ({ focused, color }) => (
             <GalleryVerticalEndIcon color={color} size={23} strokeWidth={focused ? 2.5 : 2} />
           ),
@@ -174,7 +177,7 @@ function TabsLayoutInner() {
       <Tabs.Screen
         name="jobs"
         options={{
-          title: 'Jobs',
+          ...named('Jobs', unseenJobs),
           tabBarIcon: ({ focused, color }) => (
             <BriefcaseIcon color={color} size={23} strokeWidth={focused ? 2.5 : 2} />
           ),
@@ -185,7 +188,7 @@ function TabsLayoutInner() {
       <Tabs.Screen
         name="workspaces"
         options={{
-          title: 'Work',
+          ...named('Work', invitations.length),
           tabBarIcon: ({ focused, color }) => (
             <FolderIcon
               color={color}
@@ -200,7 +203,7 @@ function TabsLayoutInner() {
       <Tabs.Screen
         name="schedule"
         options={{
-          title: 'Schedule',
+          ...named('Schedule', eventInvites.length),
           tabBarBadge: badgeCount(eventInvites.length),
           tabBarBadgeStyle,
           tabBarIcon: ({ focused, color }) => (
@@ -220,7 +223,8 @@ function TabsLayoutInner() {
         name="photo-editor"
         options={{
           ...(Platform.OS === 'android' ? { href: null } : {}),
-          title: 'Photo editor',
+          // Short, like Work: the name under the tab has a sixth of the bar.
+          title: 'Editor',
           tabBarIcon: ({ focused, color }) => (
             <SlidersHorizontalIcon
               color={color}
@@ -238,6 +242,21 @@ function TabsLayoutInner() {
       <Tabs.Screen name="chat" options={{ href: null }} />
     </Tabs>
   );
+}
+
+/**
+ * A tab's name, and what a screen reader calls it: "Jobs, 8 new".
+ *
+ * The navigator names a tab by itself only on iPhone, so on Android every tab
+ * but the selected one was an unnamed button. AppTabBar, on iPhone, says its
+ * own and adds which tab of how many it is.
+ */
+function named(title: string, waiting = 0) {
+  return {
+    title,
+    tabBarAccessibilityLabel:
+      Platform.OS === 'ios' ? undefined : waiting > 0 ? `${title}, ${badgeCount(waiting)} new` : title,
+  };
 }
 
 /**

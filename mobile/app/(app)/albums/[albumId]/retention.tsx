@@ -1,15 +1,8 @@
 import { useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  Text,
-  View,
-} from 'react-native';
+import { Text, View } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import {
-  ApiError,
   retentionInput,
   retentionOf,
   retentionReady,
@@ -20,9 +13,14 @@ import {
 } from '@/src/api';
 import { useAlbum, useAuth, useUpdateAlbum } from '@/src/hooks';
 import { DetailFallback } from '@/components/DetailFallback';
+import { FormFooter, FormHint, FormLabel, FormSaveError } from '@/components/Form';
+import { FormHeader } from '@/components/FormHeader';
+import { InsetFrame } from '@/components/InsetFrame';
 import { RetentionPicker } from '@/components/RetentionPicker';
-import { ScreenHeader } from '@/components/ScreenHeader';
-import { alertError } from '@/src/lib/toast';
+import { goBackOr } from '@/components/ScreenHeader';
+import { useDiscardGuard } from '@/src/lib/discard-guard';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { toast } from '@/src/lib/toast';
 
 /**
  * How long an album keeps its files, changed after it was made.
@@ -41,6 +39,7 @@ export default function AlbumRetentionScreen() {
   if (!album.data) {
     return (
       <DetailFallback
+        form
         title="Keep the files"
         what="this album"
         gone="It was deleted, or it is no longer shared with you."
@@ -56,75 +55,75 @@ export default function AlbumRetentionScreen() {
 }
 
 function RetentionEditor({ album }: { album: Album }) {
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   const { user } = useAuth();
   const update = useUpdateAlbum();
   const current = retentionOf(album);
   const [retention, setRetention] = useState<Retention>(current);
+  // Why the last save failed, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const { allowLeave } = useDiscardGuard(retention);
 
   const isOwner = !!user && album.user_id === user.id;
-  const changed = !sameRetention(current, retention);
-  const ready = isOwner && changed && retentionReady(retention) && !update.isPending;
+  const ready = isOwner && !sameRetention(current, retention) && retentionReady(retention) && !update.isPending;
 
-  const save = () =>
+  const save = () => {
+    setSaveError(null);
     update.mutate(
       { id: album.id, ...retentionInput(retention) },
       {
-        onSuccess: () => router.back(),
-        onError: (error) =>
-          alertError("Couldn't save it", error),
+        onSuccess: () => {
+          allowLeave();
+          toast('Saved');
+          goBackOr(`/albums/${album.id}`);
+        },
+        onError: (error) => setSaveError(error),
       },
     );
+  };
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-      <ScreenHeader title="Keep the files" subtitle={album.name} />
+    <InsetFrame edges={['top']}>
+      <FormHeader title="Keep the files" subtitle={album.name} />
       <KeyboardFrame>
         <KeyboardScroll
-          contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 32, gap: 16 }}
+          contentContainerStyle={{
+            padding: PAGE_MARGIN,
+            paddingBottom: isOwner ? 32 : pageBottom,
+            gap: SECTION_GAP,
+          }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
-          <View className="rounded-2xl bg-muted px-4 py-3">
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px]">Now</Text>
-            <Text className="text-foreground text-body leading-6 mt-1">{retentionSummary(current)}</Text>
+          <View className="rounded-[14px] bg-muted p-4 gap-0.5">
+            <FormLabel>Now</FormLabel>
+            <Text className="text-foreground text-body">{retentionSummary(current)}</Text>
           </View>
 
           {isOwner ? (
             <RetentionPicker value={retention} onChange={setRetention} />
           ) : (
-            <Text className="text-muted-foreground text-meta leading-6">
-              Only the album’s owner can change this.
-            </Text>
+            <FormHint>Only the album’s owner can change this.</FormHint>
           )}
 
           {isOwner && retention.mode !== 'forever' && (
-            <Text className="text-muted-foreground text-meta leading-5">
+            <FormHint>
               Anything already past it is removed in the next overnight clean-up, and you’ll get a
               note saying how many files went. Removed files can’t be brought back.
-            </Text>
-          )}
-
-          {isOwner && (
-            <Pressable
-              onPress={save}
-              disabled={!ready}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !ready, busy: update.isPending }}
-              className="rounded-2xl min-h-[52px] items-center justify-center bg-action active:opacity-60"
-              style={{ opacity: ready ? 1 : 0.45 }}
-            >
-              {update.isPending ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text className="text-action-foreground text-body font-bold">
-                  {changed ? 'Save' : 'No changes'}
-                </Text>
-              )}
-            </Pressable>
+            </FormHint>
           )}
         </KeyboardScroll>
+
+        {isOwner && (
+          <FormFooter
+            label={update.isPending ? 'Saving…' : 'Save'}
+            onPress={save}
+            notice={saveError ? <FormSaveError error={saveError} title="Couldn’t save it" /> : undefined}
+            disabled={!ready}
+            busy={update.isPending}
+          />
+        )}
       </KeyboardFrame>
-    </SafeAreaView>
+    </InsetFrame>
   );
 }

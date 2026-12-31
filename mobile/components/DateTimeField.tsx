@@ -4,15 +4,13 @@ import DateTimePicker, {
   type DateTimePickerEvent,
 } from '@react-native-community/datetimepicker';
 import { CalendarDaysIcon, ClockIcon, XIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { useTheme } from '@/src/hooks';
 import { BottomSheet } from '@/components/BottomSheet';
-import { FormRow } from '@/components/Form';
+import { IconButton, TextButton } from '@/components/Button';
+import { FormLabel, FormRow } from '@/components/Form';
+import { SheetHeader } from '@/components/SheetHeader';
+import { clockTime, shortDate } from '@/src/lib/dates';
 import { PALETTES } from '@/theme';
-
-cssInterop(CalendarDaysIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ClockIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(XIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 interface Props {
   label: string;
@@ -75,20 +73,7 @@ export function DateTimeField({
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const Icon = mode === 'date' ? CalendarDaysIcon : ClockIcon;
 
-  const display =
-    value === null
-      ? emptyLabel
-      : mode === 'date'
-      ? value.toLocaleDateString('en-US', {
-          weekday: 'short',
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        })
-      : value.toLocaleTimeString('en-US', {
-          hour: 'numeric',
-          minute: '2-digit',
-        });
+  const display = value === null ? emptyLabel : mode === 'date' ? shortDate(value) : clockTime(value);
 
   const handleChange = (event: DateTimePickerEvent, selected?: Date) => {
     if (Platform.OS === 'android') {
@@ -100,53 +85,62 @@ export function DateTimeField({
     if (selected) onChange(selected);
   };
 
+  // Beside the field's own button, not inside it: one button within another
+  // cannot be reached with VoiceOver. Pulled in over the field's own margin, so
+  // the date keeps the room it had.
   const clear =
     clearable && value !== null ? (
-      <Pressable className="active:opacity-60"
+      <IconButton
+        icon={XIcon}
+        label={`Clear ${label.toLowerCase()}`}
+        tone="muted"
         onPress={() => onChange(null)}
-        hitSlop={14}
-        accessibilityRole="button"
-        accessibilityLabel={`Clear ${label.toLowerCase()}`}
-      >
-        <XIcon size={row ? 16 : 15} className="text-muted-foreground" />
-      </Pressable>
+        className={row ? '-ml-4' : '-ml-6'}
+      />
     ) : null;
 
   return (
     <View className={row ? undefined : 'flex-1'}>
       {row ? (
-        <FormRow
-          icon={Icon}
-          label={label}
-          value={display}
-          empty={value === null}
-          first={first}
-          onPress={() => setOpen(true)}
-          trailing={clear ?? undefined}
-        />
+        <View className={`flex-row items-center ${first ? '' : 'border-t border-border/40'}`}>
+          <View className="flex-1 min-w-0">
+            <FormRow
+              icon={Icon}
+              label={label}
+              value={display}
+              empty={value === null}
+              first
+              onPress={() => setOpen(true)}
+              // The X takes the arrow's place.
+              trailing={clear ? <></> : undefined}
+            />
+          </View>
+          {clear}
+        </View>
       ) : (
         <>
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
-            {label}
-          </Text>
+          <View className="mb-2">
+            <FormLabel>{label}</FormLabel>
+          </View>
 
-          <Pressable
-            onPress={() => setOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`${label}, ${display}`}
-            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-2 active:scale-[0.97]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-          >
-            <Icon size={15} className="text-muted-foreground" />
-            {/* A colour either way: with none set, the chosen value fell back to
-                the platform default, black, and vanished on the dark card. */}
-            <Text
-              className={`text-meta flex-1 ${value === null ? 'text-muted-foreground' : 'text-foreground'}`}
+          <View className="bg-card rounded-[14px] border border-input flex-row items-center">
+            <Pressable
+              onPress={() => setOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`${label}, ${display}`}
+              className="flex-1 min-w-0 px-4 min-h-[50px] flex-row items-center gap-2.5 active:opacity-60"
             >
-              {display}
-            </Text>
+              <Icon size={18} color={palette.mutedForeground} />
+              {/* A colour either way: with none set, the chosen value fell back to
+                  the platform default, black, and vanished on the dark card. */}
+              <Text
+                className={`text-control flex-1 ${value === null ? 'text-muted-foreground' : 'text-foreground'}`}
+              >
+                {display}
+              </Text>
+            </Pressable>
             {clear}
-          </Pressable>
+          </View>
         </>
       )}
 
@@ -164,23 +158,23 @@ export function DateTimeField({
       {/* iOS gets a sheet so the inline spinner has somewhere to live. */}
       {Platform.OS === 'ios' && (
         <BottomSheet visible={open} onClose={() => setOpen(false)}>
-          <View className="px-4 pb-3">
-            <View className="flex-row items-center justify-between px-1 pb-1">
-              <Text className="text-muted-foreground text-meta">{label}</Text>
-              {/* Done means the date on the wheel. The wheel only reports a
-                  change once it moves, so on an empty field Done kept nothing
-                  and the date you were looking at was never set. */}
-              <Pressable
+          {/* Done means the date on the wheel. The wheel only reports a change
+              once it moves, so on an empty field Done kept nothing and the
+              date you were looking at was never set. */}
+          <SheetHeader
+            title={label}
+            right={
+              <TextButton
+                label="Done"
                 onPress={() => {
                   if (value === null) onChange(shown);
                   setOpen(false);
                 }}
-                accessibilityRole="button"
-                className="px-3 min-h-[44px] justify-center active:opacity-60"
-              >
-                <Text className="text-primary text-control font-bold">Done</Text>
-              </Pressable>
-            </View>
+                className="px-2"
+              />
+            }
+          />
+          <View className="px-5 pb-3">
             <DateTimePicker
               value={shown}
               mode={mode}

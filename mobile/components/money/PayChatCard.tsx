@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type Ref } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { TriangleAlertIcon, WalletIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
@@ -10,16 +10,13 @@ import {
   type ConversationMessage,
   type PayCardContext,
 } from '@/src/api';
+import { CardButton, CardFrame, CardGone, CardKindLabel, holdActions } from '@/components/chat/cards/CardFrame';
+import { firstNameOf } from '@/components/chat/chat-words';
 import { PayQr } from '@/components/money/PayQr';
 import { PayQrModal } from '@/components/money/PayQrModal';
 
 for (const Icon of [TriangleAlertIcon, WalletIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
-
-/** "Mika", from "Mika Dela Cruz". */
-function firstName(name: string | null | undefined): string {
-  return name?.trim().split(/\s+/)[0] || 'them';
 }
 
 /**
@@ -50,97 +47,90 @@ export function PayChatCard({
   const [open, setOpen] = useState(false);
   const context = (message.context ?? null) as PayCardContext | null;
   const card = context?.method;
-  const who = firstName(message.sender_name);
+  const who = message.sender_name ? firstNameOf(message.sender_name) : 'them';
   const method = card ? payCardAsMethod(card) : null;
   const pkg = context?.package;
   const title = `How to pay ${who}`;
 
-  return (
-    <View className={mine ? 'items-end' : 'items-start'}>
-      <Pressable
-        ref={ref}
-        onLongPress={onLongPress}
-        delayLongPress={300}
-        accessibilityActions={[{ name: 'longpress', label: 'Message actions' }]}
-        onAccessibilityAction={(e) => {
-          if (e.nativeEvent.actionName === 'longpress') onLongPress();
-        }}
-        accessibilityLabel={`${title}${card ? `: ${payMethodName(card)}, ${card.accountName ?? ''} ${card.accountNumber ?? ''}` : ''}, ${time}`}
-        className="bg-card border-[1.5px] border-action overflow-hidden active:opacity-60"
-        style={{
-          width: 272,
-          borderRadius: 20,
-          borderBottomRightRadius: mine ? 6 : 20,
-          borderBottomLeftRadius: mine ? 20 : 6,
-        }}
-      >
-        <View className="flex-row items-center gap-2 px-3.5 pt-3">
-          <WalletIcon size={16} className="text-action" />
-          <Text className="text-action text-meta font-bold">{title}</Text>
-        </View>
+  // The words are one thing to a screen reader and the button another. As one
+  // button for the whole card, VoiceOver could not reach the QR at all.
+  const said = (rest: (string | null | undefined)[]) => ({
+    accessible: true,
+    accessibilityLabel: [title, ...rest, time].filter(Boolean).join('. '),
+    ...holdActions(onLongPress),
+  });
 
-        {method && card ? (
-          <>
-            <View className="flex-row items-center gap-3 px-3.5 pt-2.5">
-              <PayQr method={method} size={88} radius={12} />
-              <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-body font-bold">{payMethodName(card)}</Text>
-                {card.accountName ? (
-                  <Text className="text-muted-foreground text-meta" numberOfLines={1}>
-                    {card.accountName}
-                  </Text>
-                ) : null}
-                {card.accountNumber ? (
-                  <Text
-                    selectable
-                    className="text-foreground text-body font-bold"
-                    style={{ fontVariant: ['tabular-nums'] }}
-                  >
-                    {card.accountNumber}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-            {pkg && pkg.balanceMinor > 0 ? (
-              <View className="flex-row justify-between mx-3.5 mt-3 pt-2.5 border-t border-border/60">
-                <Text className="flex-1 text-muted-foreground text-meta" numberOfLines={1}>
-                  {pkg.title}, balance
+  if (!method || !card) {
+    const words = card === null ? `${who} removed this way to pay.` : message.body;
+    return (
+      <CardFrame ref={ref} mine={mine} meta={time} onHold={onLongPress} pills={pills}>
+        <View {...said([words])} className="gap-1.5">
+          <CardKindLabel icon={WalletIcon} label={title} />
+          <CardGone words={words} />
+        </View>
+      </CardFrame>
+    );
+  }
+
+  const balance = pkg && pkg.balanceMinor > 0 ? formatMoney(pkg.balanceMinor) : null;
+
+  return (
+    <>
+      <CardFrame ref={ref} mine={mine} meta={time} onHold={onLongPress} pills={pills}>
+        <View
+          {...said([
+            payMethodName(card),
+            card.accountName,
+            card.accountNumber,
+            balance ? `Balance ${balance}, ${pkg?.title}` : null,
+          ])}
+          className="gap-2"
+        >
+          <CardKindLabel icon={WalletIcon} label={title} />
+          <View className="flex-row items-center gap-3">
+            <PayQr method={method} size={88} radius={10.5} />
+            <View className="flex-1 min-w-0">
+              <Text className="text-foreground text-body font-bold">{payMethodName(card)}</Text>
+              {card.accountName ? (
+                <Text className="text-muted-foreground text-meta" numberOfLines={1}>
+                  {card.accountName}
                 </Text>
-                <Text className="text-foreground text-body font-bold">{formatMoney(pkg.balanceMinor)}</Text>
-              </View>
-            ) : null}
-            {!mine && payDetailsAreNew(card.detailsChangedAt) ? (
-              <View className="flex-row gap-2 mx-3.5 mt-3 rounded-xl bg-destructive/10 px-2.5 py-2">
-                <TriangleAlertIcon size={14} className="text-destructive mt-0.5" />
-                <Text className="flex-1 text-destructive text-meta leading-4">
-                  {who} changed these details today. If you have paid {who} before at another number, check with
-                  them first.
+              ) : null}
+              {card.accountNumber ? (
+                <Text
+                  selectable
+                  className="text-foreground text-body font-bold"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                >
+                  {card.accountNumber}
                 </Text>
-              </View>
-            ) : null}
-            <View className="px-3.5 pt-2.5 pb-3.5">
-              <Pressable
-                onPress={() => setOpen(true)}
-                onLongPress={onLongPress}
-                delayLongPress={300}
-                accessibilityRole="button"
-                className="h-10 rounded-xl bg-secondary items-center justify-center active:opacity-60"
-              >
-                <Text className="text-foreground text-body font-semibold">Show QR full size</Text>
-              </Pressable>
+              ) : null}
             </View>
-          </>
-        ) : (
-          <Text className="text-muted-foreground text-meta px-3.5 pt-2 pb-3.5">
-            {card === null
-              ? `${who} removed this way to pay.`
-              : message.body}
-          </Text>
-        )}
-      </Pressable>
-      {pills}
-      <Text className="text-muted-foreground text-meta mt-1 mx-1">{time}</Text>
+          </View>
+          {balance ? (
+            <View className="flex-row items-baseline gap-2 mt-0.5 pt-2 border-t border-border/40">
+              {/* "Balance" first: a long title used to cut it off. */}
+              <Text className="flex-1 text-muted-foreground text-meta" numberOfLines={1}>
+                Balance · {pkg?.title}
+              </Text>
+              <Text className="text-foreground text-body font-bold" style={{ fontVariant: ['tabular-nums'] }}>
+                {balance}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        {!mine && payDetailsAreNew(card.detailsChangedAt) ? (
+          <View className="flex-row gap-2 mt-3 rounded-xl bg-destructive/10 px-2.5 py-2">
+            <TriangleAlertIcon size={14} className="text-destructive mt-0.5" />
+            <Text className="flex-1 text-destructive text-meta">
+              {who} changed these details today. If you have paid {who} before at another number, check with
+              them first.
+            </Text>
+          </View>
+        ) : null}
+        <CardButton label="Show QR full size" onPress={() => setOpen(true)} onHold={onLongPress} />
+      </CardFrame>
       <PayQrModal visible={open} method={method} title={title} onClose={() => setOpen(false)} />
-    </View>
+    </>
   );
 }

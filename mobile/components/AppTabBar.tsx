@@ -83,7 +83,7 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
         accessibilityRole="tablist"
         // Opaque until it can blur: at 95% with nothing blurring the content
         // behind it, rows scrolling underneath ghost through the labels.
-        className="flex-row rounded-full border-border bg-card"
+        className="flex-row rounded-full border-border/40 bg-card"
         style={{
           width: '100%',
           maxWidth: MAX_WIDTH,
@@ -137,7 +137,7 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                 options.tabBarAccessibilityLabel ??
                 `${label}${badge != null ? `, ${badge} new` : ''}, tab, ${i + 1} of ${routes.length}`
               }
-              // The labels do not grow with Dynamic Type (the capsule is a
+              // The name does not grow with Dynamic Type (the capsule is a
               // fixed height); holding a tab shows the enlarged label instead,
               // as the system bar does.
               accessibilityShowsLargeContentViewer
@@ -149,12 +149,11 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                 focused ? 'bg-foreground/10' : ''
               }`}
             >
-              {/* Icons alone. At five destinations each cell is about seventy
-                  points wide, and "Dashboard" and "Workspaces" do not fit in
-                  that at a legible size — shrinking the type until they did
-                  would have made the labels unreadable rather than helpful.
-                  The name is still announced: it is in accessibilityLabel
-                  above, and holding a tab shows it enlarged. */}
+              {/* Where you are, in a word; the rest are icons. Five names do
+                  not fit across a phone at a size anybody can read, but one
+                  does, and a new person learns the others by visiting them.
+                  Every tab is still named to a screen reader, and holding one
+                  shows its name enlarged. */}
               <View>
                 {options.tabBarIcon?.({ focused, color, size: 25 })}
                 {badge != null && (
@@ -168,10 +167,24 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                   </View>
                 )}
               </View>
+              {focused ? <TabName>{label}</TabName> : null}
             </Pressable>
           );
         })}
       </View>
     </Animated.View>
+  );
+}
+
+/** The name under the selected tab, on both bars. Keep a tab's title to one short word. */
+export function TabName({ children }: { children: string }) {
+  return (
+    <Text
+      allowFontScaling={false}
+      numberOfLines={1}
+      className="text-primary text-eyebrow font-semibold"
+    >
+      {children}
+    </Text>
   );
 }

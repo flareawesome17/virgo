@@ -1,6 +1,6 @@
-import { View, Text } from 'react-native';
 import { useEffect, useRef } from 'react';
-import { Animated, Easing } from 'react-native';
+import { Animated, Easing, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import {
   lastSeenLabel,
   typingLabel,
@@ -80,8 +80,11 @@ function Dot({ delay }: { delay: number }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const value = useRef(new Animated.Value(0)).current;
+  // Three still dots say it as well, for someone who asked for less movement.
+  const still = useReducedMotion();
 
   useEffect(() => {
+    if (still) return;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.delay(delay),
@@ -104,7 +107,7 @@ function Dot({ delay }: { delay: number }) {
     );
     loop.start();
     return () => loop.stop();
-  }, [delay, value]);
+  }, [delay, value, still]);
 
   return (
     <Animated.View
@@ -113,10 +116,8 @@ function Dot({ delay }: { delay: number }) {
         height: 6,
         borderRadius: 3,
         backgroundColor: palette.mutedForeground,
-        opacity: value.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
-        transform: [
-          { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [0, -3] }) },
-        ],
+        opacity: still ? 0.7 : value.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+        transform: still ? undefined : [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [0, -3] }) }],
       }}
     />
   );
@@ -173,7 +174,7 @@ export function TypingPreview({
   if (names.length === 0) return null;
 
   return (
-    <Text className="text-primary text-meta font-medium flex-1" numberOfLines={1}>
+    <Text className="text-primary text-meta font-semibold flex-1" numberOfLines={1}>
       {isGroup ? typingLabel(names) : 'typing…'}
     </Text>
   );

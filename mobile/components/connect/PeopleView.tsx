@@ -1,13 +1,9 @@
-import { PressableScale } from '@/components/PressableScale';
 import {
   View,
   Text,
   FlatList,
   RefreshControl,
   Pressable,
-  TextInput,
-  Alert,
-  ActivityIndicator,
   Platform,
 } from 'react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,14 +12,13 @@ import * as Haptics from 'expo-haptics';
 import {
   SearchIcon,
   UserPlusIcon,
+  UsersIcon,
   MapPinIcon,
   EllipsisIcon,
   MessageCircleIcon,
-  XIcon,
   BriefcaseIcon,
   CalendarIcon,
   BanknoteIcon,
-  ChevronRightIcon,
   Undo2Icon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
@@ -40,20 +35,26 @@ import {
   useSendFriendRequest,
   useTheme,
 } from '@/src/hooks';
-import { usePlaceholderColor } from '@/components/Form';
-import { RemoteImage } from '@/components/RemoteImage';
+import { Button, IconButton, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { EmptyState } from '@/components/EmptyState';
+import { FormCard } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
+import { PersonFace } from '@/components/PersonFace';
 import { PersonSafetySheet } from '@/components/PersonSafetySheet';
+import { SearchField } from '@/components/SearchField';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CardListSkeleton } from '@/components/Skeleton';
 import { useTabBottomInset } from '@/components/TabScreen';
+import { AnswerButtons } from '@/components/connect/AnswerButtons';
+import { shortDate } from '@/src/lib/dates';
 import { lastSeenLabel, usePresence } from '@/src/lib/presence-store';
-import { profileActionMessage } from '@/src/lib/profile-media';
+import { toast, toastError } from '@/src/lib/toast';
 import { ApiError, type Friend, type HireEnquiry, type PersonResult } from '@/src/api';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [
-  SearchIcon, UserPlusIcon, MapPinIcon, EllipsisIcon, MessageCircleIcon, XIcon,
-  BriefcaseIcon, CalendarIcon, BanknoteIcon, ChevronRightIcon, Undo2Icon,
-]) {
+for (const Icon of [BriefcaseIcon, CalendarIcon, BanknoteIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -88,49 +89,23 @@ function nameMatches(q: string, name: string, handle?: string | null): boolean {
   return !!handle && handle.toLowerCase().startsWith(needle);
 }
 
-/** "Sat, Nov 14" — a job date is a day, and the year is usually noise. */
-function readableDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return value;
-  const thisYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(thisYear ? {} : { year: 'numeric' as const }),
-  });
+/** How many there are, at the end of a section's heading. */
+function Count({ of }: { of: number }) {
+  if (!of) return null;
+  return <Text className="text-muted-foreground text-meta">{of}</Text>;
 }
 
-function Avatar({ url, name, size = 44 }: { url?: string | null; name: string; size?: number }) {
-  if (url) {
-    return <RemoteImage source={{ uri: url }} style={{ width: size, height: size, borderRadius: size / 2 }} />;
-  }
+/** People on their way. The skeleton keeps a page's margin; it is inside one here. */
+function LoadingPeople() {
   return (
-    <View
-      className="rounded-full items-center justify-center bg-primary/10"
-      style={{ width: size, height: size }}
-    >
-      <Text className="text-primary font-bold" style={{ fontSize: size * 0.38 }}>
-        {name.charAt(0).toUpperCase()}
-      </Text>
-    </View>
-  );
-}
-
-function SectionTitle({ title, count, action }: { title: string; count?: number; action?: React.ReactNode }) {
-  return (
-    <View className="flex-row items-center justify-between mb-2 ml-1 min-h-[28px]">
-      <Text accessibilityRole="header" className="text-foreground text-meta font-semibold">
-        {title}
-        {count ? <Text className="text-muted-foreground font-normal">{`  ${count}`}</Text> : null}
-      </Text>
-      {action}
+    <View className="-mx-5 -mt-3">
+      <CardListSkeleton count={3} />
     </View>
   );
 }
 
 /**
- * Connect › People.
+ * Messages › People.
  *
  * Who is waiting on you — hire enquiries and connection requests — then the
  * requests you are waiting on, then everyone you are connected to, by name.
@@ -146,12 +121,12 @@ export function PeopleView() {
   const bottomInset = useTabBottomInset();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholder = usePlaceholderColor();
 
   const sendRequest = useSendFriendRequest();
   const respond = useRespondToFriendRequest();
   const removeFriend = useDeleteFriend();
   const unseen = usePeopleUnseen();
+  const confirm = useConfirm();
 
   // Requests addressed to me. `requested_by: 'them'` is the recipient's side of
   // the pair the server writes.
@@ -190,18 +165,18 @@ export function PeopleView() {
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
+  const { ask } = confirm;
+  const { mutateAsync: removeRow } = removeFriend;
+
   const withdraw = (row: Friend) =>
-    Alert.alert('Withdraw your request?', `${row.friend_name} will no longer see it.`, [
-      { text: 'Keep it', style: 'cancel' },
-      {
-        text: 'Withdraw',
-        style: 'destructive',
-        onPress: () =>
-          removeFriend.mutate(row.id, {
-            onError: (err) => Alert.alert("Couldn't withdraw it", profileActionMessage(err, 'withdraw')),
-          }),
-      },
-    ]);
+    ask({
+      title: 'Withdraw your request?',
+      message: `${row.friend_name} will no longer see it.`,
+      cancelLabel: 'Keep it',
+      confirmLabel: 'Withdraw',
+      busyLabel: 'Withdrawing…',
+      onConfirm: () => removeRow(row.id),
+    });
 
   /**
    * Accepting or declining, once. The row leaves the list as soon as it is
@@ -215,17 +190,28 @@ export function PeopleView() {
           if (accept) tap();
         },
         onError: (err) =>
-          Alert.alert(
+          toastError(
             accept ? "Couldn't accept the request" : "Couldn't decline the request",
-            profileActionMessage(err, accept ? 'accept' : 'decline'),
+            err,
+            () => answer(row, accept),
           ),
       },
     );
 
+  /**
+   * A search result says there is a request, and the list it would be in has
+   * not loaded or no longer has it. The button did nothing at all.
+   */
+  const requestMissing = (list: { refetch: () => unknown }) => {
+    toast({ text: "Couldn't open the request. Try again.", icon: 'failed' });
+    void list.refetch();
+    void people.refetch();
+  };
+
   /*
-   * No alert for a request that went: the button turning to "Requested" with
-   * a tap is the answer. "They will see it in their network" named a screen
-   * the app no longer has.
+   * Nothing said for a request that went: the button turning to "Requested"
+   * with a tap is the answer. "They will see it in their network" named a
+   * screen the app no longer has.
    */
   const connect = (userId: string) =>
     sendRequest.mutate(
@@ -241,7 +227,7 @@ export function PeopleView() {
             void incoming.refetch();
             return;
           }
-          Alert.alert("Couldn't send the request", profileActionMessage(err, 'connect'));
+          toastError("Couldn't send the request", err, () => connect(userId));
         },
       },
     );
@@ -249,29 +235,20 @@ export function PeopleView() {
   // One function for every row, the same one each render. Each row was given
   // a new arrow of its own, which made a memoised row redraw anyway: every
   // letter typed in the search box drew every connection again.
-  const removeFriendRef = useRef<(row: Friend) => void>(() => undefined);
-  const onMoreFriend = useCallback((row: Friend) => removeFriendRef.current(row), []);
-  const confirmRemoveFriend = (row: Friend) =>
-    Alert.alert(
-      `Remove ${row.friend_name}?`,
-      // Says what survives: removing a connection does not take them off the
-      // workspaces they were already added to.
-      'They will no longer be one of your connections. They stay on any workspace you already added them to — remove them there separately.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: () =>
-            removeFriend.mutate(row.id, {
-              onError: (err) =>
-                Alert.alert("Couldn't remove them", profileActionMessage(err, 'unfriend')),
-            }),
-        },
-      ],
-    );
-  // The ref follows the function, which closes over this render's state.
-  removeFriendRef.current = confirmRemoveFriend;
+  const onMoreFriend = useCallback(
+    (row: Friend) =>
+      ask({
+        title: `Remove ${row.friend_name}?`,
+        // Says what survives: removing a connection does not take them off the
+        // workspaces they were already added to.
+        message:
+          'They will no longer be one of your connections. They stay on any workspace you already added them to — remove them there separately.',
+        confirmLabel: 'Remove',
+        busyLabel: 'Removing…',
+        onConfirm: () => removeRow(row.id),
+      }),
+    [ask, removeRow],
+  );
 
   // ── Search ────────────────────────────────────────────────────────────────
 
@@ -299,7 +276,6 @@ export function PeopleView() {
 
   const pendingEnquiries = hire.pending;
   const otherEnquiries = hire.enquiries.length - pendingEnquiries.length;
-  const border = palette.border;
 
   /*
    * Connections draw as the list scrolls (board 322): a few hundred rendered
@@ -311,24 +287,224 @@ export function PeopleView() {
     const first = index === 0;
     const last = index === listed.length - 1;
     return (
+      // One FormCard between them, drawn a row at a time.
       <View
-        className="mx-5 bg-card overflow-hidden border-border/30"
+        className="mx-5 bg-card overflow-hidden border-border/40"
         style={{
           borderLeftWidth: 1,
           borderRightWidth: 1,
           borderTopWidth: first ? 1 : 0,
           borderBottomWidth: last ? 1 : 0,
-          borderTopLeftRadius: first ? 16 : 0,
-          borderTopRightRadius: first ? 16 : 0,
-          borderBottomLeftRadius: last ? 16 : 0,
-          borderBottomRightRadius: last ? 16 : 0,
-          marginBottom: last ? 16 : 0,
+          borderTopLeftRadius: first ? 20 : 0,
+          borderTopRightRadius: first ? 20 : 0,
+          borderBottomLeftRadius: last ? 20 : 0,
+          borderBottomRightRadius: last ? 20 : 0,
         }}
       >
-        <FriendRow friend={item} borderColor={border} cardColor={palette.card} last={last} onMore={onMoreFriend} />
+        <FriendRow friend={item} first={first} onMore={onMoreFriend} />
       </View>
     );
   };
+
+  const searchResults = (
+    <View className="px-5 pt-3 gap-5">
+      {connectionMatches.length > 0 ? (
+        <View className="gap-2.5">
+          <SectionHeading>Your connections</SectionHeading>
+          <FormCard>
+            {connectionMatches.map((f, i) => (
+              <FriendRow key={f.id} friend={f} first={i === 0} onMore={onMoreFriend} />
+            ))}
+          </FormCard>
+        </View>
+      ) : null}
+
+      <View className="gap-2.5">
+        <SectionHeading>People on Virgo</SectionHeading>
+        {resultsPending && results.length === 0 ? (
+          <LoadingPeople />
+        ) : (
+          <FormCard>
+            {people.loadFailed && results.length === 0 ? (
+              <LoadFailed what="the search results" onRetry={() => people.refetch()} compact />
+            ) : results.length === 0 ? (
+              <EmptyState
+                compact
+                icon={SearchIcon}
+                title={connectionMatches.length > 0 ? 'Nobody else by that name' : 'Nobody found'}
+                body={
+                  connectionMatches.length > 0
+                    ? undefined
+                    : 'Try a first name, a surname, an @handle, or their full email address.'
+                }
+              />
+            ) : (
+              results.map((p, i) => {
+                const sent = outgoing.friends.find((f) => f.friend_user_id === p.id);
+                const received = incoming.friends.find((f) => f.friend_user_id === p.id);
+                return (
+                  <PersonRow
+                    key={p.id}
+                    person={p}
+                    first={i === 0}
+                    connecting={
+                      sendRequest.isPending &&
+                      !!sendRequest.variables &&
+                      'userId' in sendRequest.variables &&
+                      sendRequest.variables.userId === p.id
+                    }
+                    onConnect={() => connect(p.id)}
+                    onWithdraw={() => (sent ? withdraw(sent) : requestMissing(outgoing))}
+                    onAccept={() => (received ? answer(received, true) : requestMissing(incoming))}
+                    // The one being answered has left the list of requests.
+                    accepting={respond.isPending && !received}
+                    waiting={respond.isPending}
+                  />
+                );
+              })
+            )}
+          </FormCard>
+        )}
+      </View>
+    </View>
+  );
+
+  const sections = (
+    <View className="px-5 pt-3 gap-5">
+      {/* Paid work waiting on you. It lived under Settings, with no count
+          anywhere, and was found only through its push. */}
+      {pendingEnquiries.length > 0 ? (
+        <View className="gap-2.5">
+          <SectionHeading
+            right={<Count of={pendingEnquiries.length} />}
+            action={{
+              label: 'See all',
+              accessibilityLabel: 'See all hire enquiries',
+              onPress: () => router.push('/friends/enquiries'),
+            }}
+          >
+            Hire enquiries
+          </SectionHeading>
+          <View className="gap-4">
+            {pendingEnquiries.map((e) => (
+              <EnquiryCard key={e.id} enquiry={e} />
+            ))}
+          </View>
+        </View>
+      ) : otherEnquiries > 0 ? (
+        // Answered and sent ones still need a way in.
+        <FormCard>
+          <ListRow
+            first
+            icon={BriefcaseIcon}
+            title="Hire enquiries"
+            onPress={() => router.push('/friends/enquiries')}
+          />
+        </FormCard>
+      ) : hire.loadFailed && !hire.data ? (
+        // Said, not left out: a list that failed looked like nobody asking.
+        <View className="gap-2.5">
+          <SectionHeading>Hire enquiries</SectionHeading>
+          <FormCard>
+            <LoadFailed what="your hire enquiries" onRetry={() => hire.refetch()} inline />
+          </FormCard>
+        </View>
+      ) : null}
+
+      {incoming.friends.length > 0 ? (
+        <View className="gap-2.5">
+          <SectionHeading right={<Count of={incoming.friends.length} />}>Connection requests</SectionHeading>
+          <FormCard>
+            {incoming.friends.map((req, i) => (
+              <RequestRow
+                key={req.id}
+                request={req}
+                first={i === 0}
+                answering={
+                  respond.isPending && respond.variables?.id === req.id
+                    ? respond.variables.accept
+                      ? 'accept'
+                      : 'decline'
+                    : null
+                }
+                onAccept={() => answer(req, true)}
+                onDecline={() => answer(req, false)}
+                onMore={() => setSafetyFor(req)}
+              />
+            ))}
+          </FormCard>
+        </View>
+      ) : incoming.loadFailed && !incoming.data ? (
+        <View className="gap-2.5">
+          <SectionHeading>Connection requests</SectionHeading>
+          <FormCard>
+            <LoadFailed what="your connection requests" onRetry={() => incoming.refetch()} inline />
+          </FormCard>
+        </View>
+      ) : null}
+
+      {outgoing.friends.length > 0 ? (
+        <View className="gap-2.5">
+          <SectionHeading right={<Count of={outgoing.friends.length} />}>Sent requests</SectionHeading>
+          <FormCard>
+            {outgoing.friends.map((row, i) => (
+              <View
+                key={row.id}
+                className={`min-h-[52px] px-4 py-3 flex-row items-center gap-3 ${
+                  i === 0 ? '' : 'border-t border-border/40'
+                }`}
+              >
+                <PersonFace url={row.friend_avatar_url} name={row.friend_name} size={40} />
+                <View className="flex-1 min-w-0">
+                  <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
+                    {row.friend_name}
+                  </Text>
+                  <Text className="text-muted-foreground text-meta">Waiting for them</Text>
+                </View>
+                <Button
+                  size="sm"
+                  tone="quiet"
+                  label="Withdraw"
+                  accessibilityLabel={`Withdraw your request to ${row.friend_name}`}
+                  disabled={removeFriend.isPending}
+                  onPress={() => withdraw(row)}
+                />
+              </View>
+            ))}
+          </FormCard>
+        </View>
+      ) : outgoing.loadFailed && !outgoing.data ? (
+        <View className="gap-2.5">
+          <SectionHeading>Sent requests</SectionHeading>
+          <FormCard>
+            <LoadFailed what="the requests you sent" onRetry={() => outgoing.refetch()} inline />
+          </FormCard>
+        </View>
+      ) : null}
+
+      {/* The connections themselves are the list's rows, right under this. */}
+      <View className={listed.length > 0 ? 'pb-2.5' : 'gap-2.5'}>
+        <SectionHeading right={<Count of={connections.friends.length} />}>Connections</SectionHeading>
+        {listed.length > 0 ? null : connections.loading ? (
+          <LoadingPeople />
+        ) : (
+          <FormCard>
+            {connections.loadFailed ? (
+              <LoadFailed what="your connections" onRetry={() => connections.refetch()} compact />
+            ) : (
+              <EmptyState
+                compact
+                icon={UsersIcon}
+                title="No connections yet"
+                body="Search for someone above, or see who works near you."
+                action={{ label: 'Find people nearby', onPress: () => router.push('/discover/nearby') }}
+              />
+            )}
+          </FormCard>
+        )}
+      </View>
+    </View>
+  );
 
   return (
     <View className="flex-1">
@@ -349,217 +525,26 @@ export function PeopleView() {
         }
         ListHeaderComponent={
           <>
-        {/* Search, and Nearby beside it: the other way in to people you do
-            not know by name yet. Only here, on People — it sat over Messages
-            too, unlabelled. */}
-        <View className="px-5 pt-3 pb-3 flex-row items-center gap-3">
-          <View className="flex-1 flex-row items-center bg-secondary rounded-xl px-4 h-12 gap-3">
-            <SearchIcon size={16} className="text-muted-foreground" />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search people"
-              placeholderTextColor={placeholder}
-              accessibilityLabel="Search people"
-              autoCorrect={false}
-              autoCapitalize="none"
-              returnKeyType="search"
-              className="text-foreground text-body flex-1"
-            />
-            {search.length > 0 && (
-              <Pressable
-                onPress={() => setSearch('')}
-                accessibilityRole="button"
-                accessibilityLabel="Clear search"
-                className="w-11 h-11 -mr-3 items-center justify-center active:opacity-60"
-              >
-                <XIcon size={15} className="text-muted-foreground" />
-              </Pressable>
-            )}
-          </View>
-          <Pressable
-            onPress={() => router.push('/discover/nearby')}
-            accessibilityRole="button"
-            accessibilityLabel="Find people nearby"
-            className="h-12 px-3.5 rounded-xl bg-secondary flex-row items-center gap-1.5 active:opacity-60"
-          >
-            <MapPinIcon size={16} className="text-primary" />
-            <Text className="text-primary text-meta font-bold">Nearby</Text>
-          </Pressable>
-        </View>
-
-        {searching ? (
-          <>
-            {connectionMatches.length > 0 && (
-              <View className="px-5 pb-4">
-                <SectionTitle title="Your connections" />
-                <View className="bg-card rounded-2xl overflow-hidden border border-border/30">
-                  {connectionMatches.map((f, i) => (
-                    <FriendRow
-                      key={f.id}
-                      friend={f}
-                      borderColor={border}
-                      cardColor={palette.card}
-                      last={i === connectionMatches.length - 1}
-                      onMore={onMoreFriend}
-                    />
-                  ))}
-                </View>
-              </View>
-            )}
-
-            <View className="px-5 pb-4">
-              <SectionTitle title="People on Virgo" />
-              <View className="bg-card rounded-2xl overflow-hidden border border-border/30">
-                {resultsPending && results.length === 0 ? (
-                  <View className="px-4 py-5 items-center">
-                    <ActivityIndicator size="small" color={palette.primary} />
-                  </View>
-                ) : people.loadFailed && results.length === 0 ? (
-                  <LoadFailed what="the search results" onRetry={() => people.refetch()} compact />
-                ) : results.length === 0 ? (
-                  <Text className="text-muted-foreground text-meta text-center py-5 px-4">
-                    {connectionMatches.length > 0
-                      ? 'Nobody else by that name.'
-                      : 'Nobody found. Try a first name, a surname, an @handle, or their full email address.'}
-                  </Text>
-                ) : (
-                  results.map((p, i) => (
-                    <PersonRow
-                      key={p.id}
-                      person={p}
-                      last={i === results.length - 1}
-                      borderColor={border}
-                      connecting={sendRequest.isPending && sendRequest.variables && 'userId' in sendRequest.variables && sendRequest.variables.userId === p.id}
-                      onConnect={() => connect(p.id)}
-                      onWithdraw={() => {
-                        const row = outgoing.friends.find((f) => f.friend_user_id === p.id);
-                        if (row) withdraw(row);
-                      }}
-                      incomingRow={incoming.friends.find((f) => f.friend_user_id === p.id) ?? null}
-                      onAccept={(row) => answer(row, true)}
-                      accepting={respond.isPending}
-                    />
-                  ))
-                )}
-              </View>
+            {/* Search, and Nearby beside it: the other way in to people you do
+                not know by name yet. Only here, on People — it sat over
+                Messages too, unlabelled. */}
+            <View className="px-5 pt-4 pb-2 flex-row items-center gap-3">
+              <SearchField
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search people"
+                autoCapitalize="none"
+                className="flex-1"
+              />
+              <Button
+                tone="quiet"
+                icon={MapPinIcon}
+                label="Nearby"
+                accessibilityLabel="Find people nearby"
+                onPress={() => router.push('/discover/nearby')}
+              />
             </View>
-          </>
-        ) : (
-          <>
-            {/* Paid work waiting on you. It lived under Settings, with no
-                count anywhere, and was found only through its push. */}
-            {pendingEnquiries.length > 0 ? (
-              <View className="px-5 pb-4">
-                <SectionTitle
-                  title="Hire enquiries"
-                  count={pendingEnquiries.length}
-                  action={
-                    <Pressable
-                      onPress={() => router.push('/friends/enquiries')}
-                      accessibilityRole="button"
-                      className="min-h-[44px] -my-2 px-2 justify-center active:opacity-60"
-                    >
-                      <Text className="text-primary text-meta font-bold">See all</Text>
-                    </Pressable>
-                  }
-                />
-                <View className="gap-2.5">
-                  {pendingEnquiries.map((e) => (
-                    <EnquiryCard key={e.id} enquiry={e} />
-                  ))}
-                </View>
-              </View>
-            ) : otherEnquiries > 0 ? (
-              // Answered and sent ones still need a way in.
-              <View className="px-5 pb-4">
-                <Pressable
-                  onPress={() => router.push('/friends/enquiries')}
-                  accessibilityRole="button"
-                  className="bg-card rounded-2xl border border-border/30 px-4 min-h-[52px] flex-row items-center gap-3 active:opacity-60"
-                >
-                  <BriefcaseIcon size={16} className="text-primary" />
-                  <Text className="text-foreground text-body font-semibold flex-1">Hire enquiries</Text>
-                  <ChevronRightIcon size={16} className="text-muted-foreground" />
-                </Pressable>
-              </View>
-            ) : null}
-
-            {incoming.friends.length > 0 && (
-              <View className="px-5 pb-4">
-                <SectionTitle title="Connection requests" count={incoming.friends.length} />
-                <View className="bg-card rounded-2xl overflow-hidden border border-border/30">
-                  {incoming.friends.map((req, i) => (
-                    <RequestRow
-                      key={req.id}
-                      request={req}
-                      last={i === incoming.friends.length - 1}
-                      borderColor={border}
-                      busy={respond.isPending && respond.variables?.id === req.id}
-                      onAccept={() => answer(req, true)}
-                      onDecline={() => answer(req, false)}
-                      onMore={() => setSafetyFor(req)}
-                    />
-                  ))}
-                </View>
-              </View>
-            )}
-
-            {outgoing.friends.length > 0 && (
-              <View className="px-5 pb-4">
-                <SectionTitle title="Sent requests" count={outgoing.friends.length} />
-                <View className="bg-card rounded-2xl overflow-hidden border border-border/30">
-                  {outgoing.friends.map((row, i) => (
-                    <View
-                      key={row.id}
-                      className="px-4 py-3 flex-row items-center gap-3"
-                      style={i < outgoing.friends.length - 1 ? { borderBottomWidth: 1, borderBottomColor: border } : undefined}
-                    >
-                      <Avatar url={row.friend_avatar_url} name={row.friend_name} size={40} />
-                      <View className="flex-1 min-w-0">
-                        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-                          {row.friend_name}
-                        </Text>
-                        <Text className="text-muted-foreground text-meta mt-0.5">Waiting for them</Text>
-                      </View>
-                      <PressableScale
-                        onPress={() => withdraw(row)}
-                        disabled={removeFriend.isPending}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Withdraw your request to ${row.friend_name}`}
-                        className="px-3.5 min-h-[44px] justify-center rounded-xl bg-muted"
-                      >
-                        <Text className="text-foreground text-meta font-bold">Withdraw</Text>
-                      </PressableScale>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            )}
-
-            <View className={listed.length > 0 ? 'px-5' : 'px-5 pb-4'}>
-              <SectionTitle title="Connections" count={connections.friends.length} />
-              {listed.length > 0 ? null : (
-              <View className="bg-card rounded-2xl overflow-hidden border border-border/30">
-                {connections.loading ? (
-                  <View className="py-6 items-center">
-                    <ActivityIndicator size="small" color={palette.primary} />
-                  </View>
-                ) : connections.loadFailed && connections.friends.length === 0 ? (
-                  <LoadFailed what="your connections" onRetry={() => connections.refetch()} compact />
-                ) : connections.friends.length === 0 ? (
-                  <View className="py-6 px-5 items-center">
-                    <Text className="text-foreground text-body font-semibold">No connections yet</Text>
-                    <Text className="text-muted-foreground text-meta text-center mt-1 leading-5">
-                      Search for someone above, or see who works near you.
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-              )}
-            </View>
-          </>
-        )}
+            {searching ? searchResults : sections}
           </>
         }
       />
@@ -574,6 +559,7 @@ export function PeopleView() {
         target={safetyFor?.friend_user_id ? { userId: safetyFor.friend_user_id } : null}
         source="requests"
       />
+      {confirm.element}
     </View>
   );
 }
@@ -581,50 +567,43 @@ export function PeopleView() {
 /**
  * One request.
  *
- * The name has the row to itself, with Ignore and Accept full width under it.
+ * The name has the row to itself, with Decline and Accept full width under it.
  * Beside the avatar, two buttons and a menu left a 375 pt phone about six
  * characters of name, and none at large text sizes. And the row opens the
  * profile now, so a request is not just an initial and "wants to connect".
  */
 const RequestRow = memo(function RequestRow({
   request,
-  last,
-  borderColor,
-  busy,
+  first,
+  answering,
   onAccept,
   onDecline,
   onMore,
 }: {
   request: Friend;
-  last: boolean;
-  borderColor: string;
-  busy: boolean;
+  first: boolean;
+  answering: 'accept' | 'decline' | null;
   onAccept: () => void;
   onDecline: () => void;
   onMore: () => void;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const handle = request.friend_handle ?? null;
   return (
-    <View
-      className="px-4 pt-3 pb-3.5"
-      style={last ? undefined : { borderBottomWidth: 1, borderBottomColor: borderColor }}
-    >
+    <View className={`p-4 gap-3 ${first ? '' : 'border-t border-border/40'}`}>
       <View className="flex-row items-center gap-3">
         <Pressable
           onPress={handle ? () => router.push(`/u/${handle}`) : undefined}
           disabled={!handle}
           accessibilityRole={handle ? 'button' : undefined}
           accessibilityLabel={handle ? `${request.friend_name}'s profile` : request.friend_name}
-          className="flex-1 min-w-0 flex-row items-center gap-3 active:opacity-60"
+          className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-3 active:opacity-60"
         >
-          <Avatar url={request.friend_avatar_url} name={request.friend_name} />
+          <PersonFace url={request.friend_avatar_url} name={request.friend_name} size={44} />
           <View className="flex-1 min-w-0">
             <Text className="text-foreground text-body font-semibold" numberOfLines={2}>
               {request.friend_name}
             </Text>
-            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta" numberOfLines={1}>
               {handle ? `@${handle} · wants to connect` : 'Wants to connect'}
             </Text>
           </View>
@@ -633,42 +612,22 @@ const RequestRow = memo(function RequestRow({
             theirs is unpublished, no chat until you accept — so the way to
             report or block them is on the request itself. */}
         {request.friend_user_id ? (
-          <Pressable
-            onPress={onMore}
-            accessibilityRole="button"
-            accessibilityLabel={`More options for ${request.friend_name}`}
+          <IconButton
+            icon={EllipsisIcon}
+            tone="muted"
+            label={`More options for ${request.friend_name}`}
             accessibilityHint="Opens report and block options"
-            className="w-11 h-11 -mr-2 items-center justify-center active:opacity-60"
-          >
-            <EllipsisIcon size={18} className="text-muted-foreground" />
-          </Pressable>
+            onPress={onMore}
+            className="-mr-3"
+          />
         ) : null}
       </View>
-      <View className="flex-row gap-2.5 mt-3">
-        <Pressable
-          onPress={onDecline}
-          disabled={busy}
-          accessibilityRole="button"
-          accessibilityLabel={`Ignore ${request.friend_name}'s request`}
-          className="flex-1 min-h-[44px] rounded-xl bg-muted items-center justify-center active:scale-[0.97]"
-        >
-          <Text className="text-foreground text-body font-bold">Ignore</Text>
-        </Pressable>
-        <Pressable
-          onPress={onAccept}
-          disabled={busy}
-          accessibilityRole="button"
-          accessibilityLabel={`Accept ${request.friend_name}'s request`}
-          accessibilityState={{ busy }}
-          className="flex-1 min-h-[44px] rounded-xl bg-action items-center justify-center active:scale-[0.97]"
-        >
-          {busy ? (
-            <ActivityIndicator size="small" color={palette.actionForeground} />
-          ) : (
-            <Text className="text-action-foreground text-body font-bold">Accept</Text>
-          )}
-        </Pressable>
-      </View>
+      <AnswerButtons
+        what={`${request.friend_name}'s request`}
+        answering={answering}
+        onDecline={onDecline}
+        onAccept={onAccept}
+      />
     </View>
   );
 });
@@ -676,24 +635,24 @@ const RequestRow = memo(function RequestRow({
 /** Someone found by search, with the button their relationship calls for. */
 function PersonRow({
   person,
-  last,
-  borderColor,
+  first,
   connecting,
   onConnect,
   onWithdraw,
-  incomingRow,
   onAccept,
   accepting,
+  waiting,
 }: {
   person: PersonResult;
-  last: boolean;
-  borderColor: string;
-  connecting: boolean | undefined;
+  first: boolean;
+  connecting: boolean;
   onConnect: () => void;
   onWithdraw: () => void;
-  incomingRow: Friend | null;
-  onAccept: (row: Friend) => void;
+  onAccept: () => void;
+  /** This person's request is being accepted. */
   accepting: boolean;
+  /** Somebody's is: one answer at a time. */
+  waiting: boolean;
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -702,13 +661,12 @@ function PersonRow({
   const message = () =>
     openDirect.mutate(person.id, {
       onSuccess: ({ id }) => router.push(`/chat/${id}`),
-      onError: (err) => Alert.alert("Couldn't open the chat", profileActionMessage(err, 'message')),
+      onError: (err) => toastError("Couldn't open the chat", err, message),
     });
 
   return (
     <View
-      className="px-4 py-3 flex-row items-center gap-3"
-      style={last ? undefined : { borderBottomWidth: 1, borderBottomColor: borderColor }}
+      className={`min-h-[52px] px-4 py-3 flex-row items-center gap-3 ${first ? '' : 'border-t border-border/40'}`}
     >
       {/* The row opens their profile, when they have one: search results were
           a dead end, and a "Connected" one couldn’t even be messaged. */}
@@ -717,9 +675,9 @@ function PersonRow({
         disabled={!handle}
         accessibilityRole={handle ? 'button' : undefined}
         accessibilityLabel={handle ? `${person.name}'s profile` : person.name}
-        className="flex-1 min-w-0 flex-row items-center gap-3 active:opacity-60"
+        className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-3 active:opacity-60"
       >
-        <Avatar url={person.avatarUrl} name={person.name} size={40} />
+        <PersonFace url={person.avatarUrl} name={person.name} size={40} />
         <View className="flex-1 min-w-0">
           <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {person.name}
@@ -728,7 +686,7 @@ function PersonRow({
               so most rows show the handle, and an unpublished account shows
               neither. */}
           {person.email || handle ? (
-            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta" numberOfLines={1}>
               {person.email || `@${handle}`}
             </Text>
           ) : null}
@@ -736,53 +694,40 @@ function PersonRow({
       </Pressable>
 
       {person.relationship === 'accepted' ? (
-        <Pressable
+        <IconButton
+          icon={MessageCircleIcon}
+          color={palette.primary}
+          label={`Message ${person.name}`}
+          busy={openDirect.isPending}
           onPress={message}
-          disabled={openDirect.isPending}
-          accessibilityRole="button"
-          accessibilityLabel={`Message ${person.name}`}
-          className="w-11 h-11 rounded-xl bg-primary/10 items-center justify-center active:scale-[0.97]"
-        >
-          {openDirect.isPending ? (
-            <ActivityIndicator size="small" color={palette.primary} />
-          ) : (
-            <MessageCircleIcon size={18} className="text-primary" />
-          )}
-        </Pressable>
+          className="-mr-3"
+        />
       ) : person.relationship === 'pending_out' ? (
-        <Pressable
-          onPress={onWithdraw}
-          accessibilityRole="button"
+        <Button
+          size="sm"
+          tone="quiet"
+          label="Requested"
           accessibilityLabel={`Requested. Withdraw your request to ${person.name}`}
-          className="px-3.5 min-h-[44px] justify-center rounded-xl bg-muted active:opacity-60"
-        >
-          <Text className="text-foreground text-meta font-bold">Requested</Text>
-        </Pressable>
+          onPress={onWithdraw}
+        />
       ) : person.relationship === 'pending_in' ? (
-        <PressableScale
-          onPress={incomingRow ? () => onAccept(incomingRow) : undefined}
-          disabled={accepting || !incomingRow}
-          accessibilityRole="button"
+        <Button
+          size="sm"
+          label="Accept"
           accessibilityLabel={`Accept ${person.name}'s request`}
-          className="px-4 min-h-[44px] justify-center rounded-xl bg-action"
-        >
-          <Text className="text-action-foreground text-meta font-bold">Accept</Text>
-        </PressableScale>
+          busy={accepting && 'Accepting…'}
+          disabled={waiting}
+          onPress={onAccept}
+        />
       ) : (
-        <PressableScale
-          onPress={onConnect}
-          disabled={!!connecting}
-          accessibilityRole="button"
+        <Button
+          size="sm"
+          icon={UserPlusIcon}
+          label="Connect"
           accessibilityLabel={`Connect with ${person.name}`}
-          className="px-3.5 min-h-[44px] rounded-xl bg-action flex-row items-center gap-1.5"
-        >
-          {connecting ? (
-            <ActivityIndicator size="small" color={palette.actionForeground} />
-          ) : (
-            <UserPlusIcon size={14} className="text-action-foreground" />
-          )}
-          <Text className="text-action-foreground text-meta font-bold">Connect</Text>
-        </PressableScale>
+          busy={connecting && 'Sending…'}
+          onPress={onConnect}
+        />
       )}
     </View>
   );
@@ -796,15 +741,11 @@ function PersonRow({
  */
 const FriendRow = memo(function FriendRow({
   friend,
-  borderColor,
-  cardColor,
-  last,
+  first,
   onMore,
 }: {
   friend: Friend;
-  borderColor: string;
-  cardColor: string;
-  last: boolean;
+  first: boolean;
   /** Given the row's own connection, so one function serves every row. */
   onMore: (friend: Friend) => void;
 }) {
@@ -823,14 +764,13 @@ const FriendRow = memo(function FriendRow({
       const chat = await openDirect.mutateAsync(friend.friend_user_id);
       router.push(`/chat/${chat.id}`);
     } catch (err) {
-      Alert.alert("Couldn't open the chat", profileActionMessage(err, 'message'));
+      toastError("Couldn't open the chat", err, () => void message());
     }
   };
 
   return (
     <View
-      className="pl-4 pr-2 py-2.5 flex-row items-center gap-2"
-      style={last ? undefined : { borderBottomWidth: 1, borderBottomColor: borderColor }}
+      className={`min-h-[52px] pl-4 pr-0.5 py-2.5 flex-row items-center ${first ? '' : 'border-t border-border/40'}`}
     >
       <Pressable
         onPress={handle ? () => router.push(`/u/${handle}`) : undefined}
@@ -844,7 +784,7 @@ const FriendRow = memo(function FriendRow({
         className="flex-1 min-w-0 flex-row items-center gap-3 min-h-[44px] active:opacity-60"
       >
         <View>
-          <Avatar url={friend.friend_avatar_url} name={friend.friend_name} size={40} />
+          <PersonFace url={friend.friend_avatar_url} name={friend.friend_name} size={40} />
           {hasAccount && (
             // Ringed in the card colour so it reads as cut into the avatar
             // rather than stuck on top of it.
@@ -858,7 +798,7 @@ const FriendRow = memo(function FriendRow({
                 borderRadius: 6,
                 backgroundColor: online ? palette.success : palette.mutedForeground,
                 borderWidth: 2,
-                borderColor: cardColor,
+                borderColor: palette.card,
               }}
             />
           )}
@@ -867,7 +807,7 @@ const FriendRow = memo(function FriendRow({
           <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {friend.friend_name}
           </Text>
-          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta" numberOfLines={1}>
             {/* When they were last around, falling back to the address for
                 somebody with no account to be around in. */}
             {hasAccount ? (online ? 'Active now' : lastSeenLabel(lastSeenAt)) : (friend.friend_email ?? '')}
@@ -876,29 +816,21 @@ const FriendRow = memo(function FriendRow({
       </Pressable>
 
       {hasAccount && (
-        <Pressable
-          onPress={message}
-          disabled={openDirect.isPending}
-          accessibilityRole="button"
-          accessibilityLabel={`Message ${friend.friend_name}`}
-          className="w-11 h-11 rounded-xl bg-primary/10 items-center justify-center active:scale-[0.97]"
-        >
-          {openDirect.isPending ? (
-            <ActivityIndicator size="small" color={palette.primary} />
-          ) : (
-            <MessageCircleIcon size={18} className="text-primary" />
-          )}
-        </Pressable>
+        <IconButton
+          icon={MessageCircleIcon}
+          color={palette.primary}
+          label={`Message ${friend.friend_name}`}
+          busy={openDirect.isPending}
+          onPress={() => void message()}
+        />
       )}
-      <Pressable
-        onPress={() => onMore(friend)}
-        accessibilityRole="button"
-        accessibilityLabel={`More options for ${friend.friend_name}`}
+      <IconButton
+        icon={EllipsisIcon}
+        tone="muted"
+        label={`More options for ${friend.friend_name}`}
         accessibilityHint="Remove this connection"
-        className="w-11 h-11 items-center justify-center active:opacity-60"
-      >
-        <EllipsisIcon size={18} className="text-muted-foreground" />
-      </Pressable>
+        onPress={() => onMore(friend)}
+      />
     </View>
   );
 });
@@ -948,19 +880,20 @@ export function useDelayedDecline(send: () => void) {
 /** The line a declined enquiry shows while Undo is still possible. */
 export function DeclinedUndo({ name, onUndo }: { name: string; onUndo: () => void }) {
   return (
-    <View accessibilityLiveRegion="polite" className="flex-row items-center gap-2 rounded-xl bg-muted pl-3">
-      <Text className="flex-1 text-foreground text-meta leading-[18px] py-3">
+    <View
+      accessibilityLiveRegion="polite"
+      className="flex-row items-center gap-3 rounded-[14px] bg-background px-3.5"
+    >
+      <Text className="flex-1 text-foreground text-meta py-3">
         Declined. It leaves your list in a moment.
       </Text>
-      <Pressable
-        onPress={onUndo}
-        accessibilityRole="button"
+      <TextButton
+        small
+        icon={Undo2Icon}
+        label="Undo"
         accessibilityLabel={`Undo declining ${name}'s enquiry`}
-        className="min-h-[44px] px-4 flex-row items-center gap-1.5 active:opacity-60"
-      >
-        <Undo2Icon size={15} className="text-primary" />
-        <Text className="text-primary text-meta font-bold">Undo</Text>
-      </Pressable>
+        onPress={onUndo}
+      />
     </View>
   );
 }
@@ -971,8 +904,6 @@ export function DeclinedUndo({ name, onUndo }: { name: string; onUndo: () => voi
  * ones are too.
  */
 function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const answer = useAnswerEnquiry();
   const navigation = useNavigation();
   const [acting, setActing] = useState<'accept' | 'decline' | null>(null);
@@ -992,9 +923,10 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
         router.push(`/chat/${result.conversationId}`);
       }
     } catch (err) {
-      Alert.alert(
+      toastError(
         accept ? "Couldn't accept the enquiry" : "Couldn't decline the enquiry",
-        profileActionMessage(err, 'enquiry'),
+        err,
+        () => void respond(accept),
       );
     } finally {
       setActing(null);
@@ -1005,76 +937,54 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
 
   const details = [
     enquiry.roleWanted ? { icon: BriefcaseIcon, text: enquiry.roleWanted } : null,
-    enquiry.eventDate ? { icon: CalendarIcon, text: readableDate(enquiry.eventDate) } : null,
+    enquiry.eventDate ? { icon: CalendarIcon, text: shortDate(enquiry.eventDate) } : null,
     enquiry.budget ? { icon: BanknoteIcon, text: enquiry.budget } : null,
   ].filter(Boolean) as { icon: typeof BriefcaseIcon; text: string }[];
 
   return (
-    <View className="bg-card rounded-2xl border border-border/30 p-4">
-      <Pressable
-        onPress={() => router.push('/friends/enquiries')}
-        accessibilityRole="button"
-        accessibilityLabel={`${enquiry.personName} wants to hire you. ${enquiry.message}`}
-        accessibilityHint="Opens all your enquiries"
-        className="active:opacity-60"
-      >
-        <View className="flex-row items-center gap-3">
-          <Avatar url={enquiry.personAvatarUrl} name={enquiry.personName} size={40} />
-          <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-              {enquiry.personName}
-            </Text>
-            <Text className="text-muted-foreground text-meta mt-0.5">Wants to hire you</Text>
+    <FormCard>
+      <View className="p-4 gap-3">
+        <Pressable
+          onPress={() => router.push('/friends/enquiries')}
+          accessibilityRole="button"
+          accessibilityLabel={`${enquiry.personName} wants to hire you. ${enquiry.message}`}
+          accessibilityHint="Opens all your enquiries"
+          className="active:opacity-60"
+        >
+          <View className="flex-row items-center gap-3">
+            <PersonFace url={enquiry.personAvatarUrl} name={enquiry.personName} size={40} />
+            <View className="flex-1 min-w-0">
+              <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
+                {enquiry.personName}
+              </Text>
+              <Text className="text-muted-foreground text-meta">Wants to hire you</Text>
+            </View>
           </View>
-        </View>
-        {details.length > 0 && (
-          <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1 mt-2.5">
-            {details.map(({ icon: Icon, text }) => (
-              <View key={text} className="flex-row items-center gap-1">
-                <Icon size={12} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-meta">{text}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-        <Text className="text-foreground text-meta leading-5 mt-2" numberOfLines={3}>
-          {enquiry.message}
-        </Text>
-      </Pressable>
-      {declining.waiting ? (
-        <View className="mt-3">
+          {details.length > 0 && (
+            <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1 mt-2.5">
+              {details.map(({ icon: Icon, text }) => (
+                <View key={text} className="flex-row items-center gap-1">
+                  <Icon size={14} className="text-muted-foreground" />
+                  <Text className="text-muted-foreground text-meta">{text}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+          <Text className="text-foreground text-meta mt-2" numberOfLines={3}>
+            {enquiry.message}
+          </Text>
+        </Pressable>
+        {declining.waiting ? (
           <DeclinedUndo name={enquiry.personName} onUndo={declining.undo} />
-        </View>
-      ) : (
-      <View className="flex-row gap-2.5 mt-3">
-        <Pressable
-          onPress={declining.start}
-          disabled={answer.isPending}
-          accessibilityRole="button"
-          accessibilityLabel={`Decline ${enquiry.personName}'s enquiry`}
-          className="flex-1 min-h-[44px] rounded-xl bg-muted items-center justify-center active:scale-[0.97]"
-        >
-          {acting === 'decline' ? (
-            <ActivityIndicator size="small" color={palette.mutedForeground} />
-          ) : (
-            <Text className="text-foreground text-body font-bold">Decline</Text>
-          )}
-        </Pressable>
-        <Pressable
-          onPress={() => void respond(true)}
-          disabled={answer.isPending}
-          accessibilityRole="button"
-          accessibilityLabel={`Accept ${enquiry.personName}'s enquiry`}
-          className="flex-1 min-h-[44px] rounded-xl bg-action items-center justify-center active:scale-[0.97]"
-        >
-          {acting === 'accept' ? (
-            <ActivityIndicator size="small" color={palette.actionForeground} />
-          ) : (
-            <Text className="text-action-foreground text-body font-bold">Accept</Text>
-          )}
-        </Pressable>
+        ) : (
+          <AnswerButtons
+            what={`${enquiry.personName}'s enquiry`}
+            answering={acting}
+            onDecline={declining.start}
+            onAccept={() => void respond(true)}
+          />
+        )}
       </View>
-      )}
-    </View>
+    </FormCard>
   );
 }

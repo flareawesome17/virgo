@@ -2,7 +2,10 @@ import * as ImagePicker from 'expo-image-picker';
 import { useUpload } from '@/src/hooks';
 import { useUpdateGroup } from '@/src/hooks/useChatCrew';
 import { profileActionMessage, renderAvatar } from '@/src/lib/profile-media';
+import { toast } from '@/src/lib/toast';
 import { groupError } from './chat-words';
+
+const notify = (words: string) => toast({ text: words, icon: 'failed' });
 
 /** Past this, a photo that couldn’t be scaled down is refused, as for a profile photo. */
 const PHOTO_FALLBACK_MAX_BYTES = 8 * 1024 * 1024;
@@ -24,9 +27,9 @@ function uploadFailure(err: unknown): string {
  * one it replaces.
  *
  * Avatar-sized on purpose: it loads on any connection, like a profile picture.
- * What goes wrong is said through `notify`, the screen's toast.
+ * What goes wrong is said in a toast.
  */
-export function useGroupPhotoEditor(conversationId: string, notify: (words: string) => void) {
+export function useGroupPhotoEditor(conversationId: string) {
   const upload = useUpload();
   const update = useUpdateGroup(conversationId);
 

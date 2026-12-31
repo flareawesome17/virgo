@@ -1,9 +1,11 @@
 import { Pressable, Text, View } from 'react-native';
+import { TextButton } from '@/components/Button';
 import type { ShowcaseCardActions } from '@/components/ShowcaseCard';
 import { ANSWER_INDENT, CommentRow } from '@/components/comments/CommentRow';
 import { PersonFace } from '@/components/PersonFace';
 import { useCommentLike } from '@/src/hooks';
 import { commentsWithAnswers, type FeedItem } from '@/src/api';
+import { toastError } from '@/src/lib/toast';
 import { useMe } from './parts';
 
 /**
@@ -18,7 +20,7 @@ export function LikedBy({ item }: { item: FeedItem }) {
   const rest = others > 0 ? `${others.toLocaleString()} ${others === 1 ? 'other' : 'others'}` : null;
 
   return (
-    <View className="flex-row items-center gap-[9px] px-4">
+    <View className="flex-row items-center gap-[9px] px-5">
       {likers.length > 0 ? (
         <View
           className="flex-row -ml-0.5"
@@ -36,7 +38,7 @@ export function LikedBy({ item }: { item: FeedItem }) {
           ))}
         </View>
       ) : null}
-      <Text className="flex-1 text-foreground text-[14px] leading-5" numberOfLines={2}>
+      <Text className="flex-1 text-foreground text-meta" numberOfLines={2}>
         Liked by {item.likedByMe ? 'you' : ''}
         {item.likedByMe && first ? (rest ? ', ' : ' and ') : ''}
         {first ? <Text className="font-semibold">{first.displayName}</Text> : null}
@@ -63,6 +65,13 @@ export function PostTalk({
   const me = useMe();
   const like = useCommentLike(item.id);
   const allowed = item.allowComments !== false;
+  const likeComment = (commentId: string, liked: boolean) => {
+    like
+      .mutateAsync({ commentId, liked })
+      .catch((error: unknown) =>
+        toastError(liked ? 'Couldn’t like it' : 'Couldn’t unlike it', error),
+      );
+  };
   // The owner still reads and tidies a thread they turned off.
   if (!allowed && !mine) return null;
 
@@ -71,18 +80,16 @@ export function PostTalk({
   const total = item.commentCount;
 
   return (
-    <View className="px-4 pt-[13px] gap-[11px]">
+    <View className="px-5 pt-[13px] gap-[11px]">
       {total > shown.length ? (
-        <Pressable
+        // 44 to the finger, without the room it takes showing under the post.
+        <TextButton
+          small
+          tone="quiet"
+          label={total === 1 ? 'See 1 comment' : `See all ${total.toLocaleString()} comments`}
           onPress={() => actions.comments(item)}
-          accessibilityRole="button"
-          hitSlop={{ top: 12, bottom: 12 }}
-          className="self-start active:opacity-60"
-        >
-          <Text className="text-muted-foreground text-[14px] leading-5 font-medium">
-            {total === 1 ? 'See 1 comment' : `See all ${total.toLocaleString()} comments`}
-          </Text>
-        </Pressable>
+          className="-my-3 self-start"
+        />
       ) : null}
       {shown.map((comment) => (
         <View
@@ -93,7 +100,7 @@ export function PostTalk({
             comment={comment}
             byMaker={comment.author.id === item.userId}
             onOpenProfile={(handle) => actions.go(`/u/${handle}`)}
-            onLike={(liked) => like.mutate({ commentId: comment.id, liked })}
+            onLike={(liked) => likeComment(comment.id, liked)}
             onReply={allowed ? () => actions.comments(item, { replyTo: comment }) : undefined}
             onOpen={() => actions.comments(item)}
           />
@@ -108,8 +115,8 @@ export function PostTalk({
           className="flex-row items-center gap-[9px] active:opacity-60"
         >
           <PersonFace name={me.name} url={me.avatarUrl} size={32} />
-          <View className="flex-1 h-10 rounded-full bg-muted px-[15px] justify-center">
-            <Text className="text-muted-foreground text-body leading-5" numberOfLines={1}>
+          <View className="flex-1 h-10 rounded-full bg-muted px-4 justify-center">
+            <Text className="text-muted-foreground text-body" numberOfLines={1}>
               Write a comment…
             </Text>
           </View>

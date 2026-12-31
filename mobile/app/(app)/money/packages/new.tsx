@@ -1,17 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ToggleLeftIcon, ToggleRightIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { CircleCheckIcon } from 'lucide-react-native';
 import {
-  ApiError,
   dateOfIso,
   formatMoney,
   isoDay,
@@ -20,56 +11,25 @@ import {
   todayIso,
 } from '@/src/api';
 import { useCreateMoneyPackage, useMoneyPackage, useUpdateMoneyPackage } from '@/src/hooks';
-import { DateTimeField } from '@/components';
+import { DateTimeField } from '@/components/DateTimeField';
 import { DetailFallback } from '@/components/DetailFallback';
-import { usePlaceholderColor } from '@/components/Form';
+import {
+  FormCard, FormField, FormFooter, FormHint, FormInput, FormSaveError, FormSection, FormSwitchRow,
+} from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
-import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
-import { CARD_SHADOW, Label, FormSaveBar } from '@/components/money/FormBits';
+import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
+import { goBackOr } from '@/components/ScreenHeader';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
-import { useKeyboardAwareScroll } from '@/src/lib/keyboard';
+import { joinBlockers } from '@/src/lib/job-form';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 import { newClientId } from '@/src/lib/outbox';
-import { alertError } from '@/src/lib/toast';
 
-for (const Icon of [ToggleLeftIcon, ToggleRightIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+/** Where the form closes to when nothing is behind it. */
+const MONEY = '/money';
 
-function MoneyInput({
-  value,
-  onChangeText,
-  label,
-  large,
-  autoFocus,
-  onFocus,
-}: {
-  value: string;
-  onChangeText: (text: string) => void;
-  label: string;
-  large?: boolean;
-  autoFocus?: boolean;
-  onFocus?: () => void;
-}) {
-  const placeholder = usePlaceholderColor();
-  return (
-    <View className="bg-card rounded-2xl px-4 flex-row items-center gap-2" style={CARD_SHADOW}>
-      <Text className={`font-bold text-muted-foreground ${large ? 'text-title' : 'text-control'}`}>₱</Text>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder="0"
-        placeholderTextColor={placeholder}
-        keyboardType="decimal-pad"
-        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
-        autoFocus={autoFocus}
-        onFocus={onFocus}
-        accessibilityLabel={label}
-        className={`flex-1 min-w-0 text-foreground ${large ? 'text-display font-bold py-3' : 'text-control py-3.5'}`}
-      />
-    </View>
-  );
-}
+const Peso = () => <Text className="text-muted-foreground text-control font-semibold">₱</Text>;
 
 /**
  * A package — what a client agreed to pay for a job — new, or an edit
@@ -83,8 +43,6 @@ function MoneyInput({
 export default function MoneyPackageForm() {
   const { edit: editId } = useLocalSearchParams<{ edit?: string }>();
   const isEdit = Boolean(editId);
-  const keyboard = useKeyboardAwareScroll();
-  const placeholder = usePlaceholderColor();
   const { pkg: existing, error, loadFailed, refetch } = useMoneyPackage(editId);
 
   const [id] = useState(() => editId ?? newClientId());
@@ -99,6 +57,8 @@ export default function MoneyPackageForm() {
   const [balanceDue, setBalanceDue] = useState<Date | null>(null);
   // Follows the event date until somebody picks one of their own.
   const balanceTouched = useRef(false);
+  // Why the last save failed, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
 
   const filled = useRef(false);
   useEffect(() => {
@@ -127,6 +87,29 @@ export default function MoneyPackageForm() {
   const depositMinor = deposit.trim() ? pesosToMinor(deposit) : 0;
   const rest = totalMinor && depositMinor !== null ? totalMinor - depositMinor : null;
 
+  // What is wrong is said under its field as it is typed, never at an empty
+  // one; what is still missing, under the button that waits for it. Each was
+  // an alert of its own on Save, one at a time.
+  const totalWrong = total.trim().length > 0 && !totalMinor;
+  const depositWrong = isEdit
+    ? null
+    : depositMinor === null
+      ? 'Type it in pesos, or leave it empty.'
+      : totalMinor && depositMinor > totalMinor
+        ? "It can't be more than the total."
+        : null;
+  const depositAhead = !isEdit && !!depositMinor && depositReceived && isoDay(depositDate) > todayIso();
+  const missing = [...(title.trim() ? [] : ['a name for the job']), ...(totalMinor ? [] : ['the total'])];
+  const ready = missing.length === 0 && !depositWrong && !depositAhead;
+  const stillNeeds =
+    missing.length > 0
+      ? `Still needs ${joinBlockers(missing)}.`
+      : depositWrong
+        ? 'Check the down payment.'
+        : depositAhead
+          ? 'Check the day of the down payment.'
+          : undefined;
+
   const pickEvent = (next: Date | null) => {
     setEventDate(next);
     if (!balanceTouched.current) setBalanceDue(next);
@@ -134,22 +117,12 @@ export default function MoneyPackageForm() {
 
   const leave = () => {
     allowLeave();
-    router.back();
+    goBackOr(MONEY);
   };
 
-  const failed = (err: unknown) =>
-    alertError("Couldn't save it", err);
-
   const save = () => {
-    if (saving) return;
-    if (!title.trim()) {
-      Alert.alert('Name the package', 'The job it is for — "Garcia–Lim wedding", say.');
-      return;
-    }
-    if (!totalMinor) {
-      Alert.alert('Enter the total', 'What the client agreed to pay, in pesos.');
-      return;
-    }
+    if (saving || !ready || !totalMinor) return;
+    setSaveError(null);
     const fields = {
       title: title.trim(),
       clientName: client.trim() || null,
@@ -158,22 +131,11 @@ export default function MoneyPackageForm() {
       note: note.trim() || null,
     };
     if (isEdit && editId) {
-      update.mutate({ id: editId, ...fields }, { onSuccess: leave, onError: failed });
+      update.mutate({ id: editId, ...fields }, { onSuccess: leave, onError: (err) => setSaveError(err) });
       return;
     }
-    if (depositMinor === null) {
-      Alert.alert('Check the down payment', 'Type it in pesos, or leave it empty.');
-      return;
-    }
-    if (depositMinor > totalMinor) {
-      Alert.alert('Check the down payment', "It can't be more than the total.");
-      return;
-    }
+    if (depositMinor === null) return;
     const depositDay = isoDay(depositDate);
-    if (depositMinor > 0 && depositReceived && depositDay > todayIso()) {
-      Alert.alert('That day is still ahead', 'Turn off Received — it is a down payment still to come, due that day.');
-      return;
-    }
     create.mutate(
       {
         id,
@@ -191,7 +153,7 @@ export default function MoneyPackageForm() {
           allowLeave();
           router.replace(`/money/packages/${made.package.id}`);
         },
-        onError: failed,
+        onError: (err) => setSaveError(err),
       },
     );
   };
@@ -199,9 +161,11 @@ export default function MoneyPackageForm() {
   if (isEdit && !existing) {
     return (
       <DetailFallback
+        form
         title="Edit package"
         what="this package"
         gone="It was deleted."
+        fallback={MONEY}
         error={error}
         failed={loadFailed}
         onRetry={() => void refetch()}
@@ -210,58 +174,51 @@ export default function MoneyPackageForm() {
   }
 
   return (
-    <InsetFrame>
-      <FormHeader
-        title={isEdit ? 'Edit package' : 'New package'}
-        action={{ label: 'Save', onPress: save, busy: saving }}
-      />
-      <View className="flex-1">
-        <ScrollView
-          className="flex-1"
-          ref={keyboard.scrollRef}
-          onScroll={keyboard.onScroll}
-          scrollEventThrottle={keyboard.scrollEventThrottle}
+    <InsetFrame edges={['top']}>
+      <FormHeader title={isEdit ? 'Edit package' : 'New package'} onClose={() => goBackOr(MONEY)} />
+      <KeyboardFrame>
+        <KeyboardScroll
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 32 + keyboard.room }}
+          className="flex-1"
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
         >
-          <View className="px-5 mt-5">
-            <Label>Job</Label>
-            <TextInput
-              onFocus={keyboard.onFocus}
+          <FormField label="Job">
+            <FormInput
               value={title}
               onChangeText={setTitle}
               placeholder="e.g. Garcia–Lim wedding"
-              placeholderTextColor={placeholder}
               maxLength={120}
               autoFocus={!isEdit}
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
-              style={CARD_SHADOW}
             />
-          </View>
+          </FormField>
 
-          <View className="px-5 mt-4">
-            <Label optional>Client</Label>
-            <TextInput
-              onFocus={keyboard.onFocus}
-              value={client}
-              onChangeText={setClient}
-              placeholder="Who is paying"
-              placeholderTextColor={placeholder}
-              maxLength={120}
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
-              style={CARD_SHADOW}
+          <FormField label="Client" optional>
+            <FormInput value={client} onChangeText={setClient} placeholder="Who is paying" maxLength={120} />
+          </FormField>
+
+          <FormField
+            label="Total"
+            wrong={totalWrong}
+            hint={totalWrong ? 'Type it in pesos, like 45000.' : 'What the client agreed to pay.'}
+          >
+            <FormInput
+              value={total}
+              onChangeText={setTotal}
+              placeholder="0"
+              keyboardType="decimal-pad"
+              inputAccessoryViewButtonLabel={KEYBOARD_DONE}
+              lead={<Peso />}
+              wrong={totalWrong}
+              accessibilityLabel="Total in pesos"
             />
-          </View>
+          </FormField>
 
-          <View className="px-5 mt-4">
-            <Label>Total</Label>
-            <MoneyInput value={total} onChangeText={setTotal} label="Total in pesos" large onFocus={keyboard.onFocus} />
-          </View>
-
-          <View className="px-5 mt-4 flex-row gap-3">
+          <FormCard>
             <DateTimeField
+              row
+              first
               label="Event date"
               mode="date"
               value={eventDate}
@@ -269,97 +226,105 @@ export default function MoneyPackageForm() {
               emptyLabel="Not set"
               clearable
             />
-          </View>
+          </FormCard>
 
           {!isEdit ? (
-            <>
-              <View className="px-5 mt-7">
-                <Text className="text-foreground text-body font-bold">Payment plan</Text>
-                <Text className="text-muted-foreground text-meta mt-0.5 leading-[18px]">
-                  The down payment or reservation fee, and when the rest is due. You can add or
-                  change payments later.
-                </Text>
-              </View>
+            <FormSection title="Payment plan">
+              <FormHint>
+                The down payment or reservation fee, and when the rest is due. You can add or change payments later.
+              </FormHint>
 
-              <View className="px-5 mt-4">
-                <Label optional>Down payment</Label>
-                <MoneyInput value={deposit} onChangeText={setDeposit} label="Down payment in pesos" onFocus={keyboard.onFocus} />
-              </View>
+              <View className="gap-4">
+                <FormField label="Down payment" optional wrong={!!depositWrong} hint={depositWrong}>
+                  <FormInput
+                    value={deposit}
+                    onChangeText={setDeposit}
+                    placeholder="0"
+                    keyboardType="decimal-pad"
+                    inputAccessoryViewButtonLabel={KEYBOARD_DONE}
+                    lead={<Peso />}
+                    wrong={!!depositWrong}
+                    accessibilityLabel="Down payment in pesos"
+                  />
+                </FormField>
 
-              {depositMinor ? (
-                <>
-                  <View className="px-5 mt-3">
-                    <Pressable
-                      onPress={() => setDepositReceived((v) => !v)}
-                      accessibilityRole="switch"
-                      accessibilityState={{ checked: depositReceived }}
-                      className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:scale-[0.97]"
-                      style={CARD_SHADOW}
-                    >
-                      <View className="flex-1">
-                        <Text className="text-foreground text-body font-semibold">Received</Text>
-                        <Text className="text-muted-foreground text-meta mt-0.5">
-                          {depositReceived ? 'The down payment is in' : 'Still to come — due on the date below'}
-                        </Text>
-                      </View>
-                      {depositReceived ? (
-                        <ToggleRightIcon size={26} className="text-primary" />
-                      ) : (
-                        <ToggleLeftIcon size={26} className="text-muted-foreground" />
-                      )}
-                    </Pressable>
+                {depositMinor ? (
+                  <View className="gap-2">
+                    <FormCard>
+                      <FormSwitchRow
+                        first
+                        icon={CircleCheckIcon}
+                        label="Received"
+                        hint={depositReceived ? 'The down payment is in' : 'Still to come — due on the date below'}
+                        value={depositReceived}
+                        onValueChange={setDepositReceived}
+                      />
+                      <DateTimeField
+                        row
+                        label={depositReceived ? 'Received on' : 'Due'}
+                        mode="date"
+                        value={depositDate}
+                        onChange={(next) => next && setDepositDate(next)}
+                      />
+                    </FormCard>
+                    {depositAhead ? (
+                      <FormHint wrong field="Received on">
+                        That day is still ahead. Turn off Received — it is a down payment still to come, due that day.
+                      </FormHint>
+                    ) : null}
                   </View>
-                  <View className="px-5 mt-3 flex-row gap-3">
+                ) : null}
+
+                <View className="gap-2">
+                  <FormCard>
                     <DateTimeField
-                      label={depositReceived ? 'Received on' : 'Due'}
+                      row
+                      first
+                      label="Balance due"
                       mode="date"
-                      value={depositDate}
-                      onChange={(next) => next && setDepositDate(next)}
+                      value={balanceDue}
+                      onChange={(next) => {
+                        balanceTouched.current = true;
+                        setBalanceDue(next);
+                      }}
+                      emptyLabel="Not decided yet"
+                      clearable
                     />
-                  </View>
-                </>
-              ) : null}
-
-              <View className="px-5 mt-4 flex-row gap-3">
-                <DateTimeField
-                  label={rest !== null && rest > 0 ? `Balance of ${formatMoney(rest)} due` : 'Balance due'}
-                  mode="date"
-                  value={balanceDue}
-                  onChange={(next) => {
-                    balanceTouched.current = true;
-                    setBalanceDue(next);
-                  }}
-                  emptyLabel="Not decided yet"
-                  clearable
-                />
+                  </FormCard>
+                  {rest !== null && rest > 0 ? <FormHint>The balance is {formatMoney(rest)}.</FormHint> : null}
+                </View>
               </View>
-            </>
+            </FormSection>
           ) : null}
 
-          <View className="px-5 mt-5">
-            <Label optional>Note</Label>
-            <TextInput
-              onFocus={keyboard.onFocus}
+          <FormField label="Note" optional>
+            <FormInput
               value={note}
               onChangeText={setNote}
               placeholder="What the package covers…"
-              placeholderTextColor={placeholder}
               multiline
-              numberOfLines={3}
               maxLength={1000}
-              textAlignVertical="top"
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
-              style={{ ...CARD_SHADOW, minHeight: 72 }}
             />
-          </View>
-        </ScrollView>
+          </FormField>
+        </KeyboardScroll>
 
-        <FormSaveBar
+        <FormFooter
           label={saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create package'}
           onPress={save}
+          disabled={!ready}
+          note={stillNeeds}
           busy={saving}
+          notice={
+            saveError ? (
+              <FormSaveError
+                error={saveError}
+                title={isEdit ? 'Couldn’t save it' : 'Couldn’t create it'}
+                thing="package"
+              />
+            ) : undefined
+          }
         />
-      </View>
+      </KeyboardFrame>
     </InsetFrame>
   );
 }

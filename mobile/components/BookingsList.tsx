@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, RefreshControl, Text, View } from 'react-native';
+import { RefreshControl, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { router } from 'expo-router';
 import { CalendarIcon, FileTextIcon, MapPinIcon } from 'lucide-react-native';
@@ -7,16 +7,19 @@ import { cssInterop } from 'nativewind';
 import { useBookings, useTheme } from '@/src/hooks';
 import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import { EmptyState } from '@/components/EmptyState';
+import { PersonFace } from '@/components/PersonFace';
+import { PressableFade } from '@/components/PressableFade';
 import { CardListSkeleton } from '@/components/Skeleton';
 import { useTabObstruction } from '@/components/TabScreen';
+import { Pill } from '@/components/WorkspaceBits';
 import { rateLabel, type Booking } from '@/src/api';
+import { shortDate } from '@/src/lib/dates';
+import { CARD_GAP, PAGE_MARGIN } from '@/src/lib/layout';
 import { LoadFailed } from '@/components/LoadFailed';
-import { RemoteImage } from '@/components/RemoteImage';
 import { PALETTES } from '@/theme';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
 cssInterop(CalendarIcon, interop);
-cssInterop(FileTextIcon, interop);
 cssInterop(MapPinIcon, interop);
 
 /**
@@ -24,26 +27,15 @@ cssInterop(MapPinIcon, interop);
  *
  * "Pending" told nobody anything: the poster writes the terms and the
  * creative agrees to them, so the useful thing to say is which of the two is
- * being waited on.
+ * being waited on. The web app's words (bookingState), and the ones the link
+ * on an accepted application reads: this list had a wording of its own.
  */
-function standing(booking: Booking): { label: string; className: string; text: string } {
-  if (booking.cancelledAt) return { label: 'Cancelled', className: 'bg-muted', text: 'text-muted-foreground' };
-  if (booking.confirmed) return { label: 'Agreed', className: 'bg-success/15', text: 'text-success' };
+export function bookingStanding(booking: Booking): { label: string; tone: 'success' | 'warning' | 'muted' } {
+  if (booking.cancelledAt) return { label: 'Cancelled', tone: 'muted' };
+  if (booking.confirmed) return { label: 'Agreed', tone: 'success' };
   return booking.yourSide === 'creative'
-    ? { label: 'Needs your yes', className: 'bg-warning/15', text: 'text-warning' }
-    : { label: 'Waiting for their yes', className: 'bg-muted', text: 'text-muted-foreground' };
-}
-
-function day(iso: string | null): string | null {
-  if (!iso) return null;
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
-  if (!y || !m || !d) return null;
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: y === new Date().getFullYear() ? undefined : 'numeric',
-  });
+    ? { label: 'Needs you', tone: 'warning' }
+    : { label: 'Waiting on them', tone: 'muted' };
 }
 
 /**
@@ -54,7 +46,15 @@ function day(iso: string | null): string | null {
  * listed them since bookings existed. Cancelled ones stay, as they do there:
  * a booking that fell through is part of what happened.
  */
-export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number }) {
+export function BookingsList({
+  bottomPadding = 40,
+  // On the Jobs tab, whose address says which of its pages shows.
+  onBrowse = () => router.setParams({ tab: 'browse', post: undefined }),
+}: {
+  bottomPadding?: number;
+  /** Where "Browse jobs" goes when there are none yet. Anywhere but the Jobs tab, say where. */
+  onBrowse?: () => void;
+}) {
   const onScroll = useChromeScroll();
   // Tapping this tab again goes back to the top (board 281).
   const topRef = useTabTop();
@@ -77,6 +77,7 @@ export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number })
           icon={FileTextIcon}
           title="No bookings yet"
           body="One is made when a job application is accepted, from either side. It holds the role, the day and the rate, so neither of you has to remember them."
+          action={{ label: 'Browse jobs', onPress: onBrowse }}
         />
       </View>
     );
@@ -87,7 +88,7 @@ export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number })
       ref={topRef}
       onScroll={onScroll}
       scrollEventThrottle={16}
-      contentContainerStyle={{ padding: 20, paddingBottom: bottomPadding, gap: 10 }}
+      contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: CARD_GAP, paddingBottom: bottomPadding, gap: CARD_GAP }}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -101,40 +102,35 @@ export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number })
       }
     >
       {bookings.map((booking) => {
-        const state = standing(booking);
-        const when = day(booking.eventDate);
+        const state = bookingStanding(booking);
+        const when = booking.eventDate ? shortDate(booking.eventDate.slice(0, 10)) : null;
         const rate = rateLabel(booking.rateMinor, booking.currency);
+        const who = `${booking.role ? `${booking.role} · ` : ''}with ${booking.otherParty.displayName}`;
         return (
-          <Pressable
+          <PressableFade
             key={booking.id}
             onPress={() => router.push(`/bookings/${booking.id}`)}
             accessibilityRole="button"
-            accessibilityLabel={`${booking.postTitle}, with ${booking.otherParty.displayName}, ${state.label}`}
-            className={`rounded-2xl border border-border bg-card p-4 gap-3 active:opacity-60 ${booking.cancelledAt ? 'opacity-70' : ''}`}
+            accessibilityLabel={[booking.postTitle, who, state.label, when, booking.location, rate]
+              .filter(Boolean)
+              .join(', ')}
+            className="bg-card rounded-[20px] border border-border/40 p-4 gap-3"
           >
-            <View className="flex-row items-center gap-3">
-              {booking.otherParty.avatarUrl ? (
-                <RemoteImage
-                  source={{ uri: booking.otherParty.avatarUrl }}
-                  style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: palette.muted }}
-                />
-              ) : (
-                <View className="w-10 h-10 rounded-full bg-primary/15 items-center justify-center">
-                  <Text className="text-primary text-body font-bold">
-                    {booking.otherParty.displayName.slice(0, 1).toUpperCase()}
-                  </Text>
-                </View>
-              )}
+            <View className="flex-row items-start gap-3">
+              <PersonFace name={booking.otherParty.displayName} url={booking.otherParty.avatarUrl} size={40} />
               <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-body font-bold" numberOfLines={1}>
-                  {booking.postTitle}
-                </Text>
+                {/* The state shares the title's lines and no more, so the name under it has the full width. */}
+                <View className="flex-row items-start gap-2">
+                  <Text className="flex-1 text-foreground text-control font-semibold" numberOfLines={2}>
+                    {booking.postTitle}
+                  </Text>
+                  <View className="pt-0.5">
+                    <Pill tone={state.tone}>{state.label}</Pill>
+                  </View>
+                </View>
                 <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-                  {booking.role ? `${booking.role} · ` : ''}with {booking.otherParty.displayName}
+                  {who}
                 </Text>
-              </View>
-              <View className={`rounded-md px-2 py-1 ${state.className}`}>
-                <Text className={`text-eyebrow font-bold ${state.text}`}>{state.label}</Text>
               </View>
             </View>
 
@@ -155,7 +151,7 @@ export function BookingsList({ bottomPadding = 40 }: { bottomPadding?: number })
                 {rate && <Text className="text-foreground text-meta font-semibold ml-auto">{rate}</Text>}
               </View>
             )}
-          </Pressable>
+          </PressableFade>
         );
       })}
     </Animated.ScrollView>

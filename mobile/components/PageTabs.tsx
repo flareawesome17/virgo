@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from 'react-native';
+import { INK_ROOM } from '@/src/lib/ink-room';
 import { useChrome } from '@/src/providers/ChromeProvider';
 
 export interface PageTab<K extends string> {
@@ -45,7 +46,7 @@ export function PageTabs<K extends string>({
 
   return (
     <View className="bg-background">
-      <View accessibilityRole="tablist" className={`flex-row px-5 border-b border-border/50 ${equal ? '' : 'gap-7'}`}>
+      <View accessibilityRole="tablist" className={`flex-row px-5 border-b border-border/40 ${equal ? '' : 'gap-7'}`}>
         {tabs.map((tab) => {
           const on = tab.key === value;
           const badge = tab.badge ?? 0;
@@ -65,7 +66,7 @@ export function PageTabs<K extends string>({
               }
               // The words are short; the slop takes each to 44pt across.
               hitSlop={equal ? undefined : { left: 12, right: 12 }}
-              className={`min-h-11 flex-row items-center gap-1.5 border-b-2 active:opacity-60 ${
+              className={`min-h-[44px] flex-row items-center gap-1.5 border-b-2 active:opacity-60 ${
                 equal ? 'flex-1 justify-center' : ''
               } ${on ? 'border-primary' : 'border-transparent'}`}
               // Over the row's own hairline, so the line under the word
@@ -75,10 +76,11 @@ export function PageTabs<K extends string>({
               <Text
                 maxFontSizeMultiplier={1.3}
                 className={`text-body ${
-                  on ? 'text-foreground font-bold' : 'text-muted-foreground font-medium'
+                  on ? 'text-foreground font-bold' : 'text-muted-foreground font-semibold'
                 }`}
               >
                 {tab.label}
+                {INK_ROOM}
               </Text>
               {badge > 0 ? (
                 <View className="min-w-[18px] h-[18px] items-center justify-center rounded-full bg-action px-1">

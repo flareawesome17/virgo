@@ -1,6 +1,5 @@
-import { PressableScale } from '@/components/PressableScale';
 import {
-  View, Text, ScrollView, RefreshControl, Pressable, Alert, ActivityIndicator, useWindowDimensions,
+  View, Text, ScrollView, RefreshControl, Pressable, useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -13,6 +12,7 @@ import {
   ChevronRightIcon,
   FolderPlusIcon,
   FolderXIcon,
+  LayersIcon,
   LockIcon,
   LogOutIcon,
   MoreHorizontalIcon,
@@ -21,7 +21,6 @@ import {
   UploadIcon,
   UserPlusIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import {
   useAlbums,
   useAuth,
@@ -36,44 +35,42 @@ import {
   useWorkspace,
   useWorkspaceMembers,
 } from '@/src/hooks';
-import { ApiError, formatBytes, type Album, type ScheduleEvent, type Workspace, type WorkspaceMember } from '@/src/api';
+import { type Album, type ScheduleEvent, type Workspace, type WorkspaceMember } from '@/src/api';
 import { isEventUpcoming } from '@/src/lib/calendar';
+import { agoLabel, clockTime, dayLabel } from '@/src/lib/dates';
+import { CARD_GAP, CARD_PADDING, PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
 import {
   ACCESS_LABEL,
   ROLE_LABEL,
   accessPhrase,
-  albumContents,
   deleteConsequence,
   firstName,
-  invitedWhen,
   roleInSentence,
   plural,
 } from '@/src/lib/workspaces';
-import { RemoteImage } from '@/components/RemoteImage';
-import { ConfirmSheet } from '@/components/ConfirmSheet';
+import { AlbumCard } from '@/components/AlbumCard';
+import { Button, IconButton, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { DetailFallback } from '@/components/DetailFallback';
+import { FormCard } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
 import { EmptyState } from '@/components/EmptyState';
-import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
+import { OfflineStrip } from '@/components/OfflineStrip';
+import { goBackOr } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CardListSkeleton } from '@/components/Skeleton';
 import { PageTabs } from '@/components/PageTabs';
 import { DateTile } from '@/components/DateTile';
+import { PersonFace } from '@/components/PersonFace';
 import { WorkspaceCover } from '@/components/WorkspaceCover';
 import { WorkspaceActivity } from '@/components/WorkspaceActivity';
-import { ActionSheet, PersonAvatar, Pill } from '@/components/WorkspaceBits';
+import { ActionSheet, Pill } from '@/components/WorkspaceBits';
 import { AlbumUploadToSheet, useAlbumUploadTo } from '@/components/AlbumUploadToSheet';
 import { ownerLine } from '@/components/WorkspaceCard';
 import { PALETTES } from '@/theme';
-import { alertError, toast } from '@/src/lib/toast';
-
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(CalendarPlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(LockIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(LogOutIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(MoreHorizontalIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(PlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(RefreshCwIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(UploadIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(UserPlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+import { toast, toastError } from '@/src/lib/toast';
+import { sizeText } from '@/src/lib/size-text';
 
 type Segment = 'overview' | 'albums' | 'members';
 
@@ -92,60 +89,72 @@ function sharingLabel(album: Album): string {
   return 'Private';
 }
 
-/** A quiet square button for the actions beside Upload. */
-function IconAction({ icon: Icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) {
+/** When an invitation went out, in the middle of a line: "3h ago", "yesterday", "Sat, Dec 19". */
+function sentWhen(iso: string): string {
+  const said = agoLabel(iso);
+  return said === 'Yesterday' ? 'yesterday' : said;
+}
+
+/** A list on its way. The skeleton brings the page's margin and the space above it. */
+function ListLoading({ count }: { count: number }) {
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      className="w-11 h-11 rounded-[14px] bg-muted items-center justify-center active:scale-[0.97]"
-    >
-      <Icon size={19} className="text-foreground" />
-    </Pressable>
+    <View className="-mx-5 -mt-3">
+      <CardListSkeleton count={count} />
+    </View>
   );
 }
 
-/** The screen's one filled button: putting files in is what a workspace is for. */
-function UploadAction({ onPress, busy }: { onPress: () => void; busy?: boolean }) {
+/** A heading, and what is under it. */
+function Section({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: { label: string; onPress: () => void; accessibilityLabel?: string };
+  children: ReactNode;
+}) {
   return (
-    <Pressable
-      onPress={onPress}
-      disabled={busy}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !!busy }}
-      className={`flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 ${busy ? 'opacity-60' : 'active:opacity-60'}`}
-    >
-      <UploadIcon size={17} className="text-action-foreground" />
-      <Text className="text-action-foreground text-body font-semibold">Upload</Text>
-    </Pressable>
-  );
-}
-
-function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <View className={`bg-card rounded-[20px] border border-border/40 ${className}`}>{children}</View>;
-}
-
-function SectionLabel({ children }: { children: ReactNode }) {
-  return (
-    <Text accessibilityRole="header" className="text-foreground text-heading leading-6 font-bold tracking-tight mb-2.5">
+    <View className="gap-2.5">
+      <SectionHeading action={action}>{title}</SectionHeading>
       {children}
-    </Text>
+    </View>
   );
 }
 
-/** A round button that sits on the cover photograph. */
-function OnCover({ icon: Icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) {
+/**
+ * A row with a button of its own. ListRow is pressed as a whole, and a screen
+ * reader cannot reach a button inside one.
+ */
+function RowWithButton({
+  lead,
+  title,
+  note,
+  children,
+}: {
+  lead: ReactNode;
+  title: string;
+  note: string;
+  children: ReactNode;
+}) {
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={4}
-      className="w-10 h-10 rounded-full bg-background/90 items-center justify-center active:opacity-60"
-    >
-      <Icon size={20} className="text-foreground" />
-    </Pressable>
+    <View className="min-h-[52px] flex-row items-center gap-3 px-4 py-2.5">
+      {lead}
+      <View className="flex-1 min-w-0">
+        <Text className="text-foreground text-body font-semibold">{title}</Text>
+        <Text className="text-muted-foreground text-meta">{note}</Text>
+      </View>
+      {children}
+    </View>
+  );
+}
+
+/** A round button that sits on the cover photograph: dark in both themes, over any picture. */
+function OnCover({ icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) {
+  return (
+    <View className="rounded-full bg-scrim/55">
+      <IconButton icon={icon} label={label} onPress={onPress} color="#FFFFFF" />
+    </View>
   );
 }
 
@@ -173,7 +182,7 @@ function Hero({
     workspace.media_count > 0 ? plural(workspace.media_count, 'file') : null,
     // Its size only for the owner: the API keeps a member's share of
     // somebody else's storage to itself.
-    workspace.storage_bytes ? formatBytes(workspace.storage_bytes) : null,
+    workspace.storage_bytes ? sizeText(workspace.storage_bytes) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -182,7 +191,8 @@ function Hero({
     <View>
       <View>
         <WorkspaceCover workspace={workspace} width={width} height={Math.round(width * 0.5)} radius={0} />
-        <View className="absolute left-2 right-2 top-2 flex-row justify-between">
+        {/* Where a ScreenHeader has them, so Back stays put as the page loads. */}
+        <View className="absolute left-5 right-5 top-3 flex-row justify-between">
           <OnCover icon={ArrowLeftIcon} label="Go back" onPress={() => goBackOr('/(app)/(tabs)/workspaces')} />
           {onMore ? <OnCover icon={MoreHorizontalIcon} label="Workspace options" onPress={onMore} /> : null}
         </View>
@@ -190,18 +200,18 @@ function Hero({
       <View className="px-5 pt-4">
         <Text
           accessibilityRole="header"
-          className="text-foreground text-title leading-[30px] font-bold tracking-tight"
+          className="text-foreground text-title font-bold tracking-tight"
           numberOfLines={2}
         >
           {workspace.name}
         </Text>
-        <Text className="text-secondary-foreground text-body leading-5 mt-1">{holds}</Text>
-        <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
+        <Text className="text-secondary-foreground text-body mt-1">{holds}</Text>
+        <Text className="text-muted-foreground text-meta mt-0.5">
           {workspace.archived_at ? 'Archived · ' : ''}
           {whose}
         </Text>
         {workspace.description ? (
-          <Text className="text-secondary-foreground text-body leading-5 mt-2.5" numberOfLines={3}>
+          <Text className="text-secondary-foreground text-body mt-2.5" numberOfLines={3}>
             {workspace.description}
           </Text>
         ) : null}
@@ -210,40 +220,28 @@ function Hero({
   );
 }
 
-function EventRow({ event }: { event: ScheduleEvent }) {
+function EventRow({ event, first }: { event: ScheduleEvent; first: boolean }) {
   const date = new Date(`${event.event_date}T00:00:00`);
-  const when = [event.event_time ? formatClock(event.event_time) : 'All day', event.location]
+  const when = [event.event_time ? clockTime(`${event.event_date}T${event.event_time}`) : 'All day', event.location]
     .filter(Boolean)
     .join(' · ');
   return (
-    <Pressable
+    <ListRow
+      first={first}
+      // The tile every dated row starts with, so dates line up here as they
+      // do on Home and the Schedule.
+      lead={
+        <DateTile
+          small={date.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}
+          large={date.getDate()}
+        />
+      }
+      title={event.title}
+      note={when}
+      accessibilityLabel={`${event.title}, ${dayLabel(event.event_date)}, ${when}`}
       onPress={() => router.push(`/schedule/${event.id}`)}
-      accessibilityRole="button"
-      className="flex-row items-center gap-3 active:opacity-60"
-    >
-      {/* The tile every dated row starts with, so dates line up here as they
-          do on Home and the Schedule. */}
-      <DateTile
-        small={date.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}
-        large={date.getDate()}
-      />
-      <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
-          {event.title}
-        </Text>
-        <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
-          {when}
-        </Text>
-      </View>
-    </Pressable>
+    />
   );
-}
-
-/** `HH:MM[:SS]` to "7:00 AM". */
-function formatClock(time: string): string {
-  const [h, m] = time.split(':');
-  const hour = parseInt(h, 10);
-  return `${hour % 12 || 12}:${m} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
 /**
@@ -251,8 +249,8 @@ function formatClock(time: string): string {
  *
  * They were rows with a 56pt thumbnail and a chevron: a list of names in the
  * one place where the covers are what tell the albums apart. A private album
- * wears a lock on its cover; who it is shared with, or what you may do in it,
- * follows its size.
+ * wears a lock on its cover; for the others the line under the name is who it
+ * is shared with, or what you may do in it.
  */
 function AlbumGrid({
   albums,
@@ -268,56 +266,30 @@ function AlbumGrid({
   /** The owner's view: a last tile that makes another album here. */
   onNewAlbum?: () => void;
 }) {
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
-  // Two across, inside the 20pt margins and the gap between them.
-  const tile = Math.floor((width - 40 - 12) / 2);
-  const height = Math.round(tile * 0.75);
+  const tile = Math.floor((width - 2 * PAGE_MARGIN - CARD_GAP) / 2);
+  // As tall as an AlbumCard with a note: its cover, then three lines. Beside a
+  // card it stretches to match by itself; this is for a row of its own.
+  const cardHeight = Math.round(tile * 0.75 + 2 * CARD_PADDING + 2 * 3.5 + (21 + 18 + 18) * fontScale);
 
   return (
-    <View className="flex-row flex-wrap" style={{ columnGap: 12, rowGap: 16 }}>
+    <View className="flex-row flex-wrap" style={{ gap: CARD_GAP }}>
       {albums.map((album) => {
-        const label = sharingLabel(album);
-        const isPrivate = showSharing && label === 'Private';
-        const detail = [
-          albumContents(album),
-          showSharing && !isPrivate ? label : null,
+        const sharing = showSharing ? sharingLabel(album) : null;
+        const access =
           showAccess && album.my_access && album.my_access !== 'owner'
-            ? `can ${ACCESS_LABEL[album.my_access].toLowerCase()}`
-            : null,
-        ]
-          .filter(Boolean)
-          .join(' · ');
+            ? `Can ${ACCESS_LABEL[album.my_access].toLowerCase()}`
+            : null;
         return (
-          <Pressable
+          <AlbumCard
             key={album.id}
-            onPress={() => router.push(`/albums/${album.id}`)}
-            accessibilityRole="button"
-            accessibilityLabel={`${album.name}, ${detail}${isPrivate ? ', private' : ''}`}
-            className="active:opacity-60"
-            style={{ width: tile }}
-          >
-            <View className="rounded-2xl overflow-hidden bg-muted" style={{ height }}>
-              {album.cover_url ? (
-                <RemoteImage source={{ uri: album.cover_url }} style={{ width: tile, height }} contentFit="cover" />
-              ) : null}
-              {isPrivate && (
-                <View
-                  className="absolute right-2 top-2 w-6 h-6 rounded-full items-center justify-center"
-                  style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
-                >
-                  <LockIcon size={12} color="#FFFFFF" />
-                </View>
-              )}
-            </View>
-            <Text className="text-foreground text-body leading-5 font-semibold mt-2" numberOfLines={1}>
-              {album.name}
-            </Text>
-            <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
-              {detail}
-            </Text>
-          </Pressable>
+            album={album}
+            width={tile}
+            note={sharing ?? access ?? ''}
+            locked={sharing === 'Private'}
+          />
         );
       })}
       {onNewAlbum ? (
@@ -325,8 +297,8 @@ function AlbumGrid({
           onPress={onNewAlbum}
           accessibilityRole="button"
           accessibilityLabel="New album"
-          className="rounded-2xl border border-dashed border-border items-center justify-center gap-1.5 active:opacity-60"
-          style={{ width: tile, height }}
+          className="rounded-[20px] border border-dashed border-border items-center justify-center gap-2 active:opacity-60"
+          style={{ width: tile, minHeight: cardHeight }}
         >
           <FolderPlusIcon size={20} color={palette.primary} />
           <Text className="text-primary text-body font-semibold">New album</Text>
@@ -346,6 +318,8 @@ function OwnerView({
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
+  const confirm = useConfirm();
   const { guardAlbumCreate } = usePlanLimits();
   const [segment, setSegment] = useState<Segment>(initialSegment);
   const [refreshing, setRefreshing] = useState(false);
@@ -356,7 +330,12 @@ function OwnerView({
   const membersQuery = useWorkspaceMembers(id);
   // Latest-dated first, so the future is what fits in the page. Oldest
   // first, a workspace with fifty past events showed nothing coming up.
-  const { events, refetch: refetchEvents } = useScheduleEvents({
+  const {
+    events,
+    isLoading: eventsLoading,
+    loadFailed: eventsFailed,
+    refetch: refetchEvents,
+  } = useScheduleEvents({
     workspace_id: id,
     orderBy: 'event_date',
     direction: 'desc',
@@ -400,28 +379,30 @@ function OwnerView({
   const { user } = useAuth();
   const upload = useAlbumUploadTo({ albums, userId: user?.id, onNoAlbum: newAlbum });
 
-  const sendAgain = (member: WorkspaceMember) =>
-    resend.mutate(member.id!, {
-      onSuccess: () => toast(`Sent again — ${firstName(member.name)} has the invitation`),
-      onError: (err: Error) => alertError('Not sent', err),
-    });
+  // Each invitation being sent again, so only its own button says so.
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
+  const sendAgain = async (member: WorkspaceMember) => {
+    const invite = member.id!;
+    setSending((now) => new Set(now).add(invite));
+    try {
+      await resend.mutateAsync(invite);
+      toast(`Sent again — ${firstName(member.name)} has the invitation`);
+    } catch (err) {
+      toastError('Not sent', err, () => void sendAgain(member));
+    }
+    setSending((now) => new Set([...now].filter((other) => other !== invite)));
+  };
 
   const confirmCancel = (member: WorkspaceMember) =>
-    Alert.alert(
-      `Cancel the invitation to ${firstName(member.name)}?`,
-      'It disappears from their Workspaces. You can invite them again whenever you like.',
-      [
-        { text: 'Keep it', style: 'cancel' },
-        {
-          text: 'Cancel invitation',
-          style: 'destructive',
-          onPress: () =>
-            cancelInvite.mutate(member.id!, {
-              onError: (err: Error) => alertError('Couldn’t cancel it', err),
-            }),
-        },
-      ],
-    );
+    confirm.ask({
+      title: `Cancel the invitation to ${firstName(member.name)}?`,
+      message: 'It disappears from their Workspaces. You can invite them again whenever you like.',
+      cancelLabel: 'Keep it',
+      // "Cancel invitation" in full is cut short on half a card.
+      confirmLabel: 'Cancel it',
+      busyLabel: 'Cancelling…',
+      onConfirm: () => cancelInvite.mutateAsync(member.id!),
+    });
 
   const toggleArchive = () => {
     const archiving = !workspace.archived_at;
@@ -430,39 +411,58 @@ function OwnerView({
       {
         onSuccess: () => {
           if (archiving) {
-            Alert.alert(
-              `${workspace.name} is archived`,
-              'Find it under Archived at the bottom of your workspaces. Albums and sharing are as they were.',
-            );
+            toast(`${workspace.name} is archived. Find it under Archived, at the bottom of your workspaces.`);
             router.back();
+          } else {
+            toast(`${workspace.name} is back in your workspaces`);
           }
         },
-        onError: (err: Error) => alertError('Couldn’t change that', err),
+        onError: (err: Error) => toastError('Couldn’t change that', err, toggleArchive),
       },
     );
   };
 
-  // Asks for the password (and the emailed code with two-factor on) first.
-  const [deleting, setDeleting] = useState(false);
-  const confirmDelete = () => setDeleting(true);
+  const confirmDelete = () =>
+    confirm.ask({
+      title: `Delete ${workspace.name}?`,
+      message: deleteConsequence(workspace),
+      onConfirm: () => remove.mutateAsync({ id }),
+      onDone: () => {
+        toast(`${workspace.name} is in Recently deleted`);
+        router.dismissTo('/(app)/(tabs)/workspaces');
+      },
+    });
 
   return (
     <ScrollView
       className="flex-1"
       showsVerticalScrollIndicator={false}
-      contentContainerStyle={{ paddingBottom: 120 }}
+      contentContainerStyle={{ paddingBottom: pageBottom }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />}
     >
       <Hero workspace={workspace} whose={ownerLine(workspace)} onMore={() => setOptions(true)} />
+      <OfflineStrip className="mt-4" />
 
       <View className="px-5 pt-4 gap-4">
         {/* One filled button, and the rest quiet beside it. They were four
             equal chips, so nothing said which one the screen is for. */}
         <View className="flex-row gap-2">
-          <UploadAction onPress={upload.start} busy={upload.busy} />
-          <IconAction icon={PlusIcon} label="New album" onPress={newAlbum} />
-          <IconAction icon={UserPlusIcon} label="Invite someone" onPress={() => router.push(`/workspaces/${id}/invite`)} />
-          <IconAction
+          <Button
+            icon={UploadIcon}
+            label="Upload"
+            busy={upload.busy && 'Preparing…'}
+            onPress={upload.start}
+            className="flex-1"
+          />
+          <IconButton filled icon={PlusIcon} label="New album" onPress={newAlbum} />
+          <IconButton
+            filled
+            icon={UserPlusIcon}
+            label="Invite someone"
+            onPress={() => router.push(`/workspaces/${id}/invite`)}
+          />
+          <IconButton
+            filled
             icon={CalendarPlusIcon}
             label="Add to the schedule"
             onPress={() => router.push(`/schedule/create?workspaceId=${id}`)}
@@ -476,252 +476,224 @@ function OwnerView({
         </View>
 
         {segment === 'overview' && (
-          <>
-            {unshared.length > 0 && (
-              <View className="flex-row items-center gap-3 px-4 py-3 rounded-2xl bg-card border border-border/40">
-                <LockIcon size={18} className="text-warning" />
-                <View className="flex-1">
-                  <Text className="text-foreground text-body leading-5 font-semibold">
-                    {unshared.length === 1
-                      ? `${unshared[0].name} isn’t shared yet`
-                      : `${unshared.length} albums aren’t shared yet`}
-                  </Text>
-                  <Text className="text-muted-foreground text-meta leading-[18px]">New albums start private.</Text>
-                </View>
-                <Pressable
-                  onPress={() => setSegment('members')}
-                  accessibilityRole="button"
-                  hitSlop={12}
-                  className="active:opacity-60"
-                >
-                  <Text className="text-primary text-body font-semibold">Share</Text>
-                </Pressable>
+          <View className="gap-5">
+            {unshared.length > 0 || waiting.length > 0 ? (
+              <View className="gap-4">
+                {unshared.length > 0 && (
+                  <FormCard>
+                    <RowWithButton
+                      lead={<LockIcon size={20} color={palette.warning} />}
+                      title={
+                        unshared.length === 1
+                          ? `${unshared[0].name} isn’t shared yet`
+                          : `${unshared.length} albums aren’t shared yet`
+                      }
+                      note="New albums start private."
+                    >
+                      <Button
+                        size="sm"
+                        label="Share"
+                        accessibilityHint="Opens Members"
+                        onPress={() => setSegment('members')}
+                      />
+                    </RowWithButton>
+                  </FormCard>
+                )}
+                {waiting.length > 0 && (
+                  <FormCard>
+                    <RowWithButton
+                      lead={<RefreshCwIcon size={20} color={palette.secondaryForeground} />}
+                      title={
+                        waiting.length === 1
+                          ? `${firstName(waiting[0].name)} hasn’t answered yet`
+                          : `${waiting.length} invitations waiting`
+                      }
+                      note={
+                        waiting.length === 1
+                          ? `Sent ${sentWhen(waiting[0].invited_at)}, as ${roleInSentence(waiting[0].role)}.`
+                          : 'Resend or cancel them from Members.'
+                      }
+                    >
+                      {waiting.length === 1 ? (
+                        <Button
+                          size="sm"
+                          label="Resend"
+                          accessibilityLabel={`Resend the invitation to ${firstName(waiting[0].name)}`}
+                          busy={sending.has(waiting[0].id!) && 'Sending…'}
+                          onPress={() => void sendAgain(waiting[0])}
+                        />
+                      ) : (
+                        <Button
+                          size="sm"
+                          label="See"
+                          accessibilityHint="Opens Members"
+                          onPress={() => setSegment('members')}
+                        />
+                      )}
+                    </RowWithButton>
+                  </FormCard>
+                )}
               </View>
-            )}
-            {waiting.length > 0 && (
-              <View className="flex-row items-center gap-3 px-4 py-3 rounded-2xl bg-card border border-border/40">
-                <RefreshCwIcon size={16} className="text-secondary-foreground" />
-                <View className="flex-1">
-                  <Text className="text-foreground text-body leading-5 font-semibold">
-                    {waiting.length === 1
-                      ? `${firstName(waiting[0].name)} hasn’t answered yet`
-                      : `${waiting.length} invitations waiting`}
-                  </Text>
-                  <Text className="text-secondary-foreground text-meta mt-0.5">
-                    {waiting.length === 1
-                      ? `Sent ${invitedWhen(waiting[0].invited_at)}, as ${roleInSentence(waiting[0].role)}.`
-                      : 'Resend or cancel them from Members.'}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => (waiting.length === 1 ? sendAgain(waiting[0]) : setSegment('members'))}
-                  accessibilityRole="button"
-                  hitSlop={12}
-                  disabled={resend.isPending}
-                  className="active:opacity-60"
-                >
-                  <Text className="text-primary text-body font-semibold">{waiting.length === 1 ? 'Resend' : 'See'}</Text>
-                </Pressable>
-              </View>
-            )}
+            ) : null}
 
-            <Card className="px-3.5 pt-3">
-              <Text className="text-foreground text-body font-semibold">What’s been happening</Text>
-              <WorkspaceActivity workspaceId={id} waiting={waitingIds} limit={6} divider={palette.border} />
-            </Card>
+            <Section title="What’s been happening">
+              <WorkspaceActivity workspaceId={id} waiting={waitingIds} limit={6} />
+            </Section>
 
-            <Card className="p-3.5 gap-3">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-foreground text-body font-semibold">Coming up</Text>
-                <Pressable
-                  onPress={() => router.push(`/schedule/create?workspaceId=${id}`)}
-                  accessibilityRole="button"
-                  hitSlop={12}
-                  className="active:opacity-60"
-                >
-                  <Text className="text-primary text-body font-semibold">Add</Text>
-                </Pressable>
-              </View>
-              {upcoming.length === 0 ? (
-                <Text className="text-muted-foreground text-meta">Nothing scheduled for this workspace.</Text>
+            <Section
+              title="Coming up"
+              action={{
+                label: 'Add',
+                accessibilityLabel: 'Add to the schedule',
+                onPress: () => router.push(`/schedule/create?workspaceId=${id}`),
+              }}
+            >
+              {eventsLoading ? (
+                <ListLoading count={1} />
               ) : (
-                upcoming.map((event) => <EventRow key={event.id} event={event} />)
+                <FormCard>
+                  {eventsFailed && events.length === 0 ? (
+                    <LoadFailed what="the schedule" onRetry={() => void refetchEvents()} compact />
+                  ) : upcoming.length === 0 ? (
+                    <Text className="text-muted-foreground text-meta p-4">Nothing scheduled for this workspace.</Text>
+                  ) : (
+                    upcoming.map((event, i) => <EventRow key={event.id} event={event} first={i === 0} />)
+                  )}
+                </FormCard>
               )}
-            </Card>
-          </>
+            </Section>
+          </View>
         )}
 
         {segment === 'albums' &&
           (albumsQuery.isLoading ? (
-            <ActivityIndicator className="py-8" />
+            <ListLoading count={3} />
           ) : albumsQuery.loadFailed && albums.length === 0 ? (
-            <Card>
+            <FormCard>
               <LoadFailed what="these albums" onRetry={() => albumsQuery.refetch()} compact />
-            </Card>
+            </FormCard>
           ) : albums.length === 0 ? (
-            <Card className="p-6 items-center gap-2">
-              <Text className="text-muted-foreground text-meta text-center">
-                No albums yet. An album holds one shoot or one delivery.
-              </Text>
-              <Pressable
-                onPress={newAlbum}
-                accessibilityRole="button"
-                className="min-h-11 justify-center bg-action rounded-xl px-4 py-2 mt-1 active:scale-[0.97]"
-              >
-                <Text className="text-action-foreground text-body font-semibold">Create the first album</Text>
-              </Pressable>
-            </Card>
+            <FormCard>
+              <EmptyState
+                compact
+                icon={LayersIcon}
+                title="No albums yet"
+                body="An album holds one shoot or one delivery."
+                action={{ label: 'Create the first album', onPress: newAlbum }}
+              />
+            </FormCard>
           ) : (
             <AlbumGrid albums={albums} showSharing={hasPeople} onNewAlbum={newAlbum} />
           ))}
 
         {segment === 'members' && (
-          <>
-            <View className="flex-row items-center justify-between">
-              <Text className="text-muted-foreground text-meta flex-1 mr-3">
-                Everyone here can see who else is.
-              </Text>
-              <PressableScale
-                onPress={() => router.push(`/workspaces/${id}/invite`)}
-                accessibilityRole="button"
-                className="h-11 px-4 rounded-xl bg-action flex-row items-center gap-1.5"
-              >
-                <UserPlusIcon size={15} className="text-action-foreground" />
-                <Text className="text-action-foreground text-meta font-bold">Invite</Text>
-              </PressableScale>
+          <View className="gap-5">
+            <View className="gap-4">
+              <View className="flex-row items-center gap-3">
+                <Text className="text-muted-foreground text-meta flex-1">Everyone here can see who else is.</Text>
+                <Button
+                  icon={UserPlusIcon}
+                  label="Invite"
+                  onPress={() => router.push(`/workspaces/${id}/invite`)}
+                />
+              </View>
+              {membersQuery.isLoading ? (
+                <ListLoading count={3} />
+              ) : (
+                <FormCard>
+                  {membersQuery.loadFailed && members.length === 0 ? (
+                    <LoadFailed what="who is here" onRetry={() => membersQuery.refetch()} compact />
+                  ) : (
+                    present.map((member, i) => (
+                      <ListRow
+                        key={member.id ?? `owner-${member.user_id}`}
+                        first={i === 0}
+                        lead={<PersonFace name={member.name} url={member.avatar_url} size={40} />}
+                        title={`${member.name}${member.is_you ? ' (you)' : ''}`}
+                        note={
+                          member.status === 'owner'
+                            ? 'Owner · everything'
+                            : `${ROLE_LABEL[member.role]} · ${accessPhrase(member, workspace.album_total)}`
+                        }
+                        // The owner's own row opens nothing: theirs is everything.
+                        onPress={
+                          member.status === 'owner'
+                            ? undefined
+                            : () => router.push(`/workspaces/${id}/member/${member.id}`)
+                        }
+                        accessibilityHint={
+                          member.status === 'owner' ? undefined : 'Change their role and what they can do in each album'
+                        }
+                      />
+                    ))
+                  )}
+                </FormCard>
+              )}
             </View>
-            {membersQuery.isLoading ? (
-              <ActivityIndicator className="py-6" />
-            ) : membersQuery.loadFailed && members.length === 0 ? (
-              <Card>
-                <LoadFailed what="who is here" onRetry={() => membersQuery.refetch()} compact />
-              </Card>
-            ) : (
-              <>
-                <Card className="overflow-hidden">
-                  {present.map((member, i) => {
-                    const line =
-                      member.status === 'owner'
-                        ? 'Owner · everything'
-                        : `${ROLE_LABEL[member.role]} · ${accessPhrase(member, workspace.album_total)}`;
-                    const row = (
-                      <>
-                        <PersonAvatar name={member.name} url={member.avatar_url} size={38} />
-                        <View className="flex-1 min-w-0">
-                          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-                            {member.name}
-                            {member.is_you ? ' (you)' : ''}
-                          </Text>
-                          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-                            {line}
-                          </Text>
-                        </View>
-                      </>
-                    );
-                    const style = i > 0 ? { borderTopWidth: 1, borderTopColor: palette.border } : undefined;
-                    return member.status === 'owner' ? (
-                      <View key={`owner-${member.user_id}`} className="flex-row items-center gap-3 px-3.5 py-3" style={style}>
-                        {row}
+
+            {invites.length > 0 && (
+              <Section title="Invites">
+                <FormCard>
+                  {invites.map((member, i) => {
+                    const face = <PersonFace name={member.name} url={member.avatar_url} size={40} />;
+                    const name = firstName(member.name);
+                    const note = `${ROLE_LABEL[member.role]} · ${
+                      member.status === 'pending' ? `invited ${sentWhen(member.invited_at)}` : 'declined'
+                    }`;
+                    return (
+                      <View key={member.id} className={i > 0 ? 'border-t border-border/40' : ''}>
+                        {member.status === 'pending' ? (
+                          <>
+                            <ListRow
+                              first
+                              lead={face}
+                              title={member.name}
+                              note={note}
+                              trailing={
+                                <View className="flex-row items-center gap-2">
+                                  <Pill tone="warning">Waiting</Pill>
+                                  <ChevronRightIcon size={16} color={palette.mutedForeground} />
+                                </View>
+                              }
+                              onPress={() => router.push(`/workspaces/${id}/member/${member.id}`)}
+                              accessibilityLabel={`${member.name}, ${note}, waiting`}
+                              accessibilityHint="Choose their role and what they see once they accept"
+                            />
+                            {/* Under the name, past the face. */}
+                            <View className="flex-row flex-wrap gap-2 pl-[64px] pr-4 pb-3">
+                              <Button
+                                size="sm"
+                                tone="quiet"
+                                label="Cancel invitation"
+                                accessibilityLabel={`Cancel the invitation to ${name}`}
+                                onPress={() => confirmCancel(member)}
+                              />
+                              <Button
+                                size="sm"
+                                label="Resend"
+                                accessibilityLabel={`Resend the invitation to ${name}`}
+                                busy={sending.has(member.id!) && 'Sending…'}
+                                onPress={() => void sendAgain(member)}
+                              />
+                            </View>
+                          </>
+                        ) : (
+                          <RowWithButton lead={face} title={member.name} note={note}>
+                            <Button
+                              size="sm"
+                              label="Invite again"
+                              accessibilityLabel={`Invite ${name} again`}
+                              onPress={() => router.push(`/workspaces/${id}/invite?person=${member.user_id ?? ''}`)}
+                            />
+                          </RowWithButton>
+                        )}
                       </View>
-                    ) : (
-                      <Pressable
-                        key={member.id}
-                        onPress={() => router.push(`/workspaces/${id}/member/${member.id}`)}
-                        accessibilityRole="button"
-                        accessibilityHint="Change their role and what they can do in each album"
-                        className="flex-row items-center gap-3 px-3.5 py-3 active:opacity-60"
-                        style={style}
-                      >
-                        {row}
-                        <ChevronRightIcon size={18} className="text-muted-foreground" />
-                      </Pressable>
                     );
                   })}
-                </Card>
-
-                {invites.length > 0 && (
-                  <View>
-                    <SectionLabel>Invites</SectionLabel>
-                    <Card className="overflow-hidden">
-                      {invites.map((member, i) => (
-                        <View
-                          key={member.id}
-                          className="px-3.5 py-3 gap-2.5"
-                          style={i > 0 ? { borderTopWidth: 1, borderTopColor: palette.border } : undefined}
-                        >
-                          <Pressable
-                            onPress={
-                              member.status === 'pending'
-                                ? () => router.push(`/workspaces/${id}/member/${member.id}`)
-                                : undefined
-                            }
-                            disabled={member.status !== 'pending'}
-                            accessibilityRole={member.status === 'pending' ? 'button' : undefined}
-                            accessibilityHint={
-                              member.status === 'pending'
-                                ? 'Choose their role and what they see once they accept'
-                                : undefined
-                            }
-                            className="flex-row items-center gap-3 active:opacity-60"
-                          >
-                            <PersonAvatar name={member.name} url={member.avatar_url} size={38} />
-                            <View className="flex-1 min-w-0">
-                              <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-                                {member.name}
-                              </Text>
-                              <Text className="text-muted-foreground text-meta mt-0.5">
-                                {ROLE_LABEL[member.role]} ·{' '}
-                                {member.status === 'pending' ? `invited ${invitedWhen(member.invited_at)}` : 'declined'}
-                              </Text>
-                            </View>
-                            {member.status === 'pending' ? (
-                              <>
-                                <Pill tone="warning">Waiting</Pill>
-                                <ChevronRightIcon size={18} className="text-muted-foreground" />
-                              </>
-                            ) : (
-                              <Pressable
-                                onPress={() =>
-                                  router.push(`/workspaces/${id}/invite?person=${member.user_id ?? ''}`)
-                                }
-                                accessibilityRole="button"
-                                hitSlop={12}
-                                className="active:opacity-60"
-                              >
-                                <Text className="text-primary text-meta font-bold">Invite again</Text>
-                              </Pressable>
-                            )}
-                          </Pressable>
-                          {member.status === 'pending' && (
-                            <View className="flex-row gap-2 pl-[50px]">
-                              <PressableScale
-                                onPress={() => sendAgain(member)}
-                                disabled={resend.isPending}
-                                accessibilityRole="button"
-                                className="h-11 px-3.5 rounded-xl border border-border flex-row items-center gap-1.5"
-                              >
-                                <RefreshCwIcon size={14} className="text-foreground" />
-                                <Text className="text-foreground text-meta font-semibold">Resend</Text>
-                              </PressableScale>
-                              <Pressable
-                                onPress={() => confirmCancel(member)}
-                                accessibilityRole="button"
-                                className="h-11 px-3.5 rounded-xl items-center justify-center active:opacity-60"
-                              >
-                                <Text className="text-secondary-foreground text-meta font-semibold">
-                                  Cancel invite
-                                </Text>
-                              </Pressable>
-                            </View>
-                          )}
-                        </View>
-                      ))}
-                    </Card>
-                  </View>
-                )}
-              </>
+                </FormCard>
+              </Section>
             )}
-          </>
+          </View>
         )}
       </View>
 
@@ -730,9 +702,10 @@ function OwnerView({
         title={workspace.name}
         onClose={() => setOptions(false)}
         actions={[
-          { label: 'Edit details', onPress: () => router.push(`/workspaces/${id}/edit`) },
-          { label: workspace.archived_at ? 'Bring back from archive' : 'Archive', onPress: toggleArchive },
-          { label: 'Delete workspace…', destructive: true, onPress: confirmDelete },
+          // Named as the screen it opens is, and the other two as they are there.
+          { label: 'Workspace settings', onPress: () => router.push(`/workspaces/${id}/edit`) },
+          { label: workspace.archived_at ? 'Bring back from archive' : 'Archive workspace', onPress: toggleArchive },
+          { label: 'Delete workspace', destructive: true, onPress: confirmDelete },
         ]}
       />
       <AlbumUploadToSheet
@@ -743,17 +716,7 @@ function OwnerView({
           newAlbum();
         }}
       />
-      <ConfirmSheet
-        visible={deleting}
-        title={`Delete ${workspace.name}?`}
-        message={deleteConsequence(workspace)}
-        onCancel={() => setDeleting(false)}
-        onConfirm={() => remove.mutateAsync({ id })}
-        onDone={() => {
-          setDeleting(false);
-          router.dismissTo('/(app)/(tabs)/workspaces');
-        }}
-      />
+      {confirm.element}
     </ScrollView>
   );
 }
@@ -766,6 +729,8 @@ function OwnerView({
 function SharedView({ workspace }: { workspace: Workspace }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
+  const confirm = useConfirm();
   const [refreshing, setRefreshing] = useState(false);
   const id = workspace.id;
   const albumsQuery = useAlbums({ workspace_id: id, orderBy: 'created_at', direction: 'desc', limit: 100 });
@@ -786,152 +751,140 @@ function SharedView({ workspace }: { workspace: Workspace }) {
   };
 
   const confirmLeave = () =>
-    Alert.alert(
-      `Leave ${workspace.name}?`,
-      `You lose access to its albums straight away, and ${owner} is told. Anything you uploaded stays in ${owner}’s albums. ${owner} can invite you again.`,
-      [
-        { text: 'Stay', style: 'cancel' },
-        {
-          text: 'Leave',
-          style: 'destructive',
-          onPress: () =>
-            leave.mutate(id, {
-              onSuccess: () => router.dismissTo('/(app)/(tabs)/workspaces'),
-              onError: (err: Error) => alertError('Couldn’t leave', err),
-            }),
-        },
-      ],
-    );
+    confirm.ask({
+      title: `Leave ${workspace.name}?`,
+      message: `You lose access to its albums straight away, and ${owner} is told. Anything you uploaded stays in ${owner}’s albums. ${owner} can invite you again.`,
+      cancelLabel: 'Stay',
+      confirmLabel: 'Leave',
+      busyLabel: 'Leaving…',
+      onConfirm: () => leave.mutateAsync(id),
+      onDone: () => router.dismissTo('/(app)/(tabs)/workspaces'),
+    });
 
   return (
     <ScrollView
       className="flex-1"
       showsVerticalScrollIndicator={false}
-      contentContainerStyle={{ paddingBottom: 120 }}
+      contentContainerStyle={{ paddingBottom: pageBottom }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />}
     >
       <Hero
         workspace={workspace}
         whose={`Shared by ${workspace.owner.name} · you’re ${roleInSentence(workspace.my_role, true)}`}
       />
+      <OfflineStrip className="mt-4" />
 
-      <View className="px-5 pt-4 gap-7">
+      <View className="px-5 pt-4 gap-5">
         <View className="flex-row gap-2">
           {uploadable.length > 0 && (
-            <UploadAction onPress={upload.start} busy={upload.busy} />
+            <Button
+              icon={UploadIcon}
+              label="Upload"
+              busy={upload.busy && 'Preparing…'}
+              onPress={upload.start}
+              className="flex-1"
+            />
           )}
-          <IconAction icon={CalendarPlusIcon} label="Open the schedule" onPress={() => goToTab('/(app)/(tabs)/schedule')} />
+          <IconButton
+            filled
+            icon={CalendarPlusIcon}
+            label="Open the schedule"
+            onPress={() => goToTab('/(app)/(tabs)/schedule')}
+          />
         </View>
 
-        <View>
-          <SectionLabel>Albums shared with you</SectionLabel>
+        <Section title="Albums shared with you">
           {albumsQuery.isLoading ? (
-            <ActivityIndicator className="py-6" />
+            <ListLoading count={2} />
           ) : albumsQuery.loadFailed && albums.length === 0 ? (
-            <Card>
+            <FormCard>
               <LoadFailed what="these albums" onRetry={() => albumsQuery.refetch()} compact />
-            </Card>
+            </FormCard>
           ) : albums.length === 0 ? (
-            <Card className="p-4">
-              <Text className="text-muted-foreground text-meta">
-                {owner} hasn’t shared an album with you yet. They appear here as soon as one is.
-              </Text>
-            </Card>
+            <FormCard>
+              <EmptyState
+                compact
+                icon={LayersIcon}
+                title="No albums shared with you yet"
+                body={`They appear here as soon as ${owner} shares one.`}
+              />
+            </FormCard>
           ) : (
             <AlbumGrid albums={albums} showAccess />
           )}
           {hidden > 0 && (
-            <Text className="text-muted-foreground text-meta mt-2 mx-1">
+            <Text className="text-muted-foreground text-meta">
               {hidden === 1
                 ? `${owner}’s other album isn’t shared with you.`
                 : `${owner}’s other ${hidden} albums aren’t shared with you.`}
             </Text>
           )}
-        </View>
+        </Section>
 
-        <Card className="px-3.5 pt-3">
-          <Text className="text-foreground text-body font-semibold">What’s been happening</Text>
-          <WorkspaceActivity workspaceId={id} limit={6} divider={palette.border} />
-        </Card>
+        <Section title="What’s been happening">
+          <WorkspaceActivity workspaceId={id} limit={6} />
+        </Section>
 
-        <View>
-          <SectionLabel>Who’s here</SectionLabel>
-          <Card className="overflow-hidden">
-            {membersQuery.members.map((member, i) => (
-              <View
-                key={member.id ?? `owner-${member.user_id}`}
-                className="flex-row items-center gap-3 px-3.5 py-3"
-                style={i > 0 ? { borderTopWidth: 1, borderTopColor: palette.border } : undefined}
-              >
-                <PersonAvatar name={member.name} url={member.avatar_url} size={38} />
-                <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-                    {member.name}
-                    {member.is_you ? ' (you)' : ''}
-                  </Text>
-                  <Text className="text-muted-foreground text-meta mt-0.5">{ROLE_LABEL[member.role]}</Text>
-                </View>
-              </View>
-            ))}
-          </Card>
-        </View>
+        <Section title="Who’s here">
+          {membersQuery.isLoading ? (
+            <ListLoading count={3} />
+          ) : (
+            <FormCard>
+              {membersQuery.loadFailed && membersQuery.members.length === 0 ? (
+                <LoadFailed what="who is here" onRetry={() => membersQuery.refetch()} compact />
+              ) : (
+                membersQuery.members.map((member, i) => (
+                  <ListRow
+                    key={member.id ?? `owner-${member.user_id}`}
+                    first={i === 0}
+                    lead={<PersonFace name={member.name} url={member.avatar_url} size={40} />}
+                    title={`${member.name}${member.is_you ? ' (you)' : ''}`}
+                    note={ROLE_LABEL[member.role]}
+                  />
+                ))
+              )}
+            </FormCard>
+          )}
+        </Section>
 
-        <PressableScale
-          onPress={confirmLeave}
-          disabled={leave.isPending}
-          accessibilityRole="button"
-          className="h-12 rounded-2xl bg-destructive/10 flex-row items-center justify-center gap-2"
-        >
-          <LogOutIcon size={17} className="text-destructive" />
-          <Text className="text-destructive text-body font-bold">Leave workspace</Text>
-        </PressableScale>
+        <TextButton tone="danger" icon={LogOutIcon} label="Leave workspace" onPress={confirmLeave} />
       </View>
       {/* Only the albums you may add to; a new album here is the owner's to make. */}
       <AlbumUploadToSheet {...upload.sheet} workspaceName={workspace.name} />
+      {confirm.element}
     </ScrollView>
   );
 }
 
 export default function WorkspaceDetailScreen() {
   const { id, tab } = useLocalSearchParams<{ id: string; tab?: string }>();
-  const { data: workspace, isLoading, error, isError, isPaused, refetch } = useWorkspace(id);
-  // "It may have been deleted" is for a 404 or 403. Offline, or a server
-  // having a bad minute, it told people their workspace might be gone.
-  const gone =
-    error instanceof ApiError && (error.status === 404 || error.status === 403);
+  const { data: workspace, error, isError, isPaused, refetch } = useWorkspace(id);
   const initialSegment: Segment = tab === 'members' || tab === 'overview' ? tab : 'albums';
+
+  // Deleted, left, removed, or never there: one answer, since the server gives
+  // one, and only for a 404 or 403. Offline, or a server having a bad minute,
+  // it told people their workspace might be gone.
+  if (!workspace) {
+    return (
+      <DetailFallback
+        title="Workspace"
+        what="this workspace"
+        gone="It may have been deleted, or you are no longer a member."
+        icon={FolderXIcon}
+        fallback="/(app)/(tabs)/workspaces"
+        error={error}
+        failed={isError || isPaused}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      {workspace ? (
-        workspace.is_owner ? (
-          <OwnerView workspace={workspace} initialSegment={initialSegment} />
-        ) : (
-          <SharedView workspace={workspace} />
-        )
-      ) : isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator />
-        </View>
-      ) : !gone && (isError || isPaused) ? (
-        <View className="flex-1">
-          <ScreenHeader title="Workspace" onBack={() => goBackOr('/(app)/(tabs)/workspaces')} />
-          <LoadFailed what="this workspace" onRetry={() => void refetch()} />
-        </View>
+      {workspace.is_owner ? (
+        <OwnerView workspace={workspace} initialSegment={initialSegment} />
       ) : (
-        // Deleted, left, removed, or never there: one answer, since the server
-        // gives one. This spun on "Loading workspace..." forever before.
-        <View className="flex-1">
-          <ScreenHeader title="Workspace" onBack={() => goBackOr('/(app)/(tabs)/workspaces')} />
-          <View className="flex-1 justify-center pb-24">
-            <EmptyState
-              icon={FolderXIcon}
-              title="This workspace isn’t available"
-              body="It may have been deleted, or you are no longer a member."
-              action={{ label: 'Your workspaces', onPress: () => router.dismissTo('/(app)/(tabs)/workspaces') }}
-            />
-          </View>
-        </View>
+        <SharedView workspace={workspace} />
       )}
     </SafeAreaView>
   );

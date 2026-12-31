@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  ActivityIndicator,
   PixelRatio,
   Pressable,
   Text,
@@ -16,11 +15,15 @@ import {
   PlusIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { FormCard } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
+import { SectionHeading } from '@/components/SectionHeading';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { RemoteImage, stableCacheKey } from '@/components/RemoteImage';
 import { ShowcasePostSheet } from '@/components/ShowcasePostSheet';
+import { Skeleton } from '@/components/Skeleton';
 import { NewShelfSheet } from '@/components/shelves/NewShelfSheet';
 import { ShelfMosaic, shelfCoverUrls } from '@/components/shelves/ShelfMosaic';
 import {
@@ -29,7 +32,6 @@ import {
   useProfileTaste,
   useProfileWork,
   useShelves,
-  useTheme,
 } from '@/src/hooks';
 import {
   longEdgeToCover,
@@ -39,7 +41,7 @@ import {
   type ShowcasePiece,
   type ShowcaseStatus,
 } from '@/src/api';
-import { PALETTES } from '@/theme';
+import { CARD_GAP, PAGE_MARGIN } from '@/src/lib/layout';
 
 for (const Icon of [BookmarkIcon, ChevronRightIcon, ImageIcon, LockIcon, PlusIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -50,10 +52,13 @@ for (const Icon of [BookmarkIcon, ChevronRightIcon, ImageIcon, LockIcon, PlusIco
  * cut a portrait photograph down to a strip across its middle.
  */
 const CARD_ASPECT = 5 / 4;
-/** Between two cards side by side; rows sit a little further apart. */
-const GRID_GAP = 12;
 /** Between the photographs of a flush grid: a hairline, not a margin. */
 const FLUSH_GAP = 3;
+
+/** Two across. What rounding a card's width down leaves over goes between them, so the right one ends at the margin. */
+const GRID = 'flex-row flex-wrap justify-between';
+const PAGE_GRID = { paddingHorizontal: PAGE_MARGIN, gap: CARD_GAP };
+const FLUSH_GRID = { gap: FLUSH_GAP };
 
 /**
  * The still for a work card: the piece's 640 px thumbnail, or a display copy
@@ -87,7 +92,7 @@ function cardStill(piece: ShowcasePiece | undefined, cardWidth: number): string 
  * what you made private, marked, which is the only place left to find it again.
  *
  * A piece of work opens in a sheet as the feed's own card, over the profile,
- * rather than on a screen of its own. Your own Taste leads with All kept —
+ * rather than on a screen of its own. Your own Kept tab leads with All kept —
  * everything you kept, whatever shelf it is on — as a row of its own, then the
  * shelves two across, and last a dashed tile that makes another.
  */
@@ -97,7 +102,7 @@ export function ProfileWorkTaste({
   firstName,
   only,
   flush = false,
-  className = 'mt-6',
+  className = 'mt-5',
 }: {
   handle: string | undefined;
   isSelf: boolean;
@@ -119,11 +124,10 @@ export function ProfileWorkTaste({
   const [openWork, setOpenWork] = useState<string | null>(null);
   const [addingShelf, setAddingShelf] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
-  // Two across, inside the 20 pt margins and the gap between them.
-  const shelfSize = Math.floor((screenWidth - 40 - GRID_GAP) / 2);
+  // Two across, inside the page's margins and the gap between them.
+  const shelfSize = Math.floor((screenWidth - 2 * PAGE_MARGIN - CARD_GAP) / 2);
   const cardWidth = flush ? (screenWidth - FLUSH_GAP) / 2 : shelfSize;
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const cardHeight = Math.round(cardWidth * CARD_ASPECT);
 
   // Both pairs are called, one of them disabled: hooks cannot be chosen by
   // a condition, only switched off by one.
@@ -145,7 +149,7 @@ export function ProfileWorkTaste({
           <SegmentedTabs<typeof tab>
             segments={[
               { key: 'work', label: 'Work' },
-              { key: 'taste', label: 'Taste' },
+              { key: 'taste', label: 'Kept' },
             ]}
             value={tab}
             onChange={setTab}
@@ -155,95 +159,78 @@ export function ProfileWorkTaste({
 
       {tab === 'work' ? (
         work.isLoading ? (
-          <Spinner colour={palette.primary} />
+          <GridSkeleton width={cardWidth} height={cardHeight} flush={flush} />
         ) : work.loadFailed && work.showcases.length === 0 ? (
-          <View className="px-5 pt-4">
-            <LoadFailed what="this work" onRetry={() => work.refetch()} compact />
-          </View>
+          <LoadFailed what="this work" onRetry={() => work.refetch()} compact />
         ) : work.showcases.length === 0 ? (
           <Empty
             icon="work"
             title={isSelf ? 'You have not posted anything yet' : `${firstName} has not posted yet`}
             body={
               isSelf
-                ? 'A showcase is a piece of work and a note on how you made it. It goes on your profile and into the feed.'
+                ? 'A post is a piece of work and a note on how you made it. It goes on your profile and into the feed.'
                 : 'When they post work, it will show up here.'
             }
-            action={isSelf ? { label: 'Post a showcase', to: '/showcase/new' } : undefined}
+            action={isSelf ? { label: 'New post', to: '/showcase/new' } : undefined}
           />
         ) : (
-          <View
-            className={`flex-row flex-wrap ${flush ? 'pt-[3px]' : 'px-5 pt-4'}`}
-            style={flush ? { columnGap: FLUSH_GAP, rowGap: FLUSH_GAP } : { columnGap: GRID_GAP, rowGap: 16 }}
-          >
+          <View className={`${GRID} ${flush ? 'pt-[3px]' : 'pt-5'}`} style={flush ? FLUSH_GRID : PAGE_GRID}>
             {work.showcases.map((showcase) => (
               <Pressable
                 key={showcase.id}
                 onPress={() => setOpenWork(showcase.id)}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  showcase.title ?? (showcase.category ? `Showcase, ${showcase.category}` : 'Open this showcase')
+                  showcase.title ?? (showcase.category ? `Post, ${showcase.category}` : 'Open this post')
                 }
                 className="active:opacity-60"
                 style={{ width: cardWidth }}
               >
                 <View
-                  className={`overflow-hidden bg-muted ${flush ? '' : 'rounded-2xl'}`}
-                  style={{ height: Math.round(cardWidth * CARD_ASPECT) }}
+                  className={`overflow-hidden bg-muted ${flush ? '' : 'rounded-[20px]'}`}
+                  style={{ height: cardHeight }}
                 >
                   <WorkCardStill piece={showcase.pieces[0]} width={cardWidth} />
                   {isSelf && <StatusBadge status={showcaseStatus(showcase)} />}
                   {showcase.pieces.length > 1 && (
-                    <View
-                      className="absolute right-2 top-2 rounded-full px-2 py-0.5"
-                      style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
-                    >
-                      <Text className="text-eyebrow font-bold" style={{ color: '#FFFFFF' }}>
-                        {showcase.pieces.length}
-                      </Text>
+                    <View className="absolute right-2 top-2 rounded-full px-2 py-0.5 bg-scrim/55">
+                      <Text className="text-white text-eyebrow font-bold">{showcase.pieces.length}</Text>
                     </View>
                   )}
                 </View>
                 {showcase.title && !flush ? (
-                  <Text className="text-foreground text-body leading-5 font-semibold mt-2" numberOfLines={1}>
+                  <Text className="text-foreground text-body font-semibold mt-2" numberOfLines={1}>
                     {showcase.title}
                   </Text>
                 ) : null}
                 {flush ? null : (
                   <Text
-                    className={`text-muted-foreground text-meta leading-4 ${showcase.title ? '' : 'mt-2'}`}
+                    className={`text-muted-foreground text-meta ${showcase.title ? '' : 'mt-2'}`}
                     numberOfLines={1}
                   >
                     {[showcase.category, showcase.keptCount > 0 ? `${showcase.keptCount} kept` : null]
                       .filter(Boolean)
-                      .join(' · ') || 'Showcase'}
+                      .join(' · ') || 'Post'}
                   </Text>
                 )}
               </Pressable>
             ))}
             {/* A visitor saw the newest 24 and no way to the rest. */}
             {!isSelf && visitorWork.hasNextPage ? (
-              <Pressable
+              <Button
+                tone="quiet"
+                label="Show more"
+                busy={visitorWork.isFetchingNextPage && 'Loading…'}
                 onPress={() => void visitorWork.fetchNextPage()}
-                disabled={visitorWork.isFetchingNextPage}
-                accessibilityRole="button"
-                className="w-full min-h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
-              >
-                {visitorWork.isFetchingNextPage ? (
-                  <ActivityIndicator color={palette.primary} />
-                ) : (
-                  <Text className="text-secondary-foreground text-meta font-bold">Show more</Text>
-                )}
-              </Pressable>
+                className="w-full"
+              />
             ) : null}
           </View>
         )
       ) : taste.isLoading ? (
-        <Spinner colour={palette.primary} />
+        <GridSkeleton width={shelfSize} height={shelfSize} />
       ) : taste.loadFailed && taste.shelves.length === 0 ? (
-        <View className="px-5 pt-4">
-          <LoadFailed what="these shelves" onRetry={() => taste.refetch()} compact />
-        </View>
+        <LoadFailed what="these shelves" onRetry={() => taste.refetch()} compact />
       ) : taste.shelves.length === 0 && !showAllKept ? (
         <Empty
           icon="taste"
@@ -256,48 +243,50 @@ export function ProfileWorkTaste({
           action={isSelf ? { label: 'Open the feed', to: '/feed' } : undefined}
         />
       ) : (
-        <View className="px-5 pt-4 gap-4">
+        <View className="pt-5">
           {showAllKept ? (
-            <Pressable
-              onPress={() => router.push('/shelf/all')}
-              accessibilityRole="button"
-              accessibilityLabel={`All kept, ${allKept.total} ${allKept.total === 1 ? 'piece' : 'pieces'}, only you see this list`}
-              className="flex-row items-center gap-3.5 p-3 rounded-[20px] border border-border/40 bg-card active:opacity-60"
-            >
-              <ShelfMosaic
-                urls={allKept.entries.slice(0, 4).map((entry) => entry.url)}
-                size={72}
-                radius={14}
-              />
-              <View className="flex-1 gap-0.5">
-                <Text className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]">
-                  All kept
-                </Text>
-                <View className="flex-row items-center gap-[5px]">
-                  <LockIcon size={13} className="text-muted-foreground" />
-                  <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">
-                    {allKept.total} {allKept.total === 1 ? 'piece' : 'pieces'} · only you see this
-                    list
-                  </Text>
-                </View>
-              </View>
-              <ChevronRightIcon size={18} className="text-muted-foreground" />
-            </Pressable>
+            <View className="pb-5" style={{ paddingHorizontal: PAGE_MARGIN }}>
+              <FormCard>
+                <Pressable
+                  onPress={() => router.push('/shelf/all')}
+                  accessibilityRole="button"
+                  accessibilityLabel={`All kept, ${allKept.total} ${allKept.total === 1 ? 'piece' : 'pieces'}, only you see this list`}
+                  className="flex-row items-center gap-4 p-4 active:opacity-60"
+                >
+                  <ShelfMosaic
+                    urls={allKept.entries.slice(0, 4).map((entry) => entry.url)}
+                    size={72}
+                    radius={14}
+                  />
+                  <View className="flex-1 min-w-0">
+                    <Text className="text-foreground text-body font-semibold">All kept</Text>
+                    <View className="flex-row items-center gap-1.5">
+                      <LockIcon size={13} className="text-muted-foreground" />
+                      <Text className="flex-1 text-muted-foreground text-meta">
+                        {allKept.total} {allKept.total === 1 ? 'piece' : 'pieces'} · only you see this
+                        list
+                      </Text>
+                    </View>
+                  </View>
+                  <ChevronRightIcon size={16} className="text-muted-foreground" />
+                </Pressable>
+              </FormCard>
+            </View>
           ) : null}
 
-          <View className={`flex-row items-baseline justify-between ${showAllKept ? 'mt-2' : ''}`}>
-            <Text
-              accessibilityRole="header"
-              className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]"
+          <View style={{ paddingHorizontal: PAGE_MARGIN }}>
+            <SectionHeading
+              right={
+                <Text className="text-muted-foreground text-meta">
+                  {taste.shelves.length} {taste.shelves.length === 1 ? 'shelf' : 'shelves'}
+                </Text>
+              }
             >
               Shelves
-            </Text>
-            <Text className="text-muted-foreground text-meta leading-[18px]">
-              {taste.shelves.length} {taste.shelves.length === 1 ? 'shelf' : 'shelves'}
-            </Text>
+            </SectionHeading>
           </View>
 
-          <View className="flex-row flex-wrap -mt-1" style={{ columnGap: GRID_GAP, rowGap: 16 }}>
+          <View className={`${GRID} pt-3`} style={PAGE_GRID}>
             {taste.shelves.map((shelf) => (
               <CollectionCard
                 key={shelf.id}
@@ -326,20 +315,11 @@ export function ProfileWorkTaste({
                 onPress={() => setAddingShelf(true)}
                 accessibilityRole="button"
                 accessibilityLabel="New shelf"
-                className="rounded-[20px] border-border items-center justify-center gap-2 active:opacity-60"
-                style={{
-                  width: shelfSize,
-                  height: shelfSize,
-                  borderWidth: 1.5,
-                  borderStyle: 'dashed',
-                }}
+                className="rounded-[20px] border border-dashed border-border items-center justify-center gap-2 active:opacity-60"
+                style={{ width: shelfSize, height: shelfSize }}
               >
-                <View className="w-10 h-10 rounded-xl bg-muted items-center justify-center">
-                  <PlusIcon size={20} className="text-foreground" />
-                </View>
-                <Text className="text-foreground text-body leading-5 font-semibold">
-                  New shelf
-                </Text>
+                <PlusIcon size={20} className="text-primary" />
+                <Text className="text-primary text-body font-semibold">New shelf</Text>
               </Pressable>
             ) : null}
           </View>
@@ -379,20 +359,29 @@ function CollectionCard({
       style={{ width: size }}
     >
       <ShelfMosaic urls={urls} size={size} />
-      <Text className="text-foreground text-body leading-5 font-semibold mt-2" numberOfLines={1}>
+      <Text className="text-foreground text-body font-semibold mt-2" numberOfLines={1}>
         {name}
       </Text>
-      <Text className="text-muted-foreground text-meta leading-[18px]">
+      <Text className="text-muted-foreground text-meta">
         {count} kept{isPrivate ? ' · Private' : ''}
       </Text>
     </Pressable>
   );
 }
 
-function Spinner({ colour }: { colour: string }) {
+/** The first four cards of a grid, while it loads, where they will be. */
+function GridSkeleton({ width, height, flush = false }: { width: number; height: number; flush?: boolean }) {
   return (
-    <View className="py-10 items-center">
-      <ActivityIndicator color={colour} />
+    <View
+      className={`${GRID} ${flush ? 'pt-[3px]' : 'pt-5'}`}
+      style={flush ? FLUSH_GRID : PAGE_GRID}
+      accessible
+      accessibilityLabel="Loading"
+      accessibilityRole="progressbar"
+    >
+      {[0, 1, 2, 3].map((i) => (
+        <Skeleton key={i} className={flush ? 'rounded-none' : 'rounded-[20px]'} style={{ width, height }} />
+      ))}
     </View>
   );
 }
@@ -426,10 +415,10 @@ function StatusBadge({ status }: { status: ShowcaseStatus }) {
   const label = status === 'removed' ? 'Removed by Virgo' : 'Private';
   return (
     <View
-      className={`absolute left-2 top-2 rounded-full px-2 py-0.5 ${status === 'removed' ? 'bg-destructive-solid' : 'bg-foreground/70'}`}
+      className={`absolute left-2 top-2 rounded-full px-2 py-0.5 ${status === 'removed' ? 'bg-destructive-solid' : 'bg-scrim/55'}`}
     >
       <Text
-        className={`text-eyebrow font-bold ${status === 'removed' ? 'text-destructive-foreground' : 'text-background'}`}
+        className={`text-eyebrow font-bold ${status === 'removed' ? 'text-destructive-foreground' : 'text-white'}`}
       >
         {label}
       </Text>

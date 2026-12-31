@@ -5,10 +5,9 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import * as WebBrowser from 'expo-web-browser';
-import { FileTextIcon, ImageIcon, PaperclipIcon, XIcon } from 'lucide-react-native';
+import { FileTextIcon, ImageIcon, PaperclipIcon, RefreshCwIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
-  ApiError,
   fileSizeLabel,
   MAX_SUPPORT_FILES,
   putFileToBucket,
@@ -16,14 +15,14 @@ import {
   supportFileProblem,
   type SupportAttachment,
 } from '@/src/api';
+import { errorLine } from '@/src/lib/say-error';
 import { prepareSupportPhoto } from '@/src/lib/support-files';
+import { toast } from '@/src/lib/toast';
+import { Button, IconButton } from '@/components/Button';
 import { RemoteImage } from '@/components/RemoteImage';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
 cssInterop(FileTextIcon, interop);
-cssInterop(ImageIcon, interop);
-cssInterop(PaperclipIcon, interop);
-cssInterop(XIcon, interop);
 
 /** One file on its way up, or refused before it went. */
 interface PendingFile {
@@ -36,6 +35,8 @@ interface PendingFile {
   /** The attachment id, once the bytes are in the bucket. */
   id: string | null;
   error: string | null;
+  /** It failed on the way up, so sending it again may work. A refused file will not. */
+  retry: boolean;
 }
 
 /**
@@ -69,12 +70,7 @@ export function useSupportUploads() {
       await putFileToBucket(file.uri, ticket, (progress) => patch(key, { progress }));
       patch(key, { id: ticket.id, progress: 1 });
     } catch (error) {
-      patch(key, {
-        error:
-          error instanceof ApiError && error.status !== 0
-            ? error.message
-            : 'That file did not upload. Remove it and try again.',
-      });
+      patch(key, { error: errorLine(error), retry: true });
     }
   }
 
@@ -82,8 +78,16 @@ export function useSupportUploads() {
     const error = failure ?? supportFileProblem({ type: file.type, size: file.size });
     count.current += 1;
     const key = count.current;
-    setFiles((list) => [...list, { key, ...file, progress: 0, id: null, error }]);
+    setFiles((list) => [...list, { key, ...file, progress: 0, id: null, error, retry: false }]);
     if (!error) void send(key, file);
+  }
+
+  /** The same file again, after it failed on the way up. */
+  function retry(key: number) {
+    const file = live.current.find((f) => f.key === key);
+    if (!file?.retry) return;
+    patch(key, { error: null, retry: false, progress: 0 });
+    void send(key, file);
   }
 
   /** Room left, saying so when a pick brought more than fits. */
@@ -102,7 +106,11 @@ export function useSupportUploads() {
       selectionLimit: room,
       quality: 1,
       exif: false,
-    });
+    }).catch((): null => null);
+    if (!result) {
+      toast({ text: "Couldn't open your photos. Try again.", icon: 'failed' });
+      return;
+    }
     if (result.canceled) return;
     for (const asset of fit(result.assets)) {
       try {
@@ -122,7 +130,11 @@ export function useSupportUploads() {
       type: 'application/pdf',
       multiple: true,
       copyToCacheDirectory: true,
-    });
+    }).catch((): null => null);
+    if (!result) {
+      toast({ text: "Couldn't open your files. Try again.", icon: 'failed' });
+      return;
+    }
     if (result.canceled) return;
     for (const asset of fit(result.assets)) {
       let size = asset.size ?? 0;
@@ -144,6 +156,7 @@ export function useSupportUploads() {
     note,
     pickPhotos,
     pickPdfs,
+    retry,
     remove: (key: number) => setFiles((list) => list.filter((f) => f.key !== key)),
     clear: () => {
       setFiles([]);
@@ -171,12 +184,12 @@ export function PendingFiles({ uploads }: { uploads: SupportUploads }) {
           {uploads.files.map((f) => (
             <View
               key={f.key}
-              className={`flex-row items-center gap-2 rounded-lg border py-1.5 pl-1.5 pr-1 ${f.error ? 'border-destructive' : 'border-border'}`}
+              className={`flex-row items-center gap-2 rounded-[14px] border pl-1.5 ${f.error ? 'border-destructive' : 'border-border/40'}`}
             >
               {f.type.startsWith('image/') && !f.error ? (
-                <Image source={{ uri: f.uri }} style={{ width: 32, height: 32, borderRadius: 4 }} />
+                <Image source={{ uri: f.uri }} style={{ width: 32, height: 32, borderRadius: 10 }} />
               ) : (
-                <View className="h-8 w-8 items-center justify-center rounded bg-muted">
+                <View className="w-[32px] h-[32px] items-center justify-center rounded-md bg-muted">
                   <FileTextIcon size={16} className="text-muted-foreground" />
                 </View>
               )}
@@ -185,22 +198,19 @@ export function PendingFiles({ uploads }: { uploads: SupportUploads }) {
                   {f.name}
                 </Text>
                 <Text
-                  numberOfLines={2}
+                  numberOfLines={3}
                   className={`text-meta ${f.error ? 'text-destructive' : 'text-muted-foreground'}`}
                 >
                   {f.error ??
                     (f.id ? fileSizeLabel(f.size) : `Uploading… ${Math.round(f.progress * 100)}%`)}
                 </Text>
               </View>
-              <Pressable
-                onPress={() => uploads.remove(f.key)}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${f.name}`}
-                hitSlop={8}
-                className="h-7 w-7 items-center justify-center active:opacity-60"
-              >
-                <XIcon size={14} className="text-muted-foreground" />
-              </Pressable>
+              <View className="flex-row">
+                {f.retry ? (
+                  <IconButton icon={RefreshCwIcon} label={`Try ${f.name} again`} onPress={() => uploads.retry(f.key)} />
+                ) : null}
+                <IconButton icon={XIcon} tone="muted" label={`Remove ${f.name}`} onPress={() => uploads.remove(f.key)} />
+              </View>
             </View>
           ))}
         </View>
@@ -217,26 +227,8 @@ export function AttachFiles({ uploads, disabled }: { uploads: SupportUploads; di
     <View className="gap-2">
       <PendingFiles uploads={uploads} />
       <View className="flex-row items-center gap-2">
-        <Pressable
-          onPress={() => void uploads.pickPhotos()}
-          disabled={off}
-          accessibilityRole="button"
-          style={{ opacity: off ? 0.5 : 1 }}
-          className="flex-row items-center gap-1.5 rounded-lg border border-border px-3 py-2 active:opacity-60"
-        >
-          <ImageIcon size={15} className="text-foreground" />
-          <Text className="text-meta font-semibold text-foreground">Photo</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => void uploads.pickPdfs()}
-          disabled={off}
-          accessibilityRole="button"
-          style={{ opacity: off ? 0.5 : 1 }}
-          className="flex-row items-center gap-1.5 rounded-lg border border-border px-3 py-2 active:opacity-60"
-        >
-          <FileTextIcon size={15} className="text-foreground" />
-          <Text className="text-meta font-semibold text-foreground">PDF</Text>
-        </Pressable>
+        <Button tone="quiet" icon={ImageIcon} label="Photo" disabled={off} onPress={() => void uploads.pickPhotos()} />
+        <Button tone="quiet" icon={FileTextIcon} label="PDF" disabled={off} onPress={() => void uploads.pickPdfs()} />
         <Text className="flex-1 text-meta text-muted-foreground">Up to 5, 10 MB each</Text>
       </View>
     </View>
@@ -247,22 +239,19 @@ export function AttachFiles({ uploads, disabled }: { uploads: SupportUploads; di
 export function AttachButton({ uploads, disabled }: { uploads: SupportUploads; disabled?: boolean }) {
   const off = disabled || uploads.full;
   return (
-    <Pressable
+    <IconButton
+      icon={PaperclipIcon}
+      label="Attach a photo or PDF"
+      filled
+      disabled={off}
       onPress={() =>
         Alert.alert('Attach', undefined, [
+          { text: 'Cancel', style: 'cancel' },
           { text: 'Photo', onPress: () => void uploads.pickPhotos() },
           { text: 'PDF', onPress: () => void uploads.pickPdfs() },
-          { text: 'Cancel', style: 'cancel' },
         ])
       }
-      disabled={off}
-      accessibilityRole="button"
-      accessibilityLabel="Attach a photo or PDF"
-      style={{ opacity: off ? 0.5 : 1 }}
-      className="h-11 w-11 items-center justify-center rounded-xl border border-border active:opacity-60"
-    >
-      <PaperclipIcon size={18} className="text-foreground" />
-    </Pressable>
+    />
   );
 }
 
@@ -276,16 +265,17 @@ export function MessageFiles({ files }: { files?: SupportAttachment[] }) {
       {pictures.length > 0 && (
         <View className="flex-row flex-wrap gap-2">
           {pictures.map((f) => (
-            <Pressable className="active:opacity-60"
+            <Pressable
               key={f.id}
               onPress={() => void WebBrowser.openBrowserAsync(f.url!)}
               accessibilityRole="imagebutton"
               accessibilityLabel={`Open ${f.name}`}
+              className="active:opacity-60"
             >
               <RemoteImage
                 source={{ uri: f.url! }}
                 contentFit="cover"
-                style={{ width: 112, height: 112, borderRadius: 8 }}
+                style={{ width: 112, height: 112, borderRadius: 10 }}
               />
             </Pressable>
           ))}
@@ -295,12 +285,17 @@ export function MessageFiles({ files }: { files?: SupportAttachment[] }) {
         <Pressable
           key={f.id}
           onPress={() => f.url && void WebBrowser.openBrowserAsync(f.url)}
+          disabled={!f.url}
           accessibilityRole="link"
-          accessibilityLabel={`Open ${f.name}`}
-          className="flex-row items-center gap-2 self-start rounded-lg border border-border px-3 py-2 active:opacity-60"
+          accessibilityLabel={f.url ? `Open ${f.name}` : `${f.name}, can’t be opened right now`}
+          accessibilityState={{ disabled: !f.url }}
+          // A fill of its own: it sits on your terracotta message as well as on ours.
+          className={`flex-row items-center gap-2 self-start min-h-11 rounded-[14px] bg-muted px-3 py-2 active:opacity-60 ${
+            f.url ? '' : 'opacity-50'
+          }`}
         >
           <FileTextIcon size={16} className="text-muted-foreground" />
-          <Text numberOfLines={1} className="max-w-[190px] text-meta text-foreground">
+          <Text numberOfLines={1} className="shrink text-meta text-foreground">
             {f.name}
           </Text>
           <Text className="text-meta text-muted-foreground">{fileSizeLabel(f.size_bytes)}</Text>

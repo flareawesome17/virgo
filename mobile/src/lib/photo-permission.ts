@@ -1,5 +1,6 @@
 import * as MediaLibrary from 'expo-media-library';
 import { Alert, Linking } from 'react-native';
+import { toast } from '@/src/lib/toast';
 
 /**
  * Permission to add to the photo library, and only to add.
@@ -19,15 +20,14 @@ export async function canSaveToPhotos(what: string): Promise<boolean> {
   const permission = await MediaLibrary.requestPermissionsAsync(true);
   if (permission.granted) return true;
 
-  Alert.alert(
-    'Saving to Photos is off',
-    `Allow Virgo to add ${what} to your photo library.`,
-    permission.canAskAgain
-      ? [{ text: 'OK' }]
-      : [
-          { text: 'Not now', style: 'cancel' },
-          { text: 'Open Settings', onPress: () => void Linking.openSettings() },
-        ],
-  );
+  // Nothing to choose while the phone will ask again next time.
+  if (permission.canAskAgain) {
+    toast({ text: `Saving to Photos is off. Allow Virgo to add ${what} to your photo library.`, icon: 'failed' });
+    return false;
+  }
+  Alert.alert('Saving to Photos is off', `Allow Virgo to add ${what} to your photo library.`, [
+    { text: 'Not now', style: 'cancel' },
+    { text: 'Open Settings', onPress: () => void Linking.openSettings() },
+  ]);
   return false;
 }

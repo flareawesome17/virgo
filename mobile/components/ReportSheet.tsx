@@ -1,23 +1,11 @@
 import { useEffect, useState } from 'react';
-import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { AppSwitch } from '@/components/AppSwitch';
-import { CheckIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
-import { usePlaceholderColor } from '@/components/Form';
-import { useTheme } from '@/src/hooks';
-import { PALETTES } from '@/theme';
-
-cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+import { Button } from '@/components/Button';
+import { FormInput } from '@/components/Form';
+import { PickMark } from '@/components/PickMark';
+import { SheetHeader } from '@/components/SheetHeader';
 
 const NOTE_LIMIT = 500;
 
@@ -64,9 +52,6 @@ export function ReportSheet<T extends string>({
   /** Something to send along, which the person can switch off. */
   include?: { label: string; detail: string } | null;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholder = usePlaceholderColor();
 
   const [reason, setReason] = useState<T | null>(null);
   const [note, setNote] = useState('');
@@ -100,33 +85,18 @@ export function ReportSheet<T extends string>({
     if (!pending) onClose();
   };
 
-  const ready = reason !== null && !pending;
-
   return (
     <BottomSheet visible={visible} onClose={close} onClosed={onClosed} dismissible={!pending}>
       {/* Scrollable: six reasons, a note and the keyboard do not fit on a small
           phone at once. */}
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 12 }}
-      >
-        <View className="min-h-[32px] justify-center">
-          <Text
-            className="text-foreground text-heading leading-[26px] font-bold"
-            accessibilityRole="header"
-          >
-            {title}
-          </Text>
-        </View>
-        {hint ? (
-          <Text className="text-muted-foreground text-meta leading-[18px] mt-1">{hint}</Text>
-        ) : null}
-
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12 }}>
+        <SheetHeader title={title} note={hint} />
+        <View className="px-5">
         {/* The reasons, in one card. The chosen one is dark, not terracotta:
             terracotta is Send's, and a terracotta tick put a second "do this"
             above the real one. */}
         <View
-          className="mt-3 rounded-[20px] border border-border/40 bg-card overflow-hidden"
+          className="rounded-[20px] border border-border/40 bg-card overflow-hidden"
           accessibilityRole="radiogroup"
         >
           {reasons.map((option, index) => {
@@ -143,45 +113,40 @@ export function ReportSheet<T extends string>({
                 }`}
               >
                 <Text
-                  className={`flex-1 text-foreground text-body leading-5 ${on ? 'font-semibold' : ''}`}
+                  className={`flex-1 text-foreground text-body ${on ? 'font-semibold' : ''}`}
                 >
                   {option.label}
                 </Text>
-                {on ? (
-                  <View className="w-[22px] h-[22px] rounded-full bg-foreground items-center justify-center">
-                    <CheckIcon size={14} strokeWidth={3} className="text-background" />
-                  </View>
-                ) : (
-                  <View className="w-[22px] h-[22px] rounded-full border-2 border-border" />
-                )}
+                <PickMark on={on} />
               </Pressable>
             );
           })}
         </View>
 
-        <TextInput
-          value={note}
-          onChangeText={setNote}
-          placeholder="Add details (optional)"
-          placeholderTextColor={placeholder}
-          maxLength={NOTE_LIMIT}
-          multiline
-          textAlignVertical="top"
-          editable={!pending}
-          className="mt-3.5 rounded-[14px] border border-input bg-card text-foreground text-control leading-[22px] px-4"
-          style={{ minHeight: 76, maxHeight: 160, paddingVertical: 14 }}
-        />
-        <Text className="text-muted-foreground text-meta leading-4 text-right mt-1.5">
+        <View className="mt-3.5">
+          <FormInput
+            value={note}
+            onChangeText={setNote}
+            placeholder="Add details (optional)"
+            accessibilityLabel="Details, optional"
+            maxLength={NOTE_LIMIT}
+            multiline
+            minHeight={76}
+            editable={!pending}
+            style={{ maxHeight: 160 }}
+          />
+        </View>
+        <Text className="text-muted-foreground text-meta text-right mt-1.5">
           {`${note.length} of ${NOTE_LIMIT}`}
         </Text>
 
         {include ? (
           <View className="mt-2 flex-row items-center gap-3 rounded-[20px] border border-border/40 bg-card px-4 py-3">
             <View className="flex-1">
-              <Text className="text-foreground text-body leading-5 font-semibold">
+              <Text className="text-foreground text-body font-semibold">
                 {include.label}
               </Text>
-              <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
+              <Text className="text-muted-foreground text-meta mt-0.5">
                 {include.detail}
               </Text>
             </View>
@@ -200,35 +165,22 @@ export function ReportSheet<T extends string>({
             just appeared has nothing earlier to have changed from. */}
         <View accessibilityLiveRegion="polite">
           {error ? (
-            <Text className="text-destructive text-meta leading-[18px] mt-1">{error}</Text>
+            <Text className="text-destructive text-meta mt-1">{error}</Text>
           ) : null}
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !ready }}
-          disabled={!ready}
+        <Button
+          size="lg"
+          label="Send report"
+          busy={pending && 'Sending…'}
+          disabled={reason === null}
           onPress={() => {
             if (reason !== null) onSubmit(reason, note, !!include && included);
           }}
-          className={`mt-2.5 h-[52px] rounded-[14px] flex-row items-center justify-center gap-2 bg-action ${
-            ready || pending ? '' : 'opacity-40'
-          }`}
-        >
-          {pending ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
-          <Text className="text-action-foreground text-control leading-[22px] font-semibold">
-            {pending ? 'Sending…' : 'Send report'}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={close}
-          disabled={pending}
-          className="mt-2 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
-        >
-          <Text className="text-foreground text-body leading-5 font-semibold">Cancel</Text>
-        </Pressable>
+          className="mt-2.5"
+        />
+        <Button size="lg" tone="quiet" label="Cancel" disabled={pending} onPress={close} className="mt-2" />
+        </View>
       </ScrollView>
     </BottomSheet>
   );

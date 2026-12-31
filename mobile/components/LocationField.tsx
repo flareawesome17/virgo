@@ -2,11 +2,10 @@ import { View, Text, TextInput, Pressable } from 'react-native';
 import { useState } from 'react';
 import { MapPinIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useTheme } from '@/src/hooks';
+import { useCaret } from '@/components/caret';
 import { suggestLocations } from '@/src/lib/ph-locations';
 import { usePlaceholderColor } from '@/components/Form';
 import { useKeyboardReveal } from '@/components/KeyboardForm';
-import { PALETTES } from '@/theme';
 
 cssInterop(MapPinIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -26,13 +25,17 @@ export function LocationField({
   onChange,
   placeholder = 'Cebu City',
   form = false,
+  label = 'Place',
 }: {
   value: string;
   onChange: (next: string) => void;
   placeholder?: string;
   /** Drawn as a form's text field (FormInput): its height, hairline and type. */
   form?: boolean;
+  /** What a screen reader calls it: the words of the label above it. */
+  label?: string;
 }) {
+  const caret = useCaret();
   const [focused, setFocused] = useState(false);
   const quiet = usePlaceholderColor();
   const keyboard = useKeyboardReveal();
@@ -43,14 +46,16 @@ export function LocationField({
         className={
           form
             ? `bg-card rounded-[14px] px-4 min-h-[52px] flex-row items-center gap-2.5 ${focused ? 'border-[1.5px] border-primary' : 'border border-input'}`
-            : 'bg-card rounded-xl px-3.5 flex-row items-center gap-2'
+            : 'bg-card rounded-[14px] border border-input px-3.5 min-h-11 flex-row items-center gap-2'
         }
       >
         <MapPinIcon size={form ? 18 : 14} className="text-muted-foreground" />
         <TextInput
+          {...caret}
           value={value}
           onChangeText={onChange}
           placeholder={placeholder}
+          accessibilityLabel={label}
           placeholderTextColor={quiet}
           maxLength={120}
           onFocus={(event) => {
@@ -96,36 +101,22 @@ export function CitySuggestions({
   onPick: (city: string) => void;
   limit?: number;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const suggestions = visible ? suggestLocations(query, limit) : [];
   if (suggestions.length === 0) return null;
 
   return (
     <View
-      className="bg-card rounded-xl mt-1 overflow-hidden"
-      style={{
-        borderWidth: 1,
-        borderColor: palette.muted,
-      }}
+      className="bg-card rounded-[14px] border border-border/40 mt-1 overflow-hidden"
     >
       {suggestions.map((city, i) => (
         <Pressable
           key={city}
           onPress={() => onPick(city)}
           accessibilityRole="button"
-          className="px-3.5 py-2.5 flex-row items-center gap-2 active:opacity-60"
-          style={
-            i < suggestions.length - 1
-              ? {
-                  borderBottomWidth: 1,
-                  borderBottomColor: palette.muted,
-                }
-              : undefined
-          }
+          className={`px-3.5 min-h-11 flex-row items-center gap-2 active:opacity-60 ${i > 0 ? 'border-t border-border/40' : ''}`}
         >
-          <MapPinIcon size={12} className="text-muted-foreground" />
-          <Text className="text-foreground text-meta">{city}</Text>
+          <MapPinIcon size={15} className="text-muted-foreground" />
+          <Text className="text-foreground text-body">{city}</Text>
         </Pressable>
       ))}
     </View>

@@ -1,16 +1,8 @@
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
+import { BackHandler, RefreshControl, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
+import { ChevronRightIcon, LifeBuoyIcon } from 'lucide-react-native';
 import {
   useOpenTicket,
   useReplyToTicket,
@@ -18,14 +10,18 @@ import {
   useSupportTickets,
   useTheme,
 } from '@/src/hooks';
-import { ApiError } from '@/src/api';
-import { usePlaceholderColor } from '@/components/Form';
-import { ScreenHeader } from '@/components/ScreenHeader';
-import { PALETTES } from '@/theme';
-import { toast } from '@/src/lib/toast';
-import { errorLine } from '@/src/lib/say-error';
-import { useDiscardGuard } from '@/src/lib/discard-guard';
+import type { SupportMessage, TicketStatus } from '@/src/api';
+import { Button } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { EmptyState } from '@/components/EmptyState';
+import { FormCard, FormField, FormHint, FormInput, FormSaveError } from '@/components/Form';
+import { KeyboardFrame, KeyboardScroll, useFooterInset } from '@/components/KeyboardForm';
+import { ListRow } from '@/components/ListRow';
+import { LoadFailed } from '@/components/LoadFailed';
 import { RateTicket } from '@/components/RateTicket';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CardListSkeleton, Skeleton } from '@/components/Skeleton';
 import {
   AttachButton,
   AttachFiles,
@@ -33,18 +29,26 @@ import {
   PendingFiles,
   useSupportUploads,
 } from '@/components/SupportFiles';
+import { Pill } from '@/components/WorkspaceBits';
+import { dateAndTime } from '@/src/lib/dates';
+import { useDiscardGuard } from '@/src/lib/discard-guard';
+import { CARD_GAP, PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { sayErrorLine } from '@/src/lib/say-error';
+import { toast } from '@/src/lib/toast';
+import { PALETTES } from '@/theme';
 
 /**
  * What each status means to the person who raised the request.
  *
  * `pending` is what a support reply sets, so it is the customer's move, not
- * ours — it read "Waiting on us" while support was waiting on them.
+ * ours — it read "Waiting on us" while support was waiting on them. It is the
+ * one that asks for something, so it is the one in the waiting colour.
  */
-const STATUS_LABEL: Record<string, string> = {
-  open: 'Open',
-  pending: 'Waiting on you',
-  resolved: 'Resolved',
-  closed: 'Closed',
+const STATUS: Record<TicketStatus, { label: string; tone: 'info' | 'warning' | 'success' | 'muted' }> = {
+  open: { label: 'Open', tone: 'info' },
+  pending: { label: 'Waiting on you', tone: 'warning' },
+  resolved: { label: 'Resolved', tone: 'success' },
+  closed: { label: 'Closed', tone: 'muted' },
 };
 
 /**
@@ -73,7 +77,7 @@ export default function SupportScreen() {
   }, [openId]);
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
+    <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScreenHeader
         title={openId ? 'Request' : 'Support'}
         onBack={openId ? () => setOpenId(null) : undefined}
@@ -93,112 +97,113 @@ function TicketList({ onOpen }: { onOpen: (id: string) => void }) {
   const { tickets, isLoading, loadFailed, refetch } = useSupportTickets();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
+  const confirm = useConfirm();
+  const [refreshing, setRefreshing] = useState(false);
   const [composing, setComposing] = useState(false);
   // Something written in the request below: Cancel threw it away without a
   // word (board 333).
   const [written, setWritten] = useState(false);
-  const toggle = () => {
-    if (!composing) return setComposing(true);
+
+  const cancel = () => {
     if (!written) return setComposing(false);
-    Alert.alert('Discard this request?', 'What you wrote will be lost.', [
-      { text: 'Keep writing', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          setWritten(false);
-          setComposing(false);
-        },
+    confirm.ask({
+      title: 'Discard this request?',
+      message: 'What you wrote will be lost.',
+      confirmLabel: 'Discard',
+      busyLabel: 'Discarding…',
+      cancelLabel: 'Keep writing',
+      onConfirm: () => {
+        setWritten(false);
+        setComposing(false);
       },
-    ]);
+    });
+  };
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await refetch();
+    setRefreshing(false);
   };
 
   return (
-    <KeyboardScroll keyboardDismissMode="on-drag" contentContainerClassName="p-5 pb-16">
-      <Pressable
-        onPress={toggle}
-        accessibilityRole="button"
-        className="mb-4 min-h-11 items-center justify-center rounded-xl bg-action py-3 active:opacity-60"
+    <>
+      <KeyboardScroll
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: CARD_GAP,
+          paddingBottom: pageBottom,
+          gap: CARD_GAP,
+        }}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
+        }
       >
-        <Text className="text-body font-bold text-action-foreground">
-          {composing ? 'Cancel' : 'New request'}
-        </Text>
-      </Pressable>
+        {composing ? (
+          <>
+            {/* Quiet: the filled button here is the one that sends, at the
+                foot of the form. */}
+            <Button tone="quiet" label="Cancel" accessibilityLabel="Cancel this request" onPress={cancel} />
+            <Compose
+              onWritten={setWritten}
+              onDone={() => {
+                setWritten(false);
+                setComposing(false);
+                toast('Sent. Our reply will show here.');
+              }}
+            />
+          </>
+        ) : (
+          <Button label="New request" onPress={() => setComposing(true)} />
+        )}
 
-      {composing && (
-        <Compose
-          onWritten={setWritten}
-          onDone={() => {
-            setWritten(false);
-            setComposing(false);
-            toast('Sent. Our reply will show here.');
-          }}
-        />
-      )}
-
-      {isLoading ? (
-        <ActivityIndicator color={palette.primary} className="mt-10" />
-      ) : loadFailed ? (
-        <View className="mt-10 items-center">
-          <Text className="text-body font-semibold text-foreground">
-            Couldn’t load your requests
-          </Text>
-          <Text className="mt-1 text-center text-meta text-muted-foreground">
-            This is a connection problem, not an empty list.
-          </Text>
-          <Pressable
-            onPress={() => void refetch()}
-            accessibilityRole="button"
-            className="mt-1 min-h-11 justify-center px-3 active:opacity-60"
-          >
-            <Text className="text-meta font-semibold text-primary">
-              Try again
-            </Text>
-          </Pressable>
-        </View>
-      ) : tickets.length === 0 ? (
-        <View className="mt-10 items-center px-6">
-          <Text className="text-body font-semibold text-foreground">
-            No requests yet
-          </Text>
-          <Text className="mt-1 text-center text-meta leading-5 text-muted-foreground">
-            If something is broken or confusing, tell us here. Every request
-            is read, and you will hear back in this screen.
-          </Text>
-        </View>
-      ) : (
-        <View className="gap-2">
-          {tickets.map((t) => (
-            <Pressable
-              key={t.id}
-              onPress={() => onOpen(t.id)}
-              accessibilityRole="button"
-              className="flex-row items-center gap-3 rounded-xl border border-border p-4 active:opacity-60"
-            >
-              <View className="min-w-0 flex-1">
-                <Text className="text-body font-semibold text-foreground" numberOfLines={1}>
-                  {t.subject}
-                </Text>
-                <Text className="mt-0.5 text-meta text-muted-foreground">
-                  {t.messages ?? 0} message{(t.messages ?? 0) === 1 ? '' : 's'}
-                </Text>
-              </View>
-              {/* Semantic colours: the grey chip's text had none, so it drew
-                  black on the dark theme's card and vanished. */}
-              <View
-                className={`rounded-full px-2 py-1 ${t.status === 'open' ? 'bg-action' : 'bg-muted'}`}
-              >
-                <Text
-                  className={`text-eyebrow font-bold ${t.status === 'open' ? 'text-action-foreground' : 'text-muted-foreground'}`}
-                >
-                  {STATUS_LABEL[t.status] ?? t.status}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-        </View>
-      )}
-    </KeyboardScroll>
+        {isLoading ? (
+          // The skeleton brings its own margin.
+          <View className="-mx-5 -mt-3">
+            <CardListSkeleton count={3} />
+          </View>
+        ) : loadFailed && tickets.length === 0 ? (
+          <FormCard>
+            <LoadFailed compact what="your requests" onRetry={() => void refetch()} />
+          </FormCard>
+        ) : tickets.length === 0 ? (
+          <FormCard>
+            <EmptyState
+              compact
+              icon={LifeBuoyIcon}
+              title="No requests yet"
+              body="If something is broken or confusing, tell us here. Every request is read, and you will hear back in this screen."
+            />
+          </FormCard>
+        ) : (
+          <FormCard>
+            {tickets.map((t, i) => {
+              const status = STATUS[t.status] ?? { label: t.status, tone: 'muted' };
+              const count = t.messages ?? 0;
+              const note = `${count} message${count === 1 ? '' : 's'}`;
+              return (
+                <ListRow
+                  key={t.id}
+                  first={i === 0}
+                  title={t.subject}
+                  note={note}
+                  trailing={
+                    <View className="flex-row items-center gap-2">
+                      <Pill tone={status.tone}>{status.label}</Pill>
+                      <ChevronRightIcon size={16} color={palette.mutedForeground} />
+                    </View>
+                  }
+                  onPress={() => onOpen(t.id)}
+                  accessibilityLabel={`${t.subject}, ${status.label}, ${note}`}
+                />
+              );
+            })}
+          </FormCard>
+        )}
+      </KeyboardScroll>
+      {confirm.element}
+    </>
   );
 }
 
@@ -207,14 +212,13 @@ function Compose({ onDone, onWritten }: { onDone: () => void; onWritten: (writte
   const [body, setBody] = useState('');
   const open = useOpenTicket();
   const uploads = useSupportUploads();
-  const placeholder = usePlaceholderColor();
   const tooShort = body.trim().length < 10 || subject.trim().length < 3;
   const blocked = open.isPending || tooShort || uploads.busy || uploads.failed;
   // Leaving the screen asks too, as Cancel does.
   const { dirty } = useDiscardGuard({ subject: subject.trim(), body: body.trim(), files: uploads.ids.length });
   useEffect(() => onWritten(dirty), [dirty, onWritten]);
   // What Send waits for, said above it: a greyed button gave no reason.
-  const waitingFor = open.isPending || uploads.busy
+  const waitingFor = open.isPending
     ? null
     : subject.trim().length < 3
       ? 'Say in a few words what this is about.'
@@ -225,157 +229,128 @@ function Compose({ onDone, onWritten }: { onDone: () => void; onWritten: (writte
           : null;
 
   return (
-    <View className="mb-5 gap-3 rounded-xl border border-border p-4">
-      <View className="gap-1.5">
-        <Text className="text-meta font-semibold text-muted-foreground">
-          What is this about?
-        </Text>
-        <TextInput
-          value={subject}
-          onChangeText={setSubject}
-          maxLength={200}
-          placeholder="Uploads failing on my wedding album"
-          placeholderTextColor={placeholder}
-          className="rounded-lg border border-input px-3 py-2.5 text-body text-foreground"
-        />
+    <FormCard>
+      <View className="p-4 gap-5">
+        <FormField label="What is this about?">
+          <FormInput
+            value={subject}
+            onChangeText={setSubject}
+            maxLength={200}
+            placeholder="Uploads failing on my wedding album"
+          />
+        </FormField>
+        <FormField label="Tell us what happened">
+          <FormInput
+            value={body}
+            onChangeText={setBody}
+            multiline
+            minHeight={120}
+            maxLength={5000}
+            placeholder="What you were doing, what you expected, and what happened instead."
+          />
+        </FormField>
+        <AttachFiles uploads={uploads} disabled={open.isPending} />
+        {open.isError ? <FormSaveError error={open.error} title="Couldn’t send" /> : null}
+        <View className="gap-2">
+          {waitingFor ? (
+            <Text className="text-muted-foreground text-meta text-center">{waitingFor}</Text>
+          ) : null}
+          <Button
+            size="lg"
+            label="Send request"
+            busy={open.isPending ? 'Sending…' : uploads.busy && !waitingFor && 'Uploading…'}
+            disabled={blocked}
+            accessibilityHint={waitingFor ?? undefined}
+            onPress={() =>
+              open.mutate(
+                { subject, body, attachments: uploads.ids },
+                {
+                  onSuccess: () => {
+                    uploads.clear();
+                    onDone();
+                  },
+                },
+              )
+            }
+          />
+        </View>
       </View>
-      <View className="gap-1.5">
-        <Text className="text-meta font-semibold text-muted-foreground">
-          Tell us what happened
-        </Text>
-        <TextInput
-          value={body}
-          onChangeText={setBody}
-          multiline
-          numberOfLines={5}
-          maxLength={5000}
-          placeholder="What you were doing, what you expected, and what happened instead."
-          placeholderTextColor={placeholder}
-          className="min-h-24 rounded-lg border border-input px-3 py-2.5 text-body text-foreground"
-          style={{ textAlignVertical: 'top' }}
-        />
-      </View>
-      <AttachFiles uploads={uploads} disabled={open.isPending} />
-      {open.isError ? (
-        <Text className="text-meta text-destructive" accessibilityLiveRegion="polite">
-          {`Couldn’t send. Your request is still here. ${errorLine(open.error)}`}
-        </Text>
-      ) : waitingFor ? (
-        <Text className="text-meta text-muted-foreground">{waitingFor}</Text>
-      ) : null}
-      <Pressable
-        disabled={blocked}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: blocked, busy: open.isPending }}
-        style={{ opacity: blocked ? 0.5 : 1 }}
-        className="min-h-11 items-center justify-center rounded-xl bg-action py-3 active:opacity-60"
-        onPress={() =>
-          open.mutate(
-            { subject, body, attachments: uploads.ids },
-            {
-              onSuccess: () => {
-                uploads.clear();
-                onDone();
-              },
-            },
-          )
-        }
-      >
-        <Text className="text-body font-bold text-action-foreground">
-          {open.isPending ? 'Sending…' : uploads.busy ? 'Uploading…' : 'Send request'}
-        </Text>
-      </Pressable>
-    </View>
+    </FormCard>
   );
 }
 
 function Thread({ id }: { id: string }) {
-  const { ticket, messages, isLoading, loadFailed } = useSupportThread(id);
+  const { ticket, messages, isLoading, loadFailed, refetch } = useSupportThread(id);
   const reply = useReplyToTicket(id);
   const [body, setBody] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const uploads = useSupportUploads();
-  const placeholder = usePlaceholderColor();
+  const footerInset = useFooterInset();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const blocked = reply.isPending || !body.trim() || uploads.busy || uploads.failed;
 
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await refetch();
+    setRefreshing(false);
+  };
+
+  if (isLoading) return <ThreadLoading />;
+  // Not while the conversation is on screen: a refresh that failed took it away.
+  if (loadFailed && !ticket) {
+    return <LoadFailed what="this conversation" onRetry={() => void refetch()} />;
+  }
+
   return (
     <View className="flex-1">
-      <KeyboardScroll keyboardDismissMode="on-drag" contentContainerClassName="p-5 pb-4" keyboardShouldPersistTaps="handled">
-        {isLoading ? (
-          <ActivityIndicator color={palette.primary} className="mt-10" />
-        ) : loadFailed ? (
-          <Text className="mt-10 text-center text-meta text-muted-foreground">
-            Couldn’t load this conversation.
-          </Text>
-        ) : (
-          <>
-            <Text className="mb-4 text-heading font-bold text-foreground">
-              {ticket?.subject}
-            </Text>
-            <View className="gap-3">
-              {messages.map((m) => (
-                <View
-                  key={m.id}
-                  className="rounded-xl border p-4"
-                  style={{
-                    borderColor: m.author_type === 'admin' ? palette.primary + '55' : undefined,
-                    backgroundColor:
-                      m.author_type === 'admin' ? palette.primary + '0f' : undefined,
-                  }}
-                >
-                  <Text className="mb-1 text-eyebrow font-bold text-foreground">
-                    {m.author_type === 'admin' ? 'Virgo Support' : 'You'}
-                  </Text>
-                  <Text className="text-body leading-5 text-foreground">
-                    {m.body}
-                  </Text>
-                  <MessageFiles files={m.attachments} />
-                  <Text className="mt-1.5 text-eyebrow text-muted-foreground">
-                    {new Date(m.created_at).toLocaleString()}
-                  </Text>
-                </View>
-              ))}
-            </View>
-            {ticket && <RateTicket ticket={ticket} />}
-          </>
-        )}
+      <KeyboardScroll
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: CARD_GAP,
+          paddingBottom: SECTION_GAP,
+        }}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
+        }
+      >
+        {ticket ? <SectionHeading className="mb-4">{ticket.subject}</SectionHeading> : null}
+        <View className="gap-3">
+          {messages.map((m) => (
+            <Message key={m.id} message={m} />
+          ))}
+        </View>
+        {ticket && <RateTicket ticket={ticket} />}
       </KeyboardScroll>
 
-      {!loadFailed && !isLoading && reply.isError && (
-        // The text stays in the box, so trying again is one tap.
-        <Text className="px-4 pt-2 text-meta text-destructive">
-          {reply.error instanceof ApiError && reply.error.status === 400
-            ? reply.error.message
-            : 'That did not send. Check your connection and try again.'}
-        </Text>
-      )}
-      {!loadFailed && !isLoading && (uploads.files.length > 0 || uploads.note) && (
-        <View className="border-t border-border px-3 pt-3">
-          <PendingFiles uploads={uploads} />
-        </View>
-      )}
-      {!loadFailed && !isLoading && (
-        <View
-          className={`flex-row items-end gap-2 p-3 ${uploads.files.length > 0 || uploads.note ? '' : 'border-t border-border'}`}
-        >
+      <View
+        className="border-t border-border/40 bg-background px-5 pt-2 gap-2"
+        style={{ paddingBottom: footerInset + 8 }}
+      >
+        {/* The text stays in the box, so trying again is one tap. */}
+        {reply.isError ? <FormHint wrong>{sayErrorLine(reply.error, 'Couldn’t send')}</FormHint> : null}
+        <PendingFiles uploads={uploads} />
+        <View className="flex-row items-end gap-2">
           <AttachButton uploads={uploads} disabled={reply.isPending} />
-          <TextInput
-            value={body}
-            onChangeText={setBody}
-            multiline
-            maxLength={5000}
-            placeholder="Add to this request…"
-            placeholderTextColor={placeholder}
-            className="max-h-28 flex-1 rounded-xl border border-input px-3 py-2.5 text-body text-foreground"
-            style={{ textAlignVertical: 'top' }}
-          />
-          <Pressable
+          <View className="flex-1">
+            <FormInput
+              value={body}
+              onChangeText={setBody}
+              multiline
+              // As tall as the buttons beside it, and growing to about five lines.
+              minHeight={44}
+              style={{ paddingVertical: 10, maxHeight: 120 }}
+              maxLength={5000}
+              placeholder="Add to this request…"
+              accessibilityLabel="Add to this request"
+            />
+          </View>
+          <Button
+            label="Send"
+            busy={reply.isPending && 'Sending…'}
             disabled={blocked}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: blocked, busy: reply.isPending }}
-            style={{ opacity: blocked ? 0.5 : 1 }}
-            className="min-h-11 justify-center rounded-xl bg-action px-4 py-3 active:opacity-60"
             onPress={() =>
               reply.mutate(
                 { body, attachments: uploads.ids },
@@ -387,11 +362,52 @@ function Thread({ id }: { id: string }) {
                 },
               )
             }
-          >
-            <Text className="text-meta font-bold text-action-foreground">Send</Text>
-          </Pressable>
+          />
         </View>
-      )}
+      </View>
+    </View>
+  );
+}
+
+/** One message, drawn as Messages draws them: yours in terracotta on the right, ours on a card on the left. */
+function Message({ message }: { message: SupportMessage }) {
+  const mine = message.author_type !== 'admin';
+  return (
+    <View className={mine ? 'items-end' : 'items-start'}>
+      {mine ? null : <Text className="mb-0.5 ml-1 text-muted-foreground text-meta">Virgo Support</Text>}
+      <View
+        className={`rounded-[20px] px-3.5 py-2.5 ${mine ? 'bg-action' : 'bg-card border border-border/40'}`}
+        style={{ maxWidth: '84%' }}
+      >
+        <Text
+          className={`text-body ${mine ? 'text-action-foreground' : 'text-foreground'}`}
+          // The side it is on says whose it is, to whoever can see it.
+          accessibilityLabel={mine ? `You: ${message.body}` : undefined}
+        >
+          {message.body}
+        </Text>
+        <MessageFiles files={message.attachments} />
+        <Text className={`mt-1 text-meta ${mine ? 'text-action-foreground' : 'text-muted-foreground'}`}>
+          {dateAndTime(message.created_at)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** A conversation in outline: its subject and three messages. */
+function ThreadLoading() {
+  return (
+    <View
+      className="px-5 pt-4 gap-3"
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading this conversation"
+    >
+      <Skeleton style={{ width: '60%', height: 18 }} />
+      <Skeleton className="rounded-[20px]" style={{ width: '72%', height: 84, alignSelf: 'flex-end' }} />
+      <Skeleton className="rounded-[20px]" style={{ width: '78%', height: 104 }} />
+      <Skeleton className="rounded-[20px]" style={{ width: '54%', height: 64, alignSelf: 'flex-end' }} />
     </View>
   );
 }

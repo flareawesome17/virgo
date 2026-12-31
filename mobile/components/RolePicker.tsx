@@ -1,11 +1,7 @@
-import { View, Text, Pressable } from 'react-native';
-import { CheckIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { Text } from 'react-native';
+import { ChoiceChip, ChoiceChips } from '@/components/Form';
+import { LoadFailed } from '@/components/LoadFailed';
 import { useRoles } from '@/src/hooks';
-
-cssInterop(CheckIcon, {
-  className: { target: 'style', nativeStyleToProp: { color: true } },
-});
 
 /**
  * Picks what someone does on a shoot.
@@ -29,7 +25,11 @@ export function RolePicker({
   counts?: Record<string, number>;
   disabled?: boolean;
 }) {
-  const { roles, isLoading } = useRoles();
+  const { roles, isLoading, loadFailed, refetch } = useRoles();
+
+  if (loadFailed && roles.length === 0) {
+    return <LoadFailed inline what="the roles" onRetry={() => void refetch()} />;
+  }
 
   if (isLoading && roles.length === 0) {
     return <Text className="text-muted-foreground text-meta">Loading roles…</Text>;
@@ -43,64 +43,18 @@ export function RolePicker({
     );
 
   return (
-    <View className="flex-row flex-wrap gap-2">
-      {roles.map((role) => {
-        const isSelected = selected.includes(role);
-        const count = counts?.[role];
-        // Only when counts were asked for: a role nobody nearby does is worth
-        // showing greyed rather than hiding, or the list changes shape as
-        // people move around.
-        const empty = counts !== undefined && !count;
-
-        return (
-          // The same width either way. The tick on a chosen chip made it
-          // wider, so choosing one pushed the rest of the row along, and
-          // could move the chip you were about to tap. A chosen chip trades
-          // padding for the tick: 12 + tick 12 + gap 4 + 12, against 20 + 20.
-          <Pressable
-            key={role}
-            disabled={disabled}
-            onPress={() => toggle(role)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isSelected, disabled }}
-            accessibilityLabel={counts !== undefined ? `${role}, ${count ?? 0}` : role}
-            hitSlop={{ top: 4, bottom: 4 }}
-            className={`flex-row items-center gap-1 rounded-full py-2.5 active:scale-[0.96] ${
-              isSelected ? 'bg-action px-3' : 'bg-card px-5'
-            }`}
-            style={{
-              opacity: disabled ? 0.5 : empty && !isSelected ? 0.55 : 1,
-              ...(isSelected
-                ? {}
-                : {
-                    shadowColor: '#000',
-                    shadowOpacity: 0.03,
-                    shadowRadius: 4,
-                    shadowOffset: { width: 0, height: 1 },
-                    elevation: 1,
-                  }),
-            }}
-          >
-            {isSelected && <CheckIcon size={12} className="text-white" />}
-            <Text
-              className={`text-meta font-semibold ${
-                isSelected ? 'text-white' : 'text-foreground'
-              }`}
-            >
-              {role}
-            </Text>
-            {counts !== undefined && (
-              <Text
-                className={`text-meta font-bold ml-0.5 ${
-                  isSelected ? 'text-white' : 'text-muted-foreground'
-                }`}
-              >
-                {count ?? 0}
-              </Text>
-            )}
-          </Pressable>
-        );
-      })}
-    </View>
+    <ChoiceChips>
+      {roles.map((role) => (
+        <ChoiceChip
+          key={role}
+          multiple
+          label={role}
+          selected={selected.includes(role)}
+          count={counts === undefined ? undefined : (counts[role] ?? 0)}
+          disabled={disabled}
+          onPress={() => toggle(role)}
+        />
+      ))}
+    </ChoiceChips>
   );
 }

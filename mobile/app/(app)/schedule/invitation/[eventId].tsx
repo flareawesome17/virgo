@@ -1,21 +1,25 @@
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScrollView, Text, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { CalendarDaysIcon, CheckIcon, ClockIcon, MapPinIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { CalendarDaysIcon, ClockIcon, MailOpenIcon, MapPinIcon, type LucideIcon } from 'lucide-react-native';
 import { useEventInvitations, useRespondToEventInvitation, useTheme } from '@/src/hooks';
-import { eventColor, eventTypeLabel, formatTime, labelForDateKey, parseDateKey } from '@/src/lib/calendar';
-import { ScreenHeader } from '@/components/ScreenHeader';
-import { LoadFailed } from '@/components/LoadFailed';
+import type { EventInvitation } from '@/src/api';
+import { eventColor, eventTypeLabel, formatTime } from '@/src/lib/calendar';
+import { dayLabel, shortDate } from '@/src/lib/dates';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { AnswerButtons } from '@/components/connect/AnswerButtons';
+import { DetailFallback } from '@/components/DetailFallback';
+import { EmptyState } from '@/components/EmptyState';
+import { PersonFace } from '@/components/PersonFace';
+import { goBackOr, ScreenHeader } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
 import { PersonAvatar } from '@/components/WorkspaceBits';
-import { alertError, toast } from '@/src/lib/toast';
+import { toast, toastError } from '@/src/lib/toast';
 import { PALETTES } from '@/theme';
 
-cssInterop(CalendarDaysIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ClockIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(MapPinIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+/** Where Back goes when a notification opened this with nothing behind it. */
+const SCHEDULE = '/(app)/(tabs)/schedule';
 
 /** How many faces lead the guest line; the rest are counted. */
 const FACES = 5;
@@ -36,6 +40,17 @@ function goingLine(count: number, names: string[]): string {
   return `${shown.join(', ')} and ${rest} ${rest === 1 ? 'other' : 'others'} are going`;
 }
 
+/** The day, the hour, the place: a line each. */
+function Fact({ icon: Icon, children }: { icon: LucideIcon; children: string }) {
+  const { isDark } = useTheme();
+  return (
+    <View className="flex-row items-center gap-3">
+      <Icon size={20} color={(isDark ? PALETTES.dark : PALETTES.light).secondaryForeground} />
+      <Text className="text-foreground text-body flex-1">{children}</Text>
+    </View>
+  );
+}
+
 /**
  * One invitation, opened (board 335).
  *
@@ -49,44 +64,53 @@ export default function InvitationScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const { invitations, isLoading, loadFailed, refetch } = useEventInvitations();
+  const insets = useSafeAreaInsets();
+  const { invitations, isLoading, error, loadFailed, refetch } = useEventInvitations();
   const respond = useRespondToEventInvitation();
-  const [answering, setAnswering] = useState<boolean | null>(null);
-  const invitation = invitations.find((i) => i.event_id === eventId);
+  // The answer on its way, with the invitation it is for: that leaves the list
+  // on the tap, and the page it is read on went with it.
+  const [sent, setSent] = useState<{ accept: boolean; invitation: EventInvitation } | null>(null);
+  const invitation = invitations.find((i) => i.event_id === eventId) ?? sent?.invitation;
 
+  if (!invitation && (isLoading || loadFailed)) {
+    return (
+      <DetailFallback
+        title="Invitation"
+        what="this invitation"
+        gone="It was answered already, or the organiser took it back."
+        icon={MailOpenIcon}
+        fallback={SCHEDULE}
+        error={error}
+        failed={loadFailed}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
+
+  // The list is here and this is not in it: no error says so.
   if (!invitation) {
     return (
       <SafeAreaView edges={['top']} className="flex-1 bg-background">
-        <ScreenHeader title="Invitation" />
-        {isLoading || answering !== null ? (
-          <ActivityIndicator className="mt-16" color={palette.primary} />
-        ) : loadFailed ? (
-          <LoadFailed what="this invitation" onRetry={() => void refetch()} />
-        ) : (
-          <View className="flex-1 items-center justify-center px-10 gap-2 pb-24">
-            <Text className="text-foreground text-heading font-bold text-center">Nothing to answer here</Text>
-            <Text className="text-muted-foreground text-meta text-center">
-              It was answered already, or the organiser took it back.
-            </Text>
-          </View>
-        )}
+        <ScreenHeader title="Invitation" onBack={() => goBackOr(SCHEDULE)} />
+        <View className="flex-1 justify-center pb-12">
+          <EmptyState
+            icon={MailOpenIcon}
+            title="Nothing to answer here"
+            body="It was answered already, or the organiser took it back."
+            action={{ label: 'Go back', onPress: () => goBackOr(SCHEDULE) }}
+          />
+        </View>
       </SafeAreaView>
     );
   }
 
-  const color = eventColor(invitation.event_type);
   const going = invitation.going ?? [];
   const goingCount = invitation.going_count ?? going.length;
-  const busy = answering !== null;
-  const day = parseDateKey(invitation.event_date).toLocaleDateString('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-  });
-  const near = labelForDateKey(invitation.event_date);
+  const day = shortDate(invitation.event_date);
+  const near = dayLabel(invitation.event_date);
 
   const answer = (accept: boolean) => {
-    setAnswering(accept);
+    setSent({ accept, invitation });
     respond.mutate(
       { eventId: invitation.event_id, accept },
       {
@@ -96,12 +120,12 @@ export default function InvitationScreen() {
             router.replace(`/schedule/${invitation.event_id}`);
           } else {
             toast('Declined. We’ve told them.');
-            router.back();
+            goBackOr(SCHEDULE);
           }
         },
         onError: (err) => {
-          setAnswering(null);
-          alertError('Couldn’t send your answer', err);
+          setSent(null);
+          toastError('Couldn’t send your answer', err, () => answer(accept));
         },
       },
     );
@@ -109,48 +133,36 @@ export default function InvitationScreen() {
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <ScreenHeader title="Invitation" />
-      <ScrollView className="flex-1" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32 }}>
-        <View
-          className="self-start rounded-md px-2 py-0.5 mt-2"
-          style={{ backgroundColor: `${color}18` }}
-        >
-          <Text className="text-meta font-semibold" style={{ color }}>
-            {eventTypeLabel(invitation)}
+      <ScreenHeader title="Invitation" onBack={() => goBackOr(SCHEDULE)} />
+      <ScrollView
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: 8, paddingBottom: 32, gap: SECTION_GAP }}
+      >
+        <View className="gap-1.5">
+          {/* The type's colour, once, as a dot: as on the event it becomes. */}
+          <View className="flex-row items-center gap-1.5">
+            <View className="w-2 h-2 rounded-full" style={{ backgroundColor: eventColor(invitation.event_type) }} />
+            <Text className="flex-1 text-secondary-foreground text-body">{eventTypeLabel(invitation)}</Text>
+          </View>
+          <Text className="text-foreground text-title font-bold tracking-tight" accessibilityRole="header">
+            {invitation.title}
           </Text>
         </View>
-        <Text className="text-foreground text-title font-bold mt-2.5" accessibilityRole="header">
-          {invitation.title}
-        </Text>
 
-        <View className="mt-5 gap-3.5">
-          <View className="flex-row items-center gap-3">
-            <CalendarDaysIcon size={18} className="text-muted-foreground" />
-            <Text className="text-foreground text-body flex-1">
-              {near === 'Today' || near === 'Tomorrow' ? `${near}, ${day}` : day}
-            </Text>
-          </View>
-          <View className="flex-row items-center gap-3">
-            <ClockIcon size={18} className="text-muted-foreground" />
-            <Text className="text-foreground text-body flex-1">
-              {invitation.event_time ? formatTime(invitation.event_time) : 'All day'}
-            </Text>
-          </View>
-          {invitation.location ? (
-            <View className="flex-row items-center gap-3">
-              <MapPinIcon size={18} className="text-muted-foreground" />
-              <Text className="text-foreground text-body flex-1">{invitation.location}</Text>
-            </View>
-          ) : null}
+        <View className="gap-3">
+          <Fact icon={CalendarDaysIcon}>{near === day ? day : `${near}, ${day}`}</Fact>
+          <Fact icon={ClockIcon}>{invitation.event_time ? formatTime(invitation.event_time) : 'All day'}</Fact>
+          {invitation.location ? <Fact icon={MapPinIcon}>{invitation.location}</Fact> : null}
         </View>
 
         {invitation.description ? (
-          <Text className="text-foreground text-body leading-[22px] mt-5">{invitation.description}</Text>
+          <Text className="text-foreground text-body">{invitation.description}</Text>
         ) : null}
 
-        <View className="mt-6 pt-5 border-t border-border/50 gap-5">
+        <View className="pt-5 border-t border-border/40 gap-5">
           <View className="flex-row items-center gap-3">
-            <PersonAvatar name={invitation.inviter_name} size={36} />
+            <PersonFace name={invitation.inviter_name} url={null} size={36} />
             <View className="flex-1 min-w-0">
               <Text className="text-muted-foreground text-meta">Invited by</Text>
               <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
@@ -159,10 +171,15 @@ export default function InvitationScreen() {
             </View>
           </View>
 
-          <View>
-            <Text className="text-muted-foreground text-meta mb-2">Going</Text>
+          <View className="gap-2">
+            <SectionHeading quiet>Going</SectionHeading>
             {going.length > 0 ? (
-              <View className="flex-row mb-2.5">
+              // The line under them says who they are.
+              <View
+                className="flex-row"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              >
                 {going.slice(0, FACES).map((guest, i) => (
                   <View key={`${guest.name}-${i}`} style={{ marginLeft: i === 0 ? 0 : -8 }}>
                     <PersonAvatar name={guest.name} url={guest.avatar_url} size={34} ring={palette.background} />
@@ -170,10 +187,16 @@ export default function InvitationScreen() {
                 ))}
                 {goingCount > FACES ? (
                   <View
-                    className="bg-muted items-center justify-center"
-                    style={{ width: 34, height: 34, borderRadius: 17, marginLeft: -8, borderWidth: 2, borderColor: palette.background }}
+                    className="bg-muted rounded-full border-2 border-background items-center justify-center"
+                    style={{ width: 34, height: 34, marginLeft: -8 }}
                   >
-                    <Text className="text-muted-foreground text-[12px] font-bold">+{goingCount - FACES}</Text>
+                    <Text
+                      // Sized to its circle, which does not grow with the system's text.
+                      allowFontScaling={false}
+                      className="text-muted-foreground text-meta font-bold"
+                    >
+                      +{goingCount - FACES}
+                    </Text>
                   </View>
                 ) : null}
               </View>
@@ -186,35 +209,18 @@ export default function InvitationScreen() {
       </ScrollView>
 
       {/* The answer, at the bottom where a thumb is: the reason for being here. */}
-      <SafeAreaView edges={['bottom']} className="border-t border-border/50 bg-background">
-        <View className="flex-row gap-3 px-5 pt-3 pb-2">
-          <Pressable
-            onPress={() => answer(false)}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy, busy: answering === false }}
-            className="flex-1 min-h-12 rounded-2xl items-center justify-center border border-border active:opacity-60"
-            style={{ opacity: busy && answering !== false ? 0.5 : 1 }}
-          >
-            <Text className="text-foreground text-control font-bold">
-              {answering === false ? 'Sending…' : 'Decline'}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => answer(true)}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy, busy: answering === true }}
-            className="flex-[1.4] min-h-12 rounded-2xl bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-            style={{ opacity: busy && answering !== true ? 0.5 : 1 }}
-          >
-            <CheckIcon size={17} className="text-action-foreground" />
-            <Text className="text-action-foreground text-control font-bold">
-              {answering === true ? 'Sending…' : 'Accept'}
-            </Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
+      <View
+        className="px-5 pt-3 bg-background border-t border-border/40"
+        style={{ paddingBottom: Math.max(insets.bottom, 12) }}
+      >
+        <AnswerButtons
+          size="lg"
+          what={invitation.title}
+          answering={sent ? (sent.accept ? 'accept' : 'decline') : null}
+          onDecline={() => answer(false)}
+          onAccept={() => answer(true)}
+        />
+      </View>
     </SafeAreaView>
   );
 }

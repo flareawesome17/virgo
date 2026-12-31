@@ -1,10 +1,13 @@
 import { cloneElement, useState, type ReactElement } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { CalendarPlusIcon, CloudDownloadIcon, HandCoinsIcon, HardDriveIcon, ReceiptIcon } from 'lucide-react-native';
-import { HomeRow, LeadFaces, LeadTile, Panel, PanelTitle, RowButton } from '@/components/home/HomePanel';
+import { Button } from '@/components/Button';
+import { HomeRow, LeadFaces, LeadTile, Panel, PanelFailed, PanelMore } from '@/components/home/HomePanel';
 import { PersonFace } from '@/components/PersonFace';
 import { RemoteImage } from '@/components/RemoteImage';
+import { SectionHeading } from '@/components/SectionHeading';
+import { Skeleton } from '@/components/Skeleton';
 import {
   useAlbum,
   useApplicants,
@@ -36,6 +39,7 @@ import {
 } from '@/src/api';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
 import { formatTime } from '@/src/lib/calendar';
+import { shortDate } from '@/src/lib/dates';
 import { daysFrom, dayWords } from '@/src/lib/home-day';
 import { goToTab } from '@/src/lib/navigation';
 import { toast, toastError } from '@/src/lib/toast';
@@ -46,11 +50,8 @@ const SHOWN = 4;
 /** Of the money that is late; past these they are one line. */
 const OWED_SHOWN = 3;
 
-/** "1 Feb": a day in a row's small line. */
-export function shortDay(date: string): string {
-  const [y, m, d] = date.slice(0, 10).split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-}
+/** "Mon, Feb 1": a day in a row's small line, from a date or a moment. */
+export const shortDay = (date: string): string => shortDate(date.slice(0, 10));
 
 const netOf = (entry: MoneyEntry) => entry.amountMinor - (entry.withheldMinor ?? 0);
 
@@ -64,15 +65,34 @@ const netOf = (entry: MoneyEntry) => entry.amountMinor - (entry.withheldMinor ??
 export function WaitingOnYou({ now, exceptBooking }: { now: Date; exceptBooking?: string }) {
   const { user } = useAuth();
   const enabled = { enabled: !!user?.id };
-  const { pending: enquiries } = useHireEnquiries();
-  const { jobs } = useMyJobs();
-  const { invitations: shoots } = useEventInvitations();
-  const { invitations: workspaces } = useCollaboratorInvitations();
-  const { notifications } = useNotifications(30, enabled);
-  const { entries } = useMoneyEntries({ unpaid: true, kind: 'income' }, enabled);
-  const { suggestions } = useMoneySuggestions(enabled);
+  const hire = useHireEnquiries();
+  const posted = useMyJobs();
+  const toShoots = useEventInvitations();
+  const toWorkspaces = useCollaboratorInvitations();
+  const notes = useNotifications(30, enabled);
+  const unpaid = useMoneyEntries({ unpaid: true, kind: 'income' }, enabled);
+  const unrecorded = useMoneySuggestions(enabled);
   const { usage, storageLimitBytes, storageFraction } = useUsage(enabled);
   const [showAll, setShowAll] = useState(false);
+  const [askingAgain, setAskingAgain] = useState(false);
+
+  const enquiries = hire.pending;
+  const { jobs } = posted;
+  const shoots = toShoots.invitations;
+  const workspaces = toWorkspaces.invitations;
+  const { notifications } = notes;
+  const { entries } = unpaid;
+  const { suggestions } = unrecorded;
+
+  // Lists that never arrived. With nothing said about them the panel was not
+  // there at all, exactly as on a day when nothing waits.
+  const missing = [hire, posted, toShoots, toWorkspaces, notes, unpaid, unrecorded].filter(
+    (list) => list.loadFailed && list.data === undefined,
+  );
+  const askAgain = () => {
+    setAskingAgain(true);
+    void Promise.all(missing.map((list) => list.refetch())).finally(() => setAskingAgain(false));
+  };
 
   const today = todayIso();
   const applied = jobs.filter((job) => job.status === 'open' && job.newApplicantCount > 0);
@@ -115,23 +135,39 @@ export function WaitingOnYou({ now, exceptBooking }: { now: Date; exceptBooking?
   }
   if (toRecord.length > 0) rows.push(<RecordRow key="record" suggestions={toRecord} />);
 
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && missing.length === 0 && !askingAgain) return null;
   // One over the limit shows as itself: "Show 1 more" would take the same row.
   const collapsed = !showAll && rows.length > SHOWN + 1;
   const shown = collapsed ? rows.slice(0, SHOWN) : rows;
 
   return (
     <Panel>
-      <PanelTitle title="Waiting on you" count={rows.length} />
+      <SectionHeading
+        className="px-5"
+        right={
+          rows.length > 0 ? (
+            <View
+              accessible
+              accessibilityLabel={`${rows.length} waiting`}
+              className="min-w-[20px] min-h-[20px] px-1.5 rounded-full bg-action items-center justify-center"
+            >
+              <Text maxFontSizeMultiplier={1.3} className="text-action-foreground text-eyebrow font-bold">
+                {rows.length}
+              </Text>
+            </View>
+          ) : undefined
+        }
+      >
+        Waiting on you
+      </SectionHeading>
       {shown.map((row, i) => cloneElement(row, { divided: i > 0 }))}
-      {collapsed ? (
-        <Pressable
-          onPress={() => setShowAll(true)}
-          accessibilityRole="button"
-          className="mx-4 min-h-12 items-center justify-center border-t border-border/40 active:opacity-60"
-        >
-          <Text className="text-primary text-body font-semibold">Show {rows.length - SHOWN} more</Text>
-        </Pressable>
+      {collapsed ? <PanelMore label={`Show ${rows.length - SHOWN} more`} onPress={() => setShowAll(true)} /> : null}
+      {missing.length > 0 ? (
+        <PanelFailed divided={rows.length > 0} what={rows.length > 0 ? 'the rest' : 'what is waiting'} onRetry={askAgain} />
+      ) : askingAgain ? (
+        <View className="mx-5 min-h-[52px] justify-center" accessible accessibilityLabel="Loading what is waiting">
+          <Skeleton style={{ width: '60%', height: 14 }} />
+        </View>
       ) : null}
     </Panel>
   );
@@ -150,7 +186,7 @@ function EnquiryRow({ enquiry, divided }: { enquiry: HireEnquiry; divided?: bool
           .join(' · ') || enquiry.message
       }
       onPress={open}
-      end={<RowButton label="Reply" accessibilityLabel={`Reply to ${enquiry.personName}`} onPress={open} />}
+      end={<Button size="sm" label="Reply" accessibilityLabel={`Reply to ${enquiry.personName}`} onPress={open} />}
     />
   );
 }
@@ -174,7 +210,8 @@ function ApplicantsRow({ job, divided }: { job: JobPost; divided?: boolean }) {
       sub={[job.title, job.eventDate && shortDay(job.eventDate)].filter(Boolean).join(', ')}
       onPress={open}
       end={
-        <RowButton
+        <Button
+          size="sm"
           label={n === 1 ? 'See' : 'See them'}
           accessibilityLabel={`See who applied for ${job.title}`}
           onPress={open}
@@ -210,7 +247,7 @@ function PicksRow({ note, divided }: { note: AppNotification; divided?: boolean 
       divided={divided}
       lead={
         album?.cover_url ? (
-          <RemoteImage source={{ uri: album.cover_url }} style={{ width: 46, height: 46, borderRadius: 12 }} />
+          <RemoteImage source={{ uri: album.cover_url }} style={{ width: 46, height: 46, borderRadius: 14 }} />
         ) : (
           <LeadTile icon={CloudDownloadIcon} />
         )
@@ -219,7 +256,7 @@ function PicksRow({ note, divided }: { note: AppNotification; divided?: boolean 
       sub={album && chosen ? `${chosen} of ${plural(album.item_count, 'file')} chosen` : note.body}
       onPress={open}
       end={
-        <RowButton label="Open" accessibilityLabel={`Open the picks${album ? ` for ${album.name}` : ''}`} onPress={open} />
+        <Button size="sm" label="Open" accessibilityLabel={`Open the picks${album ? ` for ${album.name}` : ''}`} onPress={open} />
       }
     />
   );
@@ -234,7 +271,7 @@ function ShootInviteRow({ invite, divided }: { invite: EventInvitation; divided?
       title={`${invite.inviter_name} invited you to ${invite.title}`}
       sub={[shortDay(invite.event_date), formatTime(invite.event_time), invite.location].filter(Boolean).join(' · ')}
       onPress={open}
-      end={<RowButton label="Answer" accessibilityLabel={`Answer ${invite.inviter_name} about ${invite.title}`} onPress={open} />}
+      end={<Button size="sm" label="Answer" accessibilityLabel={`Answer ${invite.inviter_name} about ${invite.title}`} onPress={open} />}
     />
   );
 }
@@ -250,7 +287,7 @@ function WorkspaceInviteRow({ invite, divided }: { invite: CollaboratorInvitatio
       title={`${who} wants you on ${what}`}
       sub={invite.albums?.length ? `With ${plural(invite.albums.length, 'album')}` : 'Workspace invitation'}
       onPress={open}
-      end={<RowButton label="Answer" accessibilityLabel={`Answer ${who} about ${what}`} onPress={open} />}
+      end={<Button size="sm" label="Answer" accessibilityLabel={`Answer ${who} about ${what}`} onPress={open} />}
     />
   );
 }
@@ -291,7 +328,7 @@ function OwedRow({ entry, now, divided }: { entry: MoneyEntry; now: Date; divide
       title={`${name} owes ${formatMoney(netOf(entry))}`}
       sub={days === 0 ? 'Due today' : days === 1 ? 'Due yesterday' : `Due ${days} days ago`}
       onPress={() => router.push({ pathname: '/money/new', params: { edit: entry.id } })}
-      end={<RowButton label="Mark paid" accessibilityLabel={`Mark ${name} paid`} onPress={markPaid} />}
+      end={<Button size="sm" label="Mark paid" accessibilityLabel={`Mark ${name} paid`} onPress={markPaid} />}
     />
   );
 }
@@ -305,7 +342,7 @@ function MoneyRow({ title, sub, divided }: { title: string; sub: string; divided
       title={title}
       sub={sub}
       onPress={open}
-      end={<RowButton label="Open" accessibilityLabel="Open Money" onPress={open} />}
+      end={<Button size="sm" label="Open" accessibilityLabel="Open Money" onPress={open} />}
     />
   );
 }
@@ -321,7 +358,7 @@ function StorageRow({ percent, divided }: { percent: number; divided?: boolean }
       title={`Your storage is ${percent}% full`}
       sub="Uploads stop when it runs out"
       onPress={open}
-      end={<RowButton label="Open" accessibilityLabel="Open storage" onPress={open} />}
+      end={<Button size="sm" label="Open" accessibilityLabel="Open storage" onPress={open} />}
     />
   );
 }
@@ -335,7 +372,7 @@ function DownloadsRow({ paused, percent, divided }: { paused: boolean; percent: 
       title={paused ? 'Client downloads are paused' : `Client downloads are ${percent}% used`}
       sub={paused ? 'This month’s allowance is used up' : 'They pause when this month’s run out'}
       onPress={open}
-      end={<RowButton label="Open" accessibilityLabel="Open storage and downloads" onPress={open} />}
+      end={<Button size="sm" label="Open" accessibilityLabel="Open storage and downloads" onPress={open} />}
     />
   );
 }
@@ -351,7 +388,8 @@ function RecordRow({ suggestions, divided }: { suggestions: MoneySuggestion[]; d
       sub={only ? bookingLabel(only) : 'In Money'}
       onPress={open}
       end={
-        <RowButton
+        <Button
+          size="sm"
           label={only ? 'Record' : 'Open'}
           accessibilityLabel={only ? recordTitle(only) : 'Open bookings to record'}
           onPress={open}
@@ -369,8 +407,10 @@ export const recordTitle = (suggestion: MoneySuggestion): string =>
 export const recordBooking = (bookingId: string): void =>
   router.push({ pathname: '/money/new', params: { booking: bookingId } });
 
-/** For the week: "Tomorrow", "Saturday", "14 January". */
+/** For the week: "Tomorrow", "Saturday", and past it "Thu, Jan 14". */
 export function dayLabel(date: string, now: Date): string {
+  const days = daysFrom(date, now);
+  if (days < -1 || days > 6) return shortDay(date);
   const words = dayWords(date, now).replace(/^on /, '');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

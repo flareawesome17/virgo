@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
-import { Alert, Platform, Share } from 'react-native';
+import { Platform, Share } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { payMethodName, type MoneyPayMethod } from '@/src/api';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
+import { toast } from '@/src/lib/toast';
 
 /**
  * Copy, save and send for one way to pay: what Show QR offers under the code.
@@ -85,7 +86,7 @@ export async function savePayQr(m: MoneyPayMethod): Promise<boolean> {
     await MediaLibrary.saveToLibraryAsync(local);
     return true;
   } catch {
-    Alert.alert("Couldn't save it", 'Check your connection and try again.');
+    toast({ text: 'Couldn’t save it. Check your connection and try again.', icon: 'failed' });
     return false;
   } finally {
     if (local) await FileSystem.deleteAsync(local, { idempotent: true }).catch(() => {});

@@ -1,30 +1,33 @@
 import { useMemo, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
-import { AppSwitch } from '@/components/AppSwitch';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { MapPinIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { PLAN_TYPES, PLAN_TYPE_LABEL, type PlanType } from '@/src/api';
-import { useAuth, useConversation, useParticipants, useTheme } from '@/src/hooks';
+import { useAuth, useConversation, useParticipants } from '@/src/hooks';
 import { DateTimeField } from '@/components/DateTimeField';
+import { useCaret } from '@/components/caret';
 import {
   ChoiceChip,
   ChoiceChips,
   FormCard,
+  FormField,
   FormFooter,
   FormInput,
+  FormSwitchRow,
   usePlaceholderColor,
 } from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
 import { KeyboardFrame, KeyboardScroll, useKeyboardReveal } from '@/components/KeyboardForm';
+import { goBackOr } from '@/components/ScreenHeader';
 import { firstNameOf } from '@/components/chat/chat-words';
-import { useChatToast } from '@/components/chat/ChatToast';
+import { toast } from '@/src/lib/toast';
 import { joinNames } from '@/components/chat/cards/card-words';
 import { useCardSender } from '@/components/chat/cards/useCardSender';
 import { dateToKey, dateToTimeString } from '@/src/lib/calendar';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
-import { PALETTES } from '@/theme';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 
 cssInterop(MapPinIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
@@ -47,13 +50,9 @@ function startOfToday(): Date {
 export default function PlanDateScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholder = usePlaceholderColor();
   const { participants } = useParticipants(id);
   const { conversation } = useConversation(id);
   const sender = useCardSender(id ?? '');
-  const toast = useChatToast(12);
 
   const [type, setType] = useState<PlanType>('event');
   const [title, setTitle] = useState('');
@@ -92,9 +91,9 @@ export default function PlanDateScreen() {
       {
         onSuccess: () => {
           allowLeave();
-          router.back();
+          goBackOr(`/chat/${id}`);
         },
-        onError: toast.show,
+        onError: (words) => toast({ text: words, icon: 'failed' }),
       },
     );
   };
@@ -107,22 +106,20 @@ export default function PlanDateScreen() {
           <KeyboardScroll
             className="flex-1"
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 16 }}
+            contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
           >
-            <Text className="text-muted-foreground text-meta leading-[18px]">{intro}</Text>
+            <Text className="text-muted-foreground text-meta">{intro}</Text>
 
-            <View className="gap-2">
-              <Text className="text-foreground text-meta leading-[18px] font-semibold">What</Text>
+            <FormField label="What">
               <FormInput
                 value={title}
                 onChangeText={setTitle}
                 placeholder="Ocular at Sirao Garden"
                 maxLength={TITLE_MAX}
                 returnKeyType="done"
-                accessibilityLabel="What"
                 accessibilityHint={`Left empty, it is called ${PLAN_TYPE_LABEL[type]}`}
               />
-            </View>
+            </FormField>
 
             <View accessibilityRole="radiogroup" accessibilityLabel="Kind">
               <ChoiceChips>
@@ -152,35 +149,23 @@ export default function PlanDateScreen() {
                 clearable
                 onChange={setTime}
               />
-              <PlaceRow value={place} onChange={setPlace} placeholderColor={placeholder} />
+              <PlaceRow value={place} onChange={setPlace} />
             </FormCard>
 
-            <View className="rounded-[20px] border border-border/40 bg-card px-4 py-2.5 flex-row items-center gap-3">
-              <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-body leading-5 font-semibold">{inviteLabel}</Text>
-                {isGroup && names.length > 0 ? (
-                  <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={2}>
-                    {joinNames(names)}
-                  </Text>
-                ) : null}
-              </View>
-              <AppSwitch
+            <FormCard>
+              <FormSwitchRow
+                first
+                label={inviteLabel}
+                hint={isGroup && names.length > 0 ? joinNames(names) : undefined}
                 value={inviteEveryone}
                 onValueChange={setInviteEveryone}
-                accessibilityLabel={inviteLabel}
-                // White, like every other switch in the app: left out, the web
-                // build drew its own teal knob.
-                // On iOS a switch is pinned to the left of its box; centred in
-                // the row like the settings' switches.
-                style={{ alignSelf: 'center' }}
               />
-            </View>
+            </FormCard>
           </KeyboardScroll>
-          {toast.element}
         </View>
 
         <FormFooter
-          label="Send, and add to my Schedule"
+          label={sender.isPending ? 'Sending…' : 'Send, and add to my Schedule'}
           onPress={send}
           disabled={!day}
           busy={sender.isPending}
@@ -192,34 +177,29 @@ export default function PlanDateScreen() {
 }
 
 /**
- * Where, typed into the row itself as on the board. Kept above the keyboard
- * by the form like any field.
+ * Where, typed into the row itself as on the board, so not a FormInput, which
+ * brings a box of its own. Kept above the keyboard by the form like any field.
  */
-function PlaceRow({
-  value,
-  onChange,
-  placeholderColor,
-}: {
-  value: string;
-  onChange: (next: string) => void;
-  placeholderColor: string;
-}) {
+function PlaceRow({ value, onChange }: { value: string; onChange: (next: string) => void }) {
   const reveal = useKeyboardReveal();
+  const placeholder = usePlaceholderColor();
+  const caret = useCaret();
   return (
-    <View className="min-h-[52px] flex-row items-center gap-3 pl-4 pr-3.5 border-t border-border/40">
-      <MapPinIcon size={19} className="text-secondary-foreground" />
-      <Text className="text-foreground text-body font-medium">Place</Text>
+    <View className="min-h-[52px] flex-row items-center gap-3 px-4 border-t border-border/40">
+      <MapPinIcon size={20} className="text-secondary-foreground" />
+      <Text className="text-foreground text-body font-semibold">Place</Text>
       <TextInput
+        {...caret}
         value={value}
         onChangeText={onChange}
         onFocus={reveal.onFocus}
         placeholder="Optional"
-        placeholderTextColor={placeholderColor}
+        placeholderTextColor={placeholder}
         maxLength={PLACE_MAX}
         returnKeyType="done"
         accessibilityLabel="Place"
         textAlign="right"
-        className="flex-1 min-w-0 text-foreground text-body font-semibold py-3"
+        className="flex-1 min-w-0 min-h-[44px] text-foreground text-body"
       />
     </View>
   );

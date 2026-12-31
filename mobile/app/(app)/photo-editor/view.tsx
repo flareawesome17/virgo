@@ -6,6 +6,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { FlatList, Share, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
 import { Pressable } from '@/components/pressable';
+import { goBackOr } from '@/components/ScreenHeader';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -17,6 +18,7 @@ import { AlbumPickSheet } from '@/components/chat/files/AlbumPickSheet';
 import { ExportSheet } from '@/components/photo-edit/export-sheet';
 import { EDITOR } from '@/components/photo-edit/theme';
 import type { Album } from '@/src/api';
+import { dateAndTime } from '@/src/lib/dates';
 import { handToEditor } from '@/src/lib/photo-edit/editor-handoff';
 import { exportPhonePhotos, phonePhotoUpload } from '@/src/lib/photo-edit/phone/phone-export';
 import { loupeList } from '@/src/lib/photo-edit/phone/phone-loupe';
@@ -26,10 +28,7 @@ import { useUploadActions } from '@/src/providers/UploadProvider';
 
 const GOLD = '#E8C36A';
 
-function when(ms: number): string {
-  const date = new Date(ms);
-  return `${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
-}
+const leave = () => goBackOr('/(app)/(tabs)/photo-editor');
 
 export default function PhoneLoupe() {
   const { index: start } = useLocalSearchParams<{ index: string }>();
@@ -103,15 +102,15 @@ export default function PhoneLoupe() {
       // With a way back (board 281): it was a dead end with no button at all.
       <View style={{ flex: 1, backgroundColor: EDITOR.background, paddingTop: insets.top }}>
         <Pressable className="active:opacity-60"
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/(tabs)/photo-editor'))}
+          onPress={leave}
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel="Go back"
           style={{ width: 44, height: 44, marginLeft: 4, alignItems: 'center', justifyContent: 'center' }}
         >
           <ChevronLeftIcon size={26} color={EDITOR.text} />
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
-          <Text style={{ color: EDITOR.muted, textAlign: 'center' }}>This photo isn’t here any more.</Text>
+          <Text style={{ color: EDITOR.muted, fontSize: 15, lineHeight: 21, textAlign: 'center' }}>This photo isn’t here any more.</Text>
         </View>
       </View>
     );
@@ -129,15 +128,15 @@ export default function PhoneLoupe() {
     <View style={{ flex: 1, backgroundColor: EDITOR.background, paddingTop: insets.top }}>
       <StatusBar style="light" />
       <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
-        <Pressable className="active:opacity-60" onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back to the photos" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+        <Pressable className="active:opacity-60" onPress={leave} accessibilityRole="button" accessibilityLabel="Back to the photos" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
           <ChevronLeftIcon size={26} color={EDITOR.text} />
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
           <Text numberOfLines={1} style={{ color: EDITOR.text, fontSize: 15, fontWeight: '600' }}>
             {asset.filename}
           </Text>
-          <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 12 }}>
-            {when(asset.creationTime)} · {(index + 1).toLocaleString('en-US')} of {list.length.toLocaleString('en-US')}
+          <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 13 }}>
+            {dateAndTime(new Date(asset.creationTime))} · {(index + 1).toLocaleString('en-US')} of {list.length.toLocaleString('en-US')}
           </Text>
         </View>
         <View style={{ width: 44 }} />
@@ -157,7 +156,7 @@ export default function PhoneLoupe() {
         style={{ flexGrow: 0, height: pageHeight }}
         renderItem={({ item }) => (
           <View style={{ width, height: pageHeight }}>
-            <Image source={{ uri: item.uri }} contentFit="contain" recyclingKey={item.id} style={{ width: '100%', height: '100%', opacity: marks[item.id]?.flag === 'reject' ? 0.45 : 1 }} accessibilityLabel={item.filename} />
+            <Image accessible accessibilityRole="image" source={{ uri: item.uri }} contentFit="contain" recyclingKey={item.id} style={{ width: '100%', height: '100%', opacity: marks[item.id]?.flag === 'reject' ? 0.45 : 1 }} accessibilityLabel={item.filename} />
           </View>
         )}
       />
@@ -179,9 +178,10 @@ export default function PhoneLoupe() {
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
                 style={{ height: 40, paddingLeft: 12, paddingRight: 16, borderRadius: 999, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: on ? '#FFFFFF' : EDITOR.raised }}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
               >
-                <Icon size={16} color={on ? '#141210' : '#FFFFFF'} strokeWidth={on ? 3 : 2.6} />
-                <Text style={{ color: on ? '#141210' : '#FFFFFF', fontSize: 14, fontWeight: on ? '700' : '600' }}>{on ? onLabel : offLabel}</Text>
+                <Icon size={16} color={on ? EDITOR.panel : EDITOR.text} strokeWidth={on ? 3 : 2.6} />
+                <Text style={{ color: on ? EDITOR.panel : EDITOR.text, fontSize: 15, fontWeight: on ? '700' : '600' }}>{on ? onLabel : offLabel}</Text>
               </Pressable>
             );
           })}
@@ -196,7 +196,7 @@ export default function PhoneLoupe() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: mark?.stars === n }}
                 accessibilityLabel={`${n} star${n > 1 ? 's' : ''}`}
-                hitSlop={4}
+                hitSlop={{ top: 6, bottom: 6, left: 5, right: 5 }}
                 style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
               >
                 <StarIcon size={22} color={on ? GOLD : 'rgba(255,255,255,0.45)'} fill={on ? GOLD : 'none'} />
@@ -210,7 +210,7 @@ export default function PhoneLoupe() {
         {actions.map(([Icon, label, onPress, main]) => (
           <Pressable key={label} onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flex: 1, height: 56, alignItems: 'center', justifyContent: 'center', gap: 4, opacity: pressed ? 0.6 : 1 })}>
             <Icon size={22} color={main ? EDITOR.accent : 'rgba(255,255,255,0.7)'} />
-            <Text style={{ color: main ? EDITOR.text : EDITOR.soft, fontSize: 11, fontWeight: main ? '700' : '500' }}>{label}</Text>
+            <Text style={{ color: main ? EDITOR.text : EDITOR.soft, fontSize: 11, fontWeight: main ? '700' : '600' }}>{label}</Text>
           </Pressable>
         ))}
       </View>

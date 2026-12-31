@@ -1,4 +1,4 @@
-import { Linking, Platform, Pressable, Text, View } from 'react-native';
+import { Linking, Platform, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/src/hooks';
 import { useEffect, useState } from 'react';
@@ -6,16 +6,19 @@ import { useMutation } from '@tanstack/react-query';
 import { CircleAlertIcon, MailIcon } from 'lucide-react-native';
 import { authApi } from '@/src/api';
 import { BottomSheet } from '@/components/BottomSheet';
+import { Button, TextButton } from '@/components/Button';
+import { goBackOr } from '@/components/ScreenHeader';
+import { SheetHeader } from '@/components/SheetHeader';
 import { FormCard, FormField, FormHint, FormInput, FormNotice } from '@/components/Form';
 import { announce } from '@/src/lib/announce';
-import { errorLine, sayError } from '@/src/lib/say-error';
+import { errorLine, sayError, sayErrorLine } from '@/src/lib/say-error';
 import {
   forgetSignupCredentials,
   heldSignupCredentials,
   moveHeldSignupEmail,
 } from '@/src/lib/signup-credentials';
 import { toast } from '@/src/lib/toast';
-import { AuthButton, AuthFooter, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
+import { AuthFooter, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { clock, useCountdown } from '@/components/auth/AuthFields';
 
 /** How long before the link can be sent again. */
@@ -63,9 +66,7 @@ export default function CheckInboxScreen() {
   // when it worked and nothing when it failed, so people pressed it until the
   // rate limit stopped them without saying so.
   const resendNote = resend.isError
-    ? resend.error instanceof Error && resend.error.message
-      ? resend.error.message
-      : 'Couldn’t send it. Try again in a moment.'
+    ? sayErrorLine(resend.error, 'Couldn’t send it')
     : sent
       ? 'Sent. It can take a minute, and it sometimes lands in Spam or Promotions.'
       : null;
@@ -81,12 +82,7 @@ export default function CheckInboxScreen() {
   // step of joining with everything still filled in. There is no screen of
   // its own for changing it, because until it is confirmed there is no
   // session to change it with.
-  const goBack = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace('/welcome');
-  };
-
-  const resendOff = resending || wait > 0;
+  const goBack = () => goBackOr('/welcome');
 
   /**
    * Signs straight in with the password typed a minute ago (board 275), held
@@ -143,17 +139,19 @@ export default function CheckInboxScreen() {
       footer={
         <AuthFooter>
           {CAN_OPEN_MAIL ? (
-            <AuthButton
+            <Button
+              size="lg"
               label="Open my mail app"
               // Nothing to say if there is no mail app to open: the other
               // button and the link in the email both still work.
               onPress={() => void Linking.openURL('message://').catch(() => {})}
             />
           ) : null}
-          <AuthButton
-            label={signIn.isPending ? 'Signing you in…' : 'I have confirmed, sign me in'}
-            quiet={CAN_OPEN_MAIL}
-            busy={signIn.isPending}
+          <Button
+            size="lg"
+            label="I have confirmed, sign me in"
+            tone={CAN_OPEN_MAIL ? 'quiet' : 'main'}
+            busy={signIn.isPending && 'Signing you in…'}
             onPress={confirmed}
           />
         </AuthFooter>
@@ -170,38 +168,24 @@ export default function CheckInboxScreen() {
       <View className="gap-3">
         <FormCard>
           <View className="min-h-[52px] flex-row items-center justify-between gap-3 px-4">
-            <Text className="text-foreground text-body font-medium">Nothing arrived?</Text>
-            <Pressable
+            <Text className="text-foreground text-body font-semibold">Nothing arrived?</Text>
+            <TextButton
+              label={wait > 0 ? `Send again in ${clock(wait)}` : fromSignIn ? 'Send a new link' : 'Send again'}
               onPress={handleResend}
-              disabled={resendOff}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: resendOff, busy: resending }}
-              hitSlop={12}
-              className="active:opacity-60"
-            >
-              <Text className={`text-body font-semibold ${resendOff ? 'text-muted-foreground' : 'text-primary'}`}>
-                {resending
-                  ? 'Sending…'
-                  : wait > 0
-                    ? `Send again in ${clock(wait)}`
-                    : fromSignIn
-                      ? 'Send a new link'
-                      : 'Send again'}
-              </Text>
-            </Pressable>
+              disabled={wait > 0}
+              busy={resending && 'Sending…'}
+            />
           </View>
           <View className="min-h-[52px] flex-row items-center justify-between gap-3 px-4 border-t border-border/40">
-            <Text className="text-foreground text-body font-medium">Wrong address?</Text>
-            <Pressable onPress={changeAddress} accessibilityRole="button" hitSlop={12} className="active:opacity-60">
-              <Text className="text-primary text-body font-semibold">Change it</Text>
-            </Pressable>
+            <Text className="text-foreground text-body font-semibold">Wrong address?</Text>
+            <TextButton label="Change it" onPress={changeAddress} />
           </View>
         </FormCard>
 
         {resend.isError ? (
           <FormHint wrong>{resendNote}</FormHint>
         ) : (
-          <Text accessibilityLiveRegion="polite" className="text-muted-foreground text-meta leading-4">
+          <Text accessibilityLiveRegion="polite" className="text-muted-foreground text-meta">
             {resendNote ?? 'It can take a minute, and it sometimes lands in Spam or Promotions.'}
           </Text>
         )}
@@ -282,15 +266,11 @@ function ChangeAddressSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} surface="background" closeLabel="Keep this address">
-      <View className="px-6 pt-1 pb-8 gap-4">
-        <View>
-          <Text accessibilityRole="header" className="text-foreground text-title leading-[26px] font-bold">
-            Send it to a different address
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-5 mt-1.5">
-            Everything else you filled in stays as it is.
-          </Text>
-        </View>
+      <SheetHeader
+        title="Send it to a different address"
+        note="Everything else you filled in stays as it is."
+      />
+      <View className="px-5 pb-3 gap-5">
         <FormField label="Email" hint={move.isError ? errorLine(move.error) : undefined} wrong={move.isError}>
           <FormInput
             value={value}
@@ -310,11 +290,12 @@ function ChangeAddressSheet({
             onSubmitEditing={send}
           />
         </FormField>
-        <AuthButton
-          label={move.isPending ? 'Sending…' : 'Send the link there'}
+        <Button
+          size="lg"
+          label="Send the link there"
           onPress={send}
           disabled={!looksRight}
-          busy={move.isPending}
+          busy={move.isPending && 'Sending…'}
         />
       </View>
     </BottomSheet>

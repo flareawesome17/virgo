@@ -3,6 +3,7 @@ import { AppState, Linking, Pressable, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { ArrowUpCircleIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { IconButton } from '@/components/Button';
 import {
   checkForNewBuild,
   dismissUpdate,
@@ -10,9 +11,7 @@ import {
   type AvailableUpdate,
 } from '@/src/lib/app-update';
 
-for (const Icon of [ArrowUpCircleIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(ArrowUpCircleIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * Says a new build is waiting, when one is.
@@ -71,14 +70,14 @@ export function UpdateBanner() {
   // inside: NativeWind does not reach Reanimated's components.
   return (
     <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(160)}>
-      <View className="flex-row items-center gap-2.5 border-b border-border/40 bg-secondary px-4 py-2">
+      <View className="flex-row items-center gap-2.5 border-b border-border/40 bg-secondary pl-5 pr-1 py-1">
         <ArrowUpCircleIcon size={16} className="text-primary" />
 
         <Pressable
           onPress={() => void Linking.openURL(destination.url)}
           accessibilityRole="button"
           accessibilityLabel={`Virgo ${update.version} is available. ${destination.label}.`}
-          className="flex-1 active:opacity-60"
+          className="flex-1 min-h-11 justify-center active:opacity-60"
         >
           <Text className="text-foreground text-meta font-semibold" numberOfLines={1}>
             Virgo {update.version} is available
@@ -91,18 +90,15 @@ export function UpdateBanner() {
           </Text>
         </Pressable>
 
-        <Pressable
+        <IconButton
+          icon={XIcon}
+          tone="muted"
+          label="Dismiss"
           onPress={() => {
             void dismissUpdate(update.version);
             share(null);
           }}
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss"
-          // A 44pt box: the 15pt X with 8 of slop was missed, and opened the update.
-          className="w-11 h-11 -mr-2 items-center justify-center active:opacity-60"
-        >
-          <XIcon size={17} className="text-muted-foreground" />
-        </Pressable>
+        />
       </View>
     </Animated.View>
   );

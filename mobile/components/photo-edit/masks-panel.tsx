@@ -31,6 +31,7 @@ import {
   PipetteIcon,
   PlusIcon,
   RectangleHorizontalIcon,
+  RotateCwIcon,
   ScanFaceIcon,
   SparklesIcon,
   SunMediumIcon,
@@ -42,6 +43,10 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
+import { Button, TextButton } from '@/components/Button';
+import { SectionHeading } from '@/components/SectionHeading';
+import { PickRow } from '@/components/PickRow';
+import { SheetHeader } from '@/components/SheetHeader';
 import type { ShootFinding } from '@/src/lib/photo-edit/offline/computer-shoots';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
@@ -67,7 +72,7 @@ import {
 import { formatSliderValue } from '@/src/lib/photo-edit/recipe';
 import { EditSlider } from './EditSlider';
 import { OTHER_TIPS, maskTip } from './slider-tips';
-import { Chip, ChipRow, Note, PanelHead, SmallButton } from './bits';
+import { Chip, ChipRow, DarkButton, Note, PanelHead, RoundToggle, SectionTitle, SmallButton } from './bits';
 import { MaskGrading, MaskMixer, MaskSwatch } from './mask-colour';
 import type { BrushSettings, Creating } from './mask-overlay';
 import { EDITOR, TRACKS } from './theme';
@@ -139,9 +144,9 @@ function MaskRow({ mask, on, thumb, onPress, onEye, onMenu }: { mask: Mask; on: 
         accessibilityRole="button"
         accessibilityLabel={`${mask.name}. ${maskLine(mask)}`}
         accessibilityState={{ selected: on }}
-        style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, opacity: pressed ? 0.7 : mask.off ? 0.55 : 1 })}
+        style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, opacity: pressed ? 0.6 : 1 })}
       >
-        <View style={{ width: 40, height: 30, borderRadius: 6, overflow: 'hidden', backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
+        <View style={{ width: 40, height: 30, borderRadius: 6, opacity: mask.off ? 0.55 : 1, overflow: 'hidden', backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
           {thumb ? (
             <Canvas style={{ width: thumb.width, height: thumb.height }} pointerEvents="none">
               <Picture picture={thumb.picture} />
@@ -151,10 +156,10 @@ function MaskRow({ mask, on, thumb, onPress, onEye, onMenu }: { mask: Mask; on: 
           )}
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>
+          <Text numberOfLines={1} style={{ color: mask.off ? EDITOR.muted : EDITOR.text, fontSize: 15, fontWeight: '700' }}>
             {mask.name}
           </Text>
-          <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 12 }}>
+          <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 13 }}>
             {maskLine(mask)}
           </Text>
         </View>
@@ -203,6 +208,7 @@ function SideSwitch({ mask, onChange }: { mask: Mask; onChange: (mask: Mask, lab
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
             accessibilityLabel={invert ? `Outside: everything except ${mask.name}` : `Inside: ${mask.name} itself`}
+            hitSlop={{ top: 6, bottom: 6 }}
             style={{ flex: 1, height: 32, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: on ? '#FFFFFF' : 'transparent' }}
           >
             {invert && <ContrastIcon size={15} color={on ? EDITOR.panel : EDITOR.soft} />}
@@ -223,45 +229,21 @@ function PartChip({ part, on, onPress }: { part: MaskPart; on: boolean; onPress:
       accessibilityRole="button"
       accessibilityLabel={`${part.mode === 'subtract' ? 'Taken away: ' : ''}${PART_NAMES[part.kind]}`}
       accessibilityState={{ selected: on }}
+      hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
       style={({ pressed }) => ({
-        height: 30,
-        paddingHorizontal: 10,
+        height: 32,
+        paddingHorizontal: 11,
         borderRadius: 999,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
-        borderWidth: 1,
-        borderColor: on ? '#FFFFFF' : EDITOR.line,
-        opacity: pressed ? 0.7 : 1,
+        backgroundColor: on ? '#FFFFFF' : EDITOR.raised,
+        opacity: pressed ? 0.6 : 1,
       })}
     >
-      <Text style={{ color: part.mode === 'subtract' ? EDITOR.danger : EDITOR.accent, fontSize: 13, fontWeight: '700' }}>{sign}</Text>
-      <Icon size={14} color={EDITOR.soft} />
-      <Text style={{ color: EDITOR.soft, fontSize: 12, fontWeight: '600' }}>{PART_NAMES[part.kind]}</Text>
-    </Pressable>
-  );
-}
-
-function RoundToggle({ on, icon: Icon, offIcon: OffIcon, label, onPress }: { on: boolean; icon: LucideIcon; offIcon?: LucideIcon; label: string; onPress: () => void }) {
-  const Shown = !on && OffIcon ? OffIcon : Icon;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: on }}
-      hitSlop={6}
-      style={({ pressed }) => ({
-        width: 40,
-        height: 32,
-        borderRadius: 999,
-        backgroundColor: EDITOR.raised,
-        alignItems: 'center',
-        justifyContent: 'center',
-        opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      <Shown size={16} color={on ? EDITOR.accent : EDITOR.soft} />
+      <Text style={{ color: on ? EDITOR.panel : part.mode === 'subtract' ? EDITOR.danger : EDITOR.accent, fontSize: 13, fontWeight: '700' }}>{sign}</Text>
+      <Icon size={14} color={on ? EDITOR.panel : EDITOR.soft} />
+      <Text style={{ color: on ? EDITOR.panel : EDITOR.soft, fontSize: 13, fontWeight: '600' }}>{PART_NAMES[part.kind]}</Text>
     </Pressable>
   );
 }
@@ -325,26 +307,7 @@ export function MasksPanel(props: MasksPanelProps) {
   const chooser = (
     <View style={{ paddingBottom: 2 }}>
       <PanelHead title="Masks">
-        <Pressable
-          onPress={() => props.onAdd('add', null)}
-          accessibilityRole="button"
-          accessibilityLabel="Add a mask"
-          style={({ pressed }) => ({
-            height: 32,
-            paddingLeft: 8,
-            paddingRight: 12,
-            borderRadius: 999,
-            borderWidth: 1,
-            borderColor: 'rgba(255,255,255,0.25)',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            opacity: pressed ? 0.7 : 1,
-          })}
-        >
-          <PlusIcon size={15} color="#FFFFFF" />
-          <Text style={{ color: EDITOR.text, fontSize: 13, fontWeight: '600' }}>Add</Text>
-        </Pressable>
+        <SmallButton label="Add" icon={PlusIcon} onPress={() => props.onAdd('add', null)} accessibilityLabel="Add a mask" />
       </PanelHead>
       {masks.map((m) => (
         <MaskRow
@@ -365,7 +328,7 @@ export function MasksPanel(props: MasksPanelProps) {
               return <Icon size={15} color={EDITOR.soft} />;
             })()}
           </View>
-          <Text style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>{creating.name}</Text>
+          <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>{creating.name}</Text>
         </View>
       )}
     </View>
@@ -388,25 +351,7 @@ export function MasksPanel(props: MasksPanelProps) {
                 ? 'Finding an object needs internet. Brush, Lasso, Linear, Radial and the ranges work now.'
                 : 'Draw a box round the thing you want, a bit bigger than it. Drag the corners to fix it.'}
             </Text>
-            <Pressable
-              onPress={props.onFindObject}
-              disabled={!ready}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !ready }}
-              style={({ pressed }) => ({
-                height: 46,
-                borderRadius: 14,
-                backgroundColor: EDITOR.fill,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                opacity: !ready ? 0.45 : pressed ? 0.8 : 1,
-              })}
-            >
-              <SparklesIcon size={18} color="#FFFFFF" />
-              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700' }}>Find it</Text>
-            </Pressable>
+            <DarkButton label="Find it" icon={SparklesIcon} fill disabled={!ready} onPress={() => props.onFindObject?.()} />
           </>
         )}
       </View>
@@ -420,7 +365,7 @@ export function MasksPanel(props: MasksPanelProps) {
         <PanelHead title={`${creating.mode === 'subtract' ? 'Taking away' : 'Adding'}: ${PART_NAMES[creating.kind]}`}>
           <SmallButton label="Cancel" onPress={props.onCancel} />
         </PanelHead>
-        <Text style={{ color: EDITOR.soft, fontSize: 14, lineHeight: 20 }}>{MAKING_HINTS[creating.kind]}.</Text>
+        <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18 }}>{MAKING_HINTS[creating.kind]}.</Text>
         {creating.kind === 'brush' && <BrushControls brush={brush} onBrush={props.onBrush} />}
       </View>
     );
@@ -439,7 +384,7 @@ export function MasksPanel(props: MasksPanelProps) {
     return (
       <View>
         {chooser}
-        <Text style={{ color: EDITOR.soft, fontSize: 14, lineHeight: 20, marginTop: 4 }}>
+        <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 4 }}>
           {masks.length
             ? 'Choose a mask to change it, or add one.'
             : 'A mask changes one part of the photo: brighten a face, darken a sky. Tap Add to start one.'}
@@ -458,22 +403,19 @@ export function MasksPanel(props: MasksPanelProps) {
         <SmallButton label="Add to it" icon={PlusIcon} onPress={() => props.onAdd('add', mask.id)} accessibilityLabel={`Add to ${mask.name}`} />
         <SmallButton label="Take away" icon={MinusIcon} onPress={() => props.onAdd('subtract', mask.id)} accessibilityLabel={`Take away from ${mask.name}`} />
         <View style={{ flex: 1 }} />
-        <RoundToggle on={overlay} icon={BlendIcon} label="Show the overlay on the photo" onPress={() => props.onOverlay(!overlay)} />
+        <RoundToggle asSwitch on={overlay} icon={BlendIcon} label="Show the overlay on the photo" onPress={() => props.onOverlay(!overlay)} />
       </View>
 
       <SideSwitch mask={mask} onChange={props.onChange} />
 
       {mask.parts.length > 1 && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ marginRight: -20, flexGrow: 0 }}
-          contentContainerStyle={{ gap: 6, paddingTop: 10, paddingRight: 20 }}
-        >
-          {mask.parts.map((p) => (
-            <PartChip key={p.id} part={p} on={p.id === part?.id} onPress={() => props.onChoosePart(p.id)} />
-          ))}
-        </ScrollView>
+        <View style={{ paddingTop: 4 }}>
+          <ChipRow>
+            {mask.parts.map((p) => (
+              <PartChip key={p.id} part={p} on={p.id === part?.id} onPress={() => props.onChoosePart(p.id)} />
+            ))}
+          </ChipRow>
+        </View>
       )}
 
       {seekingCard}
@@ -483,15 +425,11 @@ export function MasksPanel(props: MasksPanelProps) {
           {props.finding ? (
             <Text>{findingWords(props.finding, lacking)} It’s kept.</Text>
           ) : props.mattesFailed ? (
-            <Text onPress={props.onRetryMattes} accessibilityRole="button">
-              Couldn’t get {lacking} the computer found. <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Try again</Text>
-            </Text>
+            `Couldn’t get ${lacking} the computer found.`
           ) : props.mattesLoading ? (
             `Getting ${lacking} the computer found…`
           ) : props.canFind ? (
-            <Text onPress={props.onFindMissing} accessibilityRole="button">
-              {lacking.charAt(0).toUpperCase() + lacking.slice(1)} hasn’t been found on this photo yet. <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Find it on Virgo</Text>
-            </Text>
+            `${lacking.charAt(0).toUpperCase()}${lacking.slice(1)} hasn’t been found on this photo yet.`
           ) : (
             <>
               <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Open this photo on the computer once. </Text>
@@ -499,6 +437,15 @@ export function MasksPanel(props: MasksPanelProps) {
             </>
           )}
         </Note>
+      )}
+      {lacking.length > 0 && !props.seeking && !props.finding && (props.mattesFailed || (!props.mattesLoading && props.canFind)) && (
+        <View style={{ flexDirection: 'row', paddingTop: 6, paddingBottom: 6 }}>
+          {props.mattesFailed ? (
+            <SmallButton label="Try again" icon={RotateCwIcon} onPress={props.onRetryMattes} accessibilityLabel={`Get ${lacking} again`} />
+          ) : (
+            <SmallButton label="Find it on Virgo" icon={SparklesIcon} onPress={() => props.onFindMissing?.()} />
+          )}
+        </View>
       )}
 
       <View pointerEvents={props.seeking ? 'none' : 'auto'} style={{ opacity: props.seeking ? 0.4 : 1 }}>
@@ -616,7 +563,7 @@ function BrushControls({ brush, onBrush }: { brush: BrushSettings; onBrush: (bru
           onPress={() => onBrush({ ...brush, auto: !brush.auto })}
           accessibilityLabel={brush.auto ? 'Turn Auto Mask off' : 'Turn Auto Mask on'}
         />
-        <Text style={{ flex: 1, color: EDITOR.soft, fontSize: 12, lineHeight: 16 }}>
+        <Text style={{ flex: 1, color: EDITOR.soft, fontSize: 13, lineHeight: 18 }}>
           {brush.auto ? 'Stops at edges: keep the middle of the brush on what you paint.' : 'Density is the most one stroke lays down.'}
         </Text>
       </View>
@@ -638,11 +585,7 @@ function PartControls({
   onDraft: (part: MaskPart) => void;
   onCommit: (label?: string) => void;
 }) {
-  const title = (
-    <Text style={{ color: EDITOR.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.4, marginTop: 16 }}>
-      {PART_NAMES[part.kind].toUpperCase()}
-    </Text>
-  );
+  const title = <SectionTitle title={PART_NAMES[part.kind]} />;
   switch (part.kind) {
     case 'people': {
       const choose = (area: PersonArea | null) => {
@@ -768,15 +711,14 @@ function KindRow({ icon: Icon, label, detail, disabled = false, onPress }: { ico
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       accessibilityLabel={`${label}. ${detail}`}
-      className="flex-row items-center gap-3 min-h-[58px] px-1 active:opacity-70"
-      style={{ opacity: disabled ? 0.45 : 1 }}
+      className="flex-row items-center gap-3 min-h-[58px] active:opacity-60"
     >
-      <View className="w-10 h-10 rounded-xl bg-muted items-center justify-center">
-        <Icon size={20} color={palette.foreground} />
+      <View className="w-10 h-10 rounded-[14px] bg-muted items-center justify-center">
+        <Icon size={20} color={disabled ? palette.mutedForeground : palette.foreground} />
       </View>
       <View className="flex-1">
-        <Text className="text-foreground text-[15px] font-semibold">{label}</Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">{detail}</Text>
+        <Text className={`text-body font-semibold ${disabled ? 'text-muted-foreground' : 'text-foreground'}`}>{label}</Text>
+        <Text className="text-muted-foreground text-meta">{detail}</Text>
       </View>
     </Pressable>
   );
@@ -817,29 +759,22 @@ export function AddMaskSheet({
   };
   const computerFound = FOUND.filter((f) => f.kind !== 'object');
   const usable = computerFound.filter(has);
-  const sectionLabel = (text: string) => (
-    <Text className="text-muted-foreground text-[12px] font-bold px-1 pt-3 pb-1" style={{ letterSpacing: 0.5 }}>
-      {text}
-    </Text>
-  );
   const note = (Icon: LucideIcon, children: ReactNode) => (
     <View className="flex-row gap-2.5 p-3 rounded-[14px] bg-muted mt-1.5">
       <Icon size={18} color={palette.mutedForeground} />
-      <Text className="flex-1 text-muted-foreground text-[13px] leading-[18px]">{children}</Text>
+      <Text className="flex-1 text-muted-foreground text-meta">{children}</Text>
     </View>
   );
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
-      <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-        <Text accessibilityRole="header" className="text-foreground text-[19px] font-bold px-1 pt-1 pb-1.5">
-          {title}
-        </Text>
+      <SheetHeader title={title} />
+      <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 12 }}>
         {KINDS.map((k) => (
           <KindRow key={k.kind} icon={PART_ICONS[k.kind]} label={k.label} detail={k.detail} onPress={() => onPick(k.kind)} />
         ))}
         {finding ? (
           <>
-            {sectionLabel(`FOUND ON ${(finding.computer ?? 'the computer').toUpperCase()}`)}
+            <SectionHeading quiet className="pt-3 pb-1">{`Found on ${finding.computer ?? 'the computer'}`}</SectionHeading>
             {computerFound.map((f) => {
               const ready = usable.includes(f);
               return <KindRow key={f.kind} icon={PART_ICONS[f.kind]} label={f.label} detail={f.detail} disabled={!ready} onPress={() => onPick(f.kind)} />;
@@ -848,7 +783,7 @@ export function AddMaskSheet({
           </>
         ) : finder !== 'off' ? (
           <>
-            {sectionLabel('FOUND BY VIRGO')}
+            <SectionHeading quiet className="pt-3 pb-1">Found by Virgo</SectionHeading>
             {FOUND.map((f) => {
               const ready = finder === 'ready' || has(f);
               return <KindRow key={f.kind} icon={PART_ICONS[f.kind]} label={f.label} detail={f.detail} disabled={!ready} onPress={() => onPick(f.kind)} />;
@@ -911,47 +846,29 @@ export function FindAskSheet({
     <View key={title} className="flex-row gap-2.5">
       <CheckIcon size={18} color={palette.primary} strokeWidth={2.6} />
       <View className="flex-1">
-        <Text className="text-foreground text-[14px] font-bold">{title}</Text>
-        <Text className="text-muted-foreground text-[13px] leading-[18px]">{detail}</Text>
+        <Text className="text-foreground text-body font-semibold">{title}</Text>
+        <Text className="text-muted-foreground text-meta">{detail}</Text>
       </View>
     </View>
   );
   return (
     <BottomSheet visible={what !== null} onClose={onClose}>
-      <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-        <Text accessibilityRole="header" className="text-foreground text-[19px] font-bold px-1 pt-1 pb-1.5">
-          {`Find ${shown} on Virgo?`}
-        </Text>
-        <Text className="text-muted-foreground text-[14px] leading-5 px-1 pb-3">
+      <SheetHeader title={`Find ${shown} on Virgo?`} />
+      <View style={{ paddingHorizontal: 20, paddingBottom: 12 }}>
+        <Text className="text-muted-foreground text-body pb-3">
           {`This photo is only on your phone. To find ${shown}, Virgo looks at a small copy of it, 1024 pixels across.`}
         </Text>
-        <View className="gap-2.5 px-1 pb-3.5">
+        <View className="gap-2.5 pb-3.5">
           {point('Used only to find the mask', 'The copy is deleted when it’s done. Only the outline is kept, with your edit.')}
           {point('Not added to an album', 'Nobody sees it, and it doesn’t count toward your storage.')}
           {point('About 300 KB of data', 'Then the mask works with no signal.')}
         </View>
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: dontAsk }}
-          onPress={() => setDontAsk((on) => !on)}
-          className="flex-row items-center gap-3 py-2 px-1 active:opacity-60"
-        >
-          <View className={`w-5 h-5 rounded-md items-center justify-center ${dontAsk ? 'bg-primary' : 'border-2 border-input'}`}>
-            {dontAsk && <CheckIcon size={14} color={palette.primaryForeground} strokeWidth={3} />}
-          </View>
-          <Text className="flex-1 text-foreground text-[15px] leading-5">Don’t ask again for this phone’s photos</Text>
-        </Pressable>
+        <View className="-mx-2">
+          <PickRow bare className="px-2" many title="Don’t ask again for this phone’s photos" on={dontAsk} onPress={() => setDontAsk((on) => !on)} />
+        </View>
         <View className="gap-1.5 mt-2">
-          <Pressable
-            onPress={() => onFind(dontAsk)}
-            accessibilityRole="button"
-            className="h-[50px] rounded-[14px] bg-action items-center justify-center active:opacity-85"
-          >
-            <Text className="text-action-foreground text-[15px] font-bold">Find it</Text>
-          </Pressable>
-          <Pressable onPress={onClose} accessibilityRole="button" className="h-[44px] rounded-[14px] items-center justify-center active:opacity-70">
-            <Text className="text-muted-foreground text-[15px] font-semibold">Not now</Text>
-          </Pressable>
+          <Button size="lg" label="Find it" onPress={() => onFind(dontAsk)} />
+          <TextButton tone="quiet" label="Not now" onPress={onClose} />
         </View>
       </View>
     </BottomSheet>

@@ -82,6 +82,7 @@ export function CommentRow({
   // Absent from an API that has no such thing, where a heart would do nothing.
   const likable = comment.likeCount !== undefined && !sending;
   const openMenu = sending ? undefined : onMenu;
+  const face = comment.parentId ? 26 : 32;
 
   return (
     <View className="flex-row gap-[9px]">
@@ -90,10 +91,10 @@ export function CommentRow({
         disabled={!author.handle}
         accessibilityRole="button"
         accessibilityLabel={`${author.displayName}'s profile`}
-        hitSlop={6}
+        hitSlop={(44 - face) / 2}
         className="self-start active:opacity-60"
       >
-        <PersonFace name={author.displayName} url={author.avatarUrl} size={comment.parentId ? 26 : 32} />
+        <PersonFace name={author.displayName} url={author.avatarUrl} size={face} />
       </Pressable>
       <View className="flex-1 min-w-0 items-start">
         <Pressable
@@ -105,19 +106,17 @@ export function CommentRow({
           onAccessibilityAction={(e) => {
             if (e.nativeEvent.actionName === 'longpress') openMenu?.();
           }}
-          className={`max-w-full rounded-[17px] px-[13px] pt-[7px] pb-2 ${onOpen || openMenu ? 'active:opacity-80' : ''} ${answering ? 'bg-action-soft' : 'bg-muted'}`}
+          className={`max-w-full rounded-[17px] px-[13px] pt-[7px] pb-2 ${onOpen || openMenu ? 'active:opacity-60' : ''} ${answering ? 'bg-action-soft' : 'bg-muted'}`}
         >
           <View className="flex-row items-center gap-1.5">
-            <Text numberOfLines={1} className="shrink text-foreground text-[14px] leading-5 font-semibold">
+            <Text numberOfLines={1} className="shrink text-foreground text-body font-semibold">
               {author.displayName}
             </Text>
             {byMaker ? (
-              <Text className="text-action-soft-foreground text-[12px] leading-4 font-semibold">
-                Maker
-              </Text>
+              <Text className="text-action-soft-foreground text-meta font-semibold">Maker</Text>
             ) : null}
           </View>
-          <Text className="text-foreground text-body leading-5">{comment.body}</Text>
+          <Text className="text-foreground text-body">{comment.body}</Text>
         </Pressable>
         <View
           pointerEvents="box-none"
@@ -154,7 +153,7 @@ export function CommentRow({
                   : 'Like this comment'
               }
               hitSlop={{ left: 8, right: 12 }}
-              className={`${ACTION} min-w-6 gap-1`}
+              className={`${ACTION} min-w-[24px] gap-1`}
             >
               <HeartIcon
                 size={13}
@@ -174,7 +173,7 @@ export function CommentRow({
               accessibilityRole="button"
               accessibilityLabel={`Options for ${author.displayName}'s comment`}
               hitSlop={{ left: 12, right: 8 }}
-              className={`${ACTION} ml-auto min-w-6 justify-end`}
+              className={`${ACTION} ml-auto min-w-[24px] justify-end`}
             >
               <EllipsisIcon size={16} className="text-muted-foreground" />
             </Pressable>

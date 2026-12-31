@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   RefreshControl,
-  Text,
   View,
   type FlatList,
   type ViewToken,
@@ -323,9 +321,7 @@ function FeedList({
         isLoading ? (
           <FeedSkeleton />
         ) : loadFailed ? (
-          <View className="pt-14">
-            <LoadFailed what="the feed" onRetry={() => refetch()} />
-          </View>
+          <LoadFailed what="the feed" onRetry={() => refetch()} compact />
         ) : (
           <NothingHere person={person} shown={shown} near={near} onEverything={onEverything} />
         )
@@ -338,16 +334,7 @@ function FeedList({
         ) : isFetchNextPageError ? (
           // A failed page looked like the end of the feed, with nothing to
           // try again with.
-          <View className="py-5 items-center">
-            <Text className="text-muted-foreground text-meta">{"Couldn't load more."}</Text>
-            <Pressable
-              onPress={() => void fetchNextPage()}
-              accessibilityRole="button"
-              className="mt-2 h-11 px-5 rounded-full bg-muted items-center justify-center active:opacity-60"
-            >
-              <Text className="text-foreground text-body font-semibold">Try again</Text>
-            </Pressable>
-          </View>
+          <LoadFailed what="more posts" onRetry={() => void fetchNextPage()} compact />
         ) : items.length > 0 && !hasNextPage ? (
           <FeedEnd
             person={person}

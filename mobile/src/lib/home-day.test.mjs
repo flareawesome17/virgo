@@ -106,7 +106,7 @@ describe('the words on the cover', () => {
     };
     assert.equal(title('2026-12-24'), 'Kape Uno tomorrow');
     assert.equal(title('2026-12-26'), 'Kape Uno on Saturday');
-    assert.equal(title('2026-12-30'), 'Kape Uno on 30 December');
+    assert.equal(title('2026-12-30'), 'Kape Uno on December 30');
     assert.equal(coverTitle({ kind: 'free', next: null }, at(9)), 'Your schedule is clear');
   });
 
@@ -129,7 +129,7 @@ describe('the words on the cover', () => {
     assert.equal(clock('00:05:00'), '12:05 AM');
     assert.equal(clock('12:30'), '12:30 PM');
     assert.equal(fromNow(181), 'in 3 hours');
-    assert.equal(dayWords('2027-01-14', at(9)), 'on 14 January');
+    assert.equal(dayWords('2027-01-14', at(9)), 'on January 14');
   });
 });
 
@@ -140,7 +140,7 @@ describe('the week', () => {
     assert.deepEqual(week.map((d) => d.label), ['Today', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon']);
     assert.deepEqual(week.map((d) => d.day), [29, 30, 31, 1, 2, 3, 4]);
     assert.deepEqual(week[4].events.map((e) => e.id), ['b', ev().id]);
-    assert.equal(week[4].spoken, 'Saturday 2 January');
+    assert.equal(week[4].spoken, 'Saturday, January 2');
     assert.equal(weekOpensOn(week, homeDay([], now), now), '2027-01-02');
   });
 

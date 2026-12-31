@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View } from 'react-native';
 import { useRoles } from '@/src/hooks';
+import { Button } from '@/components/Button';
 import { FormHint, FormInput, FormLabel } from '@/components/Form';
 import { RoleChip } from '@/components/auth/AuthFields';
 
@@ -97,20 +98,14 @@ export function CustomRolesField({
             accessibilityLabel="Something else you do"
           />
         </View>
-        <Pressable
+        <Button
+          size="lg"
+          tone="quiet"
+          label="Add"
+          accessibilityLabel="Add this role"
           onPress={add}
           disabled={!draft.trim()}
-          accessibilityRole="button"
-          accessibilityLabel="Add this role"
-          accessibilityState={{ disabled: !draft.trim() }}
-          className="h-[52px] px-[18px] rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
-        >
-          <Text
-            className={`text-body font-semibold ${draft.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
-          >
-            Add
-          </Text>
-        </Pressable>
+        />
       </View>
       <FormHint wrong={!!error}>
         {error || 'In your own words, if what you do is not on the list. Up to three.'}

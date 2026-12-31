@@ -1,30 +1,18 @@
-import { PressableScale } from '@/components/PressableScale';
-import {
-  Alert,
-  Pressable,
-  Share,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
-import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
+import { Alert, Platform, Share, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useNavigation } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePreventRemove } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
 import {
   CheckCircle2Icon,
   CheckIcon,
+  CircleAlertIcon,
   ClipboardIcon,
-  MailIcon,
   RefreshCwIcon,
   ShareIcon,
-  ShieldCheckIcon,
   ShieldOffIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import {
   useAuth,
   useBeginTwoFactorSecurityAction,
@@ -37,37 +25,37 @@ import {
   useTheme,
 } from '@/src/hooks';
 import type { TwoFactorSetup } from '@/src/api';
-import { useHoldUpdates } from '@/src/lib/ota-updates';
+import { Button, TextButton } from '@/components/Button';
+import { FormCard, FormField, FormFooter, FormInput, FormNotice } from '@/components/Form';
+import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
-import { errorLine } from '@/src/lib/say-error';
-import { FormFooter, usePlaceholderColor } from '@/components/Form';
-import { ScreenHeader } from '@/components/ScreenHeader';
 import { NoPasswordNote } from '@/components/NoPasswordNote';
+import { PickRow } from '@/components/PickRow';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CardListSkeleton } from '@/components/Skeleton';
+import { PasswordInput } from '@/components/auth/AuthFields';
+import { shortDate } from '@/src/lib/dates';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { useHoldUpdates } from '@/src/lib/ota-updates';
+import { errorLine } from '@/src/lib/say-error';
 import { PALETTES } from '@/theme';
-
-for (const Icon of [
-  CheckCircle2Icon,
-  ClipboardIcon,
-  MailIcon,
-  RefreshCwIcon,
-  ShieldCheckIcon,
-  ShieldOffIcon,
-]) {
-  cssInterop(Icon, {
-    className: { target: 'style', nativeStyleToProp: { color: true } },
-  });
-}
 
 type SecurityAction = 'disable' | 'regenerate' | null;
 
-function messageOf(error: unknown): string {
-  return errorLine(error);
+/** What was refused, and why, for the notice that says it. */
+interface Failure {
+  title: string;
+  body: string;
 }
 
 export default function TwoFactorSettingsScreen() {
   // A code fetched from email, or a form half filled: see useHoldUpdates.
   useHoldUpdates();
   const { user } = useAuth();
+  const pageBottom = usePageBottom();
   const status = useTwoFactorStatus(!!user);
   const beginSetup = useBeginTwoFactorSetup();
   const confirmSetup = useConfirmTwoFactorSetup();
@@ -84,10 +72,13 @@ export default function TwoFactorSettingsScreen() {
   const [actionChallenge, setActionChallenge] =
     useState<TwoFactorSetup | null>(null);
   const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Failure | null>(null);
   /** "I’ve saved these somewhere safe": Done waits for it. */
   const [codesKept, setCodesKept] = useState(false);
   const showingCodes = recoveryCodes.length > 0;
+
+  /** An onError that says `title` over the reason. */
+  const failed = (title: string) => (err: unknown) => setError({ title, body: errorLine(err) });
 
   // New codes are shown once. The back arrow, Android's back and the swipe
   // all used to drop them without a word, and they could not be shown again.
@@ -106,20 +97,20 @@ export default function TwoFactorSettingsScreen() {
 
   const start = () => {
     if (!password) return;
-    setError('');
+    setError(null);
     setNotice('');
     beginSetup.mutate(password, {
       onSuccess: (result) => {
         setSetup(result);
         setPassword('');
       },
-      onError: (err) => setError(messageOf(err)),
+      onError: failed('Couldn’t send the code'),
     });
   };
 
   const confirm = () => {
     if (!setup || !/^\d{6}$/.test(code)) return;
-    setError('');
+    setError(null);
     setNotice('');
     confirmSetup.mutate(
       { challengeToken: setup.challengeToken, code },
@@ -129,24 +120,24 @@ export default function TwoFactorSettingsScreen() {
           setCode('');
           setSetup(null);
         },
-        onError: (err) => setError(messageOf(err)),
+        onError: failed('Couldn’t turn it on'),
       },
     );
   };
 
   const resendSetupCode = () => {
     if (!setup) return;
-    setError('');
+    setError(null);
     setNotice('');
     resend.mutate(setup.challengeToken, {
       onSuccess: () => setNotice('A fresh code is on its way.'),
-      onError: (err) => setError(messageOf(err)),
+      onError: failed('Couldn’t send a new code'),
     });
   };
 
   const runSecurityAction = () => {
     if (!action) return;
-    setError('');
+    setError(null);
     setNotice('');
     if (!actionChallenge) {
       if (!password) return;
@@ -160,7 +151,7 @@ export default function TwoFactorSettingsScreen() {
             setActionChallenge(challenge);
             setPassword('');
           },
-          onError: (err) => setError(messageOf(err)),
+          onError: failed('Couldn’t send the code'),
         },
       );
       return;
@@ -177,7 +168,7 @@ export default function TwoFactorSettingsScreen() {
     if (action === 'disable') {
       disable.mutate(input, {
         onSuccess: () => router.replace('/sign-in'),
-        onError: (err) => setError(messageOf(err)),
+        onError: failed('Couldn’t turn it off'),
       });
       return;
     }
@@ -189,50 +180,57 @@ export default function TwoFactorSettingsScreen() {
         setPassword('');
         setCode('');
       },
-      onError: (err) => setError(messageOf(err)),
+      onError: failed('Couldn’t replace the codes'),
     });
   };
 
+  // On already: what can be done about it is on the page (EnabledState), not in a footer.
+  const isOn = !showingCodes && !setup && !!status.data?.enabled;
+  const failure = error ? (
+    <FormNotice tone="error" icon={CircleAlertIcon} title={error.title} body={error.body} />
+  ) : null;
+
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <KeyboardFrame>
-        <KeyboardScroll
-          className="flex-1"
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: 80 }}
-        >
-          <ScreenHeader
-            title="Two-factor authentication"
-            subtitle="Protect sign-in with a code sent to your email"
-          />
+      <ScreenHeader
+        title="Two-factor authentication"
+        subtitle="Protect sign-in with a code sent to your email"
+      />
 
-          <View className="px-5 mt-6">
-            {status.isLoading ? (
-              <View className="h-40 rounded-3xl bg-secondary" />
-            ) : !status.data && (status.isError || status.isPaused) ? (
-              // Not the setup screen: offering to turn on two-factor to
-              // somebody who already has it, because their status did not
-              // load, is how a second setup gets started over the first.
-              <LoadFailed what="your two-factor settings" onRetry={() => void status.refetch()} compact />
-            ) : showingCodes ? (
-              <RecoveryCodes
-                codes={recoveryCodes}
-                kept={codesKept}
-                onKeptChange={setCodesKept}
-              />
+      {status.isLoading ? (
+        <CardListSkeleton count={1} />
+      ) : !status.data && (status.isError || status.isPaused) ? (
+        // Not the setup screen: offering to turn on two-factor to
+        // somebody who already has it, because their status did not
+        // load, is how a second setup gets started over the first.
+        <LoadFailed what="your two-factor settings" onRetry={() => void status.refetch()} />
+      ) : (
+        <KeyboardFrame>
+          <KeyboardScroll
+            className="flex-1"
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingHorizontal: PAGE_MARGIN,
+              paddingTop: 12,
+              paddingBottom: isOn ? pageBottom : 32,
+              gap: SECTION_GAP,
+            }}
+          >
+            {showingCodes ? (
+              <RecoveryCodes codes={recoveryCodes} kept={codesKept} onKeptChange={setCodesKept} />
             ) : setup ? (
               <EmailSetup
                 setup={setup}
                 code={code}
                 onCodeChange={(value) => {
                   setCode(value.replace(/\D/g, '').slice(0, 6));
-                  setError('');
+                  setError(null);
                   setNotice('');
                 }}
                 onConfirm={confirm}
                 onResend={resendSetupCode}
-                pending={confirmSetup.isPending}
+                notice={notice}
                 resending={resend.isPending}
               />
             ) : status.data?.enabled ? (
@@ -249,7 +247,7 @@ export default function TwoFactorSettingsScreen() {
                   setActionChallenge(null);
                   setPassword('');
                   setCode('');
-                  setError('');
+                  setError(null);
                 }}
                 onPasswordChange={setPassword}
                 onCodeChange={(value) => setCode(value.toUpperCase())}
@@ -258,7 +256,7 @@ export default function TwoFactorSettingsScreen() {
                   if (!actionChallenge) return;
                   resend.mutate(actionChallenge.challengeToken, {
                     onSuccess: () => setNotice('A fresh code is on its way.'),
-                    onError: (err) => setError(messageOf(err)),
+                    onError: failed('Couldn’t send a new code'),
                   });
                 }}
                 pending={
@@ -266,6 +264,8 @@ export default function TwoFactorSettingsScreen() {
                   disable.isPending ||
                   regenerate.isPending
                 }
+                notice={notice}
+                failure={failure}
                 resending={resend.isPending}
               />
             ) : (
@@ -274,35 +274,53 @@ export default function TwoFactorSettingsScreen() {
                 password={password}
                 onPasswordChange={setPassword}
                 onSubmit={start}
-                pending={beginSetup.isPending}
               />
             )}
+          </KeyboardScroll>
 
-            {error ? (
-              <View className="bg-destructive/10 rounded-xl px-4 py-3 mt-4">
-                <Text className="text-destructive text-body">{error}</Text>
-              </View>
-            ) : null}
-            {notice ? (
-              <View className="bg-primary/10 rounded-xl px-4 py-3 mt-4">
-                <Text className="text-primary text-body">{notice}</Text>
-              </View>
-            ) : null}
-          </View>
-        </KeyboardScroll>
-        {showingCodes ? (
-          <FormFooter
-            label="Done"
-            disabled={!codesKept}
-            note={codesKept ? undefined : 'Tick the box once they’re saved'}
-            onPress={() => {
-              setRecoveryCodes([]);
-              setCodesKept(false);
-            }}
-          />
-        ) : null}
-      </KeyboardFrame>
+          {showingCodes ? (
+            <FormFooter
+              label="Done"
+              disabled={!codesKept}
+              note={codesKept ? undefined : 'Tick “I’ve saved these” first'}
+              notice={failure}
+              onPress={() => {
+                setRecoveryCodes([]);
+                setCodesKept(false);
+              }}
+            />
+          ) : setup ? (
+            <FormFooter
+              label={confirmSetup.isPending ? 'Verifying…' : 'Enable two-factor authentication'}
+              onPress={confirm}
+              disabled={!/^\d{6}$/.test(code)}
+              busy={confirmSetup.isPending}
+              notice={failure}
+            />
+          ) : isOn ? null : (
+            <FormFooter
+              label={beginSetup.isPending ? 'Sending code…' : 'Send verification code'}
+              onPress={start}
+              disabled={!password}
+              busy={beginSetup.isPending}
+              notice={failure}
+            />
+          )}
+        </KeyboardFrame>
+      )}
     </SafeAreaView>
+  );
+}
+
+/** What this step is, and the sentence that says what to do. */
+function StepTitle({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View className="gap-1.5">
+      <Text accessibilityRole="header" className="text-foreground text-title font-bold tracking-tight">
+        {title}
+      </Text>
+      <Text className="text-muted-foreground text-body">{children}</Text>
+    </View>
   );
 }
 
@@ -311,55 +329,28 @@ function DisabledState({
   password,
   onPasswordChange,
   onSubmit,
-  pending,
 }: {
   email?: string;
   password: string;
   onPasswordChange: (value: string) => void;
   onSubmit: () => void;
-  pending: boolean;
 }) {
-  const placeholder = usePlaceholderColor();
   return (
-    <View>
-      <View className="w-14 h-14 rounded-2xl bg-primary/10 items-center justify-center">
-        <ShieldCheckIcon size={27} className="text-primary" />
-      </View>
-      <Text className="text-foreground text-title leading-[30px] font-bold tracking-tight mt-5">
-        Add a second sign-in step
-      </Text>
-      <Text className="text-muted-foreground text-body leading-[22px] mt-2">
+    <>
+      <StepTitle title="Add a second sign-in step">
         After your password, Virgo will email a one-time code
         {email ? ` to ${email}` : ''}. No separate authenticator app is needed.
-      </Text>
-      <Text className="text-foreground text-meta font-semibold mt-7 mb-2">
-        Confirm your password
-      </Text>
-      <TextInput
-        value={password}
-        onChangeText={onPasswordChange}
-        onSubmitEditing={onSubmit}
-        secureTextEntry
-        autoCapitalize="none"
-        placeholder="Your Virgo password"
-        placeholderTextColor={placeholder}
-        className="min-h-14 bg-card border border-input rounded-xl px-4 text-foreground text-control"
-      />
-      <NoPasswordNote />
-      <Pressable
-        onPress={onSubmit}
-        disabled={!password || pending}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !password || pending }}
-        className={`min-h-12 rounded-xl py-4 items-center justify-center mt-4 active:scale-[0.98] ${password ? 'bg-action' : 'bg-muted'}`}
-      >
-        <Text
-          className={`text-control font-bold ${password ? 'text-action-foreground' : 'text-muted-foreground'}`}
-        >
-          {pending ? 'Sending code…' : 'Send verification code'}
-        </Text>
-      </Pressable>
-    </View>
+      </StepTitle>
+      <FormField label="Confirm your password">
+        <PasswordInput
+          value={password}
+          onChangeText={onPasswordChange}
+          onSubmitEditing={onSubmit}
+          placeholder="Your Virgo password"
+        />
+        <NoPasswordNote />
+      </FormField>
+    </>
   );
 }
 
@@ -369,7 +360,7 @@ function EmailSetup({
   onCodeChange,
   onConfirm,
   onResend,
-  pending,
+  notice,
   resending,
 }: {
   setup: TwoFactorSetup;
@@ -377,61 +368,35 @@ function EmailSetup({
   onCodeChange: (value: string) => void;
   onConfirm: () => void;
   onResend: () => void;
-  pending: boolean;
+  notice: string;
   resending: boolean;
 }) {
-  const placeholder = usePlaceholderColor();
-  const ready = /^\d{6}$/.test(code);
   return (
-    <View>
-      <View className="w-14 h-14 rounded-2xl bg-primary/10 items-center justify-center">
-        <MailIcon size={27} className="text-primary" />
-      </View>
-      <Text className="text-foreground text-title font-bold tracking-tight mt-5">
-        Check your email
-      </Text>
-      <Text className="text-muted-foreground text-body leading-[22px] mt-2">
+    <>
+      <StepTitle title="Check your email">
         We sent a six-digit code to {setup.email}. Enter it below within ten
         minutes to finish setup.
-      </Text>
-      <Text className="text-foreground text-meta font-semibold mt-7 mb-2">
-        Verification code
-      </Text>
-      <TextInput
-        value={code}
-        onChangeText={onCodeChange}
-        onSubmitEditing={onConfirm}
-        keyboardType="number-pad"
-        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
-        textContentType="oneTimeCode"
-        placeholder="000000"
-        placeholderTextColor={placeholder}
-        className="min-h-14 bg-card border border-input rounded-xl px-4 text-foreground text-title font-semibold tracking-[8px]"
-      />
-      <Pressable
-        onPress={onResend}
-        disabled={resending}
-        accessibilityRole="button"
-        className="self-start py-3 active:opacity-60"
-      >
-        <Text className="text-primary text-body font-semibold">
-          {resending ? 'Sending…' : 'Send a new code'}
-        </Text>
-      </Pressable>
-      <Pressable
-        onPress={onConfirm}
-        disabled={!ready || pending}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !ready || pending }}
-        className={`min-h-12 rounded-xl py-4 items-center justify-center mt-1 active:scale-[0.98] ${ready ? 'bg-action' : 'bg-muted'}`}
-      >
-        <Text
-          className={`text-control font-bold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}
-        >
-          {pending ? 'Verifying…' : 'Enable two-factor authentication'}
-        </Text>
-      </Pressable>
-    </View>
+      </StepTitle>
+      <View>
+        <FormField label="Verification code" hint={notice || undefined}>
+          <FormInput
+            value={code}
+            onChangeText={onCodeChange}
+            onSubmitEditing={onConfirm}
+            keyboardType="number-pad"
+            inputAccessoryViewButtonLabel={KEYBOARD_DONE}
+            textContentType="oneTimeCode"
+            placeholder="000000"
+          />
+        </FormField>
+        <TextButton
+          label="Send a new code"
+          onPress={onResend}
+          busy={resending && 'Sending…'}
+          className="self-start"
+        />
+      </View>
+    </>
   );
 }
 
@@ -449,6 +414,8 @@ function EnabledState({
   onSubmit,
   onResend,
   pending,
+  notice,
+  failure,
   resending,
 }: {
   email: string;
@@ -464,153 +431,122 @@ function EnabledState({
   onSubmit: () => void;
   onResend: () => void;
   pending: boolean;
+  notice: string;
+  failure: ReactNode;
   resending: boolean;
 }) {
-  const placeholder = usePlaceholderColor();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   // Six digits from the email, or a recovery code; the password before that.
-  const blocked =
-    (challenge
-      ? !(/^\d{6}$/.test(code.trim()) || code.replace(/[^A-Za-z2-7]/gi, '').length >= 10)
-      : !password) || pending;
+  const missing = challenge
+    ? !(/^\d{6}$/.test(code.trim()) || code.replace(/[^A-Za-z2-7]/gi, '').length >= 10)
+    : !password;
   return (
-    <View>
-      <View className="rounded-3xl bg-primary/10 p-5 flex-row gap-4">
-        <View className="w-11 h-11 rounded-2xl bg-card items-center justify-center">
-          <CheckCircle2Icon size={22} className="text-primary" />
-        </View>
-        <View className="flex-1">
-          <Text className="text-foreground text-control font-bold">
-            Two-factor authentication is on
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-[20px] mt-1">
-            Sign-in codes go to {email}. {remaining} recovery code
-            {remaining === 1 ? '' : 's'} remaining
-            {enabledAt
-              ? ` · Enabled ${new Date(enabledAt).toLocaleDateString()}`
-              : ''}
-          </Text>
-        </View>
-      </View>
+    <>
+      <FormCard>
+        <ListRow
+          first
+          lines={2}
+          lead={<CheckCircle2Icon size={20} color={palette.success} />}
+          title="Two-factor authentication is on"
+          note={`Sign-in codes go to ${email}. ${remaining} recovery code${remaining === 1 ? '' : 's'} remaining${
+            enabledAt ? ` · Enabled ${shortDate(enabledAt)}` : ''
+          }`}
+        />
+        {!action ? (
+          <ListRow
+            icon={RefreshCwIcon}
+            title="Replace recovery codes"
+            note="Invalidates every code you saved before"
+            onPress={() => onAction('regenerate')}
+          />
+        ) : null}
+      </FormCard>
 
       {!action ? (
-        <View className="mt-6 gap-3">
-          <PressableScale
-            onPress={() => onAction('regenerate')}
-            accessibilityRole="button"
-            className="min-h-14 rounded-2xl bg-secondary px-4 flex-row items-center gap-3"
-          >
-            <RefreshCwIcon size={18} className="text-primary" />
-            <View className="flex-1">
-              <Text className="text-foreground text-body font-semibold">
-                Replace recovery codes
-              </Text>
-              <Text className="text-muted-foreground text-meta mt-0.5">
-                Invalidates every code you saved before
-              </Text>
-            </View>
-          </PressableScale>
-          <PressableScale
-            onPress={() => onAction('disable')}
-            accessibilityRole="button"
-            className="min-h-14 rounded-2xl border border-destructive/30 px-4 flex-row items-center gap-3"
-          >
-            <ShieldOffIcon size={18} className="text-destructive" />
-            <View className="flex-1">
-              <Text className="text-destructive text-body font-semibold">
-                Turn off two-factor authentication
-              </Text>
-              <Text className="text-muted-foreground text-meta mt-0.5">
-                You will be signed out on every device
-              </Text>
-            </View>
-          </PressableScale>
-        </View>
+        <>
+          {/* A refusal that arrived after Cancel. */}
+          {failure}
+          <View>
+            <TextButton
+              tone="danger"
+              icon={ShieldOffIcon}
+              label="Turn off two-factor authentication"
+              onPress={() => onAction('disable')}
+            />
+            <Text className="text-muted-foreground text-meta text-center">
+              You will be signed out on every device
+            </Text>
+          </View>
+        </>
       ) : (
-        <View className="mt-7">
-          <Text className="text-foreground text-title font-bold tracking-tight">
-            {action === 'disable'
-              ? 'Turn off protection'
-              : 'Replace recovery codes'}
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-[20px] mt-1 mb-5">
+        <>
+          <StepTitle title={action === 'disable' ? 'Turn off protection' : 'Replace recovery codes'}>
             {challenge
               ? `Enter the six-digit code sent to ${challenge.email}, or use a saved recovery code.`
               : 'Confirm your password first. We’ll email a short-lived verification code.'}
-          </Text>
+          </StepTitle>
           {challenge ? (
-            <>
-              <TextInput
-                value={code}
-                onChangeText={onCodeChange}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                textContentType="oneTimeCode"
-                placeholder="Email or recovery code"
-                placeholderTextColor={placeholder}
-                className="min-h-14 bg-card border border-input rounded-xl px-4 text-foreground text-control"
-              />
-              <Pressable
+            <View>
+              <FormField label="Verification code" hint={notice || undefined}>
+                <FormInput
+                  value={code}
+                  onChangeText={onCodeChange}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  textContentType="oneTimeCode"
+                  placeholder="Email or recovery code"
+                />
+              </FormField>
+              <TextButton
+                label="Send a new code"
                 onPress={onResend}
-                disabled={resending}
-                accessibilityRole="button"
-                className="self-start py-3 active:opacity-60"
-              >
-                <Text className="text-primary text-body font-semibold">
-                  {resending ? 'Sending…' : 'Send a new code'}
-                </Text>
-              </Pressable>
-            </>
+                busy={resending && 'Sending…'}
+                className="self-start"
+              />
+            </View>
           ) : (
-            <TextInput
-              value={password}
-              onChangeText={onPasswordChange}
-              secureTextEntry
-              autoCapitalize="none"
-              placeholder="Virgo password"
-              placeholderTextColor={placeholder}
-              className="min-h-14 bg-card border border-input rounded-xl px-4 text-foreground text-control"
-            />
+            <FormField label="Confirm your password">
+              <PasswordInput
+                value={password}
+                onChangeText={onPasswordChange}
+                placeholder="Your Virgo password"
+              />
+            </FormField>
           )}
-          <View className="flex-row gap-3 mt-4">
-            <Pressable
-              onPress={() => onAction(null)}
-              accessibilityRole="button"
-              className="flex-1 min-h-12 rounded-xl bg-muted items-center justify-center active:opacity-60"
-            >
-              <Text className="text-foreground text-body font-semibold">Cancel</Text>
-            </Pressable>
-            <Pressable
-              onPress={onSubmit}
-              disabled={blocked}
-              accessibilityRole="button"
+          {failure}
+          <View className="flex-row gap-3">
+            <Button size="lg" tone="quiet" label="Cancel" onPress={() => onAction(null)} className="flex-1" />
+            <Button
+              size="lg"
+              // Red only for the press that turns it off, not for asking for the code.
+              tone={challenge && action === 'disable' ? 'danger' : 'main'}
+              label={
+                !challenge
+                  ? 'Send verification code'
+                  : action === 'disable'
+                    ? 'Turn off and sign out'
+                    : 'Replace codes'
+              }
+              busy={pending && (challenge ? 'Checking…' : 'Sending…')}
               // It looked ready while it would do nothing; muted until the code
               // or password is in, and said so to a screen reader (board 337).
-              accessibilityState={{ disabled: blocked, busy: pending }}
-              className={`flex-[2] min-h-12 rounded-xl items-center justify-center ${blocked && !pending ? 'bg-muted' : action === 'disable' ? 'bg-destructive-solid' : 'bg-action'}`}
-            >
-              <Text
-                className={`text-body font-bold ${blocked && !pending ? 'text-muted-foreground' : action === 'disable' ? 'text-destructive-foreground' : 'text-action-foreground'}`}
-              >
-                {pending
-                  ? challenge
-                    ? 'Checking…'
-                    : 'Sending…'
-                  : !challenge
-                    ? 'Send verification code'
-                    : action === 'disable'
-                      ? 'Turn off and sign out'
-                      : 'Replace codes'}
-              </Text>
-            </Pressable>
+              disabled={missing}
+              onPress={onSubmit}
+              className="flex-[2]"
+            />
           </View>
-        </View>
+        </>
       )}
-    </View>
+    </>
   );
 }
 
 /** How long "Copied" stays on the button. */
 const COPIED_MS = 2000;
+
+/** The phone's own fixed-width font: codes line up in it, and 0 and O differ. */
+const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
 /**
  * New recovery codes, shown once (board 304): Copy all says "Copied" for two
@@ -626,8 +562,6 @@ function RecoveryCodes({
   kept: boolean;
   onKeptChange: (next: boolean) => void;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -653,71 +587,55 @@ function RecoveryCodes({
   };
 
   return (
-    <View>
-      <View className="bg-card rounded-2xl border border-border/40 p-4 gap-3.5">
-        <View>
-          <Text accessibilityRole="header" className="text-foreground text-heading font-bold">
+    <>
+      <FormCard>
+        <View className="p-4 gap-4">
+          <SectionHeading note="Each one signs you in once if you can’t reach your email. You won’t see them again after you leave.">
             Save your recovery codes
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-[18px] mt-1">
-            Each one signs you in once if you can’t reach your email. You won’t see them again after you leave.
-          </Text>
-        </View>
-        <View className="flex-row flex-wrap" style={{ marginHorizontal: -4 }}>
-          {codes.map((value) => (
-            <View key={value} style={{ width: '50%', padding: 4 }}>
-              <View className="h-10 rounded-[10px] bg-muted items-center justify-center">
-                <Text
-                  selectable
-                  className="text-foreground text-body font-semibold font-mono tracking-[1px]"
-                >
-                  {value}
-                </Text>
+          </SectionHeading>
+          <View className="flex-row flex-wrap" style={{ margin: -4 }}>
+            {codes.map((value) => (
+              <View key={value} style={{ width: '50%', padding: 4 }}>
+                <View className="min-h-[40px] px-1 rounded-[14px] bg-muted items-center justify-center">
+                  <Text
+                    selectable
+                    className="text-foreground text-body font-semibold text-center"
+                    style={{ fontFamily: MONO }}
+                  >
+                    {value}
+                  </Text>
+                </View>
               </View>
-            </View>
-          ))}
+            ))}
+          </View>
+          <View className="flex-row gap-3">
+            <Button
+              tone="quiet"
+              icon={copied ? CheckIcon : ClipboardIcon}
+              label={copied ? 'Copied' : 'Copy all'}
+              accessibilityLabel={copied ? 'Copied' : 'Copy all codes'}
+              onPress={() => void copyAll()}
+              className="flex-1"
+            />
+            <Button
+              tone="quiet"
+              icon={ShareIcon}
+              label="Share…"
+              accessibilityLabel="Share the codes"
+              onPress={share}
+              className="flex-1"
+            />
+          </View>
         </View>
-        <View className="flex-row gap-2">
-          <Pressable
-            onPress={() => void copyAll()}
-            accessibilityRole="button"
-            accessibilityLabel={copied ? 'Copied' : 'Copy all codes'}
-            className="flex-1 min-h-11 rounded-xl border border-border bg-card flex-row items-center justify-center gap-2 active:opacity-60"
-          >
-            {copied ? (
-              <CheckIcon size={16} color={palette.success} />
-            ) : (
-              <ClipboardIcon size={16} color={palette.foreground} />
-            )}
-            <Text className={`text-body font-semibold ${copied ? 'text-success' : 'text-foreground'}`}>
-              {copied ? 'Copied' : 'Copy all'}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={share}
-            accessibilityRole="button"
-            accessibilityLabel="Share the codes"
-            className="flex-1 min-h-11 rounded-xl border border-border bg-card flex-row items-center justify-center gap-2 active:opacity-60"
-          >
-            <ShareIcon size={16} color={palette.foreground} />
-            <Text className="text-foreground text-body font-semibold">Share…</Text>
-          </Pressable>
-        </View>
-      </View>
+      </FormCard>
 
-      <Pressable
+      <PickRow
+        many
+        bare
+        title="I’ve saved these somewhere safe"
+        on={kept}
         onPress={() => onKeptChange(!kept)}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: kept }}
-        className="mt-4 min-h-11 flex-row items-center gap-3 active:opacity-60"
-      >
-        <View
-          className={`w-6 h-6 rounded-md items-center justify-center ${kept ? 'bg-action' : 'border-2 border-input'}`}
-        >
-          {kept ? <CheckIcon size={15} strokeWidth={3} color={palette.actionForeground} /> : null}
-        </View>
-        <Text className="flex-1 text-foreground text-body">I’ve saved these somewhere safe</Text>
-      </Pressable>
-    </View>
+      />
+    </>
   );
 }

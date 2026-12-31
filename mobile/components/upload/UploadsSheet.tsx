@@ -1,16 +1,19 @@
 import { memo, useCallback, useMemo } from 'react';
-import { Alert, FlatList, Pressable, Text, View, useWindowDimensions, type ListRenderItem } from 'react-native';
-import { CheckIcon, RotateCwIcon, XIcon } from 'lucide-react-native';
+import { FlatList, Text, View, useWindowDimensions, type ListRenderItem } from 'react-native';
+import { CheckIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { Button, IconButton, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { SheetHeader } from '@/components/SheetHeader';
+import { uploadProblem } from '@/components/upload/upload-problem';
 import { UploadThumb } from '@/components/upload/UploadThumb';
-import { formatBytes } from '@/src/api';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { uploadsSheet, useUploadsSheetOpen } from '@/src/lib/uploads-sheet';
 import { isWaitingForConnection, useUploadQueue, type UploadTask } from '@/src/providers/UploadProvider';
+import { sizeText } from '@/src/lib/size-text';
 
-for (const Icon of [CheckIcon, RotateCwIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /** What is going first, then what failed, then what is waiting, then what is done. */
 const ORDER = { uploading: 0, failed: 1, queued: 2, done: 3 } as const;
@@ -35,6 +38,7 @@ export function UploadsSheet() {
   const visible = useUploadsSheetOpen();
   const { height } = useWindowDimensions();
   const { tasks, active, overall, retry, remove, clearFinished } = useUploadQueue();
+  const question = useConfirm();
 
   const summary = useMemo(() => {
     let done = 0;
@@ -70,53 +74,54 @@ export function UploadsSheet() {
 
   return (
     <BottomSheet visible={visible} onClose={uploadsSheet.close}>
-      <View className="px-5 pt-1">
-        <View className="flex-row items-baseline justify-between gap-3">
-          <Text className="flex-1 text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header" accessibilityLiveRegion="polite">
-            {title}
-          </Text>
-          {running.length > 1 ? (
-            // A batch could only be stopped one file at a time.
-            <Pressable
-              onPress={() =>
-                Alert.alert('Stop these uploads?', 'Files already uploaded stay in the album.', [
-                  { text: 'Keep going', style: 'cancel' },
-                  { text: 'Stop all', style: 'destructive', onPress: () => running.forEach((task) => remove(task.id)) },
-                ])
-              }
-              accessibilityRole="button"
-              hitSlop={10}
-              className="active:opacity-60"
-            >
-              <Text className="text-destructive text-body font-semibold">Stop all</Text>
-            </Pressable>
-          ) : failed.length > 1 ? (
-            <Pressable
-              onPress={() => failed.forEach((task) => retry(task.id))}
-              accessibilityRole="button"
-              hitSlop={10}
-              className="active:opacity-60"
-            >
-              <Text className="text-primary text-body font-semibold">Retry all</Text>
-            </Pressable>
-          ) : done > 0 && !active ? (
-            <Pressable onPress={clearFinished} accessibilityRole="button" hitSlop={10} className="active:opacity-60">
-              <Text className="text-muted-foreground text-meta font-semibold">Clear</Text>
-            </Pressable>
-          ) : null}
-        </View>
+      <View accessibilityLiveRegion="polite">
+        <SheetHeader
+          title={title}
+          right={
+            running.length > 1 ? (
+              // A batch could only be stopped one file at a time.
+              <TextButton
+                tone="danger"
+                icon={null}
+                label="Stop all"
+                onPress={() =>
+                  question.ask({
+                    title: 'Stop these uploads?',
+                    message: 'Files already uploaded stay in the album.',
+                    cancelLabel: 'Keep going',
+                    confirmLabel: 'Stop all',
+                    busyLabel: 'Stopping…',
+                    onConfirm: () => running.forEach((task) => remove(task.id)),
+                  })
+                }
+                className="px-2"
+              />
+            ) : failed.length > 1 ? (
+              <Button
+                size="sm"
+                label="Retry all"
+                onPress={() => failed.forEach((task) => retry(task.id))}
+                className="mr-2"
+              />
+            ) : done > 0 && !active ? (
+              <TextButton tone="quiet" label="Clear" onPress={clearFinished} className="px-2" />
+            ) : undefined
+          }
+        />
+      </View>
 
+      <View className="px-5">
         {tasks.length > 0 && (
           <>
-            <View className="mt-2.5 mb-1.5 h-1.5 rounded-full bg-muted overflow-hidden">
+            <View className="mb-2 h-1.5 rounded-full bg-muted overflow-hidden">
               <View
-                className={`h-full rounded-full ${active ? 'bg-action' : failed.length > 0 ? 'bg-destructive' : 'bg-success'}`}
+                className={`h-full rounded-full ${active ? 'bg-primary' : failed.length > 0 ? 'bg-destructive' : 'bg-success'}`}
                 style={{ width: `${Math.round(Math.min(active ? overall : 1, 1) * 100)}%` }}
               />
             </View>
-            <Text className="text-muted-foreground text-meta leading-[18px]">
+            <Text className="text-muted-foreground text-meta">
               {active
-                ? `${formatBytes(sentBytes)} of ${formatBytes(totalBytes)}. It carries on if you leave.`
+                ? `${sizeText(sentBytes)} of ${sizeText(totalBytes)}. It carries on if you leave.`
                 : failed.length > 0
                   ? 'The rest are in their albums.'
                   : 'They are in their albums now.'}
@@ -134,13 +139,15 @@ export function UploadsSheet() {
         windowSize={5}
         style={{ maxHeight: Math.round(height * 0.5) }}
         alwaysBounceVertical={false}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 12 }}
+        contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: 6, paddingBottom: 12 }}
         ListEmptyComponent={
-          <Text className="text-muted-foreground text-meta leading-5 py-6">
+          <Text className="text-muted-foreground text-meta py-6">
             Files you add to an album show here while they upload.
           </Text>
         }
       />
+      {/* Inside the sheet, so it opens over it. */}
+      {question.element}
     </BottomSheet>
   );
 }
@@ -173,26 +180,26 @@ const Row = memo(function Row({
         {failed ? <View className="absolute inset-0 bg-destructive/25" /> : null}
       </View>
       <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
           {task.name}
         </Text>
         <Text
-          className={`text-meta leading-[18px] ${failed ? 'text-destructive' : 'text-muted-foreground'}`}
+          className={`text-meta ${failed ? 'text-destructive' : 'text-muted-foreground'}`}
           numberOfLines={failed ? 3 : 1}
         >
           {failed
-            ? task.error || 'This file did not upload.'
+            ? uploadProblem(task)
             : task.status === 'done'
               ? 'Uploaded'
               : isWaitingForConnection(task)
-                ? `Waiting for a connection · ${formatBytes(task.sizeBytes)}`
+                ? `Waiting for a connection · ${sizeText(task.sizeBytes)}`
                 : task.status === 'queued'
-                  ? `Waiting · ${formatBytes(task.sizeBytes)}`
-                  : formatBytes(task.sizeBytes)}
+                  ? `Waiting · ${sizeText(task.sizeBytes)}`
+                  : sizeText(task.sizeBytes)}
         </Text>
         {going ? (
           <View className="mt-1.5 h-1 rounded-full bg-muted overflow-hidden">
-            <View className="h-full rounded-full bg-action" style={{ width: `${Math.round(Math.min(task.progress, 1) * 100)}%` }} />
+            <View className="h-full rounded-full bg-primary" style={{ width: `${Math.round(Math.min(task.progress, 1) * 100)}%` }} />
           </View>
         ) : null}
       </View>
@@ -207,26 +214,15 @@ const Row = memo(function Row({
             </Text>
           ) : null}
           {failed ? (
-            <Pressable
-              onPress={() => onRetry(task.id)}
-              accessibilityRole="button"
-              accessibilityLabel={`Try ${task.name} again`}
-              hitSlop={4}
-              className="h-9 px-3 rounded-full bg-muted flex-row items-center gap-1.5 active:opacity-60"
-            >
-              <RotateCwIcon size={13} className="text-foreground" />
-              <Text className="text-foreground text-meta font-semibold">Retry</Text>
-            </Pressable>
+            <Button size="sm" label="Retry" accessibilityLabel={`Retry ${task.name}`} onPress={() => onRetry(task.id)} />
           ) : null}
-          <Pressable
+          <IconButton
+            icon={XIcon}
+            tone="muted"
+            label={going ? `Stop uploading ${task.name}` : `Remove ${task.name} from uploads`}
             onPress={() => onRemove(task.id)}
-            accessibilityRole="button"
-            accessibilityLabel={going ? `Stop uploading ${task.name}` : `Remove ${task.name} from uploads`}
-            hitSlop={6}
-            className="w-9 h-9 items-center justify-center active:opacity-60"
-          >
-            <XIcon size={16} className="text-muted-foreground" />
-          </Pressable>
+            className="-mr-3"
+          />
         </View>
       )}
     </View>

@@ -1,17 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { CheckIcon, GlobeIcon, LockIcon, PlusIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
-import { FormInput } from '@/components/Form';
+import { Button, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { DialogError } from '@/components/DialogCard';
+import { FormCard, FormField, FormInput } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
+import { SheetHeader } from '@/components/SheetHeader';
+import { Skeleton } from '@/components/Skeleton';
 import { NewShelfForm } from '@/components/shelves/NewShelfForm';
-import { Radio, SheetButton } from '@/components/shelves/ShelfBits';
+import { PickMark } from '@/components/PickMark';
 import { ShelfMosaic, shelfCoverUrls } from '@/components/shelves/ShelfMosaic';
-import { useShelfActions, useShelves, useTheme } from '@/src/hooks';
+import { useShelfActions, useShelves } from '@/src/hooks';
 import type { FeedItem } from '@/src/api';
+import { announce } from '@/src/lib/announce';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { profileActionMessage } from '@/src/lib/profile-media';
-import { PALETTES } from '@/theme';
+import { sayErrorLine } from '@/src/lib/say-error';
 
 for (const Icon of [CheckIcon, GlobeIcon, LockIcon, PlusIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -49,13 +57,12 @@ export function KeepSheet({
   /** Where it went, so the next Keep can go there in one tap. */
   onKept?: (shelf: { id: string; name: string }) => void;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { shelves, isLoading, loadFailed, refetch } = useShelves({
     holding: item?.id,
     enabled: item !== null,
   });
   const { keep, unkeep, createShelf } = useShelfActions();
+  const question = useConfirm();
   const keptOn = shelves.filter((shelf) => shelf.holds);
   const kept = keptOn.length > 0;
 
@@ -63,10 +70,14 @@ export function KeepSheet({
   const [note, setNote] = useState('');
   const [naming, setNaming] = useState(false);
   // Keeping to the new shelf and taking it off the old ones are separate
-  // requests, with a moment between them when neither is pending. So is
-  // taking it off several shelves at once.
+  // requests, with a moment between them when neither is pending.
   const [moving, setMoving] = useState(false);
-  const [clearing, setClearing] = useState(false);
+  /** Why the last keep or move was refused, over the buttons. */
+  const [problem, setProblem] = useState<string | null>(null);
+  const refuse = (line: string) => {
+    setProblem(line);
+    announce(line);
+  };
 
   // Each showcase starts fresh: last time's shelf and last time's reason are
   // about the last photograph, not this one.
@@ -76,7 +87,7 @@ export function KeepSheet({
       setNote('');
       setNaming(false);
       setMoving(false);
-      setClearing(false);
+      setProblem(null);
     }
   }, [item?.id]);
 
@@ -85,28 +96,21 @@ export function KeepSheet({
   const list = useRef<ScrollView>(null);
   const typing = useRef(false);
 
-  const busy = keep.isPending || createShelf.isPending || unkeep.isPending || moving || clearing;
+  const busy = keep.isPending || createShelf.isPending || unkeep.isPending || moving;
   /** Somewhere new chosen for something already kept: it can move there. */
   const canMove = kept && chosen !== null && !keptOn.some((s) => s.id === chosen);
 
   const takeOff = (shelfId: string, name: string) => {
     if (!item) return;
-    Alert.alert(`Take it off ${name}?`, 'It stays in the feed and on their profile.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Take off',
-        style: 'destructive',
-        onPress: () =>
-          unkeep.mutate(
-            // Still "Kept" on the card if another shelf has it too.
-            { shelfId, showcaseId: item.id, stillKept: keptOn.length > 1 },
-            {
-              onError: (error) =>
-                Alert.alert("Couldn't take it off", profileActionMessage(error, 'keep')),
-            },
-          ),
-      },
-    ]);
+    // Still "Kept" on the card if another shelf has it too.
+    const stillKept = keptOn.length > 1;
+    question.ask({
+      title: `Take it off ${name}?`,
+      message: 'It stays in the feed and on their profile.',
+      confirmLabel: 'Take off',
+      busyLabel: 'Taking it off…',
+      onConfirm: () => unkeep.mutateAsync({ shelfId, showcaseId: item.id, stillKept }),
+    });
   };
 
   /** Take it off, beside the title: the one shelf it is on, or all of them. */
@@ -116,35 +120,26 @@ export function KeepSheet({
       takeOff(keptOn[0].id, keptOn[0].name);
       return;
     }
-    const on = keptOn;
-    Alert.alert(
-      'Take it off your shelves?',
-      `It is on ${on.map((shelf) => shelf.name).join(', ')}. It stays in the feed and on their profile.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Take off',
-          style: 'destructive',
-          onPress: async () => {
-            setClearing(true);
-            try {
-              for (const [i, shelf] of on.entries()) {
-                await unkeep.mutateAsync({
-                  shelfId: shelf.id,
-                  showcaseId: item.id,
-                  // Only the last one off makes the card say it is not kept.
-                  stillKept: i < on.length - 1,
-                });
-              }
-            } catch (error) {
-              Alert.alert("Couldn't take it off", profileActionMessage(error, 'keep'));
-            } finally {
-              setClearing(false);
-            }
-          },
-        },
-      ],
-    );
+    // Taken from the front as each one goes, so that trying again after a
+    // failure carries on with what is left.
+    const left = [...keptOn];
+    question.ask({
+      title: 'Take it off your shelves?',
+      message: `It is on ${left.map((shelf) => shelf.name).join(', ')}. It stays in the feed and on their profile.`,
+      confirmLabel: 'Take off',
+      busyLabel: 'Taking it off…',
+      onConfirm: async () => {
+        while (left.length > 0) {
+          await unkeep.mutateAsync({
+            shelfId: left[0].id,
+            showcaseId: item.id,
+            // Only the last one off makes the card say it is not kept.
+            stillKept: left.length > 1,
+          });
+          left.shift();
+        }
+      },
+    });
   };
 
   const addShelf = ({ name, isPublic }: { name: string; isPublic: boolean }) => {
@@ -158,8 +153,6 @@ export function KeepSheet({
           const made = result.data.find((s) => s.name.toLowerCase() === name.toLowerCase());
           if (made) setChosen(made.id);
         },
-        onError: (error) =>
-          Alert.alert("Couldn't add that shelf", profileActionMessage(error, 'shelf')),
       },
     );
   };
@@ -167,6 +160,7 @@ export function KeepSheet({
   const confirm = () => {
     if (!item || !chosen) return;
     const shelf = shelves.find((s) => s.id === chosen);
+    setProblem(null);
     keep.mutate(
       {
         shelfId: chosen,
@@ -179,8 +173,7 @@ export function KeepSheet({
           if (shelf) onKept?.({ id: shelf.id, name: shelf.name });
           onClose();
         },
-        onError: (error) =>
-          Alert.alert("Couldn't keep it", profileActionMessage(error, 'keep')),
+        onError: (error) => refuse(profileActionMessage(error, 'keep')),
       },
     );
   };
@@ -189,6 +182,8 @@ export function KeepSheet({
     if (!item || !chosen) return;
     const shelf = shelves.find((s) => s.id === chosen);
     setMoving(true);
+    setProblem(null);
+    let landed = false;
     try {
       // Onto the new shelf first: a failure part-way leaves it kept twice,
       // which is fixable from here, rather than kept nowhere.
@@ -198,13 +193,18 @@ export function KeepSheet({
         note: note.trim() || undefined,
         alreadyKept: true,
       });
+      landed = true;
       for (const old of keptOn) {
         await unkeep.mutateAsync({ shelfId: old.id, showcaseId: item.id, stillKept: true });
       }
       if (shelf) onKept?.({ id: shelf.id, name: shelf.name });
       onClose();
     } catch (error) {
-      Alert.alert("Couldn't move it", profileActionMessage(error, 'keep'));
+      refuse(
+        landed
+          ? `It’s on ${shelf?.name ?? 'the new shelf'} now, but couldn’t be taken off where it was. Tap that shelf to take it off.`
+          : sayErrorLine(error, 'Couldn’t move it'),
+      );
     } finally {
       setMoving(false);
     }
@@ -217,78 +217,73 @@ export function KeepSheet({
           onCancel={() => setNaming(false)}
           onSubmit={addShelf}
           pending={createShelf.isPending}
+          error={createShelf.error ? profileActionMessage(createShelf.error, 'shelf') : null}
         />
       ) : (
         <>
-          <View className="px-5">
-            <View className="min-h-8 flex-row items-center justify-between">
-              <Text
-                accessibilityRole="header"
-                className="text-foreground text-heading leading-[26px] font-bold"
-              >
-                {/* Known to be kept before the shelves say where. */}
-                {kept || (isLoading && item?.keptByMe) ? 'Kept' : 'Keep it on a shelf'}
-              </Text>
-              {kept ? (
-                <Pressable
-                  onPress={takeOffAll}
-                  disabled={busy}
-                  hitSlop={12}
-                  accessibilityRole="button"
-                  className="active:opacity-60"
-                  style={{ opacity: busy ? 0.5 : 1 }}
-                >
-                  <Text className="text-destructive text-body font-semibold">Take it off</Text>
-                </Pressable>
-              ) : null}
-            </View>
-            <Text className="text-muted-foreground text-meta leading-[18px] mt-1">
-              {keptOn.length === 1
+          <SheetHeader
+            // Known to be kept before the shelves say where.
+            title={kept || (isLoading && item?.keptByMe) ? 'Kept' : 'Keep it on a shelf'}
+            note={
+              keptOn.length === 1
                 ? `It is on ${keptOn[0].name}. Choose another shelf to move it, or keep it on both.`
                 : kept
                   ? `It is on ${keptOn.map((shelf) => shelf.name).join(', ')}. Choose another shelf to move it there, or tap one it is on to take it off.`
-                  : `What you keep always credits ${item?.maker?.displayName ?? 'the maker'}. They can take the work down; it is never copied out of their hands.`}
-            </Text>
-          </View>
+                  : `What you keep always credits ${item?.maker?.displayName ?? 'the maker'}. They can take the work down; it is never copied out of their hands.`
+            }
+            right={
+              kept ? (
+                <TextButton
+                  tone="danger"
+                  icon={null}
+                  label="Take it off"
+                  onPress={takeOffAll}
+                  disabled={busy}
+                  className="px-2"
+                />
+              ) : undefined
+            }
+          />
 
           <ScrollView
             ref={list}
-            className="mt-3.5"
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: 20 }}
+            contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN }}
             onLayout={() => {
               if (typing.current) list.current?.scrollToEnd({ animated: true });
             }}
           >
             {isLoading ? (
-              <View className="py-8 items-center">
-                <ActivityIndicator color={palette.primary} />
-              </View>
+              <ShelvesLoading />
             ) : loadFailed && shelves.length === 0 ? (
               // Not "no shelves": that offered only New shelf, and a second
               // shelf of the same name is how a failed load turned into clutter.
               <LoadFailed what="your shelves" onRetry={() => refetch()} compact />
             ) : (
-              <View className="rounded-[20px] border border-border/40 bg-card overflow-hidden">
+              <FormCard>
                 {shelves.map((shelf, index) => {
                   const on = chosen === shelf.id;
                   const holds = Boolean(shelf.holds);
                   return (
                     <Pressable
                       key={shelf.id}
-                      onPress={() => (holds ? takeOff(shelf.id, shelf.name) : setChosen(shelf.id))}
+                      onPress={() => {
+                        setProblem(null);
+                        if (holds) takeOff(shelf.id, shelf.name);
+                        else setChosen(shelf.id);
+                      }}
                       disabled={busy}
                       accessibilityRole="button"
                       accessibilityState={{ selected: on || holds }}
                       accessibilityHint={holds ? 'Kept here. Double tap to take it off.' : undefined}
-                      className={`min-h-[68px] flex-row items-center gap-3 pl-2.5 pr-4 py-2 active:opacity-60 ${
+                      className={`min-h-[68px] flex-row items-center gap-3 px-4 py-2.5 active:opacity-60 ${
                         index === 0 ? '' : 'border-t border-border/40'
                       }`}
                     >
                       <ShelfMosaic urls={shelfCoverUrls(shelf)} size={48} radius={12} />
                       <View className="flex-1 min-w-0">
                         <Text
-                          className="text-foreground text-body leading-5 font-semibold"
+                          className="text-foreground text-body font-semibold"
                           numberOfLines={1}
                         >
                           {shelf.name}
@@ -299,7 +294,7 @@ export function KeepSheet({
                           ) : (
                             <LockIcon size={12} className="text-muted-foreground" />
                           )}
-                          <Text className="text-muted-foreground text-meta leading-[18px]">
+                          <Text className="text-muted-foreground text-meta">
                             {shelf.count} kept · {shelf.isPublic ? 'Public' : 'Private'}
                           </Text>
                         </View>
@@ -307,90 +302,121 @@ export function KeepSheet({
                       {holds ? (
                         <View className="flex-row items-center gap-1">
                           <CheckIcon size={14} strokeWidth={2.5} className="text-success" />
-                          <Text className="text-success text-meta leading-[18px] font-semibold">
+                          <Text className="text-success text-meta font-semibold">
                             Kept here
                           </Text>
                         </View>
                       ) : (
-                        <Radio on={on} />
+                        <PickMark on={on} />
                       )}
                     </Pressable>
                   );
                 })}
 
-                <Pressable
-                  onPress={() => setNaming(true)}
+                <ListRow
+                  first={shelves.length === 0}
+                  // As wide as the shelves' pictures, so the names line up.
+                  lead={
+                    <View className="w-12 h-12 rounded-xl bg-muted items-center justify-center">
+                      <PlusIcon size={20} className="text-foreground" />
+                    </View>
+                  }
+                  title="New shelf"
+                  arrow={false}
+                  onPress={() => {
+                    setProblem(null);
+                    setNaming(true);
+                  }}
                   disabled={busy}
-                  accessibilityRole="button"
-                  className={`min-h-[60px] flex-row items-center gap-3 pl-2.5 pr-4 py-1.5 active:opacity-60 ${
-                    shelves.length === 0 ? '' : 'border-t border-border/40'
-                  }`}
-                >
-                  <View className="w-12 h-12 rounded-xl bg-muted items-center justify-center">
-                    <PlusIcon size={20} className="text-foreground" />
-                  </View>
-                  <Text className="text-foreground text-body leading-5 font-semibold">
-                    New shelf
-                  </Text>
-                </Pressable>
-              </View>
+                />
+              </FormCard>
             )}
 
             {chosen && (
-              <View className="pt-4 gap-2">
-                <Text className="text-foreground text-body leading-5 font-semibold">
-                  Why this one{' '}
-                  <Text className="text-muted-foreground font-normal">
-                    optional, shown on your shelf
-                  </Text>
-                </Text>
-                <FormInput
-                  value={note}
-                  onChangeText={setNote}
-                  maxLength={200}
-                  accessibilityLabel="Why this one. Optional, and shown on your shelf"
-                  onFocus={() => {
-                    typing.current = true;
-                  }}
-                  onBlur={() => {
-                    typing.current = false;
-                  }}
-                />
+              <View className="pt-5">
+                <FormField label="Why this one" optional hint="Shown on your shelf.">
+                  <FormInput
+                    value={note}
+                    onChangeText={setNote}
+                    maxLength={200}
+                    accessibilityLabel="Why this one. Optional, and shown on your shelf"
+                    onFocus={() => {
+                      typing.current = true;
+                    }}
+                    onBlur={() => {
+                      typing.current = false;
+                    }}
+                  />
+                </FormField>
               </View>
             )}
           </ScrollView>
 
-          <View className="px-5 pt-5 pb-3 flex-row gap-2">
-            {kept ? (
-              <>
-                <SheetButton
-                  // "Both" is two; a third shelf is another.
-                  label={keptOn.length === 1 ? 'Keep on both' : 'Keep here too'}
+          <View className="px-5 pt-5 pb-3 gap-3">
+            {problem ? <DialogError>{problem}</DialogError> : null}
+            <View className="flex-row gap-3">
+              {kept ? (
+                <>
+                  <Button
+                    size="lg"
+                    tone="quiet"
+                    // "Both" is two; a third shelf is another.
+                    label={keptOn.length === 1 ? 'Keep on both' : 'Keep here too'}
+                    onPress={confirm}
+                    disabled={!canMove || busy}
+                    busy={keep.isPending && !moving && 'Keeping…'}
+                    accessibilityHint="Keeps it on this shelf as well as where it is now"
+                    className="flex-1"
+                  />
+                  <Button
+                    size="lg"
+                    label="Move here"
+                    onPress={() => void move()}
+                    disabled={!canMove || busy}
+                    busy={moving && 'Moving…'}
+                    className="flex-1"
+                  />
+                </>
+              ) : (
+                <Button
+                  size="lg"
+                  label="Keep it"
                   onPress={confirm}
-                  disabled={!canMove || busy}
-                  busy={keep.isPending && !moving}
-                  accessibilityHint="Keeps it on this shelf as well as where it is now"
+                  disabled={!chosen || busy}
+                  busy={keep.isPending && 'Keeping…'}
+                  className="flex-1"
                 />
-                <SheetButton
-                  label={moving ? 'Moving…' : 'Move here'}
-                  onPress={() => void move()}
-                  filled
-                  disabled={!canMove || busy}
-                  busy={moving}
-                />
-              </>
-            ) : (
-              <SheetButton
-                label={keep.isPending ? 'Keeping…' : 'Keep it'}
-                onPress={confirm}
-                filled
-                disabled={!chosen || busy}
-                busy={keep.isPending}
-              />
-            )}
+              )}
+            </View>
           </View>
         </>
       )}
+      {/* Inside the sheet, so it opens over it. */}
+      {question.element}
     </BottomSheet>
+  );
+}
+
+/** The shelves' rows, in outline. */
+function ShelvesLoading() {
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading your shelves">
+      <FormCard>
+        {[0, 1, 2].map((i) => (
+          <View
+            key={i}
+            className={`min-h-[68px] flex-row items-center gap-3 px-4 py-2.5 ${
+              i === 0 ? '' : 'border-t border-border/40'
+            }`}
+          >
+            <Skeleton className="rounded-xl" style={{ width: 48, height: 48 }} />
+            <View className="flex-1 gap-2">
+              <Skeleton style={{ width: '50%', height: 14 }} />
+              <Skeleton style={{ width: '32%', height: 11 }} />
+            </View>
+          </View>
+        ))}
+      </FormCard>
+    </View>
   );
 }

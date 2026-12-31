@@ -15,6 +15,8 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { SectionHeading } from '@/components/SectionHeading';
+import { SheetHeader } from '@/components/SheetHeader';
 import { usePlanLimits } from '@/src/hooks';
 
 for (const Icon of [
@@ -56,7 +58,7 @@ const GROUPS: { title: string; items: CreateItem[] }[] = [
   {
     title: 'Share',
     items: [
-      { kind: 'showcase', label: 'Showcase', detail: 'Post your work to the Feed', icon: ImagePlusIcon },
+      { kind: 'showcase', label: 'Post', detail: 'Your work, in the Feed', icon: ImagePlusIcon },
       { kind: 'job', label: 'Job', detail: 'Hire people for a shoot', icon: BriefcaseIcon },
     ],
   },
@@ -139,19 +141,13 @@ export function CreateSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel="Close, create nothing">
-      <View className="px-5 pt-1 pb-2">
-        <Text accessibilityRole="header" className="text-foreground text-title font-bold tracking-tight">
-          Create
-        </Text>
-      </View>
+      <SheetHeader title="Create" />
       {/* Four groups are taller than a small phone's sheet can be, so the
           list scrolls rather than losing its last rows under the edge. */}
       <ScrollView style={{ flexShrink: 1 }} bounces={false} showsVerticalScrollIndicator={false}>
       {GROUPS.map((group) => (
         <View key={group.title} className="pt-2">
-          <Text className="px-5 pb-1 text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px]">
-            {group.title}
-          </Text>
+          <SectionHeading quiet className="px-5 pb-1">{group.title}</SectionHeading>
           {group.items.map((item) => {
             const Icon = item.icon;
             const here = item.kind === current;
@@ -174,7 +170,7 @@ export function CreateSheet({
                   <Icon size={20} className={here ? 'text-primary-foreground' : 'text-primary'} />
                 </View>
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-body font-bold">{item.label}</Text>
+                  <Text className="text-foreground text-body font-semibold">{item.label}</Text>
                   <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
                     {item.detail}
                   </Text>

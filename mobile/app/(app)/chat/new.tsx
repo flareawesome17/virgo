@@ -1,25 +1,29 @@
-import { View, Text, Pressable, TextInput, Alert, ActivityIndicator, FlatList } from 'react-native';
-import { KeyboardFrame, useFooterInset } from '@/components/KeyboardForm';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlatList, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { goToTab } from '@/src/lib/navigation';
 import { useMemo, useState } from 'react';
-import { CheckIcon, ChevronRightIcon, UsersIcon, SearchIcon } from 'lucide-react-native';
-import { EmptyState } from '@/components/EmptyState';
+import { UsersIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useCreateGroupChat, useOpenDirectChat, useTheme } from '@/src/hooks';
+import { useCreateGroupChat, useOpenDirectChat } from '@/src/hooks';
 import { useAllConnections } from '@/src/hooks/useFriends';
+import { usePageBottom } from '@/src/lib/layout';
+import { goToTab } from '@/src/lib/navigation';
+import { toastError } from '@/src/lib/toast';
+import { EmptyState } from '@/components/EmptyState';
+import { FormField, FormFooter, FormInput, FormSaveError } from '@/components/Form';
+import { FormHeader } from '@/components/FormHeader';
+import { InsetFrame } from '@/components/InsetFrame';
+import { KeyboardFrame } from '@/components/KeyboardForm';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
-import { usePlaceholderColor } from '@/components/Form';
-import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
-import { ChatAvatar } from '@/components/chat/ChatAvatar';
-import { PALETTES } from '@/theme';
-import { alertError } from '@/src/lib/toast';
+import { PersonFace } from '@/components/PersonFace';
+import { PickRow } from '@/components/PickRow';
+import { goBackOr } from '@/components/ScreenHeader';
+import { SearchField } from '@/components/SearchField';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CardListSkeleton } from '@/components/Skeleton';
 import type { Friend } from '@/src/api';
 
-for (const Icon of [CheckIcon, ChevronRightIcon, UsersIcon, SearchIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(UsersIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * Starts a chat (board 322).
@@ -34,10 +38,7 @@ for (const Icon of [CheckIcon, ChevronRightIcon, UsersIcon, SearchIcon]) {
  * here would just produce an error.
  */
 export default function NewChatScreen() {
-  const { isDark } = useTheme();
-  const footerInset = useFooterInset();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholder = usePlaceholderColor();
+  const pageBottom = usePageBottom();
   const [group, setGroup] = useState(false);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -66,31 +67,20 @@ export default function NewChatScreen() {
     setOpening(userId);
     openDirect.mutate(userId, {
       onSuccess: ({ id }) => router.replace(`/chat/${id}`),
-      onError: (err: unknown) => alertError('Couldn’t open chat', err),
+      onError: (err: unknown) => toastError('Couldn’t open chat', err, () => openWith(userId)),
       onSettled: () => setOpening(null),
     });
   };
 
-  const tap = (userId: string) => {
-    if (!group) {
-      openWith(userId);
-      return;
-    }
+  const toggle = (userId: string) =>
     setSelected((prev) => (prev.includes(userId) ? prev.filter((x) => x !== userId) : [...prev, userId]));
-  };
 
+  const named = title.trim().length > 0;
   const create = () => {
-    if (selected.length === 0) return;
-    if (!title.trim()) {
-      Alert.alert('Name the group', 'Give the group a name so people recognise it.');
-      return;
-    }
+    if (selected.length === 0 || !named) return;
     createGroup.mutate(
       { title: title.trim(), memberIds: selected },
-      {
-        onSuccess: ({ id }) => router.replace(`/chat/${id}`),
-        onError: (err: unknown) => alertError('Couldn’t create group', err),
-      },
+      { onSuccess: ({ id }) => router.replace(`/chat/${id}`) },
     );
   };
 
@@ -101,123 +91,102 @@ export default function NewChatScreen() {
 
   const header = (
     <>
-      <ScreenHeader
-        title={group ? 'New group' : 'New chat'}
-        onBack={group ? leaveGroup : () => goBackOr('/(app)/(tabs)/chat')}
-      />
-
       {group ? (
-        <View className="px-5 mt-4">
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
-            Group name
-          </Text>
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="e.g. Reyes Wedding Team"
-            placeholderTextColor={placeholder}
-            accessibilityLabel="Group name"
-            className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control border border-border/60"
-          />
+        <View className="px-5 mt-5">
+          <FormField label="Group name">
+            <FormInput value={title} onChangeText={setTitle} placeholder="e.g. Reyes Wedding Team" />
+          </FormField>
         </View>
       ) : null}
 
       {chattable.length > 8 ? (
-        <View className="mx-5 mt-4 flex-row items-center bg-secondary rounded-xl px-4 h-11 gap-3">
-          <SearchIcon size={15} className="text-muted-foreground" />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search your connections"
-            placeholderTextColor={placeholder}
-            accessibilityLabel="Search your connections"
-            autoCorrect={false}
-            className="text-foreground text-body flex-1"
+        <SearchField
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search your connections"
+          className="mx-5 mt-4"
+        />
+      ) : null}
+
+      {!group && chattable.length > 1 ? (
+        <View className="mt-2">
+          <ListRow
+            sheet
+            arrow
+            lead={
+              <View className="w-10 h-10 rounded-full bg-primary/10 items-center justify-center">
+                <UsersIcon size={20} className="text-primary" />
+              </View>
+            }
+            title="New group"
+            onPress={() => setGroup(true)}
+            accessibilityHint="Choose several people for a group chat"
           />
         </View>
       ) : null}
 
-      {!group && chattable.length > 1 ? (
-        <Pressable
-          onPress={() => setGroup(true)}
-          accessibilityRole="button"
-          accessibilityHint="Choose several people for a group chat"
-          className="mt-3 px-5 min-h-[60px] flex-row items-center gap-3 active:opacity-60"
-        >
-          <View className="w-11 h-11 rounded-full bg-primary/10 items-center justify-center">
-            <UsersIcon size={20} className="text-primary" />
-          </View>
-          <Text className="flex-1 text-foreground text-control font-semibold">New group</Text>
-          <ChevronRightIcon size={18} className="text-muted-foreground" />
-        </Pressable>
-      ) : null}
-
-      <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mt-4 mb-1 px-6">
+      <SectionHeading className="px-5 mt-5 mb-1">
         {group ? `People (${selected.length})` : 'Your connections'}
-      </Text>
+      </SectionHeading>
     </>
   );
 
   const empty = loading ? (
     // Loading before anything else: "No connections yet" showed for the
     // moment the list took to arrive.
-    <View className="py-8 items-center">
-      <ActivityIndicator size="small" color={palette.primary} />
-    </View>
+    <CardListSkeleton />
   ) : loadFailed && chattable.length === 0 ? (
-    <View className="px-5">
-      <LoadFailed what="your connections" onRetry={() => refetch()} compact />
-    </View>
+    <LoadFailed what="your connections" onRetry={() => refetch()} compact />
   ) : chattable.length === 0 ? (
     <EmptyState
       icon={UsersIcon}
       title="No connections yet"
-      body="You can only chat with people you’re connected with."
+      body="You can only chat with people you’re connected with. Find them in Messages › People."
       action={{ label: 'Find people', onPress: () => goToTab('/(app)/(tabs)/connect?view=people') }}
     />
   ) : (
-    <Text className="text-muted-foreground text-meta text-center py-6">No connections match “{search.trim()}”.</Text>
+    <Text className="text-muted-foreground text-meta text-center px-5 py-6">
+      No connections match “{search.trim()}”.
+    </Text>
   );
 
   const renderItem = ({ item: f }: { item: Friend }) => {
     const userId = f.friend_user_id!;
-    const on = selected.includes(userId);
-    return (
-      <Pressable
-        onPress={() => tap(userId)}
-        disabled={!group && opening !== null}
-        accessibilityRole={group ? 'checkbox' : 'button'}
-        accessibilityState={group ? { checked: on } : { busy: opening === userId }}
-        accessibilityLabel={f.friend_name}
-        accessibilityHint={group ? undefined : 'Opens your chat'}
-        className="px-5 min-h-[64px] flex-row items-center gap-3 active:opacity-60"
-      >
-        <ChatAvatar name={f.friend_name} url={f.friend_avatar_url} size={44} />
-        <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-control font-semibold" numberOfLines={1}>
-            {f.friend_name}
-          </Text>
-          {f.friend_email ? (
-            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-              {f.friend_email}
-            </Text>
-          ) : null}
-        </View>
-        {group ? (
-          <View
-            className={`w-6 h-6 rounded-full items-center justify-center ${on ? 'bg-action' : 'border-2 border-input'}`}
-          >
-            {on ? <CheckIcon size={14} color={palette.actionForeground} /> : null}
-          </View>
-        ) : opening === userId ? (
-          <ActivityIndicator size="small" color={palette.primary} />
-        ) : null}
-      </Pressable>
+    const face = <PersonFace name={f.friend_name} url={f.friend_avatar_url} size={40} />;
+    // The email tells two people with one name apart, on screen and read out.
+    const email = f.friend_email || undefined;
+    return group ? (
+      <PickRow
+        many
+        bare
+        className="px-5"
+        lead={face}
+        title={f.friend_name}
+        note={email}
+        on={selected.includes(userId)}
+        onPress={() => toggle(userId)}
+      />
+    ) : (
+      <ListRow
+        sheet
+        lead={face}
+        title={f.friend_name}
+        note={email}
+        busy={opening === userId}
+        onPress={() => openWith(userId)}
+        accessibilityHint="Opens your chat"
+      />
     );
   };
 
   return (
-    <SafeAreaView edges={['top']} className="flex-1 bg-background">
+    <InsetFrame edges={['top']}>
+      <FormHeader
+        title={group ? 'New group' : 'New chat'}
+        // From a new group the X goes back to the people, as it goes back a
+        // step in New showcase; from the people it leaves.
+        onClose={group ? leaveGroup : () => goBackOr('/(app)/(tabs)/chat')}
+      />
       <KeyboardFrame>
         <FlatList
           className="flex-1"
@@ -227,7 +196,7 @@ export default function NewChatScreen() {
           extraData={[group, selected, opening]}
           ListHeaderComponent={header}
           ListEmptyComponent={empty}
-          contentContainerStyle={{ paddingBottom: 24 }}
+          contentContainerStyle={{ paddingBottom: group ? 24 : pageBottom }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
@@ -236,30 +205,26 @@ export default function NewChatScreen() {
         />
 
         {group ? (
-          <View className="px-5 pt-4 bg-background" style={{ paddingBottom: footerInset + 16 }}>
-            <Pressable
-              onPress={create}
-              disabled={selected.length === 0 || createGroup.isPending}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: selected.length === 0 || createGroup.isPending }}
-              className={`rounded-2xl py-3.5 items-center flex-row justify-center gap-2 active:scale-[0.97] ${
-                selected.length > 0 ? 'bg-action' : 'bg-muted'
-              }`}
-            >
-              {createGroup.isPending && <ActivityIndicator size="small" color={palette.actionForeground} />}
-              <Text
-                className={`text-control font-bold ${selected.length > 0 ? 'text-action-foreground' : 'text-muted-foreground'}`}
-              >
-                {createGroup.isPending
-                  ? 'Creating…'
-                  : selected.length > 0
-                    ? `Create group (${selected.length})`
-                    : 'Choose people'}
-              </Text>
-            </Pressable>
-          </View>
+          <FormFooter
+            label={
+              createGroup.isPending
+                ? 'Creating…'
+                : selected.length > 0
+                  ? `Create group (${selected.length})`
+                  : 'Choose people'
+            }
+            onPress={create}
+            disabled={selected.length === 0 || !named}
+            busy={createGroup.isPending}
+            note={selected.length > 0 && !named ? 'Give the group a name so people recognise it.' : undefined}
+            notice={
+              createGroup.isError ? (
+                <FormSaveError error={createGroup.error} title="Couldn’t create group" />
+              ) : undefined
+            }
+          />
         ) : null}
       </KeyboardFrame>
-    </SafeAreaView>
+    </InsetFrame>
   );
 }

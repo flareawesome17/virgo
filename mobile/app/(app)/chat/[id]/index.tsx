@@ -22,7 +22,8 @@ import * as Clipboard from 'expo-clipboard';
 import * as WebBrowser from 'expo-web-browser';
 import {
   ArrowDownIcon,
-  ArrowLeftIcon,
+  MessageCircleOffIcon,
+  RotateCcwIcon,
   UsersIcon,
   ReplyIcon,
   ForwardIcon,
@@ -67,7 +68,8 @@ import {
   useUnpinMessage,
 } from '@/src/hooks/useChatCrew';
 import { PresenceLine, TypingIndicator } from '@/components';
-import { askToUnblock, safetyError } from '@/components/PersonSafetySheet';
+import { unblockQuestion } from '@/components/PersonSafetySheet';
+import { useConfirm } from '@/components/ConfirmSheet';
 import {
   addToOutbox,
   newClientId,
@@ -105,24 +107,27 @@ import {
 } from '@/src/lib/chat-uploads';
 import { stopVoice } from '@/src/lib/voice-player';
 import { measureScreenTop } from '@/src/lib/keyboard';
+import { PAGE_MARGIN } from '@/src/lib/layout';
+import { toast, type ToastAction } from '@/src/lib/toast';
 import { KeyboardLift } from '@/components/KeyboardForm';
 import { takeChatPhoto } from '@/components/chat/files/camera';
 import { PendingFilesBubble } from '@/components/chat/files/FilesMessage';
-import { alertStorageFull, alertTurnedOff, quoteLine, tell } from '@/components/chat/files/files-words';
+import { alertStorageFull, alertTurnedOff, quoteLine } from '@/components/chat/files/files-words';
 import { handOffPicked } from '@/components/chat/files/picked';
 import { showChatPhoto } from '@/components/chat/files/viewer-handoff';
 import { LoadFailed } from '@/components/LoadFailed';
 import { EmptyState } from '@/components/EmptyState';
-import { HeaderIconButton, goBackOr } from '@/components/ScreenHeader';
+import { Button, IconButton } from '@/components/Button';
+import { BackButton, goBackOr } from '@/components/ScreenHeader';
 import { PALETTES } from '@/theme';
 import { Composer, useKeyboardUp, type ComposerHandle } from '@/components/chat/Composer';
 import { ChatAvatar, isTeamChat } from '@/components/chat/ChatAvatar';
 import { ChatSearchCount, ChatSearchFooter, ChatSearchHeader } from '@/components/chat/ChatSearch';
 import { chatError, editMinutesLeft, firstNameOf } from '@/components/chat/chat-words';
-import { useChatToast } from '@/components/chat/ChatToast';
 import { ForwardSheet } from '@/components/chat/ForwardSheet';
 import type { HeldRect, HoldMenuEntry } from '@/components/chat/HoldOverlay';
 import { MessageHold, type HeldMessage } from '@/components/chat/MessageHold';
+import { firstWords, MessageChoices, type MessageQuestion } from '@/components/chat/NotSent';
 import { ReactionsSheet } from '@/components/chat/ReactionsSheet';
 import { SavedRepliesSheet } from '@/components/chat/SavedRepliesSheet';
 import { SeenBySheet } from '@/components/chat/SeenBySheet';
@@ -152,10 +157,15 @@ const BUZZ_GAP_MS = 10_000;
 const SKELETON_BUBBLES: [number, boolean][] = [[190, false], [150, true], [220, false], [120, true]];
 
 for (const Icon of [
-  ArrowDownIcon, ArrowLeftIcon, UsersIcon, ReplyIcon, ForwardIcon, CopyIcon, PencilIcon,
-  Trash2Icon, InfoIcon, BellOffIcon, WifiOffIcon, PinIcon, PinOffIcon,
+  ArrowDownIcon, ReplyIcon, ForwardIcon, CopyIcon, PencilIcon, Trash2Icon, BellOffIcon, WifiOffIcon,
+  PinIcon, PinOffIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+}
+
+/** Something here did not work: said over the foot of the thread, with a way to do it again if there is one. */
+function sayFailed(text: string, action?: ToastAction) {
+  toast({ text, icon: 'failed', action });
 }
 
 /** How far up the thread, in points, before the jump-to-latest button shows. */
@@ -279,9 +289,8 @@ export default function ConversationScreen() {
   /** What to open once the + sheet (or the pay picker) has gone: iOS will not present over a leaving one. */
   const afterShare = useRef<(() => void) | null>(null);
   const composerRef = useRef<ComposerHandle>(null);
-  // Just above the composer, inside the thread.
-  const toast = useChatToast(12);
-  const showToast = toast.show;
+  /** One message's choices: an unsent one, or one of yours being deleted. */
+  const [question, setQuestion] = useState<MessageQuestion | null>(null);
 
   // The alert watchers' "this one is on screen" — while it has focus, not
   // merely while it is mounted under another screen.
@@ -346,8 +355,9 @@ export default function ConversationScreen() {
     () => participants.filter((p) => p.id !== user?.id),
     [participants, user?.id],
   );
-  /** Whether there is anything to name the chat by yet (board 318). */
-  const titleReady = Boolean(conversation) || participants.length > 0;
+  /** Whether there is anything to name the chat by yet (board 318). A chat that
+      failed to load gets its plain name: placeholders there would never end. */
+  const titleReady = Boolean(conversation) || participants.length > 0 || (!threadReady && (threadFailed || threadGone));
   const title = isGroup
     ? conversation?.title?.trim() || `${participants.length} people`
     : (others[0]?.name ?? conversation?.title ?? 'Conversation');
@@ -364,20 +374,17 @@ export default function ConversationScreen() {
     [isGroup, others, participants],
   );
 
+  const confirm = useConfirm();
   const unblockFromNotice = () => {
     if (!blockId) return;
-    askToUnblock(noticeName, () =>
-      unblock.mutate(blockId, {
-        onError: (err) => Alert.alert('Couldn’t unblock', safetyError(err)),
-      }),
-    );
+    confirm.ask(unblockQuestion(noticeName, () => unblock.mutateAsync(blockId)));
   };
 
   /*
    * A refusal only holds while the thread is frozen. Once it thaws — you
    * unblocked them from the notice, or from another device — the same send
    * would go through, so what was refused becomes an ordinary failure with
-   * "tap to retry" again.
+   * Retry again.
    */
   const couldSend = useRef(canSend);
   useEffect(() => {
@@ -670,8 +677,8 @@ export default function ConversationScreen() {
   useEffect(() => {
     if (!aroundFailed) return;
     setWindowAt(null);
-    showToast("Couldn't open that message. Check your connection and try again.");
-  }, [aroundFailed, showToast]);
+    sayFailed("Couldn't open that message. Check your connection and try again.");
+  }, [aroundFailed]);
 
   // ── Sending ───────────────────────────────────────────────────────────────
 
@@ -717,18 +724,30 @@ export default function ConversationScreen() {
       if (item.status === 'refused') {
         // No retry: it would be refused again. Copy keeps the words for
         // somewhere they can go.
-        Alert.alert('Not sent', item.body, [
-          { text: 'Close', style: 'cancel' },
-          { text: 'Copy', onPress: () => void Clipboard.setStringAsync(item.body) },
-          { text: 'Discard', style: 'destructive', onPress: discard },
-        ]);
+        setQuestion({
+          title: 'Not sent',
+          note: firstWords(item.body),
+          leave: 'Close',
+          actions: [
+            {
+              icon: CopyIcon,
+              label: 'Copy',
+              onPress: () => void Clipboard.setStringAsync(item.body).then(() => toast('Copied')),
+            },
+            { icon: Trash2Icon, label: 'Discard', danger: true, onPress: discard },
+          ],
+        });
         return;
       }
-      Alert.alert('Unsent message', item.body, [
-        { text: 'Close', style: 'cancel' },
-        { text: 'Try again', onPress: () => retry(item) },
-        { text: 'Discard', style: 'destructive', onPress: discard },
-      ]);
+      setQuestion({
+        title: 'Unsent message',
+        note: firstWords(item.body),
+        leave: 'Close',
+        actions: [
+          { icon: RotateCcwIcon, label: 'Retry', onPress: () => retry(item) },
+          { icon: Trash2Icon, label: 'Discard', danger: true, onPress: discard },
+        ],
+      });
     },
     [retry],
   );
@@ -769,9 +788,9 @@ export default function ConversationScreen() {
       if (!id) return;
       attachmentLink(id, message.id, attachment.id)
         .then(({ url }) => WebBrowser.openBrowserAsync(url))
-        .catch((err: unknown) => showToast(chatError(err)));
+        .catch((err: unknown) => sayFailed(chatError(err)));
     },
-    [id, showToast],
+    [id],
   );
 
   /** A tap on a send of yours that is waiting, or that the server turned down. */
@@ -782,16 +801,20 @@ export default function ConversationScreen() {
       if (upload.status === 'failed' && upload.failure === 'storage-full') {
         alertStorageFull([
           { text: 'Discard', onPress: discard, destructive: true },
-          { text: 'Try again', onPress: again },
+          { text: 'Retry', onPress: again },
         ]);
         return;
       }
       if (upload.status === 'failed') {
-        Alert.alert("Didn't send", upload.failureText ?? 'Something went wrong. Please try again.', [
-          { text: 'Close', style: 'cancel' },
-          { text: 'Try again', onPress: again },
-          { text: 'Discard', style: 'destructive', onPress: discard },
-        ]);
+        setQuestion({
+          title: "Didn't send",
+          note: upload.failureText ?? 'Something went wrong. Please try again.',
+          leave: 'Close',
+          actions: [
+            { icon: RotateCcwIcon, label: 'Retry', onPress: again },
+            { icon: Trash2Icon, label: 'Discard', danger: true, onPress: discard },
+          ],
+        });
         return;
       }
       // Waiting for a connection: once more, now.
@@ -823,7 +846,7 @@ export default function ConversationScreen() {
     return onUploadFailure((failure) => {
       if (failure.conversationId !== id) return;
       if (failure.failure === 'storage-full') alertStorageFull();
-      else tell("Didn't send", failure.text ?? 'Something went wrong. Please try again.');
+      else sayFailed(`Didn't send. ${failure.text ?? 'Something went wrong. Please try again.'}`);
     });
   }, [id]);
 
@@ -836,9 +859,9 @@ export default function ConversationScreen() {
       handOffPicked(id, { kind: 'photos', assets, replyTo });
       router.push(`/chat/${id}/send-files`);
     } catch {
-      showToast("Couldn't open your photos. Try again.");
+      sayFailed("Couldn't open your photos. Try again.");
     }
-  }, [id, replyTo, showToast]);
+  }, [id, replyTo]);
 
   /** A PDF from the phone's files, refused before any upload when it's too big. */
   const pickFileForChat = useCallback(async () => {
@@ -847,15 +870,15 @@ export default function ConversationScreen() {
       const picked = await pickChatPdf();
       if (!picked) return;
       if (picked.kind !== 'file') {
-        tell(picked.kind === 'too-big' ? 'That file is too big' : "That can't be sent", picked.words);
+        sayFailed(picked.words);
         return;
       }
       handOffPicked(id, { kind: 'file', file: picked.file, replyTo });
       router.push(`/chat/${id}/send-files`);
     } catch {
-      showToast("Couldn't open your files. Try again.");
+      sayFailed("Couldn't open your files. Try again.");
     }
-  }, [id, replyTo, showToast]);
+  }, [id, replyTo]);
 
   /**
    * A photo from the camera, on a build that has it: to the same check
@@ -873,9 +896,9 @@ export default function ConversationScreen() {
       handOffPicked(id, { kind: 'photos', assets: [taken], replyTo });
       router.push(`/chat/${id}/send-files`);
     } catch {
-      showToast("Couldn't open the camera. Try again.");
+      sayFailed("Couldn't open the camera. Try again.");
     }
-  }, [id, replyTo, showToast]);
+  }, [id, replyTo]);
 
   // ── Holding a message ─────────────────────────────────────────────────────
 
@@ -914,7 +937,7 @@ export default function ConversationScreen() {
       const current = myReaction(message.reactions, user?.id);
       reactTo(
         { messageId: message.id, reaction: current === reaction ? null : reaction },
-        { onError: (err) => Alert.alert("Couldn't react", chatError(err)) },
+        { onError: (err) => sayFailed(`Couldn't react. ${chatError(err)}`) },
       );
     },
     [reactTo, user?.id],
@@ -951,8 +974,8 @@ export default function ConversationScreen() {
     (m: ConversationMessage) => {
       if (isPinned(m)) {
         unpinMessage(m.id, {
-          onSuccess: () => showToast('Unpinned for everyone'),
-          onError: (err) => showToast(chatError(err)),
+          onSuccess: () => toast('Unpinned for everyone'),
+          onError: (err) => sayFailed(chatError(err)),
         });
         return;
       }
@@ -964,7 +987,7 @@ export default function ConversationScreen() {
       pinMessage(
         { messageId: m.id },
         {
-          onSuccess: () => showToast('Pinned for everyone here'),
+          onSuccess: () => toast('Pinned for everyone here'),
           onError: (err) => {
             if (isPinsFull(err)) {
               // Somebody else filled it meanwhile: the pins as they are now.
@@ -972,12 +995,12 @@ export default function ConversationScreen() {
               setPinWaiting(m);
               return;
             }
-            showToast(chatError(err));
+            sayFailed(chatError(err));
           },
         },
       );
     },
-    [isPinned, pinsKnown, pins.length, pinMessage, unpinMessage, showToast, pinsQuery],
+    [isPinned, pinsKnown, pins.length, pinMessage, unpinMessage, pinsQuery],
   );
 
   const replacePin = useCallback(
@@ -990,31 +1013,32 @@ export default function ConversationScreen() {
         {
           onSuccess: () => {
             setPinWaiting(null);
-            showToast('Pinned for everyone here');
+            toast('Pinned for everyone here');
           },
           onError: (err) => {
             setPinWaiting(null);
-            showToast(chatError(err));
+            sayFailed(chatError(err));
           },
           onSettled: () => setReplacing(null),
         },
       );
     },
-    [pinWaiting, pinMessage, showToast],
+    [pinWaiting, pinMessage],
   );
 
   const unpinFromSheet = useCallback(
     (m: ConversationMessage) => {
       setUnpinning(m.id);
       unpinMessage(m.id, {
+        onSuccess: () => toast('Unpinned for everyone'),
         onError: (err) => {
           setPinsOpen(false);
-          showToast(chatError(err));
+          sayFailed(chatError(err));
         },
         onSettled: () => setUnpinning(null),
       });
     },
-    [unpinMessage, showToast],
+    [unpinMessage],
   );
 
   /** A pin tapped in the sheet: the chat opens around it once the sheet has gone. */
@@ -1063,8 +1087,8 @@ export default function ConversationScreen() {
   const cancelEdit = useCallback(() => setEditing(null), []);
   const editExpired = useCallback(() => {
     setEditing(null);
-    showToast('Time is up for editing that one. Your words are still in the box to send as new.');
-  }, [showToast]);
+    toast({ text: 'Time is up for editing that one. Your words are still in the box to send as new.', icon: 'none' });
+  }, []);
   const saveEdit = useCallback(
     ({ message, body, mentionIds }: { message: ConversationMessage; body: string; mentionIds: string[] }) => {
       setEditing(null);
@@ -1074,7 +1098,7 @@ export default function ConversationScreen() {
           onError: (err) => {
             // Put back where they were typed, so nothing written is lost.
             composerRef.current?.insert(body);
-            Alert.alert("Couldn't save the change", `${chatError(err)} Your words are back in the box.`);
+            sayFailed(`Couldn't save the change. ${chatError(err)} Your words are back in the box.`);
           },
         },
       );
@@ -1102,9 +1126,9 @@ export default function ConversationScreen() {
     }
     if (threadReady && (!now || now.deleted_at)) {
       setEditing(null);
-      showToast('That message was deleted. Your words are still in the box.');
+      toast({ text: 'That message was deleted. Your words are still in the box.', icon: 'none' });
     }
-  }, [editing, byId, canSend, threadReady, showToast]);
+  }, [editing, byId, canSend, threadReady]);
 
   /**
    * Deletes at once on screen (board 320): the message fades with "Deleting…"
@@ -1124,28 +1148,21 @@ export default function ConversationScreen() {
             return next;
           }),
         onError: () =>
-          showToast('Couldn’t delete it. It’s back.', { label: 'Try again', onPress: () => deleteNow(message, scope) }),
+          sayFailed('Couldn’t delete it. It’s back.', { label: 'Try again', onPress: () => deleteNow(message, scope) }),
       },
     );
   };
 
   const confirmDelete = (message: ConversationMessage) => {
-    const mine = message.sender_id === user?.id;
-    const options: Parameters<typeof Alert.alert>[2] = [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete for me',
-        onPress: () => deleteNow(message, 'me'),
-      },
-    ];
-
-    // Only your own text can be taken back from everyone else.
-    if (mine && !message.deleted_at) {
-      options.push({
-        text: 'Delete for everyone',
-        style: 'destructive',
-        onPress: () => deleteNow(message, 'everyone'),
+    // Only your own can be taken back from everyone else, and only once.
+    if (message.sender_id !== user?.id || message.deleted_at) {
+      confirm.ask({
+        title: 'Delete this message?',
+        message: 'This removes the message from your view only. Everyone else still sees it.',
+        confirmLabel: 'Delete for me',
+        onConfirm: () => deleteNow(message, 'me'),
       });
+      return;
     }
 
     const what =
@@ -1156,18 +1173,23 @@ export default function ConversationScreen() {
           : message.kind === 'voice'
             ? 'the voice note'
             : null;
-    Alert.alert(
-      'Delete message',
-      mine
-        ? what
-          ? `Deleting for everyone takes ${what} back from everyone here and frees the storage ${message.kind === 'photos' ? 'they' : 'it'} used.`
-          : 'Deleting for everyone removes the text from this conversation for all participants.'
-        : 'This removes the message from your view only. Everyone else still sees it.',
-      options,
-    );
+    setQuestion({
+      title: 'Delete this message?',
+      note: what
+        ? `Deleting for everyone takes ${what} back from everyone here and frees the storage ${message.kind === 'photos' ? 'they' : 'it'} used.`
+        : 'Deleting for everyone removes the text from this conversation for all participants.',
+      actions: [
+        { icon: Trash2Icon, label: 'Delete for me', onPress: () => deleteNow(message, 'me') },
+        {
+          icon: Trash2Icon,
+          label: 'Delete for everyone',
+          danger: true,
+          onPress: () => deleteNow(message, 'everyone'),
+        },
+      ],
+    });
   };
 
-  const border = palette.muted;
   const showSeenBy = isGroup && others.length > 1;
 
   /*
@@ -1217,7 +1239,7 @@ export default function ConversationScreen() {
         Icon: CopyIcon,
         onPress: () => {
           closeHold();
-          void Clipboard.setStringAsync(copyText).then(() => showToast('Copied'));
+          void Clipboard.setStringAsync(copyText).then(() => toast('Copied'));
         },
       });
     }
@@ -1286,8 +1308,8 @@ export default function ConversationScreen() {
   const { mutate: sendPayCard } = useSendPayCard();
   /**
    * The pay card on its way (board 320): drawn in the thread at once, and the
-   * only one until it lands. Its client id is kept for a Try again, so a
-   * retry after a lost answer stores one card, not two.
+   * only one until it lands. Its client id is kept for a Retry, so a second
+   * send after a lost answer stores one card, not two.
    */
   const [payPending, setPayPending] = useState<{ clientId: string; methodId: string; title: string; line: string | null } | null>(null);
   const sendPay = useCallback(
@@ -1300,12 +1322,12 @@ export default function ConversationScreen() {
           onSuccess: toLatest,
           onError: (err) => {
             setPayPending(null);
-            showToast(cardSendError(err, 'pay-card'), { label: 'Try again', onPress: () => sendPay(pending) });
+            sayFailed(cardSendError(err, 'pay-card'), { label: 'Retry', onPress: () => sendPay(pending) });
           },
         },
       );
     },
-    [id, sendPayCard, toLatest, showToast],
+    [id, sendPayCard, toLatest],
   );
   // Gone once the card itself is in the thread, from the send's answer or the socket.
   useEffect(() => {
@@ -1342,11 +1364,15 @@ export default function ConversationScreen() {
             void takePhotoForChat();
             return;
           case 'pay-card':
-            if (payPending) showToast('Still sending the last one.');
+            if (payPending) toast({ text: 'Still sending the last one.', icon: 'none' });
             else if (payMethods.length > 0 || payMethodsLoading) setPayPicking(true);
-            else if (payMethodsFailed) showToast("Couldn't load your ways to pay. Check your connection and try again.");
-            // Nothing saved yet: adding one is the way to send one.
-            else router.push('/money/pay-methods/edit');
+            else if (payMethodsFailed) sayFailed("Couldn't load your ways to pay. Check your connection and try again.");
+            else {
+              // Nothing saved yet: adding one is the way to send one. Said, as
+              // the form that opens is not what was asked for.
+              toast({ text: 'Add a way to pay to send it here', icon: 'none' });
+              router.push('/money/pay-methods/edit');
+            }
             return;
           default:
             setListing(choice);
@@ -1355,8 +1381,8 @@ export default function ConversationScreen() {
       setShareOpen(false);
     },
     [
-      id, payMethods.length, payMethodsLoading, payMethodsFailed, showToast, pickPhotosForChat, pickFileForChat,
-      takePhotoForChat, payPending,
+      id, payMethods.length, payMethodsLoading, payMethodsFailed, pickPhotosForChat, pickFileForChat, takePhotoForChat,
+      payPending,
     ],
   );
   const runAfterShare = useCallback(() => {
@@ -1438,7 +1464,7 @@ export default function ConversationScreen() {
               deleting={deleting.has(item.message.id)}
               autoLoadMedia={autoLoad}
               people={people}
-              notify={showToast}
+              notify={sayFailed}
               highlight={highlight}
               lit={item.message.id === focusId}
               upload={
@@ -1461,7 +1487,7 @@ export default function ConversationScreen() {
     [
       user?.id, deliveryOf, showSeenBy, matcher, isDark, isOffline, retry, unsentActions,
       onHold, canSend, toggleReaction, showReactions, showSeenByFor, editingId, pendingEdits,
-      autoLoad, people, showToast, highlight, focusId, uploadFor, byId, openPhoto, openFile,
+      autoLoad, people, highlight, focusId, uploadFor, byId, openPhoto, openFile,
       onSendingPress, retryPendingUpload, deleting,
     ],
   );
@@ -1497,27 +1523,17 @@ export default function ConversationScreen() {
             />
           </>
         ) : (
-          <View
-            className="px-3 pt-1 pb-2 flex-row items-center gap-2 border-b border-border/50"
-            style={{ borderBottomColor: border }}
-          >
-            {/* ScreenHeader's back button; the rest of this header is the
-                conversation's own. */}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-              onPress={() => goBackOr('/(app)/(tabs)/chat')}
-              className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:scale-[0.97]"
-            >
-              <ArrowLeftIcon size={18} className="text-foreground" />
-            </Pressable>
+          // As tall as the search box that takes its place, and on the same
+          // margin, so nothing jumps when the search opens.
+          <View className="min-h-[56px] px-5 py-1.5 flex-row items-center gap-3 border-b border-border/40">
+            <BackButton onPress={() => goBackOr('/(app)/(tabs)/chat')} />
             {/* The whole title opens info, the way a chat header usually does. */}
             <Pressable
               onPress={() => router.push(`/chat/${id}/info`)}
               accessibilityRole="button"
               accessibilityLabel={titleReady ? `${title}${conversation?.muted ? ', muted' : ''}` : 'Loading the conversation'}
               accessibilityHint="Opens the conversation details"
-              className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-2.5 active:opacity-60"
+              className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-3 active:opacity-60"
             >
               {titleReady ? (
               <ChatAvatar
@@ -1538,10 +1554,10 @@ export default function ConversationScreen() {
               ) : (
               <View className="flex-1 min-w-0 justify-center">
                 <View className="flex-row items-center gap-1.5">
-                  <Text className="text-foreground text-control leading-5 font-bold" numberOfLines={1}>
+                  <Text className="text-foreground text-control font-bold" numberOfLines={1}>
                     {title}
                   </Text>
-                  {conversation?.muted && <BellOffIcon size={12} className="text-muted-foreground" />}
+                  {conversation?.muted && <BellOffIcon size={14} className="text-muted-foreground" />}
                 </View>
                 {isGroup ? (
                   // "Team chat · 6 people", "5 people · From the Santos Wedding job".
@@ -1559,10 +1575,11 @@ export default function ConversationScreen() {
               </View>
               )}
             </Pressable>
-            <HeaderIconButton
+            <IconButton
               icon={InfoIcon}
               label="Conversation details"
               onPress={() => router.push(`/chat/${id}/info`)}
+              className="-mr-2"
             />
           </View>
         )}
@@ -1579,11 +1596,12 @@ export default function ConversationScreen() {
 
         {isOffline && (
           <View
-            className="px-5 py-2 flex-row items-center justify-center gap-2 bg-warning/10"
+            // OfflineStrip's look, with what it means for a message.
+            className="mx-5 mt-2 px-3.5 py-2 rounded-[14px] flex-row items-center gap-2 bg-warning/10"
             accessibilityRole="alert"
           >
-            <WifiOffIcon size={13} className="text-warning" />
-            <Text className="text-warning text-meta font-semibold text-center">
+            <WifiOffIcon size={15} className="text-warning" />
+            <Text className="flex-1 text-warning text-meta font-semibold">
               No connection. Messages wait here and send when you’re back.
             </Text>
           </View>
@@ -1592,26 +1610,25 @@ export default function ConversationScreen() {
         {isLoading && messages.length === 0 ? (
           // Where the bubbles will be, so they land where the eye already is.
           <View
-            className="flex-1 justify-end gap-2.5 p-4"
+            className="flex-1 justify-end gap-2.5 px-5 py-4"
             accessibilityLabel="Loading messages"
             accessibilityRole="progressbar"
           >
             {SKELETON_BUBBLES.map(([width, mine], i) => (
               <Skeleton
                 key={i}
-                className="rounded-[18px]"
+                className="rounded-[20px]"
                 style={{ width, height: 38, alignSelf: mine ? 'flex-end' : 'flex-start' }}
               />
             ))}
           </View>
         ) : threadGone ? (
-          <View className="flex-1 items-center justify-center px-10">
-            <Text className="text-foreground text-body font-bold text-center">
-              This conversation isn’t available
-            </Text>
-            <Text className="text-muted-foreground text-meta text-center mt-1.5 leading-5">
-              It was deleted, or you are no longer in it.
-            </Text>
+          <View className="flex-1 justify-center">
+            <EmptyState
+              icon={MessageCircleOffIcon}
+              title="This conversation isn’t available"
+              body="It was deleted, or you are no longer in it."
+            />
           </View>
         ) : !threadReady && threadFailed ? (
           <LoadFailed what="this conversation" onRetry={() => void refetchThread()} />
@@ -1662,22 +1679,16 @@ export default function ConversationScreen() {
                 ) : isFetchNextPageError ? (
                   // A failed page used to be dropped silently, and scrolling
                   // up never tried again.
-                  <Pressable
-                    onPress={() => void fetchNextPage()}
-                    accessibilityRole="button"
-                    className="py-3 min-h-[44px] items-center justify-center active:opacity-60"
-                  >
-                    <Text className="text-primary text-body font-semibold">
-                      Couldn’t load older messages. Tap to try again.
-                    </Text>
-                  </Pressable>
+                  <LoadFailed inline what="older messages" onRetry={() => void fetchNextPage()} />
                 ) : null
               }
-              contentContainerStyle={{ padding: 16, gap: 6 }}
+              contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingVertical: 16, gap: 6 }}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
               ListEmptyComponent={
-                <View style={{ transform: [{ scaleY: -1 }] }}>
+                // The list turns this the right way up itself. A flip of our
+                // own undid that, and on Android left the words mirrored.
+                <View>
                   <EmptyState icon={UsersIcon} title="No messages yet" body="Say hello." />
                 </View>
               }
@@ -1688,7 +1699,7 @@ export default function ConversationScreen() {
               <Pressable
                 onPress={backToLatest}
                 accessibilityRole="button"
-                className="absolute self-center bottom-3 min-h-[44px] px-4 rounded-full bg-card flex-row items-center justify-center gap-1.5 active:scale-[0.97]"
+                className="absolute self-center bottom-3 min-h-[44px] px-4 rounded-full bg-card flex-row items-center justify-center gap-1.5 active:opacity-60"
                 style={{
                   shadowColor: '#000',
                   shadowOpacity: 0.15,
@@ -1719,7 +1730,7 @@ export default function ConversationScreen() {
                     ? `${newWhileAway} new message${newWhileAway === 1 ? '' : 's'}. Jump to latest`
                     : 'Jump to latest message'
                 }
-                className="absolute right-4 bottom-3 min-h-[44px] min-w-[44px] px-3 rounded-full bg-card flex-row items-center justify-center gap-1.5 active:scale-[0.97]"
+                className="absolute right-5 bottom-3 min-h-[44px] min-w-[44px] px-3 rounded-full bg-card flex-row items-center justify-center gap-1.5 active:opacity-60"
                 style={{
                   shadowColor: '#000',
                   shadowOpacity: 0.15,
@@ -1736,7 +1747,6 @@ export default function ConversationScreen() {
                 <ArrowDownIcon size={18} className="text-foreground" />
               </Pressable>
             )}
-            {toast.element}
           </View>
         )}
 
@@ -1764,36 +1774,32 @@ export default function ConversationScreen() {
           />
         ) : !threadReady ? null : (
           <View
-            className="bg-muted px-5 py-4 border-t border-border"
+            className="bg-muted px-5 py-4 border-t border-border/40"
             style={{ paddingBottom: (keyboardUp ? 0 : insets.bottom) + 16 }}
           >
             {blockedByMe ? (
               <View className="flex-row items-center gap-3">
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground font-semibold" numberOfLines={1}>
+                  <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
                     You blocked {noticeName}.
                   </Text>
-                  <Text className="text-muted-foreground text-meta mt-0.5">
+                  <Text className="text-muted-foreground text-meta">
                     Unblock them to send messages.
                   </Text>
                 </View>
                 {blockId ? (
-                  <Pressable
+                  <Button
+                    size="sm"
+                    label="Unblock"
+                    busy={unblock.isPending && 'Unblocking…'}
                     onPress={unblockFromNotice}
-                    disabled={unblock.isPending}
-                    accessibilityRole="button"
-                    className="min-h-[44px] px-2 justify-center active:opacity-60"
-                  >
-                    <Text className="text-primary font-bold">
-                      {unblock.isPending ? 'Unblocking…' : 'Unblock'}
-                    </Text>
-                  </Pressable>
+                  />
                 ) : null}
               </View>
             ) : (
               // Worded to say nothing about why. Being blocked must look like
               // the other person simply not being reachable here.
-              <Text className="text-muted-foreground text-center">
+              <Text className="text-muted-foreground text-body text-center">
                 {"You can't reply to this conversation."}
               </Text>
             )}
@@ -1857,7 +1863,7 @@ export default function ConversationScreen() {
           onClose={() => setForwarding(null)}
           onSent={(sent, skipped) => {
             setForwarding(null);
-            showToast(
+            toast(
               skipped > 0
                 ? `Forwarded to ${sent} of ${sent + skipped} chats. The others can't take messages right now.`
                 : `Forwarded to ${sent} chat${sent === 1 ? '' : 's'}`,
@@ -1865,6 +1871,10 @@ export default function ConversationScreen() {
           }}
         />
       ) : null}
+
+      {confirm.element}
+
+      <MessageChoices question={question} onClose={() => setQuestion(null)} />
 
       <SavedRepliesSheet
         visible={savedOpen}

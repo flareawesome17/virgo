@@ -8,9 +8,9 @@ import {
   useState,
   type Ref,
 } from 'react';
-import { View, Text, Pressable, TextInput, ScrollView } from 'react-native';
+import { Platform, View, Text, Pressable, TextInput, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AtSignIcon, CheckIcon, PencilIcon, PlusIcon, ReplyIcon, SendIcon, XIcon } from 'lucide-react-native';
+import { ArrowUpIcon, AtSignIcon, CheckIcon, PencilIcon, PlusIcon, ReplyIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { EDIT_WINDOW_MINUTES, type ConversationMessage, type Participant } from '@/src/api';
 import { sendTyping } from '@/src/lib/presence-store';
@@ -20,11 +20,15 @@ import { useKeyboardUp } from '@/src/lib/keyboard';
 import { chatDrafts } from '@/src/lib/chat-drafts';
 import { NATIVE_FEATURES } from '@/src/lib/native-features';
 import { PALETTES } from '@/theme';
+import { IconButton } from '@/components/Button';
+import { useCaret } from '@/components/caret';
 import { usePlaceholderColor } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
+import { PersonFace } from '@/components/PersonFace';
 import { quoteLine } from './files/files-words';
 import { VoiceRecorderButton } from './voice/VoiceRecorderButton';
 
-for (const Icon of [AtSignIcon, CheckIcon, PencilIcon, PlusIcon, ReplyIcon, SendIcon, XIcon]) {
+for (const Icon of [ArrowUpIcon, AtSignIcon, CheckIcon, PencilIcon, PlusIcon, ReplyIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -104,6 +108,7 @@ export const Composer = memo(function Composer({
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const placeholder = usePlaceholderColor();
+  const caret = useCaret();
   const keyboardUp = useKeyboardUp();
   // Opens with whatever was left unsent in this chat last time.
   const [draft, setDraft] = useState(() => chatDrafts.get(conversationId));
@@ -296,7 +301,6 @@ export const Composer = memo(function Composer({
     onSend({ body, mentionIds });
   };
 
-  const border = palette.muted;
   const ready = draft.trim().length > 0;
   /*
    * Voice notes, on a build that has the microphone: with nothing typed, the
@@ -312,46 +316,22 @@ export const Composer = memo(function Composer({
     <View>
       {/* Mention picker — only while an @word is being typed. */}
       {mentionOptions.length > 0 && (
-        <View
-          className="mx-4 mb-2 bg-card rounded-2xl overflow-hidden"
-          style={{
-            shadowColor: '#000',
-            shadowOpacity: 0.1,
-            shadowRadius: 12,
-            shadowOffset: { width: 0, height: -2 },
-            elevation: 6,
-          }}
-        >
-          <View
-            className="px-4 py-2 flex-row items-center gap-2"
-            style={{ borderBottomWidth: 1, borderBottomColor: border }}
-          >
-            <AtSignIcon size={12} className="text-primary" />
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px]">
-              Mention
-            </Text>
+        <View className="mx-5 mb-2 bg-card rounded-[20px] border border-border/40 overflow-hidden">
+          <View className="px-4 py-2 flex-row items-center gap-2 border-b border-border/40">
+            <AtSignIcon size={14} className="text-primary" />
+            <Text className="text-muted-foreground text-meta font-semibold">Mention</Text>
           </View>
           <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled">
             {mentionOptions.map((p, i) => (
-              <Pressable
+              <ListRow
                 key={p.id}
+                first={i === 0}
+                lead={<PersonFace name={p.name} url={p.avatar_url} size={28} />}
+                title={p.name}
+                arrow={false}
                 onPress={() => pickMention(p)}
-                accessibilityRole="button"
                 accessibilityLabel={`Mention ${p.name}`}
-                className="px-4 min-h-[44px] py-2 flex-row items-center gap-3 active:opacity-60"
-                style={
-                  i < mentionOptions.length - 1
-                    ? { borderBottomWidth: 1, borderBottomColor: border }
-                    : undefined
-                }
-              >
-                <View className="w-7 h-7 rounded-full items-center justify-center bg-primary/10">
-                  <Text className="text-primary font-bold text-meta">
-                    {p.name.charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-                <Text className="text-foreground text-body font-semibold">{p.name}</Text>
-              </Pressable>
+              />
             ))}
           </ScrollView>
         </View>
@@ -360,7 +340,7 @@ export const Composer = memo(function Composer({
       {/* What you are replying to — put aside while a message is edited. */}
       {replyTo && !editing && (
         <View
-          className="mx-4 mb-2 bg-card rounded-2xl pl-3 flex-row items-center gap-3"
+          className="mx-5 mb-2 bg-card rounded-[14px] pl-4 flex-row items-center gap-3"
           style={{ borderLeftWidth: 3, borderLeftColor: palette.primary }}
         >
           <ReplyIcon size={14} className="text-primary" />
@@ -372,49 +352,31 @@ export const Composer = memo(function Composer({
               {quoteLine(replyTo)}
             </Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Cancel reply"
-            onPress={onCancelReply}
-            className="w-11 h-11 items-center justify-center active:opacity-60"
-          >
-            <XIcon size={16} className="text-muted-foreground" />
-          </Pressable>
+          <IconButton icon={XIcon} label="Cancel reply" tone="muted" onPress={onCancelReply} />
         </View>
       )}
 
       {/* Editing: which message, who will see it changed, and the way out. */}
       {editing && (
         <View
-          className="pl-4 pr-1 py-2 flex-row items-center gap-3 border-t border-border/50 bg-card"
-          style={{ borderTopColor: border }}
+          className="px-5 py-2 flex-row items-center gap-3 border-t border-border/40 bg-card"
         >
-          <PencilIcon size={18} className="text-primary" />
+          <PencilIcon size={20} className="text-primary" />
           <View className="flex-1 min-w-0">
-            <Text className="text-primary text-meta leading-[18px] font-bold">Editing</Text>
-            <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
+            <Text className="text-primary text-meta font-bold">Editing</Text>
+            <Text className="text-muted-foreground text-meta" numberOfLines={1}>
               {editNote}
             </Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Stop editing"
-            onPress={cancelEdit}
-            className="w-11 h-11 items-center justify-center active:opacity-60"
-          >
-            <XIcon size={18} className="text-secondary-foreground" />
-          </Pressable>
+          <IconButton icon={XIcon} label="Stop editing" tone="muted" onPress={cancelEdit} className="-mr-2" />
         </View>
       )}
 
       <View
-        className={`px-3 pt-2 flex-row items-end gap-2 ${
-          editing ? 'bg-card' : 'border-t border-border/50 bg-background'
+        className={`px-5 pt-2 flex-row items-end gap-2 ${
+          editing ? 'bg-card' : 'border-t border-border/40 bg-background'
         }`}
-        style={{
-          paddingBottom: bottomPad,
-          ...(editing ? null : { borderTopColor: border }),
-        }}
+        style={{ paddingBottom: bottomPad }}
       >
         {/* Quiet, so the send button stays the one thing in colour. */}
         {onPlus && !editing ? (
@@ -423,13 +385,14 @@ export const Composer = memo(function Composer({
             accessibilityLabel="Share something"
             accessibilityHint="Photos or a file from your phone, album photos, a date, a booking, a job post, a post, a package, how to pay, or a saved reply"
             onPress={onPlus}
-            className="w-11 h-11 rounded-full bg-muted items-center justify-center active:scale-[0.97]"
+            className="w-11 h-11 rounded-full bg-muted items-center justify-center active:opacity-60"
           >
             <PlusIcon size={20} className="text-foreground" />
           </Pressable>
         ) : null}
         <View className="flex-1 bg-muted rounded-[22px] px-4 py-2.5 min-h-[44px] justify-center">
           <TextInput
+            {...caret}
             ref={inputRef}
             value={draft}
             onChangeText={(value) => {
@@ -448,7 +411,9 @@ export const Composer = memo(function Composer({
             // bubble offered a retry that could only fail again.
             maxLength={4000}
             className="text-foreground text-body"
-            style={{ maxHeight: 120 }}
+            // Android adds its own room above and below, and the box stood 58
+            // high beside 44-high buttons.
+            style={{ maxHeight: 120, ...(Platform.OS === 'android' ? { paddingVertical: 0 } : null) }}
           />
         </View>
         {showMic ? null : (
@@ -458,14 +423,19 @@ export const Composer = memo(function Composer({
             accessibilityState={{ disabled: !ready }}
             onPress={submit}
             disabled={!ready}
-            className={`w-11 h-11 rounded-full items-center justify-center active:scale-[0.94] ${
+            className={`w-11 h-11 rounded-full items-center justify-center active:opacity-60 ${
               ready ? 'bg-action' : 'bg-muted'
             }`}
           >
             {editing ? (
               <CheckIcon size={20} className={ready ? 'text-action-foreground' : 'text-muted-foreground'} />
             ) : (
-              <SendIcon size={17} className={ready ? 'text-action-foreground' : 'text-muted-foreground'} />
+              // The same button as under a comment.
+              <ArrowUpIcon
+                size={20}
+                strokeWidth={2.5}
+                className={ready ? 'text-action-foreground' : 'text-muted-foreground'}
+              />
             )}
           </Pressable>
         )}

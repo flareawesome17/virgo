@@ -1,55 +1,35 @@
-import {
-  View,
-  Text,
-  Pressable,
-  TextInput,
-  Alert,
-  useWindowDimensions,
-} from 'react-native';
-import { AppSwitch } from '@/components/AppSwitch';
-import { KeyboardFrame, KeyboardScroll, useFooterInset } from '@/components/KeyboardForm';
-import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
-import { RemoteImage } from '@/components/RemoteImage';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { useEffect, useState } from 'react';
+import { Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { CameraIcon } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { useAuth, useTheme, useUpdateProfileFlags } from '@/src/hooks';
 import { COVER_ASPECT, queryKeys, titleFromRoles, type AuthUser } from '@/src/api';
-import { RolePicker } from '@/components';
+import { useAuth, useUpdateProfileFlags } from '@/src/hooks';
 import { CustomRolesField } from '@/components/auth/CustomRolesField';
-import { CitySuggestions } from '@/components/LocationField';
-import { useAvatarEditor, useCoverEditor } from '@/components/ProfilePhotoEditors';
-import { profileActionMessage } from '@/src/lib/profile-media';
-import { CHART_COLORS, PALETTES, type Palette } from '@/theme';
-import { usePlaceholderColor } from '@/components/Form';
-import { ScreenHeader } from '@/components/ScreenHeader';
+import { Button, TextButton } from '@/components/Button';
 import {
-  CameraIcon, UserIcon, MailIcon, BriefcaseIcon, PhoneIcon,
-  GlobeIcon, MapPinIcon, ChevronRightIcon, CheckIcon,
-  Building2Icon, AtSignIcon,
-  type LucideIcon,
-} from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+  FormCard, FormField, FormFooter, FormHint, FormInput, FormSaveError, FormSection, FormSwitchRow,
+} from '@/components/Form';
+import { FormHeader } from '@/components/FormHeader';
+import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
+import { CitySuggestions } from '@/components/LocationField';
+import { ProfileAvatar } from '@/components/ProfileParts';
+import { useAvatarEditor, useCoverEditor } from '@/components/ProfilePhotoEditors';
+import { RemoteImage } from '@/components/RemoteImage';
+import { RolePicker } from '@/components/RolePicker';
+import { SectionHeading } from '@/components/SectionHeading';
+import { useDiscardGuard } from '@/src/lib/discard-guard';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { toast, toastError } from '@/src/lib/toast';
 
-cssInterop(CameraIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(UserIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(MailIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(BriefcaseIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(PhoneIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(GlobeIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(MapPinIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(Building2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(AtSignIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+/** The ring ProfileAvatar draws is inside its size: this leaves 88 of photo. */
+const PHOTO = 96;
+
+/** What fits on one line of the Title field on a small phone. */
+const TITLE_HINT_MAX = 30;
 
 export default function ProfileSettingsScreen() {
-  const footerInset = useFooterInset();
-  const { width } = useWindowDimensions();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholderColor = usePlaceholderColor();
   const queryClient = useQueryClient();
   const { user, profile, updateProfile } = useAuth();
   // The photo and the cover each upload and save on their own, so neither
@@ -147,7 +127,8 @@ export default function ProfileSettingsScreen() {
    */
   const title = titleFollowsRoles ? derivedTitle : ownTitle;
 
-  const [saved, setSaved] = useState(false);
+  // Why the last Save failed, said above the button (boards 262, 263).
+  const [saveError, setSaveError] = useState<unknown>(null);
   // The switches save as they move, so they are not changes to lose. A title
   // still following the roles is the roles' doing, not typing.
   const { markSaved } = useDiscardGuard(
@@ -194,7 +175,14 @@ export default function ProfileSettingsScreen() {
         address.addressProvince.length < 2 && 'a province or region',
       ].filter(Boolean) as string[]);
 
+  /*
+   * It stays open after a save, unlike the other forms, because two things on
+   * it only follow one: "Show studio on profile" can be turned on once the
+   * studio's name is saved, and only a saved city can say whether Nearby knew
+   * where it is.
+   */
   const handleSave = () => {
+    setSaveError(null);
     updateProfile.mutate(
       {
         displayName: orNull(name),
@@ -215,10 +203,9 @@ export default function ProfileSettingsScreen() {
       {
         onSuccess: () => {
           markSaved();
-          setSaved(true);
-          setTimeout(() => setSaved(false), 2000);
+          toast('Saved');
         },
-        onError: (err) => Alert.alert('Couldn’t save', profileActionMessage(err, 'setting')),
+        onError: (err) => setSaveError(err),
       },
     );
   };
@@ -238,7 +225,7 @@ export default function ProfileSettingsScreen() {
       onError: (err) => {
         const saved = queryClient.getQueryData<AuthUser | null>(queryKeys.auth.session);
         set(saved?.[key] ?? false);
-        Alert.alert("Couldn't save that setting", profileActionMessage(err, 'setting'));
+        toastError("Couldn't save that setting", err, () => saveFlag(key, next));
       },
     });
   };
@@ -262,180 +249,168 @@ export default function ProfileSettingsScreen() {
         : null;
 
   const savedStudio = profile?.studioName?.trim() || null;
-  const busy = updateProfile.isPending || avatar.busy;
-  const blocked = rolesEmptied || addressMissing.length > 0;
+  const saving = updateProfile.isPending;
   const coverUrl = profile?.coverUrl ?? null;
-  const coverWidth = width - 40;
+  // Emptied roles and a half-filled place would not save, so that is said
+  // before the round trip rather than bounced back after it.
+  const stillNeeds = rolesEmptied
+    ? 'Choose a role to save.'
+    : addressMissing.length > 0
+      ? 'Add a city and province to save.'
+      : avatar.busy
+        ? 'Your photo is still uploading.'
+        : undefined;
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      {/* Lifts the form above the keyboard. Without this the fields nearest
-          the bottom sat underneath it on iOS with no way to scroll to them. */}
+      <FormHeader title="Edit profile" />
       <KeyboardFrame>
-
-      <KeyboardScroll keyboardDismissMode="on-drag"
-        className="flex-1"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 24 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* Header */}
-        <ScreenHeader title="Edit profile" />
-
-        {/* Cover. Chosen and framed on the phone — the crop is baked in
-            before upload, so what shows here is exactly what visitors get. */}
-        <View className="px-5 mt-4">
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
-            Cover photo
-          </Text>
-          <View
-            className="rounded-2xl overflow-hidden bg-primary/10"
-            style={{ width: coverWidth, height: coverWidth / COVER_ASPECT }}
-          >
-            {coverUrl ? (
-              <RemoteImage
-                source={{ uri: coverUrl }}
-                style={{ width: coverWidth, height: coverWidth / COVER_ASPECT }}
-                contentFit="cover"
-              />
-            ) : (
-              <View className="flex-1 items-center justify-center px-6">
-                <Text className="text-muted-foreground text-meta text-center">
-                  No cover yet. Your work shows here instead.
-                </Text>
-              </View>
-            )}
-          </View>
-          <View className="flex-row items-center gap-4 mt-2.5">
-            <Pressable
-              onPress={() => void cover.choose()}
-              disabled={cover.busy}
-              accessibilityRole="button"
-              accessibilityState={{ busy: cover.busy, disabled: cover.busy }}
-              className="bg-muted rounded-xl px-4 py-2.5 flex-row items-center gap-2 active:opacity-60"
-              style={{ opacity: cover.busy ? 0.6 : 1 }}
+        <KeyboardScroll
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          className="flex-1"
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
+        >
+          {/* Chosen and framed on the phone — the crop is baked in before
+              upload, so what shows here is exactly what visitors get. */}
+          <FormField label="Cover photo">
+            <View
+              className="rounded-[14px] overflow-hidden bg-primary/10"
+              style={{ width: '100%', aspectRatio: COVER_ASPECT }}
             >
-              <CameraIcon size={14} className="text-foreground" />
-              <Text className="text-foreground text-meta font-semibold">
-                {cover.busy ? 'Uploading…' : coverUrl ? 'Change cover' : 'Add cover'}
-              </Text>
-            </Pressable>
-            {coverUrl && (
-              <Pressable className="active:opacity-60"
-                onPress={cover.confirmRemove}
-                disabled={cover.busy}
-                accessibilityRole="button"
-                accessibilityLabel="Remove cover"
-                hitSlop={13}
-                style={{ opacity: cover.busy ? 0.6 : 1 }}
-              >
-                <Text className="text-destructive text-meta font-semibold">Remove</Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
-
-        {/* Avatar */}
-        <View className="items-center mt-6 mb-6">
-          <View className="relative">
-            {profile?.avatarUrl ? (
-              <RemoteImage
-                source={{ uri: profile.avatarUrl }}
-                style={{ width: 88, height: 88, borderRadius: 44 }}
-              />
-            ) : (
-              <View
-                style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: `${palette.primary}18`, alignItems: 'center', justifyContent: 'center' }}
-              >
-                <Text style={{ color: palette.primary, fontSize: 32, fontWeight: '700' }}>
-                  {(profile?.displayName || user?.email || '?').charAt(0).toUpperCase()}
-                </Text>
-              </View>
-            )}
-            <Pressable hitSlop={8}
-              onPress={() => void avatar.choose()}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel="Change profile photo"
-              className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-action items-center justify-center active:scale-[0.97]"
-              style={{ shadowColor: palette.primary, shadowOpacity: 0.3, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 4 }}
-            >
-              <CameraIcon size={14} className="text-action-foreground" />
-            </Pressable>
-          </View>
-          <Text className="text-muted-foreground text-meta mt-3">
-            {avatar.busy ? 'Uploading…' : 'Tap to change photo'}
-          </Text>
-        </View>
-
-        {/* Form fields */}
-        <View className="px-5 gap-4">
-          <FieldRow icon={UserIcon} label="Name" value={name} onChange={setName} color={palette.primary} maxLength={120} />
-          {/* Typing takes ownership: it stops tracking the roles from here. */}
-          <FieldRow
-            icon={BriefcaseIcon}
-            label="Title"
-            value={title}
-            onChange={(v) => {
-              setTitleFollowsRoles(false);
-              setOwnTitle(v);
-            }}
-            placeholder={derivedTitle || 'Wedding photographer'}
-            color={palette.accent}
-            maxLength={160}
-          />
-          {/* Read-only: changing the login address needs a verification flow
-              that does not exist yet, so editing it here would be a lie. */}
-          <View>
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">Email</Text>
-            <View className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3" style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-              <MailIcon size={15} color={palette.warning} />
-              <Text className="text-muted-foreground text-control flex-1">{user?.email ?? ''}</Text>
+              {coverUrl ? (
+                <RemoteImage
+                  source={{ uri: coverUrl }}
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="cover"
+                />
+              ) : (
+                <View className="flex-1 items-center justify-center px-6">
+                  <Text className="text-muted-foreground text-meta text-center">
+                    No cover yet. Your work shows here instead.
+                  </Text>
+                </View>
+              )}
             </View>
+            <View className="flex-row items-center gap-3">
+              <Button
+                tone="quiet"
+                icon={CameraIcon}
+                label={coverUrl ? 'Change cover' : 'Add cover'}
+                busy={cover.busy && 'Uploading…'}
+                onPress={() => void cover.choose()}
+              />
+              {coverUrl ? (
+                <TextButton
+                  tone="danger"
+                  icon={null}
+                  label="Remove"
+                  accessibilityLabel="Remove cover"
+                  disabled={cover.busy}
+                  onPress={cover.confirmRemove}
+                  className="px-2"
+                />
+              ) : null}
+            </View>
+          </FormField>
+
+          <View className="items-center gap-2">
+            <ProfileAvatar
+              url={profile?.avatarUrl ?? null}
+              name={profile?.displayName || user?.email || '?'}
+              size={PHOTO}
+              busy={avatar.busy}
+              onEdit={() => {
+                // The form and the photo both write the profile: one at a time.
+                if (!saving) void avatar.choose();
+              }}
+            />
+            <Text className="text-muted-foreground text-meta">
+              {avatar.busy ? 'Uploading…' : 'Tap to change photo'}
+            </Text>
           </View>
-          <FieldRow icon={PhoneIcon} label="Phone" value={phone} onChange={setPhone} color={palette.success} keyboardType="phone-pad" maxLength={40} />
-          <FieldRow icon={GlobeIcon} label="Website" value={website} onChange={setWebsite} color={palette.info} maxLength={255} autoCapitalize="none" keyboardType="url" />
+
+          <FormField label="Name">
+            <FormInput value={name} onChangeText={setName} maxLength={120} autoCapitalize="words" />
+          </FormField>
+
+          <FormField label="Title">
+            <FormInput
+              value={title}
+              // Typing takes ownership: it stops tracking the roles from here.
+              onChangeText={(v) => {
+                setTitleFollowsRoles(false);
+                setOwnTitle(v);
+              }}
+              // One line of it: Android wraps a longer one, and cuts the
+              // second line in half.
+              placeholder={
+                derivedTitle && derivedTitle.length <= TITLE_HINT_MAX ? derivedTitle : 'Wedding photographer'
+              }
+              maxLength={160}
+              autoCapitalize="words"
+            />
+          </FormField>
+
+          {/* Read-only: the address somebody signs in with is changed under
+              Account & security, where it asks for the password and sends a
+              link to the new one. */}
+          <FormField label="Email">
+            <View className="min-h-[52px] px-4 rounded-[14px] bg-card border border-input justify-center">
+              <Text className="text-muted-foreground text-control">{user?.email ?? ''}</Text>
+            </View>
+          </FormField>
+
+          <FormField label="Phone">
+            <FormInput
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+              // The phone pad has no return key on iOS.
+              inputAccessoryViewButtonLabel={KEYBOARD_DONE}
+              maxLength={40}
+              autoCapitalize="words"
+            />
+          </FormField>
+
+          <FormField label="Website">
+            <FormInput
+              value={website}
+              onChangeText={setWebsite}
+              keyboardType="url"
+              maxLength={255}
+              autoCapitalize="none"
+            />
+          </FormField>
+
           {/* Both collected at sign-up and both optional there, so they are
               optional here too — plenty of people freelance under the name on
               their passport. */}
-          <View>
-            <FieldRow icon={Building2Icon} label="Studio name" value={studioName} onChange={setStudioName} color={CHART_COLORS.brown} maxLength={120} />
-            <Text className="text-muted-foreground text-meta ml-1 mt-1.5">
-              Private unless Show studio on profile is on.
-            </Text>
-          </View>
-          <FieldRow icon={AtSignIcon} label="Social" value={socialHandle} onChange={setSocialHandle} color={palette.info} maxLength={200} autoCapitalize="none" />
+          <FormField label="Studio name" hint="Private unless Show studio on profile is on.">
+            <FormInput value={studioName} onChangeText={setStudioName} maxLength={120} autoCapitalize="words" />
+          </FormField>
 
-          {/* Bio */}
-          <View>
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">Bio</Text>
-            <TextInput
+          <FormField label="Social">
+            <FormInput value={socialHandle} onChangeText={setSocialHandle} maxLength={200} autoCapitalize="none" />
+          </FormField>
+
+          <FormField label="Bio">
+            <FormInput
               value={bio}
               onChangeText={setBio}
-              maxLength={1000}
               multiline
-              numberOfLines={4}
-              textAlignVertical="top"
-              placeholder="Tell us about yourself..."
-              placeholderTextColor={placeholderColor}
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-body"
-              style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2, minHeight: 100 }}
+              maxLength={1000}
+              placeholder="Tell us about yourself"
             />
-          </View>
+          </FormField>
 
-          {/* Roles */}
-          <View>
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-1 ml-1">
-              What you do{' '}
-              <Text className="text-destructive">· required</Text>
-            </Text>
-            <Text className="text-muted-foreground text-meta mb-2.5 ml-1 leading-4">
-              This is what people search for in Nearby. Somebody looking to hire
-              a photographer finds you by this and nothing else, so an account
-              with none is invisible to them.
-            </Text>
+          <View className="gap-2.5">
+            <SectionHeading note="Required. This is what people search for in Nearby. Somebody looking to hire a photographer finds you by this and nothing else, so an account with none is invisible to them.">
+              What you do
+            </SectionHeading>
             <RolePicker selected={roles} onChange={setRoles} />
-            <View className="mt-4">
+            <View className="mt-2">
               <CustomRolesField
                 value={customRoles}
                 onChange={setCustomRoles}
@@ -443,216 +418,96 @@ export default function ProfileSettingsScreen() {
                 onListed={setRoles}
               />
             </View>
-            {rolesEmptied && (
-              <Text className="text-destructive text-meta font-semibold mt-2 ml-1">
+            {rolesEmptied ? (
+              <FormHint wrong field="What you do">
                 Choose at least one.
-              </Text>
-            )}
+              </FormHint>
+            ) : null}
           </View>
 
           {/* Each switch saves on its own the moment it moves, never with the
               form: an older API refuses a key it does not know with a 400,
               and inside Save that would lose every other field with it. */}
-          <View className="gap-2.5">
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] ml-1">
-              On your profile
-            </Text>
-            <FlagCard
-              title="Available for bookings"
-              detail="Shows a badge on your profile. People can send enquiries either way."
-              value={availableForBookings}
-              onChange={(next) => saveFlag('availableForBookings', next)}
-              palette={palette}
-            />
-            {/* Off can always be reached, even with the name cleared: a
-                switch stuck on would publish whatever name is typed next. */}
-            <FlagCard
-              title="Show studio on profile"
-              detail={
-                savedStudio
-                  ? `Shows "${savedStudio}" on your public profile.`
-                  : showStudio
-                    ? 'Add a studio name above to show it.'
-                    : 'Add a studio name above and save, then turn this on.'
-              }
-              value={showStudio}
-              disabled={!savedStudio && !showStudio}
-              onChange={(next) => saveFlag('showStudio', next)}
-              palette={palette}
-            />
-          </View>
+          <FormSection title="On your profile">
+            <FormCard>
+              <FormSwitchRow
+                first
+                label="Available for bookings"
+                hint="Shows a badge on your profile. People can send enquiries either way."
+                value={availableForBookings}
+                onValueChange={(next) => saveFlag('availableForBookings', next)}
+              />
+              {/* Off can always be reached, even with the name cleared: a
+                  switch stuck on would publish whatever name is typed next. */}
+              <FormSwitchRow
+                label="Show studio on profile"
+                hint={
+                  savedStudio
+                    ? `Shows "${savedStudio}" on your public profile.`
+                    : showStudio
+                      ? 'Add a studio name above to show it.'
+                      : 'Add a studio name above and save, then turn this on.'
+                }
+                value={showStudio}
+                disabled={!savedStudio && !showStudio}
+                onValueChange={(next) => saveFlag('showStudio', next)}
+              />
+            </FormCard>
+          </FormSection>
 
-          {/* Where you work: the city and province show as the location on
-              your profile and place you in Nearby. No street (board 313). */}
-          <View className="mt-2">
-            <View className="h-px bg-border mb-4" />
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] ml-1">
+          {/* The city and province show as the location on your profile and
+              place you in Nearby. No street (board 313). */}
+          <View className="gap-4">
+            <SectionHeading note="Shown on your profile and used by Nearby to place you. You can hide from Nearby in Privacy.">
               Where you work
-            </Text>
-            <Text className="text-muted-foreground text-meta mt-1.5 ml-1 leading-4">
-              Shown on your profile and used by Nearby to place you. You can
-              hide from Nearby in Privacy.
-            </Text>
+            </SectionHeading>
+
+            {/* Suggestions so the city is spelt the way Nearby knows it, but
+                still free text: a municipality the list lacks is placed by
+                its province instead. */}
+            <FormField label="City or municipality" hint={nearbyHint?.text} wrong={nearbyHint?.warn}>
+              <View>
+                <FormInput
+                  value={city}
+                  onChangeText={setCity}
+                  maxLength={120}
+                  autoCapitalize="words"
+                  wrong={nearbyHint?.warn}
+                  onFocus={() => setCityFocused(true)}
+                  // A beat late, so a tap on a suggestion lands first.
+                  onBlur={() => setTimeout(() => setCityFocused(false), 200)}
+                />
+                <CitySuggestions
+                  query={city}
+                  visible={cityFocused}
+                  onPick={(picked) => {
+                    setCity(picked);
+                    setCityFocused(false);
+                  }}
+                />
+              </View>
+            </FormField>
+
+            <FormField label="Province">
+              <FormInput value={province} onChangeText={setProvince} maxLength={120} autoCapitalize="words" />
+            </FormField>
+
+            {addressMissing.length > 0 ? (
+              <FormHint wrong>{`Where you work still needs ${addressMissing.join(', ')}.`}</FormHint>
+            ) : null}
           </View>
+        </KeyboardScroll>
 
-          {/* Suggestions so the city is spelt the way Nearby knows it, but
-              still free text: a municipality the list lacks is placed by
-              its province instead. */}
-          <View>
-            <FieldRow
-              icon={MapPinIcon}
-              label="City or municipality"
-              value={city}
-              onChange={setCity}
-              color={palette.accent}
-              maxLength={120}
-              onFocus={() => setCityFocused(true)}
-              onBlur={() => setTimeout(() => setCityFocused(false), 200)}
-            />
-            <CitySuggestions
-              query={city}
-              visible={cityFocused}
-              onPick={(picked) => {
-                setCity(picked);
-                setCityFocused(false);
-              }}
-            />
-            {nearbyHint && (
-              <Text
-                className="text-meta ml-1 mt-1.5 leading-4"
-                style={{ color: nearbyHint.warn ? palette.destructive : palette.mutedForeground }}
-              >
-                {nearbyHint.text}
-              </Text>
-            )}
-          </View>
-          <FieldRow icon={MapPinIcon} label="Province" value={province} onChange={setProvince} color={palette.accent} maxLength={120} />
-
-          {addressMissing.length > 0 && (
-            <Text className="text-destructive text-meta ml-1 leading-4">
-              Where you work still needs {addressMissing.join(', ')}.
-            </Text>
-          )}
-        </View>
-      </KeyboardScroll>
-
-      {/* Save, under the form rather than over it, so the field being typed
-          in scrolls clear of the button as well as the keyboard. */}
-      <View className="px-5 pt-4 bg-background" style={{ paddingBottom: footerInset + 16 }}>
-        <Pressable
+        <FormFooter
+          label={saving ? 'Saving…' : 'Save changes'}
           onPress={handleSave}
-          // Emptied roles and a half-filled place would not save, so that is
-          // said before the round trip rather than bounced back after it.
-          disabled={busy || blocked}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy || blocked }}
-          className={`rounded-2xl py-3.5 items-center active:scale-[0.97] ${
-            blocked ? 'bg-muted' : saved ? 'bg-success' : 'bg-action'
-          }`}
-        >
-          <Text
-            className={`text-control font-bold ${
-              blocked ? 'text-muted-foreground' : saved ? 'text-background' : 'text-action-foreground'
-            }`}
-          >
-            {rolesEmptied
-              ? 'Choose a role to save'
-              : addressMissing.length > 0
-                ? 'Add a city and province to save'
-                : saved
-                  ? '✓  Saved'
-                  : updateProfile.isPending
-                    ? 'Saving…'
-                    : 'Save changes'}
-          </Text>
-        </Pressable>
-      </View>
-          </KeyboardFrame>
+          disabled={!!stillNeeds}
+          busy={saving}
+          note={stillNeeds}
+          notice={saveError ? <FormSaveError error={saveError} title="Couldn’t save" /> : undefined}
+        />
+      </KeyboardFrame>
       {cover.dialog}
     </SafeAreaView>
-  );
-}
-
-/** One profile switch: what it is, what it does, and the switch. */
-function FlagCard({
-  title, detail, value, onChange, disabled = false, palette,
-}: {
-  title: string;
-  detail: string;
-  value: boolean;
-  onChange: (next: boolean) => void;
-  disabled?: boolean;
-  palette: Palette;
-}) {
-  return (
-    <View
-      className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3"
-      style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-    >
-      <View className="flex-1">
-        <Text className="text-foreground text-body font-semibold">{title}</Text>
-        <Text className="text-muted-foreground text-meta leading-4 mt-0.5">{detail}</Text>
-      </View>
-      <AppSwitch
-        value={value}
-        onValueChange={onChange}
-        disabled={disabled}
-        accessibilityLabel={title}
-      />
-    </View>
-  );
-}
-
-function FieldRow({
-  icon: IconComp, label, value, onChange, color, keyboardType, maxLength,
-  placeholder,
-  autoCapitalize = 'words',
-  onFocus,
-  onBlur,
-}: {
-  icon: LucideIcon; label: string; value: string;
-  onChange: (v: string) => void; color: string; keyboardType?: string;
-  maxLength?: number;
-  /**
-   * Words by default: every field here was "none", so a name, a city or a
-   * studio came out lower case unless typed otherwise. Links and handles pass
-   * "none"; the country code passes "characters".
-   */
-  autoCapitalize?: 'none' | 'words' | 'sentences' | 'characters';
-  /** Shown when the field is empty. Used by Title to suggest the roles. */
-  placeholder?: string;
-  /** For a field with suggestions under it, which open while it has focus. */
-  onFocus?: () => void;
-  onBlur?: () => void;
-}) {
-  const placeholderColor = usePlaceholderColor();
-  return (
-    <View>
-      <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
-        {label}
-      </Text>
-      <View
-        className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3"
-        style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-      >
-        <View style={{ width: 28, height: 28, borderRadius: 9, backgroundColor: `${color}18`, alignItems: 'center', justifyContent: 'center' }}>
-          <IconComp size={13} color={color} />
-        </View>
-        <TextInput
-          value={value}
-          onChangeText={onChange}
-          placeholder={placeholder}
-          placeholderTextColor={placeholderColor}
-          className="text-foreground text-body flex-1"
-          keyboardType={keyboardType as any}
-          // The phone and number pads have no return key on iOS.
-          inputAccessoryViewButtonLabel={keyboardType === 'number-pad' || keyboardType === 'phone-pad' ? KEYBOARD_DONE : undefined}
-          maxLength={maxLength}
-          autoCapitalize={autoCapitalize}
-          onFocus={onFocus}
-          onBlur={onBlur}
-        />
-      </View>
-    </View>
   );
 }

@@ -1,23 +1,17 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useAuth } from '@/src/hooks';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
+import { Button, TextButton } from '@/components/Button';
 import { FormField, FormHint, FormInput } from '@/components/Form';
-import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
+import { goBackOr } from '@/components/ScreenHeader';
+import { AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { clock, CodeBoxes, useCountdown } from '@/components/auth/AuthFields';
-import { errorLine } from '@/src/lib/say-error';
+import { authErrorLine } from '@/components/auth/auth-error';
 
 /** How long before another code can be asked for. One was sent on the way here. */
 const RESEND_WAIT = 30;
-
-function messageOf(error: unknown): string {
-  if (error && typeof error === 'object') {
-    const value = error as { reason?: string; message?: string };
-    return value.reason || errorLine(error);
-  }
-  return 'That code couldn’t be verified.';
-}
 
 export default function TwoFactorChallengeScreen() {
   // A code fetched from email, or a form half filled: see useHoldUpdates.
@@ -47,7 +41,7 @@ export default function TwoFactorChallengeScreen() {
       { challengeToken: params.challenge, code: normalized },
       {
         onSuccess: () => router.replace('/(app)/(tabs)'),
-        onError: (err) => setError(messageOf(err)),
+        onError: (err) => setError(authErrorLine(err)),
       },
     );
   };
@@ -61,7 +55,7 @@ export default function TwoFactorChallengeScreen() {
         setNotice('A fresh code is on its way.');
         restartWait();
       },
-      onError: (err) => setError(messageOf(err)),
+      onError: (err) => setError(authErrorLine(err)),
     });
   };
 
@@ -75,21 +69,20 @@ export default function TwoFactorChallengeScreen() {
     setNotice('');
   };
 
-  const resendOff = resendTwoFactorCode.isPending || !params.challenge || wait > 0;
-
   return (
     <AuthFrame
       // Back to where you came from (Apple, Google or the password form), with
       // what you typed still there; a fresh sign-in only when there is no way back.
-      onBack={() => (router.canGoBack() ? router.back() : router.replace('/sign-in'))}
+      onBack={() => goBackOr('/sign-in')}
       backLabel="Return to sign in"
       footer={
         <AuthFooter>
-          <AuthButton
-            label={completeTwoFactorSignIn.isPending ? 'Checking…' : 'Verify'}
+          <Button
+            size="lg"
+            label="Verify"
             onPress={submit}
             disabled={!canSubmit || !params.challenge}
-            busy={completeTwoFactorSignIn.isPending}
+            busy={completeTwoFactorSignIn.isPending && 'Checking…'}
           />
           <AuthFooterLine lead="Not you?" action="Use another account" onPress={() => router.replace('/sign-in')} />
         </AuthFooter>
@@ -113,7 +106,6 @@ export default function TwoFactorChallengeScreen() {
             autoCorrect={false}
             textContentType="oneTimeCode"
             wrong={!!error}
-            accessibilityLabel="Recovery code"
           />
         </FormField>
       ) : (
@@ -130,46 +122,30 @@ export default function TwoFactorChallengeScreen() {
         </View>
       )}
 
-      <View className="gap-4">
+      <View className="-mt-2">
         {!usingRecovery ? (
           <View className="flex-row items-center justify-between">
-            <Text className="text-muted-foreground text-meta leading-[18px]">Nothing arrived?</Text>
-            <Pressable
+            <Text className="text-muted-foreground text-meta">Nothing arrived?</Text>
+            <TextButton
+              small
+              label={wait > 0 ? `Send it again in ${clock(wait)}` : 'Send a new code'}
               onPress={resend}
-              disabled={resendOff}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: resendOff }}
-              hitSlop={12}
-              className="active:opacity-60"
-            >
-              <Text
-                className={`text-body leading-5 font-semibold ${resendOff ? 'text-muted-foreground' : 'text-primary'}`}
-              >
-                {resendTwoFactorCode.isPending
-                  ? 'Sending…'
-                  : wait > 0
-                    ? `Send it again in ${clock(wait)}`
-                    : 'Send a new code'}
-              </Text>
-            </Pressable>
+              disabled={!params.challenge || wait > 0}
+              busy={resendTwoFactorCode.isPending && 'Sending…'}
+            />
           </View>
         ) : null}
 
-        <Pressable
+        <TextButton
+          label={usingRecovery ? 'Use an email code instead' : 'Use a recovery code'}
           onPress={() => {
             setUsingRecovery((value) => !value);
             setCode('');
             setError('');
             setNotice('');
           }}
-          accessibilityRole="button"
-          hitSlop={12}
-          className="self-start active:opacity-60"
-        >
-          <Text className="text-primary text-body leading-5 font-semibold">
-            {usingRecovery ? 'Use an email code instead' : 'Use a recovery code'}
-          </Text>
-        </Pressable>
+          className="self-start"
+        />
       </View>
     </AuthFrame>
   );

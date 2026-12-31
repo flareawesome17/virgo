@@ -231,7 +231,7 @@ function Words({
 }) {
   const text = (
     <>
-      <Text maxFontSizeMultiplier={GROW} className="text-body leading-5 font-semibold text-white">
+      <Text maxFontSizeMultiplier={GROW} className="text-body font-semibold text-white">
         {kick}
       </Text>
       <Text
@@ -300,7 +300,7 @@ function CoverAction({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      className="min-h-11 px-[18px] rounded-full bg-white flex-row items-center justify-center gap-2 active:opacity-80"
+      className="min-h-11 px-[18px] rounded-full bg-white flex-row items-center justify-center gap-2 active:opacity-60"
     >
       <Icon size={18} color={COVER_DARK} />
       <Text maxFontSizeMultiplier={GROW} className="text-body font-semibold" style={{ color: COVER_DARK }}>

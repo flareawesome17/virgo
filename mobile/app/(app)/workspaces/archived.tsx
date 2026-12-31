@@ -7,7 +7,9 @@ import type { Workspace } from '@/src/api';
 import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
+import { CardListSkeleton } from '@/components/Skeleton';
 import { WorkspaceCard } from '@/components/WorkspaceCard';
+import { usePageBottom } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
 
 /**
@@ -18,6 +20,7 @@ import { PALETTES } from '@/theme';
 export default function ArchivedWorkspacesScreen() {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
   const [refreshing, setRefreshing] = useState(false);
   const { workspaces, isLoading, loadFailed, refetch } = useWorkspaces({
     archived: 'only',
@@ -44,15 +47,18 @@ export default function ArchivedWorkspacesScreen() {
         data={workspaces}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
-        contentContainerStyle={{ paddingTop: 8, paddingBottom: 120 }}
+        contentContainerStyle={{ flexGrow: 1, paddingTop: 8, paddingBottom: pageBottom }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
         }
         ListEmptyComponent={
-          isLoading ? null : loadFailed ? (
-            <LoadFailed what="your archived workspaces" onRetry={() => refetch()} compact />
+          isLoading ? (
+            <CardListSkeleton />
+          ) : loadFailed ? (
+            <LoadFailed what="your archived workspaces" onRetry={() => refetch()} />
           ) : (
             <EmptyState
+              fill
               icon={ArchiveIcon}
               title="Nothing archived"
               body="Archive a workspace from its settings when the job is done."

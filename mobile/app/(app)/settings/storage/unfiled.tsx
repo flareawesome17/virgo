@@ -1,14 +1,19 @@
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { FlatList, Pressable, Text, View, type ListRenderItem } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CheckIcon, FileIcon, FolderCheckIcon, FolderInputIcon, Trash2Icon } from 'lucide-react-native';
+import { FileIcon, FolderCheckIcon, FolderInputIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useQueryClient } from '@tanstack/react-query';
+import { Button, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
+import { PickMark } from '@/components/PickMark';
 import { RemoteImage } from '@/components/RemoteImage';
+import { CardListSkeleton } from '@/components/Skeleton';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
+import { FilePickRow, PickedBar } from '@/components/chat/files/ChatStorageSection';
 import {
   fileNameFromKey,
   unassignedFilesKey,
@@ -16,16 +21,16 @@ import {
   useAttachToAlbum,
   useAuth,
   useDeleteFiles,
-  useTheme,
   useUnassignedFiles,
 } from '@/src/hooks';
-import { formatBytes } from '@/src/api';
+import { CARD_GAP, usePageBottom } from '@/src/lib/layout';
+import { toast, toastError } from '@/src/lib/toast';
 import { plural } from '@/src/lib/workspaces';
-import { PALETTES } from '@/theme';
+import { sizeText } from '@/src/lib/size-text';
 
-for (const Icon of [CheckIcon, FileIcon, FolderInputIcon, Trash2Icon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(FileIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+
+type UnfiledFile = ReturnType<typeof useUnassignedFiles>['files'][number];
 
 /**
  * Files that belong to no album.
@@ -38,15 +43,16 @@ for (const Icon of [CheckIcon, FileIcon, FolderInputIcon, Trash2Icon]) {
  */
 export default function UnfiledScreen() {
   const queryClient = useQueryClient();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
+  const confirm = useConfirm();
   const { user } = useAuth();
   const { files, isLoading, loadFailed, refetch } = useUnassignedFiles();
-  const { albums } = useAlbums({ limit: 100 });
+  const { albums, data: albumsData, loadFailed: albumsFailed, refetch: refetchAlbums } = useAlbums({ limit: 100 });
   const attach = useAttachToAlbum();
   const remove = useDeleteFiles(undefined);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [choosing, setChoosing] = useState(false);
+  const [barHeight, setBarHeight] = useState(0);
 
   // Only your own: the server files into an album it checks you own.
   const ownAlbums = useMemo(
@@ -56,64 +62,100 @@ export default function UnfiledScreen() {
       ),
     [albums, user?.id],
   );
+  // Said only once the albums are here: while they load, or when they did not,
+  // it told people with a hundred of them to make their first.
+  const noAlbums = !!albumsData && ownAlbums.length === 0;
   const busy = attach.isPending || remove.isPending;
   const keys = [...picked];
   const allPicked = files.length > 0 && picked.size === files.length;
 
-  const toggle = (key: string) =>
-    setPicked((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const toggle = useCallback(
+    (key: string) =>
+      setPicked((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      }),
+    [],
+  );
 
   const fileInto = (albumId: string) =>
     attach.mutate(
       { keys, albumId },
       {
-        onSuccess: () => setPicked(new Set()),
-        onError: () => Alert.alert('Couldn’t file them', 'Check your connection and try again.'),
+        onSuccess: () => {
+          setPicked(new Set());
+          const album = ownAlbums.find((a) => a.id === albumId);
+          toast(`Filed into ${album?.name ?? 'the album'}`);
+        },
+        onError: (err) => toastError('Couldn’t file them', err, () => fileInto(albumId)),
       },
     );
 
-  const confirmDelete = () =>
-    Alert.alert(
-      `Delete ${keys.length} ${keys.length === 1 ? 'file' : 'files'}?`,
-      'They are removed from storage for good, along with their previews. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () =>
-            remove.mutate(keys, {
-              onSuccess: (result) => {
-                setPicked(new Set());
-                // useDeleteFiles refreshes album lists; this one is its own key.
-                void queryClient.invalidateQueries({ queryKey: unassignedFilesKey });
-                if (result.failed > 0) {
-                  Alert.alert(
-                    'Some files were not deleted',
-                    `${result.failed} ${result.failed === 1 ? 'is' : 'are'} still here — try those again.`,
-                  );
-                }
-              },
-              onError: () =>
-                Alert.alert('Couldn’t delete', 'Check your connection and try again.'),
-            }),
-        },
-      ],
-    );
+  const confirmDelete = () => {
+    let failed = 0;
+    confirm.ask({
+      title: `Delete ${plural(keys.length, 'file')}?`,
+      message:
+        keys.length === 1
+          ? 'It is removed from storage for good, along with its preview. This cannot be undone.'
+          : 'They are removed from storage for good, along with their previews. This cannot be undone.',
+      onConfirm: async () => {
+        const result = await remove.mutateAsync(keys);
+        failed = result.failed;
+        // useDeleteFiles refreshes album lists; this one is its own key.
+        void queryClient.invalidateQueries({ queryKey: unassignedFilesKey });
+      },
+      // Not the usual line, which ends "Nothing was changed": they go a
+      // hundred at a time, and the first hundred may be gone.
+      explain: () => 'Couldn’t delete. Check your connection and try again.',
+      onDone: () => {
+        setPicked(new Set());
+        if (failed > 0) {
+          toast({
+            text: `Some files were not deleted. ${failed.toLocaleString()} ${failed === 1 ? 'is' : 'are'} still here — try those again.`,
+            icon: 'failed',
+          });
+        } else {
+          toast(`Deleted ${plural(keys.length, 'file')}`);
+        }
+      },
+    });
+  };
+
+  const renderItem = useCallback<ListRenderItem<UnfiledFile>>(
+    ({ item: file, index }) => (
+      <FilePickRow
+        lead={
+          file.contentType?.startsWith('image/') && file.url ? (
+            <RemoteImage
+              source={{ uri: file.url }}
+              style={{ width: 40, height: 40, borderRadius: 10 }}
+              contentFit="cover"
+            />
+          ) : (
+            <View className="w-10 h-10 rounded-[10px] bg-muted items-center justify-center">
+              <FileIcon size={20} className="text-muted-foreground" />
+            </View>
+          )
+        }
+        title={fileNameFromKey(file.key)}
+        note={sizeText(file.sizeBytes)}
+        on={picked.has(file.key)}
+        onPress={() => toggle(file.key)}
+        className={index === 0 ? 'px-5' : 'px-5 border-t border-border/40'}
+      />
+    ),
+    [picked, toggle],
+  );
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
       <ScreenHeader title="Not in an album" subtitle="Still counted in your storage" />
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={palette.primary} />
-        </View>
+        <CardListSkeleton />
       ) : loadFailed && files.length === 0 ? (
         <LoadFailed what="these files" onRetry={() => void refetch()} />
       ) : files.length === 0 ? (
@@ -126,97 +168,55 @@ export default function UnfiledScreen() {
         </View>
       ) : (
         <>
-          <View className="flex-row items-center px-5 py-3 border-b border-border">
-            <Pressable
-              onPress={() => setPicked(allPicked ? new Set() : new Set(files.map((f) => f.key)))}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: allPicked }}
-              hitSlop={8}
-              className="flex-row items-center gap-2.5 flex-1 active:opacity-60"
-            >
-              <Tick on={allPicked} />
-              <Text className="text-muted-foreground text-meta font-semibold">
-                {picked.size > 0 ? `${picked.size} selected` : plural(files.length, 'file')}
-              </Text>
-            </Pressable>
-          </View>
+          <Pressable
+            onPress={() => setPicked(allPicked ? new Set() : new Set(files.map((f) => f.key)))}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: allPicked }}
+            accessibilityLabel={`Select all ${plural(files.length, 'file')}`}
+            className="min-h-[44px] flex-row items-center gap-3 px-5 border-b border-border/40 active:opacity-60"
+          >
+            <Text className="flex-1 text-muted-foreground text-meta font-semibold">
+              {picked.size > 0 ? `${picked.size.toLocaleString()} selected` : plural(files.length, 'file')}
+            </Text>
+            <PickMark on={allPicked} />
+          </Pressable>
 
           <FlatList
             data={files}
             keyExtractor={(file) => file.key}
-            contentContainerStyle={{ paddingBottom: 120 }}
-            renderItem={({ item: file }) => {
-              const on = picked.has(file.key);
-              const isImage = file.contentType?.startsWith('image/');
-              return (
-                <Pressable
-                  onPress={() => toggle(file.key)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on }}
-                  className={`flex-row items-center gap-3 px-5 py-2.5 ${on ? 'bg-secondary' : ''}`}
-                >
-                  <Tick on={on} />
-                  {isImage && file.url ? (
-                    <RemoteImage
-                      source={{ uri: file.url }}
-                      style={{ width: 40, height: 40, borderRadius: 8 }}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <View className="w-10 h-10 rounded-lg bg-muted items-center justify-center">
-                      <FileIcon size={16} className="text-muted-foreground" />
-                    </View>
-                  )}
-                  <View className="flex-1 min-w-0">
-                    <Text className="text-foreground text-body" numberOfLines={1}>
-                      {fileNameFromKey(file.key)}
-                    </Text>
-                    <Text className="text-muted-foreground text-meta mt-0.5">
-                      {formatBytes(file.sizeBytes)}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            }}
+            // Clear of the bar, which is only there while something is chosen.
+            contentContainerStyle={{ paddingBottom: picked.size > 0 ? barHeight + CARD_GAP : pageBottom }}
+            renderItem={renderItem}
           />
 
           {picked.size > 0 && (
-            <SafeAreaView
-              edges={['bottom']}
-              className="absolute left-0 right-0 bottom-0 bg-card border-t border-border"
-            >
-              <View className="flex-row gap-2.5 px-4 pt-3 pb-2">
-                <Pressable
-                  onPress={() => setChoosing(true)}
-                  disabled={busy || ownAlbums.length === 0}
-                  accessibilityRole="button"
-                  className="flex-1 min-h-12 flex-row items-center justify-center gap-2 rounded-xl bg-action active:opacity-60"
-                  style={{ opacity: busy || ownAlbums.length === 0 ? 0.5 : 1 }}
-                >
-                  {attach.isPending ? (
-                    <ActivityIndicator size="small" color={palette.actionForeground} />
-                  ) : (
-                    <FolderInputIcon size={16} className="text-action-foreground" />
-                  )}
-                  <Text className="text-action-foreground text-meta font-bold">
-                    {ownAlbums.length === 0 ? 'Make an album first' : 'File into an album'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={confirmDelete}
+            <PickedBar onHeight={setBarHeight}>
+              {albumsFailed && !albumsData ? (
+                <View className="-mx-4 -mt-2">
+                  <LoadFailed what="your albums" onRetry={() => void refetchAlbums()} inline />
+                </View>
+              ) : null}
+              <View className="flex-row items-center gap-3">
+                <TextButton
+                  tone="danger"
+                  label="Delete"
+                  busy={remove.isPending && 'Deleting…'}
                   disabled={busy}
-                  accessibilityRole="button"
+                  onPress={confirmDelete}
                   accessibilityLabel="Delete the selected files"
-                  className="min-h-12 px-4 flex-row items-center justify-center gap-2 rounded-xl border border-border active:opacity-60"
-                >
-                  {remove.isPending ? (
-                    <ActivityIndicator size="small" color={palette.destructive} />
-                  ) : (
-                    <Trash2Icon size={16} className="text-destructive" />
-                  )}
-                </Pressable>
+                  className="px-3"
+                />
+                <Button
+                  size="lg"
+                  icon={FolderInputIcon}
+                  label={noAlbums ? 'Make an album first' : 'File into an album'}
+                  busy={attach.isPending && 'Filing…'}
+                  disabled={busy || ownAlbums.length === 0}
+                  onPress={() => setChoosing(true)}
+                  className="flex-1"
+                />
               </View>
-            </SafeAreaView>
+            </PickedBar>
           )}
         </>
       )}
@@ -224,22 +224,13 @@ export default function UnfiledScreen() {
       <ChoiceSheet
         visible={choosing}
         title="File into an album"
-        hint={`${picked.size} ${picked.size === 1 ? 'file' : 'files'}`}
+        hint={plural(picked.size, 'file')}
         options={ownAlbums.map((album) => ({ value: album.id, label: album.name }))}
         value={null}
         onChoose={fileInto}
         onClose={() => setChoosing(false)}
       />
+      {confirm.element}
     </SafeAreaView>
-  );
-}
-
-function Tick({ on }: { on: boolean }) {
-  return (
-    <View
-      className={`w-5 h-5 rounded-md items-center justify-center ${on ? 'bg-action' : 'border border-border'}`}
-    >
-      {on && <CheckIcon size={12} className="text-action-foreground" />}
-    </View>
   );
 }

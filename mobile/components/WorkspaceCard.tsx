@@ -1,10 +1,13 @@
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { formatBytes, type Workspace } from '@/src/api';
-import { ROLE_LABEL, plural, relativeTime } from '@/src/lib/workspaces';
+import { type Workspace } from '@/src/api';
+import { CARD_GAP, PAGE_MARGIN } from '@/src/lib/layout';
+import { agoLabel } from '@/src/lib/dates';
+import { ROLE_LABEL, plural } from '@/src/lib/workspaces';
 import { PeopleStack, Pill } from '@/components/WorkspaceBits';
-import { PressableScale } from '@/components/PressableScale';
+import { PressableFade } from '@/components/PressableFade';
 import { WorkspaceCover } from '@/components/WorkspaceCover';
+import { sizeText } from '@/src/lib/size-text';
 
 /**
  * Whose a workspace is and who else is in it, in one line:
@@ -36,47 +39,44 @@ export function WorkspaceCard({ workspace, ring }: { workspace: Workspace; ring:
     workspace.media_count > 0 ? plural(workspace.media_count, 'file') : null,
     // Its size only for the owner: the API keeps a member's share of
     // somebody else's storage to itself.
-    workspace.storage_bytes ? formatBytes(workspace.storage_bytes) : null,
+    workspace.storage_bytes ? sizeText(workspace.storage_bytes) : null,
   ]
     .filter(Boolean)
     .join(' · ');
 
   return (
-    // Gives under the finger and springs back (PressableScale). Where it sits
-    // is a plain style; how it looks is the class.
-    <PressableScale
+    // Where it sits is a plain style; how it looks is the class.
+    <PressableFade
       onPress={() => router.push(`/workspaces/${workspace.id}`)}
       accessibilityRole="button"
       accessibilityLabel={`${workspace.name}, ${holds}, ${ownerLine(workspace)}`}
-      scaleTo={0.98}
-      style={{ marginHorizontal: 20, marginBottom: 12 }}
-      className="bg-card rounded-[20px] p-3 flex-row gap-3 border border-border/40"
+      style={{ marginHorizontal: PAGE_MARGIN, marginBottom: CARD_GAP }}
+      className="bg-card rounded-[20px] p-4 flex-row gap-3 border border-border/40"
     >
       <WorkspaceCover workspace={workspace} width={76} height={76} />
       <View className="flex-1 min-w-0 justify-center">
         <View className="flex-row items-baseline gap-2">
           <Text
-            className="text-foreground text-control leading-[22px] font-semibold flex-shrink"
+            className="text-foreground text-control font-semibold flex-shrink"
             numberOfLines={1}
           >
             {workspace.name}
           </Text>
           {workspace.archived_at ? <Pill tone="muted">Archived</Pill> : null}
-          <View className="flex-1" />
-          <Text className="text-muted-foreground text-meta">
-            {relativeTime(workspace.last_activity_at)}
+          <Text className="ml-auto flex-shrink-0 text-muted-foreground text-meta" numberOfLines={1}>
+            {agoLabel(workspace.last_activity_at)}
           </Text>
         </View>
-        <Text className="text-secondary-foreground text-body leading-5 mt-0.5" numberOfLines={1}>
+        <Text className="text-secondary-foreground text-body mt-0.5" numberOfLines={1}>
           {holds}
         </Text>
         <View className="flex-row items-center gap-2 mt-1.5">
-          <PeopleStack people={workspace.people} ring={ring} size={20} />
-          <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
+          <PeopleStack people={workspace.people} ring={ring} size={24} />
+          <Text className="flex-1 text-muted-foreground text-meta" numberOfLines={1}>
             {ownerLine(workspace)}
           </Text>
         </View>
       </View>
-    </PressableScale>
+    </PressableFade>
   );
 }

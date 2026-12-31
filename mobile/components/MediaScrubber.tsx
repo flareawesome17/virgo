@@ -9,6 +9,9 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
+/** What one swipe up or down moves it by, for a screen reader. */
+const STEP = 10;
+
 /**
  * A progress bar you can actually drag.
  *
@@ -105,6 +108,15 @@ export function MediaScrubber({
             first and a graphic second. */}
         <View
           className="h-7 justify-center"
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Position"
+          accessibilityValue={{ text: duration > 0 ? `${clock(shown)} of ${clock(duration)}` : clock(shown) }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={(event) => {
+            const by = event.nativeEvent.actionName === 'increment' ? STEP : -STEP;
+            onSeek(Math.min(Math.max(position + by, 0), duration));
+          }}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
           <Animated.View
@@ -129,10 +141,10 @@ export function MediaScrubber({
       </GestureDetector>
       {showTimes && (
         <View className="flex-row justify-between mt-1">
-          <Text className="text-white/50 text-meta font-mono">
+          <Text className="text-white/65 text-meta" style={{ fontVariant: ['tabular-nums'] }}>
             {clock(shown)}
           </Text>
-          <Text className="text-white/35 text-meta font-mono">
+          <Text className="text-white/65 text-meta" style={{ fontVariant: ['tabular-nums'] }}>
             {duration > 0 ? `-${clock(Math.max(duration - shown, 0))}` : '--:--'}
           </Text>
         </View>

@@ -2,9 +2,11 @@ import { useCallback, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
-import { CheckIcon, SunsetIcon, UsersIcon, type LucideIcon } from 'lucide-react-native';
-import { Panel, PanelTitle } from '@/components/home/HomePanel';
+import { CheckCircleIcon, CircleIcon, SunsetIcon, UsersIcon, type LucideIcon } from 'lucide-react-native';
+import { TextButton } from '@/components/Button';
+import { Panel } from '@/components/home/HomePanel';
 import { firstName, useCrew } from '@/components/home/useHomeDay';
+import { SectionHeading } from '@/components/SectionHeading';
 import { useEventSunset, useReminders, useTheme, useUpdateReminder } from '@/src/hooks';
 import type { Reminder, ScheduleEvent } from '@/src/api';
 import { formatTime } from '@/src/lib/calendar';
@@ -47,9 +49,14 @@ export function ForThisShoot({ event, now }: { event: ScheduleEvent; now: Date }
 
   return (
     <Panel className="pt-4 pb-2">
-      <PanelTitle title="For this shoot" link={{ label: 'Open', onPress: open }} />
+      <SectionHeading
+        className="px-5"
+        action={{ label: 'Open', onPress: open, accessibilityLabel: `Open ${event.title}` }}
+      >
+        For this shoot
+      </SectionHeading>
       {light || who ? (
-        <View className="flex-row gap-2 px-4 pt-3 pb-1.5">
+        <View className="flex-row gap-3 px-5 pt-3 pb-1.5">
           {light ? (
             <Fact
               icon={SunsetIcon}
@@ -64,13 +71,7 @@ export function ForThisShoot({ event, now }: { event: ScheduleEvent; now: Date }
         <Tick key={reminder.id} reminder={reminder} />
       ))}
       {reminders.length > LISTED ? (
-        <Pressable
-          onPress={open}
-          accessibilityRole="button"
-          className="mx-4 min-h-12 justify-center active:opacity-60"
-        >
-          <Text className="text-primary text-body font-semibold">{reminders.length - LISTED} more on the list</Text>
-        </Pressable>
+        <TextButton label={`${reminders.length - LISTED} more on the list`} onPress={open} className="self-start mx-5" />
       ) : null}
     </Panel>
   );
@@ -89,11 +90,11 @@ function Fact({ icon: Icon, value, label }: { icon: LucideIcon; value: string; l
     <View
       accessible
       accessibilityLabel={`${label}: ${value}`}
-      className="flex-1 min-w-0 flex-row items-center gap-[11px] rounded-2xl bg-muted px-[13px] py-[11px]"
+      className="flex-1 min-w-0 flex-row items-center gap-3 rounded-[14px] bg-muted px-4 py-2.5"
     >
-      <Icon size={21} color={palette.primary} />
+      <Icon size={20} color={palette.primary} />
       <View className="flex-1 min-w-0">
-        <Text numberOfLines={1} className="text-foreground text-body leading-5 font-semibold">
+        <Text numberOfLines={1} className="text-foreground text-body font-semibold">
           {value}
         </Text>
         <Text numberOfLines={1} className="text-muted-foreground text-meta">
@@ -120,14 +121,14 @@ function Tick({ reminder }: { reminder: Reminder }) {
       accessibilityRole="checkbox"
       accessibilityState={{ checked: done }}
       accessibilityLabel={reminder.title}
-      className="mx-4 min-h-12 flex-row items-center gap-3 py-2 active:opacity-60"
+      className="mx-5 min-h-12 flex-row items-center gap-3 py-2 active:opacity-60"
     >
-      <View
-        className={`w-6 h-6 rounded-full items-center justify-center ${done ? 'bg-action' : 'border-2'}`}
-        style={done ? undefined : { borderColor: palette.mutedForeground }}
-      >
-        {done ? <CheckIcon size={15} strokeWidth={3} color="#FFFFFF" /> : null}
-      </View>
+      {/* The tick every list of reminders has. */}
+      {done ? (
+        <CheckCircleIcon size={20} color={palette.success} />
+      ) : (
+        <CircleIcon size={20} color={palette.mutedForeground} />
+      )}
       <Text
         className={`flex-1 text-body ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}
         numberOfLines={2}

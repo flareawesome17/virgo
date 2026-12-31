@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 import {
   CameraIcon,
   CheckIcon,
@@ -14,7 +14,6 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
-  ApiError,
   formatMoney,
   minorToPesos,
   pesosToMinor,
@@ -23,9 +22,13 @@ import {
 } from '@/src/api';
 import { useMoveMoneySaving } from '@/src/hooks';
 import { BottomSheet } from '@/components/BottomSheet';
-import { ChoiceChip, usePlaceholderColor } from '@/components/Form';
-import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
-import { errorLine } from '@/src/lib/say-error';
+import { Button, TextButton } from '@/components/Button';
+import { ChoiceChip, FormCard, FormField, FormHint, FormInput } from '@/components/Form';
+import { AmountInput } from '@/components/money/AmountInput';
+import { PickRow } from '@/components/PickRow';
+import { SheetHeader } from '@/components/SheetHeader';
+import { serverWords } from '@/src/lib/say-error';
+import { toast, toastError } from '@/src/lib/toast';
 
 for (const Icon of [
   CameraIcon, CheckIcon, HeartIcon, HouseIcon, PiggyBankIcon, PlaneIcon, ReceiptTextIcon, ShieldIcon, UmbrellaIcon,
@@ -65,7 +68,7 @@ export function SavingTile({ saving, size = 40 }: { saving: Pick<MoneySaving, 'i
   return (
     <View
       style={{ width: size, height: size, borderRadius: Math.round(size * 0.3) }}
-      className={`items-center justify-center ${met ? 'bg-success/15' : 'bg-muted'}`}
+      className={`items-center justify-center ${met ? 'bg-success/10' : 'bg-muted'}`}
     >
       <Glyph size={Math.round(size * 0.46)} className={met ? 'text-success' : 'text-foreground'} strokeWidth={met ? 2.6 : 2} />
     </View>
@@ -79,42 +82,6 @@ export function SavingBar({ progress, height = 6 }: { progress: number; height?:
       <View
         className={`h-full rounded-full ${progress >= 1 ? 'bg-success' : 'bg-secondary-foreground'}`}
         style={{ width: `${Math.round(Math.min(Math.max(progress, 0), 1) * 100)}%` }}
-      />
-    </View>
-  );
-}
-
-function problem(error: unknown): string {
-  return errorLine(error);
-}
-
-/** A large amount field: a peso sign, and the figure at the size it is said. */
-function AmountField({
-  value,
-  onChange,
-  autoFocus,
-  label,
-}: {
-  value: string;
-  onChange: (next: string) => void;
-  autoFocus?: boolean;
-  label: string;
-}) {
-  const placeholder = usePlaceholderColor();
-  return (
-    <View className="flex-row items-center gap-2 rounded-[14px] border border-border bg-background px-4 min-h-[56px]">
-      <Text className="text-muted-foreground text-title font-semibold">₱</Text>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        placeholder="0"
-        placeholderTextColor={placeholder}
-        keyboardType="decimal-pad"
-        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
-        autoFocus={autoFocus}
-        accessibilityLabel={label}
-        className="flex-1 min-w-0 text-foreground text-display font-bold"
-        style={{ fontVariant: ['tabular-nums'], paddingVertical: 8 }}
       />
     </View>
   );
@@ -140,7 +107,6 @@ export function SavingMoveSheet({
   onMoved?: (direction: 'in' | 'out', amountMinor: number, note: string | null) => void;
 }) {
   const move = useMoveMoneySaving();
-  const placeholder = usePlaceholderColor();
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -165,54 +131,48 @@ export function SavingMoveSheet({
           onClose();
           onMoved?.(direction, minor, text);
         },
-        onError: (error) => Alert.alert(out ? "Couldn't take it out" : "Couldn't add it", problem(error)),
+        onError: (error) => toastError(out ? 'Couldn’t take it out' : 'Couldn’t add it', error),
       },
     );
   };
 
   return (
     <BottomSheet visible={direction !== null} onClose={onClose}>
-      <View className="px-5 pt-1 pb-3 gap-4">
-        <View className="gap-0.5">
-          <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
-            {out ? 'Take money out' : 'Add money'}
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-5" numberOfLines={1}>
-            {saving.name} holds {formatMoney(saving.balanceMinor)}
-          </Text>
+      {/* The name wraps: on one line, a long one cut off the balance. */}
+      <SheetHeader
+        title={out ? 'Take money out' : 'Add money'}
+        note={`${saving.name} holds ${formatMoney(saving.balanceMinor)}`}
+      />
+      <View className="px-5 pb-3 gap-4">
+        <View className="gap-2">
+          <AmountInput value={amount} onChangeText={setAmount} autoFocus wrong={tooMuch} />
+          {tooMuch ? (
+            <FormHint wrong field="Amount">
+              That is more than it holds.
+            </FormHint>
+          ) : null}
         </View>
-        <AmountField value={amount} onChange={setAmount} autoFocus label="Amount in pesos" />
-        {tooMuch ? (
-          <Text className="text-destructive text-meta leading-[18px] -mt-2" accessibilityLiveRegion="polite">
-            That is more than it holds.
-          </Text>
-        ) : null}
-        <TextInput
+        <FormInput
           value={note}
           onChangeText={setNote}
           placeholder={out ? 'What it went on, if you like' : 'Where it came from, if you like'}
-          placeholderTextColor={placeholder}
+          accessibilityLabel="Note"
           maxLength={200}
           returnKeyType="done"
-          className="min-h-[52px] rounded-[14px] border border-input bg-background px-4 text-foreground text-control"
         />
-        <Pressable
+        <Button
+          size="lg"
+          label={
+            minor && ready
+              ? `${out ? 'Take out' : 'Add'} ${formatMoney(minor)}`
+              : out
+                ? 'Take out'
+                : 'Add money'
+          }
           onPress={submit}
-          disabled={!ready || move.isPending}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !ready || move.isPending, busy: move.isPending }}
-          className={`h-[52px] rounded-[14px] items-center justify-center ${ready ? 'bg-action active:opacity-60' : 'bg-muted'}`}
-        >
-          <Text className={`text-control font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
-            {move.isPending
-              ? 'Saving…'
-              : minor && ready
-                ? `${out ? 'Take out' : 'Add'} ${formatMoney(minor)}`
-                : out
-                  ? 'Take out'
-                  : 'Add money'}
-          </Text>
-        </Pressable>
+          disabled={!ready}
+          busy={move.isPending && 'Saving…'}
+        />
       </View>
     </BottomSheet>
   );
@@ -286,27 +246,26 @@ export function SetAsideSheet({
     }
     setBusy(false);
     onClose();
-    if (failed) {
-      Alert.alert(
-        done > 0 ? 'Some of it was set aside' : "Couldn't set it aside",
-        `${done > 0 ? `${done} of ${parts.length} went through. ` : ''}${problem(failed)}`,
-      );
+    if (!failed) return;
+    if (done === 0) {
+      toastError('Couldn’t set it aside', failed);
+      return;
     }
+    // Not the usual line, which ends "Nothing was changed": some of it was.
+    const why = serverWords(failed);
+    toast({
+      text: `Some of it was set aside: ${done} of ${parts.length} went through.${why ? ` ${why}` : ''}`,
+      icon: 'failed',
+    });
   };
 
   return (
     <BottomSheet visible={offer !== null} onClose={onClose}>
-      <View className="px-5 pt-1 pb-3 gap-4">
-        <View className="gap-0.5">
-          <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
-            Set some of it aside?
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-5" numberOfLines={2}>
-            You just recorded {formatMoney(offered)}
-            {offer?.from ? ` from ${offer.from}` : ''}.
-          </Text>
-        </View>
-
+      <SheetHeader
+        title="Set some of it aside?"
+        note={`You just recorded ${formatMoney(offered)}${offer?.from ? ` from ${offer.from}` : ''}.`}
+      />
+      <View className="px-5 pb-3 gap-4">
         <View className="flex-row items-center justify-between gap-3">
           <Text
             className="text-foreground text-display font-bold tracking-tight"
@@ -322,57 +281,38 @@ export function SetAsideSheet({
           </View>
         </View>
 
-        <View className="gap-2">
-          <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">Into</Text>
-          <View className="rounded-[20px] border border-border/40 bg-background overflow-hidden">
+        <FormField label="Into">
+          <FormCard>
             {savings.map((saving, at) => {
               const on = chosen.includes(saving.id);
               const part = parts.find((p) => p.saving.id === saving.id);
               return (
-                <Pressable
+                <PickRow
                   key={saving.id}
+                  many
+                  first={at === 0}
+                  title={saving.name}
+                  value={part ? formatMoney(part.amountMinor) : undefined}
+                  on={on}
+                  locked={busy}
                   onPress={() =>
                     setChosen((current) => (on ? current.filter((id) => id !== saving.id) : [...current, saving.id]))
                   }
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on }}
-                  accessibilityLabel={`${saving.name}${part ? `, ${formatMoney(part.amountMinor)}` : ''}`}
-                  className={`min-h-[52px] flex-row items-center gap-3 px-4 active:opacity-60 ${at > 0 ? 'border-t border-border/40' : ''}`}
-                >
-                  <View
-                    className={`w-5 h-5 rounded-md items-center justify-center ${on ? 'bg-action' : 'border-2 border-muted-foreground/40'}`}
-                  >
-                    {on ? <CheckIcon size={13} className="text-action-foreground" strokeWidth={3} /> : null}
-                  </View>
-                  <Text className="flex-1 text-foreground text-body font-semibold" numberOfLines={1}>
-                    {saving.name}
-                  </Text>
-                  {part ? (
-                    <Text className="text-foreground text-body font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
-                      {formatMoney(part.amountMinor)}
-                    </Text>
-                  ) : null}
-                </Pressable>
+                />
               );
             })}
-          </View>
-        </View>
+          </FormCard>
+        </FormField>
 
         <View className="gap-1">
-          <Pressable
+          <Button
+            size="lg"
+            label={ready ? `Set aside ${formatMoney(total)}` : 'Choose where it goes'}
             onPress={() => void confirm()}
             disabled={!ready}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !ready, busy }}
-            className={`h-[52px] rounded-[14px] items-center justify-center ${ready ? 'bg-action active:opacity-60' : 'bg-muted'}`}
-          >
-            <Text className={`text-control font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
-              {busy ? 'Setting it aside…' : ready ? `Set aside ${formatMoney(total)}` : 'Choose where it goes'}
-            </Text>
-          </Pressable>
-          <Pressable onPress={onClose} accessibilityRole="button" className="h-11 items-center justify-center active:opacity-60">
-            <Text className="text-muted-foreground text-body font-semibold">Not this time</Text>
-          </Pressable>
+            busy={busy && 'Setting it aside…'}
+          />
+          <TextButton tone="quiet" label="Not this time" onPress={onClose} />
         </View>
       </View>
     </BottomSheet>

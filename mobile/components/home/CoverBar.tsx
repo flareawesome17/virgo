@@ -30,7 +30,7 @@ export function CoverBar() {
           icon={PlusIcon}
           strokeWidth={2.5}
           label="Create"
-          hint="Post a showcase or a job, or make a workspace, album, event or reminder"
+          hint="Post your work or a job, or make a workspace, album, event or reminder"
           onPress={() => {
             tapToCreate();
             setCreating(true);

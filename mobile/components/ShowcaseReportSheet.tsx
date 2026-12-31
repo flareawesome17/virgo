@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Alert } from 'react-native';
+import { useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ReportSheet } from '@/components/ReportSheet';
 import {
@@ -8,6 +7,7 @@ import {
   type ShowcaseReportReason,
 } from '@/src/api';
 import { profileActionMessage } from '@/src/lib/profile-media';
+import { toast } from '@/src/lib/toast';
 
 /**
  * Reporting a post.
@@ -29,6 +29,8 @@ export function ShowcaseReportSheet({
   onClose: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  /** Sent: thanked for once the sheet has gone, since a toast behind it is not seen. */
+  const sent = useRef(false);
 
   const report = useMutation({
     mutationFn: ({ reason, note }: { reason: ShowcaseReportReason; note: string }) =>
@@ -49,23 +51,20 @@ export function ShowcaseReportSheet({
           { reason, note },
           {
             onSuccess: () => {
+              sent.current = true;
               onClose();
-              // After the sheet has gone, so the alert is not stacked on it.
-              setTimeout(
-                () =>
-                  Alert.alert(
-                    'Thank you',
-                    'Somebody will look at this post. You will not hear back about it unless we need to ask you something.',
-                  ),
-                350,
-              );
             },
             onError: (err) => setError(profileActionMessage(err, 'report')),
           },
         );
       }}
       onClose={onClose}
-      onClosed={() => setError(null)}
+      onClosed={() => {
+        setError(null);
+        if (!sent.current) return;
+        sent.current = false;
+        toast({ text: 'Thank you. Somebody will look at this post.' });
+      }}
     />
   );
 }

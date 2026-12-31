@@ -1,12 +1,8 @@
-import {
-  View, Text, ScrollView, Pressable, ActivityIndicator, Alert,
-  Share, useWindowDimensions,
-} from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View, Text, ScrollView, Share, useWindowDimensions } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import * as Linking from 'expo-linking';
 import {
   ApiError,
   friendsApi,
@@ -24,36 +20,35 @@ import {
   usePublicProfile,
   useRespondToFriendRequest,
   useSendFriendRequest,
-  useTheme,
 } from '@/src/hooks';
 import {
   BriefcaseIcon, Building2Icon, CalendarIcon,
   CheckIcon, ClockIcon, EllipsisIcon, GlobeIcon, MapPinIcon, MessageCircleIcon,
-  PencilIcon, Share2Icon, UserCheckIcon, UserPlusIcon, UserSearchIcon,
+  Share2Icon, UserPlusIcon, UserSearchIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { PersonSafetySheet } from '@/components/PersonSafetySheet';
-import { LoadFailed } from '@/components/LoadFailed';
-import { EmptyState } from '@/components/EmptyState';
-import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
+import { Button, IconButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { DetailFallback } from '@/components/DetailFallback';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import {
   ProfileAvatar,
   ProfileCover,
   ProfileDetails,
   ProfileStatsLine,
+  openWebsite,
+  profileFailure,
   type ProfileDetailRow,
 } from '@/components/ProfileParts';
 import { ProfileWorkTaste } from '@/components/ProfileWorkTaste';
+import { usePageBottom } from '@/src/lib/layout';
 import { SITE, profileActionMessage } from '@/src/lib/profile-media';
-import { PALETTES } from '@/theme';
+import { toast } from '@/src/lib/toast';
 
-// Every icon drawn here, including those handed to ProfileDetails, which
-// draws them by class. One left out renders without its colour.
-for (const Icon of [
-  BriefcaseIcon, Building2Icon, CalendarIcon,
-  CheckIcon, ClockIcon, GlobeIcon, MapPinIcon, MessageCircleIcon,
-  PencilIcon, UserCheckIcon, UserPlusIcon,
-]) {
+// The icons drawn by class here, and those handed to ProfileDetails, which
+// draws them so. One left out renders without its colour.
+for (const Icon of [Building2Icon, CalendarIcon, CheckIcon, GlobeIcon, MapPinIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -66,10 +61,8 @@ for (const Icon of [
  * booking, and leaving the app is the worst thing to do to that decision.
  */
 export default function ProfileScreen() {
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   const { width } = useWindowDimensions();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { handle } = useLocalSearchParams<{ handle: string }>();
 
   const q = usePublicProfile(handle);
@@ -79,31 +72,22 @@ export default function ProfileScreen() {
   const { settings: own } = useProfileSettings();
   const [safetyOpen, setSafetyOpen] = useState(false);
 
-  const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
-
-  if (q.isLoading) {
-    return (
-      <SafeAreaView className="flex-1 bg-background items-center justify-center">
-        <ActivityIndicator color={palette.primary} />
-      </SafeAreaView>
-    );
-  }
-
-  // Ahead of any cached copy: a block or an unpublish has to take the page
-  // away, not leave the one from before it on screen.
-  if (q.notFound) return <NotFound onBack={back} />;
-
-  if (q.loadFailed) {
-    return (
-      <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-        <ScreenHeader title={handle ? `@${handle}` : 'Profile'} onBack={back} />
-        <LoadFailed what="this profile" onRetry={() => q.refetch()} />
-      </SafeAreaView>
-    );
-  }
-
   const person = q.profile;
-  if (!person) return <NotFound onBack={back} />;
+  // Not found goes ahead of any cached copy: a block or an unpublish has to
+  // take the page away, not leave the one from before it on screen.
+  if (q.notFound || !person) {
+    return (
+      <DetailFallback
+        title={handle ? `@${handle}` : 'Profile'}
+        what="this profile"
+        gone="This profile is private, or the handle has changed."
+        icon={UserSearchIcon}
+        error={q.error}
+        failed={q.loadFailed}
+        onRetry={() => void q.refetch()}
+      />
+    );
+  }
 
   const isSelf =
     person.viewer?.isSelf ??
@@ -121,7 +105,7 @@ export default function ProfileScreen() {
       icon: GlobeIcon,
       text: site.replace(/^https?:\/\//i, ''),
       tone: 'link',
-      onPress: () => Linking.openURL(/^https?:\/\//i.test(site) ? site : `https://${site}`),
+      onPress: () => openWebsite(site),
     });
   }
   rows.push({ icon: CalendarIcon, text: `On Virgo since ${person.memberSince}` });
@@ -132,15 +116,24 @@ export default function ProfileScreen() {
   const oneConnectButton = connection === 'none' || connection === 'pending_out';
   const showHire = !isSelf && (person.availableForBookings || !person.viewer);
   const sideBySide = !!person.viewer && oneConnectButton && showHire;
+  const hire = showHire && (
+    <Button
+      tone={person.viewer ? 'quiet' : 'main'}
+      // In half a row the icon's room goes to the name: "Hire Christopher".
+      icon={sideBySide ? undefined : BriefcaseIcon}
+      label={`Hire ${first}`}
+      onPress={() => router.push(`/hire/${person.handle}`)}
+      className={sideBySide ? 'flex-1' : ''}
+    />
+  );
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScreenHeader
         title={`@${person.handle}`}
-        onBack={back}
         right={
-          <View className="flex-row">
-            <HeaderIconButton
+          <>
+            <IconButton
               icon={Share2Icon}
               label="Share profile"
               onPress={() =>
@@ -150,13 +143,13 @@ export default function ProfileScreen() {
               }
             />
             {!isSelf && (
-              <HeaderIconButton icon={EllipsisIcon} label="More options" onPress={() => setSafetyOpen(true)} />
+              <IconButton icon={EllipsisIcon} label="More options" onPress={() => setSafetyOpen(true)} />
             )}
-          </View>
+          </>
         }
       />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: pageBottom }}>
         <ProfileCover banner={profileBanner(person)} width={width} />
 
         <View className="px-5">
@@ -166,9 +159,9 @@ export default function ProfileScreen() {
                 whether to hire wants to know first, and it was the fourth
                 row of a list under the bio. */}
             {person.availableForBookings && (
-              <View className="flex-row items-center gap-1.5 rounded-full bg-success/15 px-3 py-1.5 mb-1">
+              <View className="flex-row items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 mb-1">
                 <View className="w-[7px] h-[7px] rounded-full bg-success" />
-                <Text className="text-success text-meta leading-[18px] font-semibold">
+                <Text className="text-success text-meta font-semibold">
                   Available for bookings
                 </Text>
               </View>
@@ -177,13 +170,13 @@ export default function ProfileScreen() {
 
           <Text
             accessibilityRole="header"
-            className="text-foreground text-title leading-[30px] font-bold tracking-tight mt-3"
+            className="text-foreground text-display font-bold tracking-tight mt-3"
             numberOfLines={2}
           >
             {person.displayName}
           </Text>
           {person.title ? (
-            <Text className="text-muted-foreground text-body leading-[22px]">{person.title}</Text>
+            <Text className="text-muted-foreground text-body">{person.title}</Text>
           ) : null}
 
           <ProfileStatsLine
@@ -194,17 +187,15 @@ export default function ProfileScreen() {
 
           <View className={`mt-4 gap-3 ${sideBySide ? 'flex-row' : ''}`}>
             {isSelf ? (
-              <Pressable
-                className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-foreground active:opacity-60"
-                onPress={() => router.push('/settings/profile')}
-                accessibilityRole="button"
-              >
-                <PencilIcon size={16} className="text-background" />
-                <Text className="text-background text-body font-semibold">Edit profile</Text>
-              </Pressable>
+              <Button tone="quiet" label="Edit profile" onPress={() => router.push('/settings/profile')} />
             ) : (
               <>
-                {/* Where you stand with them comes first: connecting, or
+                {/* Hire is the main button only when it is the only one: the
+                    API sent no viewer block (one from before it). Beside
+                    Connect it is the quiet one, on the left; under two
+                    buttons it has a line of its own. */}
+                {sideBySide && hire}
+                {/* Where you stand with them is the main one: connecting, or
                     messaging once connected, is what most visits are for.
                     Hire was the main button on every profile, whether or not
                     the person was taking bookings.
@@ -223,41 +214,14 @@ export default function ProfileScreen() {
                     />
                   </View>
                 )}
-                {/* Or when the API sent no viewer block (one from before it):
-                    then Hire is the only action there is, as it always was.
-
-                    One filled button to a row: beside Connect it is an
-                    outline, and only fills when it is the only one. */}
-                {showHire && (
-                  <Pressable
-                    className={`rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 active:opacity-60 ${
-                      sideBySide ? 'flex-1' : ''
-                    } ${person.viewer ? 'bg-card border border-border' : 'bg-action'}`}
-                    onPress={() => router.push(`/hire/${person.handle}`)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Hire ${first}`}
-                  >
-                    <BriefcaseIcon
-                      size={16}
-                      className={person.viewer ? 'text-foreground' : 'text-action-foreground'}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      className={`text-body font-semibold ${
-                        person.viewer ? 'text-foreground' : 'text-action-foreground'
-                      }`}
-                    >
-                      Hire {first}
-                    </Text>
-                  </Pressable>
-                )}
+                {!sideBySide && hire}
               </>
             )}
           </View>
 
           {/* The pitch, at reading size and full contrast: it was 13pt grey. */}
           {person.bio ? (
-            <Text className="text-foreground text-body leading-[22px] mt-5">{person.bio}</Text>
+            <Text className="text-foreground text-body mt-5">{person.bio}</Text>
           ) : null}
 
           {/* Plain chips: terracotta is kept for what can be pressed. */}
@@ -265,7 +229,7 @@ export default function ProfileScreen() {
             <View className="flex-row flex-wrap gap-2 mt-3">
               {shownRoles.map((role) => (
                 <View key={role} className="rounded-full px-3 py-1.5 bg-muted">
-                  <Text className="text-secondary-foreground text-meta leading-[18px] font-medium">
+                  <Text className="text-secondary-foreground text-meta font-semibold">
                     {role}
                   </Text>
                 </View>
@@ -291,29 +255,34 @@ export default function ProfileScreen() {
           name={person.displayName}
           target={{ handle: person.handle }}
           source="profile"
-          onBlocked={() => router.back()}
+          onBlocked={() => goBackOr()}
         />
       )}
     </SafeAreaView>
   );
 }
 
-function NotFound({ onBack }: { onBack: () => void }) {
-  return (
-    <SafeAreaView className="flex-1 bg-background justify-center">
-      <EmptyState
-        icon={UserSearchIcon}
-        title="Profile not found"
-        body="This profile is private, or the handle has changed."
-        secondary={{ label: 'Go back', onPress: onBack }}
-      />
-    </SafeAreaView>
-  );
+/**
+ * Something on a profile that did not go through, with the same tap again when
+ * that could help: not once the server has said no.
+ */
+function sayFailure(
+  title: string,
+  err: unknown,
+  action: 'connect' | 'accept' | 'decline' | 'message',
+  retry?: () => void,
+) {
+  const refused = err instanceof ApiError && err.status >= 400 && err.status < 500;
+  toast({
+    text: profileFailure(title, err, action),
+    icon: 'failed',
+    action: retry && !refused ? { label: 'Try again', onPress: retry } : undefined,
+  });
 }
 
 /**
- * Connect, and what it becomes: Requested (tap to withdraw), Accept or
- * Ignore for a request they sent you, and Message once connected.
+ * Connect, and what it becomes: Requested (tap to withdraw), Decline
+ * or Accept for a request they sent you, and Message once connected.
  *
  * A declined request keeps reading as Requested — the server reports it that
  * way on purpose, so nobody learns they were turned down by watching a button
@@ -339,8 +308,7 @@ function ConnectionActions({
   onStale: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const confirm = useConfirm();
   const send = useSendFriendRequest();
   const respond = useRespondToFriendRequest();
   const remove = useDeleteFriend();
@@ -362,13 +330,13 @@ function ConnectionActions({
         onError: (err) => {
           // A 400 means it changed elsewhere — already connected, or already
           // asked — so the page is simply out of date. Refreshing it says so
-          // better than an alert would.
+          // better than an error would.
           if (err instanceof ApiError && err.status === 400) {
             onStale();
             return;
           }
           if (err instanceof ApiError && err.status === 404) onStale();
-          Alert.alert("Couldn't send the request", profileActionMessage(err, 'connect'));
+          sayFailure("Couldn't send the request", err, 'connect', connect);
         },
       },
     );
@@ -382,9 +350,11 @@ function ConnectionActions({
           writeViewer(accept ? { connection: 'accepted', friendId } : { connection: 'none', friendId: null }),
         onError: (err) => {
           onStale();
-          Alert.alert(
+          sayFailure(
             accept ? "Couldn't accept the request" : "Couldn't decline the request",
-            profileActionMessage(err, accept ? 'accept' : 'decline'),
+            err,
+            accept ? 'accept' : 'decline',
+            () => answer(accept),
           );
         },
       },
@@ -395,21 +365,23 @@ function ConnectionActions({
   // it on another screen.
   const withdraw = () => {
     if (!friendId) return;
-    Alert.alert('Withdraw your request?', `${person.displayName} will no longer see it.`, [
-      { text: 'Keep it', style: 'cancel' },
-      {
-        text: 'Withdraw',
-        style: 'destructive',
-        onPress: () =>
-          remove.mutate(friendId, {
-            onSuccess: () => writeViewer({ connection: 'none', friendId: null }),
-            onError: (err) => {
-              onStale();
-              Alert.alert("Couldn't withdraw it", profileActionMessage(err, 'withdraw'));
-            },
-          }),
+    confirm.ask({
+      title: 'Withdraw your request?',
+      message: `${person.displayName} will no longer see it.`,
+      cancelLabel: 'Keep it',
+      confirmLabel: 'Withdraw',
+      busyLabel: 'Withdrawing…',
+      onConfirm: async () => {
+        try {
+          await remove.mutateAsync(friendId);
+        } catch (err) {
+          onStale();
+          throw err;
+        }
       },
-    ]);
+      explain: (err) => profileActionMessage(err, 'withdraw'),
+      onDone: () => writeViewer({ connection: 'none', friendId: null }),
+    });
   };
 
   // The profile carries no account id, by design. The viewer's own friends
@@ -430,111 +402,80 @@ function ConnectionActions({
       // sat open. Refetching turns the button back into Connect, or the page
       // into not-found, instead of offering the same failing Message again.
       onStale();
-      Alert.alert("Couldn't open the chat", profileActionMessage(err, 'message'));
+      sayFailure("Couldn't open the chat", err, 'message');
     } finally {
       setOpening(false);
     }
   };
 
-  if (connection === 'none') {
-    return (
-      <Pressable
-        onPress={connect}
-        disabled={send.isPending}
-        accessibilityRole="button"
-        accessibilityLabel={`Connect with ${first}`}
-        accessibilityState={{ busy: send.isPending, disabled: send.isPending }}
-        className="rounded-[14px] min-h-[48px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-      >
-        {send.isPending ? (
-          <ActivityIndicator size="small" color={palette.actionForeground} />
-        ) : (
-          <UserPlusIcon size={16} className="text-action-foreground" />
-        )}
-        <Text className="text-action-foreground text-body font-bold">Connect</Text>
-      </Pressable>
-    );
-  }
-
-  if (connection === 'pending_out') {
-    return (
-      <Pressable
-        onPress={withdraw}
-        disabled={remove.isPending || !friendId}
-        accessibilityRole="button"
-        accessibilityLabel="Requested"
-        accessibilityHint="Withdraws your request"
-        accessibilityState={{ busy: remove.isPending }}
-        className="rounded-[14px] min-h-[48px] bg-muted flex-row items-center justify-center gap-2 active:opacity-60"
-      >
-        {remove.isPending ? (
-          <ActivityIndicator size="small" color={palette.mutedForeground} />
-        ) : (
-          <ClockIcon size={16} className="text-foreground" />
-        )}
-        <Text className="text-foreground text-body font-bold">Requested</Text>
-      </Pressable>
-    );
-  }
-
-  if (connection === 'pending_in') {
-    return (
-      // Accept had no Decline beside it, so the only way to say no was to
-      // find the request on People.
-      <View className="flex-row gap-2">
-        <Pressable
-          onPress={() => answer(false)}
-          disabled={respond.isPending || !friendId}
-          accessibilityRole="button"
-          accessibilityLabel={`Ignore ${first}'s connection request`}
-          className="flex-1 rounded-[14px] min-h-[48px] bg-muted flex-row items-center justify-center active:opacity-60"
-        >
-          <Text className="text-foreground text-body font-bold">Ignore</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => answer(true)}
-          disabled={respond.isPending || !friendId}
-          accessibilityRole="button"
-          accessibilityLabel={`Accept ${first}'s connection request`}
-          accessibilityState={{ busy: respond.isPending, disabled: respond.isPending || !friendId }}
-          className="flex-[2] rounded-[14px] min-h-[48px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-        >
-          {respond.isPending ? (
-            <ActivityIndicator size="small" color={palette.actionForeground} />
-          ) : (
-            <UserCheckIcon size={16} className="text-action-foreground" />
-          )}
-          <Text className="text-action-foreground text-body font-bold">Accept</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  // Which answer is on its way: the other button waits, without words of its own.
+  const answering = respond.isPending ? (respond.variables?.accept ? 'accept' : 'decline') : null;
 
   return (
-    <View className="flex-row gap-2">
-      <Pressable
-        onPress={message}
-        disabled={opening || !friendId}
-        accessibilityRole="button"
-        accessibilityLabel={`Message ${first}`}
-        accessibilityState={{ busy: opening, disabled: opening || !friendId }}
-        className="flex-[2] rounded-[14px] min-h-[48px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-      >
-        {opening ? (
-          <ActivityIndicator size="small" color={palette.actionForeground} />
-        ) : (
-          <MessageCircleIcon size={16} className="text-action-foreground" />
-        )}
-        <Text className="text-action-foreground text-body font-bold">Message</Text>
-      </Pressable>
-      <View
-        className="flex-1 rounded-[14px] min-h-[48px] bg-success/15 flex-row items-center justify-center gap-1.5"
-        accessible
-        accessibilityLabel={`Connected with ${first}`}
-      >
-        <CheckIcon size={15} className="text-success" />
-        <Text className="text-success text-body font-bold">Connected</Text>
-      </View>
-    </View>
+    <>
+      {connection === 'none' ? (
+        <Button
+          icon={UserPlusIcon}
+          label="Connect"
+          accessibilityLabel={`Connect with ${first}`}
+          busy={send.isPending && 'Connecting…'}
+          onPress={connect}
+        />
+      ) : connection === 'pending_out' ? (
+        <Button
+          tone="quiet"
+          icon={ClockIcon}
+          label="Requested"
+          accessibilityHint="Withdraws your request"
+          busy={remove.isPending && 'Withdrawing…'}
+          disabled={!friendId}
+          onPress={withdraw}
+        />
+      ) : connection === 'pending_in' ? (
+        // Accept had no Decline beside it, so the only way to say no was to
+        // find the request on People.
+        <View className="flex-row gap-3">
+          <Button
+            tone="quiet"
+            label="Decline"
+            accessibilityLabel={`Decline ${first}'s connection request`}
+            busy={answering === 'decline' && 'Declining…'}
+            disabled={!!answering || !friendId}
+            onPress={() => answer(false)}
+            className="flex-1"
+          />
+          <Button
+            label="Accept"
+            accessibilityLabel={`Accept ${first}'s connection request`}
+            busy={answering === 'accept' && 'Accepting…'}
+            disabled={!!answering || !friendId}
+            onPress={() => answer(true)}
+            className="flex-1"
+          />
+        </View>
+      ) : (
+        <View className="flex-row gap-3">
+          <Button
+            icon={MessageCircleIcon}
+            label="Message"
+            accessibilityLabel={`Message ${first}`}
+            busy={opening && 'Opening…'}
+            disabled={!friendId}
+            onPress={() => void message()}
+            className="flex-1"
+          />
+          {/* Not a button: it says where you stand. */}
+          <View
+            className="min-h-[44px] px-4 rounded-[14px] bg-success/10 flex-row items-center justify-center gap-2"
+            accessible
+            accessibilityLabel={`Connected with ${first}`}
+          >
+            <CheckIcon size={17} className="text-success" />
+            <Text className="text-success text-body font-semibold">Connected</Text>
+          </View>
+        </View>
+      )}
+      {confirm.element}
+    </>
   );
 }

@@ -20,9 +20,12 @@
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, PixelRatio, Text, View } from 'react-native';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { LightStatusBar } from '@/components/LightStatusBar';
 import { Pressable } from '@/components/pressable';
+import { goBackOr } from '@/components/ScreenHeader';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import * as FileSystem from 'expo-file-system/legacy';
 import { File } from 'expo-file-system';
@@ -119,6 +122,7 @@ import {
   type QuarterTurns,
   type Recipe,
 } from '@/src/lib/photo-edit/recipe';
+import { DarkButton } from '@/components/photo-edit/bits';
 import { EDITOR } from '@/components/photo-edit/theme';
 import type { CrsPatch, EditApi } from '@/components/photo-edit/edit-api';
 import { ColourPanel, EffectsPanel, LightPanel, type ColourMode } from '@/components/photo-edit/panels';
@@ -126,11 +130,12 @@ import { DetailPanel, GeometryPanel, OpticsPanel, RemovePanel, type RemoveBrush 
 import { SpotOverlay } from '@/components/photo-edit/spot-overlay';
 import { HistogramCard } from '@/components/photo-edit/histogram-card';
 import { CopySheet, HistorySheet, type VersionsUi } from '@/components/photo-edit/pro-sheets';
-import { MaskMenuSheet, MaskRenameSheet, type MaskMenuAction } from '@/components/photo-edit/mask-menu';
+import { MASK_NAME_MAX, MaskMenuSheet, type MaskMenuAction } from '@/components/photo-edit/mask-menu';
 import type { PhotoEditVersion } from '@/src/api/endpoints/photoEdits';
 import { CropOverlay, CropPanel } from '@/components/photo-edit/crop';
 import { PRESETS_PANEL_HEIGHT, PresetsPanel, type Thumb } from '@/components/photo-edit/presets-panel';
-import { GroupsSheet, MoveSheet, NewPresetSheet, PresetMenu, RenameSheet, type PresetAction } from '@/components/photo-edit/preset-sheets';
+import { GroupsSheet, MoveSheet, NewPresetSheet, PRESET_NAME_MAX, PresetMenu, type PresetAction } from '@/components/photo-edit/preset-sheets';
+import { RenameSheet } from '@/components/photo-edit/sheet-parts';
 import { IntroSheet, MoreSheet, type MoreAction } from '@/components/photo-edit/editor-sheets';
 import { TipsContext } from '@/components/photo-edit/tips-context';
 import { ProfileRow, phoneLabel } from '@/components/photo-edit/profile-row';
@@ -138,6 +143,7 @@ import { withLook, type LookSpec } from '@/src/lib/photo-edit/looks';
 import { SavePhotoSheet, type SaveProgress, type SaveWhere } from '@/components/photo-edit/sheets';
 import { MaskOverlay, type BrushSettings, type Creating, type ObjectBox } from '@/components/photo-edit/mask-overlay';
 import { AddMaskSheet, FindAskSheet, MAKING_HINTS, MasksPanel, partHint, type FinderState } from '@/components/photo-edit/masks-panel';
+import { errorLine, sayErrorLine } from '@/src/lib/say-error';
 import { alertError } from '@/src/lib/toast';
 
 const AUTOSAVE_MS = 800;
@@ -230,7 +236,7 @@ export default function EditPhotoScreen() {
         setOpened({ preview: image, edit });
       })
       .catch((err: unknown) => {
-        if (!gone) setProblem(err instanceof Error ? err.message : 'Check your connection and try again.');
+        if (!gone) setProblem(errorLine(err));
       });
     return () => {
       gone = true;
@@ -265,12 +271,17 @@ export default function EditPhotoScreen() {
   return <Editor photo={photo} preview={opened.preview} opened={normaliseRecipe(opened.edit.recipe)} openedFrom={opened.edit.from} />;
 }
 
+/** Out of the editor: to the album, or to the Photo editor tab for a photo that is in none. */
+const leave = (albumId?: string) => goBackOr(albumId ? `/albums/${albumId}` : '/(app)/(tabs)/photo-editor');
+
 function Shell({ children }: { children: ReactNode }) {
+  const { albumId } = useLocalSearchParams<{ albumId?: string }>();
   return (
     <View style={{ flex: 1, backgroundColor: EDITOR.background }}>
+      <LightStatusBar />
       <SafeAreaView edges={['top']}>
         <View style={{ flexDirection: 'row', paddingHorizontal: 8, height: 52, alignItems: 'center' }}>
-          <IconButton icon={XIcon} label="Close the editor" onPress={() => router.back()} size={24} />
+          <IconButton icon={XIcon} label="Close the editor" onPress={() => leave(albumId)} size={24} />
         </View>
       </SafeAreaView>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>{children}</View>
@@ -281,16 +292,12 @@ function Shell({ children }: { children: ReactNode }) {
 function Message({ title, detail, action }: { title: string; detail: string; action?: { label: string; onPress: () => void } }) {
   return (
     <>
-      <Text style={{ color: EDITOR.text, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
-      <Text style={{ color: EDITOR.muted, fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 8 }}>{detail}</Text>
+      <Text style={{ color: EDITOR.text, fontSize: 17, lineHeight: 22, fontWeight: '700', textAlign: 'center' }}>{title}</Text>
+      <Text style={{ color: EDITOR.muted, fontSize: 15, lineHeight: 21, textAlign: 'center', marginTop: 8 }}>{detail}</Text>
       {action && (
-        <Pressable
-          onPress={action.onPress}
-          accessibilityRole="button"
-          style={({ pressed }) => ({ marginTop: 20, backgroundColor: '#FFFFFF', borderRadius: 999, paddingHorizontal: 24, paddingVertical: 12, opacity: pressed ? 0.7 : 1 })}
-        >
-          <Text style={{ color: '#000', fontWeight: '600' }}>{action.label}</Text>
-        </Pressable>
+        <View style={{ marginTop: 20 }}>
+          <DarkButton fill label={action.label} onPress={action.onPress} />
+        </View>
       )}
     </>
   );
@@ -466,6 +473,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   const [camera, setCamera] = useState<CameraDetails | null | undefined>(undefined);
   const [lensTable, setLensTable] = useState<LensTable | null>(null);
   const [lensFailed, setLensFailed] = useState(false);
+  const [lensTries, setLensTries] = useState(0);
   useEffect(() => {
     if (!lensWanted || camera !== undefined) return;
     let live = true;
@@ -488,7 +496,12 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     return () => {
       live = false;
     };
-  }, [lensWanted, lensTable]);
+  }, [lensWanted, lensTable, lensTries]);
+  // The table forgets an answer that failed, so asking again fetches it again.
+  const retryLens = () => {
+    setLensFailed(false);
+    setLensTries((n) => n + 1);
+  };
   const lensChoices = useQuery({
     queryKey: ['photo-edits', 'lens-choices'],
     queryFn: () => photoEditsApi.lensChoices(),
@@ -630,8 +643,8 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       engine.setMattes(mattes);
       engine.setLensProfile(lensProfile);
       return { picture: engine.picture(recipe, geometry, display, before, SURROUND, density, before ? -1 : overlayIndex, extras), drawProblem: null };
-    } catch (err) {
-      return { picture: null, drawProblem: err instanceof Error ? err.message : 'This phone couldn’t draw the photo.' };
+    } catch {
+      return { picture: null, drawProblem: 'This phone couldn’t draw the photo.' };
     }
     // display is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -774,11 +787,14 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   const [held, setHeld] = useState<Preset | null>(null);
   const [renaming, setRenaming] = useState<Preset | null>(null);
   const [moving, setMoving] = useState<Preset | null>(null);
+  // What was picked in the menu, opened once it has gone: iOS won't show a
+  // sheet while another is still closing.
+  const menuNext = useRef<(() => void) | null>(null);
   const afterMenu = (open: () => void) => {
+    menuNext.current = open;
     setHeld(null);
-    // iOS won't show a sheet while the menu is still fading out.
-    setTimeout(open, 320);
   };
+  const confirm = useConfirm();
   const failed = (what: string, err: unknown) =>
     alertError(`Couldn’t ${what}`, err);
   const onPresetAction = (action: PresetAction) => {
@@ -811,20 +827,15 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       );
     } else if (action === 'delete') {
       afterMenu(() =>
-        Alert.alert(`Delete “${preset.name}”?`, 'It goes from the computer and the website too.', [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Delete',
-            style: 'destructive',
-            onPress: () => {
-              if (trialRef.current?.preset.id === preset.id) setTrial(null);
-              presets.remove([preset.id]).then(
-                () => say(`Deleted “${preset.name}”`),
-                (err: unknown) => failed('delete the preset', err),
-              );
-            },
+        confirm.ask({
+          title: `Delete “${preset.name}”?`,
+          message: 'It goes from the computer and the website too.',
+          onConfirm: () => {
+            if (trialRef.current?.preset.id === preset.id) setTrial(null);
+            return presets.remove([preset.id]);
           },
-        ]),
+          onDone: () => say(`Deleted “${preset.name}”`),
+        }),
       );
     }
   };
@@ -1040,6 +1051,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     list: versions.data ?? null,
     loading: versions.isLoading,
     failed: versions.isError,
+    onRetry: () => void versions.refetch(),
     saving: savingVersion,
   };
   const saveVersion = (name: string) => {
@@ -1065,18 +1077,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
     say(`Using “${version.name}”. Undo goes back.`);
   };
   const deleteVersion = (version: PhotoEditVersion) =>
-    Alert.alert(`Delete “${version.name}”?`, 'It goes from the computer too. The photo’s edit stays as it is.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () =>
-          photoEditsApi.deleteVersion(version.id).then(
-            () => void queryClient.invalidateQueries({ queryKey: versionsKey }),
-            (err: unknown) => failed('delete the version', err),
-          ),
-      },
-    ]);
+    photoEditsApi.deleteVersion(version.id).then(() => void queryClient.invalidateQueries({ queryKey: versionsKey }));
   const lookThumb = useCallback(
     (look: Recipe | null): Thumb | null => {
       try {
@@ -1437,7 +1438,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       say(`Found ${what}. It’s kept with the photo.`, 2400);
     } catch (err) {
-      if (!stop.signal.aborted) say(err instanceof Error && err.message ? err.message : `Virgo couldn’t find ${what}. Try again.`, 5000);
+      if (!stop.signal.aborted) say(sayErrorLine(err, `Virgo couldn’t find ${what}`), 5000);
     } finally {
       setSeeking((now) => (now?.stop === stop ? null : now));
     }
@@ -1470,7 +1471,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       const found = phone ? await findOnPhonePhoto(file.key, model, box, stop.signal) : await photoEditsApi.find(file.key, model, box, stop.signal);
       if (!stop.signal.aborted) rememberFound(file.key, found);
     } catch (err) {
-      if (!stop.signal.aborted) say(err instanceof Error && err.message ? err.message : `Virgo couldn’t find ${what}. Try again.`, 5000);
+      if (!stop.signal.aborted) say(sayErrorLine(err, `Virgo couldn’t find ${what}`), 5000);
     } finally {
       setSeeking((now) => (now?.stop === stop ? null : now));
     }
@@ -1749,6 +1750,13 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       return;
     }
     // Offline, the masks are looked for when the save is made.
+    if (missing.length && !isOffline && photoMattes.failed) {
+      Alert.alert('The masks didn’t load', `This edit has a ${missing.join(' and ')} mask, and Virgo couldn’t get what it covers. Try again, then save.`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Try again', onPress: photoMattes.retry },
+      ]);
+      return;
+    }
     if (missing.length && !(isOffline && photoMattes.failed)) {
       Alert.alert(
         photoMattes.loading ? 'One moment' : finding || finderState === 'ready' ? 'Not found yet' : 'Open it on the computer first',
@@ -1805,7 +1813,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setSaveSheet(false);
     } catch (err) {
-      setSaveProblem(`Couldn’t save the edited photo. ${err instanceof Error && err.message ? err.message : 'Check your connection and try again.'}`);
+      setSaveProblem(sayErrorLine(err, 'Couldn’t save the edited photo'));
     } finally {
       // The upload reads the file later; it lives in the cache until then.
       if (!keepFolder) await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
@@ -1837,6 +1845,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             amount={trial?.amount ?? 100}
             loading={presets.loading}
             failed={presets.failed}
+            onRetry={() => void presets.retry()}
             onGroups={() => setGroupsOpen(true)}
             onNew={() => {
               commit();
@@ -1875,7 +1884,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
       case 'detail':
         return <DetailPanel edit={peekEdit} />;
       case 'optics':
-        return <OpticsPanel edit={peekEdit} lens={{ lookup: lensLookup, failed: lensFailed }} />;
+        return <OpticsPanel edit={peekEdit} lens={{ lookup: lensLookup, failed: lensFailed, onRetry: retryLens }} />;
       case 'geometry':
         return <GeometryPanel edit={edit} finding={upright} onUpright={onUpright} onFill={onFillFrame} />;
       case 'remove':
@@ -2040,13 +2049,19 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
   return (
     <TipsContext.Provider value={tips}>
     <View style={{ flex: 1, backgroundColor: EDITOR.background }}>
+      <LightStatusBar />
       <SafeAreaView edges={['top']}>
         {!alone && (
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 12, height: 52, gap: 2 }}>
-          <IconButton icon={XIcon} label="Close the editor (your edits are kept)" onPress={() => router.back()} size={24} />
+          <IconButton icon={XIcon} label="Close the editor (your edits are kept)" onPress={() => leave(albumId)} size={24} />
           <View style={{ flex: 1, alignItems: 'center' }}>
             {keepFailed && waitingHere && !isOffline && (
-              <Pressable className="active:opacity-60" onPress={retryKeep} accessibilityRole="button" accessibilityLabel="The edit is kept on this phone but not sent yet. Try again">
+              <Pressable
+                onPress={retryKeep}
+                accessibilityRole="button"
+                style={({ pressed }) => ({ height: 44, paddingHorizontal: 8, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+                accessibilityLabel="The edit is kept on this phone but not sent yet. Try again"
+              >
                 <Text style={{ color: EDITOR.danger, fontSize: 13, fontWeight: '600' }}>Not sent · Try again</Text>
               </Pressable>
             )}
@@ -2068,17 +2083,18 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             accessibilityRole="button"
             accessibilityLabel="Save the edited photo"
             accessibilityState={{ disabled: trying }}
+            hitSlop={4}
             style={({ pressed }) => ({
               marginLeft: 6,
-              height: 34,
+              height: 36,
               paddingHorizontal: 16,
               borderRadius: 999,
-              backgroundColor: EDITOR.fill,
+              backgroundColor: trying ? EDITOR.raised : EDITOR.fill,
               justifyContent: 'center',
-              opacity: trying ? 0.4 : pressed ? 0.8 : 1,
+              opacity: pressed ? 0.6 : 1,
             })}
           >
-            <Text style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>Save</Text>
+            <Text style={{ color: trying ? EDITOR.muted : EDITOR.text, fontSize: 15, fontWeight: '700' }}>Save</Text>
           </Pressable>
         </View>
         )}
@@ -2099,14 +2115,14 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
               gap: 8,
               paddingHorizontal: 12,
               paddingVertical: 8,
-              borderRadius: 12,
+              borderRadius: 14,
               backgroundColor: 'rgba(28,25,23,0.92)',
               borderWidth: 1,
               borderColor: EDITOR.line,
             }}
           >
             <CloudOffIcon size={16} color={EDITOR.accent} />
-            <Text style={{ flex: 1, color: EDITOR.soft, fontSize: 13, lineHeight: 17 }}>
+            <Text style={{ flex: 1, color: EDITOR.soft, fontSize: 13, lineHeight: 18 }}>
               <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Offline.</Text> Your edits are kept on this phone and go to Virgo when you’re back.
             </Text>
           </View>
@@ -2180,7 +2196,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
                         justifyContent: 'center',
                       }}
                     >
-                      <Text style={{ color: EDITOR.panel, fontSize: 14, fontWeight: '800' }}>‹ ›</Text>
+                      <Text style={{ color: EDITOR.panel, fontSize: 15, fontWeight: '700' }}>‹ ›</Text>
                     </View>
                   </View>
                 )}
@@ -2235,10 +2251,11 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
               }}
               accessibilityRole="button"
               accessibilityLabel={`Zoomed in ${Math.round(zoom.scale * 10) / 10} times. Show the whole photo`}
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 12, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.66)', opacity: pressed ? 0.7 : 1 })}
+              hitSlop={7}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 12, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.66)', opacity: pressed ? 0.6 : 1 })}
             >
-              <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{`${Math.round(zoom.scale * 10) / 10}×`}</Text>
-              <Text style={{ color: EDITOR.soft, fontSize: 12, fontWeight: '600' }}>{peek ? 'Detail' : 'Fit'}</Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{`${Math.round(zoom.scale * 10) / 10}×`}</Text>
+              <Text style={{ color: EDITOR.soft, fontSize: 13, fontWeight: '600' }}>{peek ? 'Detail' : 'Fit'}</Text>
             </Pressable>
           </View>
         )}
@@ -2246,7 +2263,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
           <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 10, alignItems: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.6)', maxWidth: '90%' }}>
               <SwatchBookIcon size={14} color={EDITOR.accent} />
-              <Text numberOfLines={1} style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '600', flexShrink: 1 }}>
+              <Text numberOfLines={1} style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600', flexShrink: 1 }}>
                 Trying {trial.preset.name} · ✓ keeps it
               </Text>
             </View>
@@ -2254,20 +2271,13 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         )}
         {comparing && (
           <View style={{ position: 'absolute', left: 0, right: 0, bottom: 12, alignItems: 'center' }}>
-            <Pressable
-              onPress={() => setCompare(null)}
-              accessibilityRole="button"
-              accessibilityLabel="Done comparing"
-              style={({ pressed }) => ({ paddingHorizontal: 20, height: 36, borderRadius: 999, backgroundColor: '#FFFFFF', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}
-            >
-              <Text style={{ color: EDITOR.panel, fontSize: 14, fontWeight: '700' }}>Done</Text>
-            </Pressable>
+            <DarkButton fill label="Done" onPress={() => setCompare(null)} accessibilityLabel="Done comparing" />
           </View>
         )}
         {!comparing && (hint || before || drawProblem || maskHint) && (
           <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 10, alignItems: 'center' }}>
             <View style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.6)', maxWidth: '90%' }}>
-              <Text style={{ color: drawProblem ? EDITOR.danger : '#FFFFFF', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
+              <Text style={{ color: drawProblem ? EDITOR.danger : '#FFFFFF', fontSize: 13, lineHeight: 18, fontWeight: '600', textAlign: 'center' }}>
                 {drawProblem ?? (before ? 'Original' : (hint ?? maskHint))}
               </Text>
             </View>
@@ -2286,7 +2296,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
             >
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>{toolLabel(tab)}</Text>
-                <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 12 }}>
+                <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 13 }}>
                   {stripLine}
                 </Text>
               </View>
@@ -2323,7 +2333,7 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         // Presets swap the tools for ✕ and ✓, as Lightroom does (board 214).
         <View style={{ flexDirection: 'row', alignItems: 'center', height: barHeight, paddingBottom: insets.bottom, paddingHorizontal: 8, backgroundColor: EDITOR.background, borderTopWidth: 1, borderTopColor: EDITOR.line }}>
           <IconButton icon={XIcon} label={trying ? 'Put the photo back as it was' : 'Close presets'} onPress={closePresets} size={24} />
-          <Text accessibilityRole="header" style={{ flex: 1, textAlign: 'center', color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>
+          <Text accessibilityRole="header" style={{ flex: 1, textAlign: 'center', color: EDITOR.text, fontSize: 17, fontWeight: '700' }}>
             Presets
           </Text>
           <Pressable
@@ -2384,9 +2394,21 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
         onBringIn={() => void bringIn()}
         onClose={() => setGroupsOpen(false)}
       />
-      <PresetMenu preset={held} onPick={onPresetAction} onClose={() => setHeld(null)} />
+      <PresetMenu
+        preset={held}
+        onPick={onPresetAction}
+        onClose={() => setHeld(null)}
+        onClosed={() => {
+          const next = menuNext.current;
+          menuNext.current = null;
+          next?.();
+        }}
+      />
+      {confirm.element}
       <RenameSheet
-        preset={renaming}
+        item={renaming}
+        title="Rename preset"
+        maxLength={PRESET_NAME_MAX}
         onSave={async (preset, name) => {
           await presets.update(preset.id, { name });
           say(`Renamed to “${name}”`);
@@ -2452,8 +2474,10 @@ function Editor({ photo, preview, opened, openedFrom }: { photo: EditorPhoto; pr
           if (next) setMaskRenaming(next);
         }}
       />
-      <MaskRenameSheet
-        mask={maskRenaming}
+      <RenameSheet
+        item={maskRenaming}
+        title="Rename mask"
+        maxLength={MASK_NAME_MAX}
         onSave={(mask, name) => {
           const now = historyRef.current.recipe.masks.find((m) => m.id === mask.id);
           if (now) changeMask({ ...now, name }, `Rename ${mask.name} to ${name}`);
@@ -2562,7 +2586,7 @@ const ToolBar = memo(function ToolBar({
               <Icon size={22} color={on ? EDITOR.accent : 'rgba(255,255,255,0.72)'} />
               {dot && <View style={{ position: 'absolute', top: -2, right: -5, width: 6, height: 6, borderRadius: 3, backgroundColor: EDITOR.accent }} />}
             </View>
-            <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: on ? '700' : '500', color: on ? EDITOR.text : EDITOR.muted }}>
+            <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: on ? '700' : '600', color: on ? EDITOR.text : EDITOR.muted }}>
               {label}
             </Text>
           </Pressable>

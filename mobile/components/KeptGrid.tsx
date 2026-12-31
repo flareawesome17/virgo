@@ -1,15 +1,47 @@
-import { useCallback, useState, type ReactElement } from 'react';
-import { FlatList, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
+import { useCallback, useState } from 'react';
+import { FlatList, Pressable, RefreshControl, View, useWindowDimensions } from 'react-native';
 import { RemoteImage } from '@/components/RemoteImage';
 import { ShowcasePostSheet } from '@/components/ShowcasePostSheet';
+import { Skeleton } from '@/components/Skeleton';
 import { useTheme } from '@/src/hooks';
 import { makerOf, type ShelfEntry } from '@/src/api';
+import { usePageBottom } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
 
 /** Between tiles: enough to tell one from the next, no more. */
 const GAP = 1.5;
 /** A tile is upright, 4:5: most of what is kept is a portrait photograph. */
 const TILE_ASPECT = 5 / 4;
+/** Between the screen's header and the first row. */
+const TOP = 7;
+
+/** A tile's size: three across, edge to edge. */
+function useTile() {
+  const { width } = useWindowDimensions();
+  const tile = (width - GAP * 2) / 3;
+  return { tile, tileHeight: Math.round(tile * TILE_ASPECT) };
+}
+
+/** The grid in outline, while it loads. */
+export function KeptGridSkeleton() {
+  const { tile, tileHeight } = useTile();
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading"
+      style={{ gap: GAP, paddingTop: TOP }}
+    >
+      {[0, 1, 2].map((row) => (
+        <View key={row} className="flex-row" style={{ gap: GAP }}>
+          {[0, 1, 2].map((column) => (
+            <Skeleton key={column} className="rounded-none" style={{ width: tile, height: tileHeight }} />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
 
 /**
  * What is on a shelf, three across in upright tiles, the way a saved
@@ -32,7 +64,6 @@ export function KeptGrid({
   onRemove,
   removeLabel,
   onRefresh,
-  header,
   postTitle,
   noteLabel,
 }: {
@@ -40,15 +71,13 @@ export function KeptGrid({
   onRemove?: (showcaseId: string) => Promise<unknown>;
   removeLabel?: string;
   onRefresh?: () => Promise<unknown>;
-  header?: ReactElement;
   /** What the opened post is titled ("From your shelf"); its own title without one. */
   postTitle?: string;
   /** What the keeper's note is called on the opened post. */
   noteLabel?: string;
 }) {
-  const { width } = useWindowDimensions();
-  const tile = (width - GAP * 2) / 3;
-  const tileHeight = Math.round(tile * TILE_ASPECT);
+  const { tile, tileHeight } = useTile();
+  const pageBottom = usePageBottom();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [open, setOpen] = useState<ShelfEntry | null>(null);
@@ -66,7 +95,7 @@ export function KeptGrid({
       <Pressable
         onPress={() => setOpen(entry)}
         accessibilityRole="button"
-        accessibilityLabel={`${entry.title ?? 'A showcase'} by ${makerOf(entry).displayName}. Open the post.`}
+        accessibilityLabel={`${entry.title ?? 'A post'} by ${makerOf(entry).displayName}. Open the post.`}
         className="bg-muted active:opacity-60"
         style={{ width: tile, height: tileHeight }}
       >
@@ -89,8 +118,7 @@ export function KeptGrid({
         numColumns={3}
         renderItem={renderItem}
         columnWrapperStyle={{ gap: GAP }}
-        contentContainerStyle={{ gap: GAP, paddingBottom: 60 }}
-        ListHeaderComponent={header}
+        contentContainerStyle={{ gap: GAP, paddingTop: TOP, paddingBottom: pageBottom }}
         initialNumToRender={18}
         windowSize={7}
         showsVerticalScrollIndicator={false}

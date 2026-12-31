@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
+import { PersonFace } from '@/components/PersonFace';
 import { RemoteImage } from '@/components/RemoteImage';
 import type { Conversation } from '@/src/api';
-import { initialsOf } from './chat-words';
 
 /**
  * Whether a chat is a workspace's team chat, which wears a rounded square
@@ -12,8 +12,8 @@ export function isTeamChat(c: Pick<Conversation, 'origin'> | null | undefined): 
 }
 
 /**
- * A person's photograph, or their initial on a tint of the accent — the way
- * the chat list draws people — and a group's photo, or its initial.
+ * A person's face, as the rest of the app draws it (PersonFace), and a
+ * group's photo, or its initial.
  *
  * A group's photo is avatar-sized and always loads, like a profile picture,
  * on any connection. With none, the group's initial sits on a quieter tint
@@ -25,7 +25,6 @@ export function ChatAvatar({
   size = 40,
   group = false,
   square = false,
-  initials = 1,
 }: {
   name: string;
   url?: string | null;
@@ -33,27 +32,26 @@ export function ChatAvatar({
   group?: boolean;
   /** A team chat's rounded square. */
   square?: boolean;
-  /** How many letters: one in lists, two on a profile card. */
-  initials?: 1 | 2;
 }) {
+  if (!group && !square) return <PersonFace name={name} url={url} size={size} />;
   const shape = {
     width: size,
     height: size,
     borderRadius: square ? Math.round(size * 0.28) : size / 2,
   };
   if (url) return <RemoteImage source={{ uri: url }} style={shape} />;
-  const letters = initials === 2 ? initialsOf(name) : (name.trim().charAt(0) || '?').toUpperCase();
   return (
     <View
       className={`items-center justify-center ${group ? 'bg-muted' : 'bg-primary/10'}`}
       style={shape}
     >
       <Text
-        maxFontSizeMultiplier={1.3}
+        // Sized to its shape, which does not grow with the system's text.
+        allowFontScaling={false}
         className={`font-bold ${group ? 'text-secondary-foreground' : 'text-primary'}`}
-        style={{ fontSize: Math.round(size * 0.38) }}
+        style={{ fontSize: Math.round(size * 0.4) }}
       >
-        {letters}
+        {(name.trim().charAt(0) || '?').toUpperCase()}
       </Text>
     </View>
   );

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -35,10 +34,8 @@ import {
 } from 'expo-video';
 import {
   CheckIcon,
-  ChevronDownIcon,
   DownloadIcon,
   FilmIcon,
-  HeartIcon,
   Maximize2Icon,
   PauseIcon,
   PictureInPicture2Icon,
@@ -50,13 +47,18 @@ import {
   XIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { Button, IconButton } from '@/components/Button';
+import { EmptyState } from '@/components/EmptyState';
 import { MediaScrubber } from '@/components/MediaScrubber';
+import { ViewerBar } from '@/components/ViewerBar';
+import { shortDate } from '@/src/lib/dates';
 import { clock } from '@/src/lib/media-grid';
+import { toast } from '@/src/lib/toast';
 import { type StoredFile } from '@/src/api';
-import { PALETTES } from '@/theme';
+import { PALETTES, SCRIM } from '@/theme';
 
 for (const Icon of [
-  CheckIcon, ChevronDownIcon, DownloadIcon, FilmIcon, HeartIcon, Maximize2Icon, PauseIcon,
+  CheckIcon, DownloadIcon, FilmIcon, Maximize2Icon, PauseIcon,
   PictureInPicture2Icon, PlayIcon, RotateCcwIcon, RotateCwIcon, Volume2Icon,
   VolumeXIcon, XIcon,
 ]) {
@@ -77,8 +79,10 @@ for (const Icon of [
  */
 
 const SKIP = 10;
-/** A client's pick, on black: the light theme's terracotta is too dark there. */
-const PICK = PALETTES.dark.primary;
+/** What is drawn on the film and its bars, whatever the theme. */
+const INK = '#FFFFFF';
+/** Behind the picture, where it does not reach the edges. */
+const GROUND = '#000000';
 /** Saved, on black, in either theme. */
 const SAVED = PALETTES.dark.success;
 
@@ -88,7 +92,7 @@ const MINI_EDGE = 12;
 /** What the small player clears at the bottom: the tab bar, and a bar above it. */
 const MINI_LIFT = 96;
 const MINI_SHADOW = {
-  shadowColor: '#000',
+  shadowColor: GROUND,
   shadowOpacity: 0.3,
   shadowRadius: 14,
   shadowOffset: { width: 0, height: 6 },
@@ -336,7 +340,9 @@ export function VideoPlayer({
 
   const saveOriginal = async () => {
     const source = file.downloadUrl ?? file.url;
-    if (!source || saving) return;
+    // The ref, not the state: "Try again" on the toast is pressed long after
+    // the render it came from.
+    if (!source || savingRef.current) return;
     setSaving(true);
     savingRef.current = true;
     setControls(true);
@@ -365,7 +371,11 @@ export function VideoPlayer({
       markSavedToDevice([key]);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {
-      Alert.alert('Couldn’t save', 'Check your connection and try again.');
+      toast({
+        text: 'Couldn’t save it. Check your connection and try again.',
+        icon: 'failed',
+        action: { label: 'Try again', onPress: () => void saveOriginal() },
+      });
     } finally {
       await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
       setFetched(null);
@@ -630,67 +640,56 @@ export function VideoPlayer({
   if (failed && mode === 'mini') return null;
 
   if (failed) {
+    const stalled = failed === 'stalled';
     return (
-      <SafeAreaView
-        edges={['top', 'bottom']}
-        className="flex-1 bg-black items-center justify-center px-8"
-      >
-        <FilmIcon size={44} color="rgba(255,255,255,.3)" strokeWidth={1.5} />
-        <Text className="text-white text-heading font-semibold text-center mt-5">
-          {failed === 'stalled'
-            ? 'This video is not loading'
-            : 'This video cannot play on this device'}
-        </Text>
-        <Text className="text-white/45 text-body text-center mt-2 leading-5">
-          {failed === 'stalled'
-            ? 'It has been waiting a while without starting. Check your connection and try again.'
-            : 'The original codec may only be supported on the device that recorded it. You can still save the file and open it elsewhere.'}
-        </Text>
-        {failed === 'stalled' && (
-          <Pressable
-            onPress={() => {
-              setFailed(null);
-              // Same guard as the cleanup above: a source swap on a player
-              // that has gone away should leave the error on screen, not
-              // close the app.
-              try {
-                player.replace(playbackUrl);
-                player.play();
-              } catch {
-                setFailed('stalled');
-              }
-            }}
-            accessibilityRole="button"
-            className="mt-7 bg-action rounded-full px-6 py-3 active:opacity-60"
-          >
-            <Text className="text-action-foreground font-semibold">Try again</Text>
-          </Pressable>
-        )}
-        {/* Only for a codec failure. A file that never arrived over the network
-            will not arrive for the downloader either, so offering to save it is
-            offering a second way to fail. */}
-        {failed === 'error' && file.capabilities.download && (
-          <Pressable
-            onPress={saveOriginal}
-            disabled={saving}
-            accessibilityRole="button"
-            className="mt-7 bg-action rounded-full px-6 py-3 flex-row items-center gap-2 active:opacity-60"
-          >
-            {saving ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <DownloadIcon size={17} color="#fff" />
-            )}
-            <Text className="text-action-foreground font-semibold">Save the original</Text>
-          </Pressable>
-        )}
-        <Pressable accessibilityRole="button" accessibilityLabel="Close"
-          onPress={onClose}
-          className="absolute top-12 left-4 w-11 h-11 rounded-full bg-white/10 items-center justify-center active:opacity-60"
-        >
-          <XIcon size={19} color="#fff" />
-        </Pressable>
-      </SafeAreaView>
+      <View className="flex-1 bg-black">
+        <ViewerBar solid top={insets.top} onClose={onClose} />
+        <View className="flex-1 items-center justify-center" style={{ paddingBottom: insets.bottom }}>
+          <EmptyState
+            onDark
+            icon={FilmIcon}
+            title={stalled ? 'This video is not loading' : 'This video cannot play on this device'}
+            body={
+              stalled
+                ? 'It has been waiting a while without starting. Check your connection and try again.'
+                : 'The original codec may only be supported on the device that recorded it. You can still save the file and open it elsewhere.'
+            }
+            action={
+              stalled
+                ? {
+                    label: 'Try again',
+                    icon: RotateCwIcon,
+                    onPress: () => {
+                      setFailed(null);
+                      // Same guard as the cleanup above: a source swap on a player
+                      // that has gone away should leave the error on screen, not
+                      // close the app.
+                      try {
+                        player.replace(playbackUrl);
+                        player.play();
+                      } catch {
+                        setFailed('stalled');
+                      }
+                    },
+                  }
+                : undefined
+            }
+          />
+          {/* Only for a codec failure. A file that never arrived over the network
+              will not arrive for the downloader either, so offering to save it is
+              offering a second way to fail. */}
+          {!stalled && file.capabilities.download ? (
+            <Button
+              label="Save the original"
+              icon={DownloadIcon}
+              busy={saving && (fetched !== null ? `Saving ${fetched}%` : 'Saving…')}
+              onPress={() => void saveOriginal()}
+              // Up into the room the words above leave under themselves.
+              className="-mt-6"
+            />
+          ) : null}
+        </View>
+      </View>
     );
   }
 
@@ -710,13 +709,13 @@ export function VideoPlayer({
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <Animated.View
-        style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }, backdropStyle]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: GROUND }, backdropStyle]}
         pointerEvents={mini ? 'none' : 'auto'}
       />
 
       <GestureDetector gesture={mini ? miniPan : surfaceGesture}>
         <Animated.View style={[{ position: 'absolute' }, MINI_SHADOW, frameStyle]}>
-          <Animated.View style={[{ flex: 1, overflow: 'hidden', backgroundColor: '#000' }, roundStyle]}>
+          <Animated.View style={[{ flex: 1, overflow: 'hidden', backgroundColor: GROUND }, roundStyle]}>
             <Animated.View style={[{ flex: 1 }, zoomStyle]}>
               <VideoView
                 ref={viewRef}
@@ -730,28 +729,32 @@ export function VideoPlayer({
             </Animated.View>
 
             {mini && (
-              // A press, inside the drag: it gives way to the drag by itself,
-              // and the two small buttons on it are ordinary buttons.
-              <Pressable
-                onPress={onExpand}
-                accessibilityRole="button"
-                accessibilityLabel={`${file.mediaTitle || file.originalName}. Open the player`}
-                accessibilityHint="Drag down to stop, or across to the other corner"
-                style={StyleSheet.absoluteFill}
-              >
-                <LinearGradient
-                  colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.45)']}
+              // A press, inside the drag: it gives way to the drag by itself.
+              // The two small buttons lie over it, not in it: a button inside
+              // a button is one a screen reader cannot reach, and the film
+              // could not be stopped or paused from here.
+              <>
+                <Pressable
+                  onPress={onExpand}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${file.mediaTitle || file.originalName}. Open the player`}
+                  accessibilityHint="Drag down to stop, or across to the other corner"
                   style={StyleSheet.absoluteFill}
-                  pointerEvents="none"
-                />
+                >
+                  <LinearGradient
+                    colors={[`${SCRIM}73`, `${SCRIM}00`, `${SCRIM}73`]}
+                    style={StyleSheet.absoluteFill}
+                    pointerEvents="none"
+                  />
+                </Pressable>
                 <Pressable
                   onPress={onClose}
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Stop playing"
-                  className="absolute top-1.5 right-1.5 w-8 h-8 rounded-full bg-black/55 items-center justify-center active:opacity-60"
+                  className="absolute top-1.5 right-1.5 w-8 h-8 rounded-full bg-scrim/55 items-center justify-center active:opacity-60"
                 >
-                  <XIcon size={16} color="#fff" />
+                  <XIcon size={16} color={INK} />
                 </Pressable>
                 <Pressable
                   onPress={() => {
@@ -765,15 +768,15 @@ export function VideoPlayer({
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel={playing ? 'Pause' : 'Play'}
-                  className="absolute left-1.5 bottom-2.5 w-9 h-9 rounded-full bg-black/55 items-center justify-center active:opacity-60"
+                  className="absolute left-1.5 bottom-2.5 w-9 h-9 rounded-full bg-scrim/55 items-center justify-center active:opacity-60"
                 >
                   {/* `fill` repeats the colour: lucide-react-native gives
                       `color` to the stroke alone, so currentColor would come
                       out hollow. */}
                   {playing ? (
-                    <PauseIcon size={16} color="#fff" fill="#fff" />
+                    <PauseIcon size={16} color={INK} fill={INK} />
                   ) : (
-                    <PlayIcon size={16} color="#fff" fill="#fff" />
+                    <PlayIcon size={16} color={INK} fill={INK} />
                   )}
                 </Pressable>
                 <View pointerEvents="none" className="absolute left-0 right-0 bottom-0 h-[3px] bg-white/25">
@@ -782,7 +785,7 @@ export function VideoPlayer({
                     style={{ width: `${duration > 0 ? Math.min((position / duration) * 100, 100) : 0}%` }}
                   />
                 </View>
-              </Pressable>
+              </>
             )}
           </Animated.View>
         </Animated.View>
@@ -801,7 +804,7 @@ export function VideoPlayer({
           pointerEvents="none"
           className="absolute inset-0 items-center justify-center"
         >
-          <ActivityIndicator size="large" color="#fff" />
+          <ActivityIndicator size="large" color={INK} />
         </View>
       )}
 
@@ -809,14 +812,14 @@ export function VideoPlayer({
           fading chrome: these belong to the gesture, and go when it does. */}
       {fast && (
         <View pointerEvents="none" className="absolute left-0 right-0 items-center" style={{ top: insets.top + 60 }}>
-          <View className="rounded-full bg-black/60 px-3.5 py-1.5">
+          <View className="rounded-full bg-scrim/60 px-3.5 py-1.5">
             <Text className="text-white text-meta font-semibold">2× speed</Text>
           </View>
         </View>
       )}
       {scrub !== null && (
         <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-          <View className="rounded-2xl bg-black/65 px-5 py-3 items-center">
+          <View className="rounded-2xl bg-scrim/65 px-5 py-3 items-center">
             <Text className="text-white text-title font-bold" style={{ fontVariant: ['tabular-nums'] }}>
               {clock(scrub)}
             </Text>
@@ -835,7 +838,7 @@ export function VideoPlayer({
           <View className="flex-1 w-1.5 rounded-full bg-white/25 overflow-hidden justify-end">
             <View className="w-full rounded-full bg-white" style={{ height: `${Math.round(volume * 100)}%` }} />
           </View>
-          {volume === 0 ? <VolumeXIcon size={18} color="#fff" /> : <Volume2Icon size={18} color="#fff" />}
+          {volume === 0 ? <VolumeXIcon size={18} color={INK} /> : <Volume2Icon size={18} color={INK} />}
         </View>
       )}
 
@@ -856,57 +859,30 @@ export function VideoPlayer({
         pointerEvents={shown && scrub === null && volume === null ? 'box-none' : 'none'}
       >
         <LinearGradient
-          colors={['rgba(0,0,0,0.7)', 'rgba(0,0,0,0)']}
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 150 }}
-          pointerEvents="none"
-        />
-        <LinearGradient
-          colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.82)']}
+          colors={[`${SCRIM}00`, `${SCRIM}D1`]}
           style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 230 }}
           pointerEvents="none"
         />
 
-        <SafeAreaView edges={['top']} className="absolute top-0 left-0 right-0">
-          <View className="px-2 pt-1 flex-row items-center">
-            {/* Down, not a cross. The gesture is a swipe down and the icon
-                should say the same thing — this puts the film in the corner
-                and leaves it playing, which a cross would promise to stop. */}
-            <Pressable
-              onPress={onMinimise ?? onClose}
-              accessibilityRole="button"
-              accessibilityLabel={onMinimise ? 'Minimise' : 'Close'}
-              className="w-11 h-11 items-center justify-center active:opacity-60"
-            >
-              <ChevronDownIcon size={26} color="#fff" />
-            </Pressable>
-            <View className="flex-1 min-w-0 items-center">
-              <Text className="text-white text-body leading-5 font-semibold" numberOfLines={1}>
-                {file.mediaTitle || file.originalName}
-              </Text>
-              <View className="flex-row items-center gap-1.5">
-                {file.picked ? <HeartIcon size={11} color={PICK} fill={PICK} /> : null}
-                <Text className="text-white/60 text-meta leading-4" numberOfLines={1}>
-                  {file.picked ? 'Picked by your client · ' : ''}
-                  {dayLabel(file)}
-                </Text>
-              </View>
-            </View>
-            {/* And a way to stop it. There was only minimise, so the film went
-                on playing in the corner whether you wanted it or not. */}
-            {onMinimise ? (
-              <Pressable
-                onPress={onClose}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-                className="w-11 h-11 items-center justify-center active:opacity-60"
-              >
-                <XIcon size={22} color="#fff" />
-              </Pressable>
-            ) : (
-              <View className="w-11" />
-            )}
-          </View>
-        </SafeAreaView>
+        <View className="absolute top-0 left-0 right-0">
+          {/* The X stops it, from the same corner as every other viewer's. The
+              chevron puts the film in the corner and leaves it playing, as the
+              swipe down does; without it the film could only be stopped. */}
+          <ViewerBar
+            top={insets.top}
+            title={file.mediaTitle || file.originalName}
+            detail={`${file.picked ? 'Picked by your client · ' : ''}${shortDate(file.takenAt ?? file.createdAt)}`}
+            // Down puts the film in the corner and leaves it playing; the
+            // cross, on the other side, stops it.
+            minimises={!!onMinimise}
+            onClose={onMinimise ?? onClose}
+            right={
+              onMinimise ? (
+                <IconButton icon={XIcon} color={INK} label="Stop playing" onPress={onClose} />
+              ) : undefined
+            }
+          />
+        </View>
 
         {/* Transport in the middle, where a thumb reaches without moving the
             phone, and where iOS puts it. It steps aside while the video is
@@ -921,9 +897,9 @@ export function VideoPlayer({
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`Back ${SKIP} seconds`}
-            className="w-12 h-12 rounded-full bg-black/40 items-center justify-center active:opacity-60"
+            className="w-12 h-12 rounded-full bg-scrim/55 items-center justify-center active:opacity-60"
           >
-            <RotateCcwIcon size={22} color="#fff" />
+            <RotateCcwIcon size={22} color={INK} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={playing ? 'Pause' : 'Play'}
             onPress={() => {
@@ -931,12 +907,12 @@ export function VideoPlayer({
               else player.play();
               reveal();
             }}
-            className="w-[68px] h-[68px] rounded-full bg-black/50 items-center justify-center active:opacity-60"
+            className="w-[68px] h-[68px] rounded-full bg-scrim/55 items-center justify-center active:opacity-60"
           >
             {playing ? (
-              <PauseIcon size={28} color="#fff" fill="#fff" />
+              <PauseIcon size={28} color={INK} fill={INK} />
             ) : (
-              <PlayIcon size={28} color="#fff" fill="#fff" />
+              <PlayIcon size={28} color={INK} fill={INK} />
             )}
           </Pressable>
           <Pressable
@@ -944,9 +920,9 @@ export function VideoPlayer({
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`Forward ${SKIP} seconds`}
-            className="w-12 h-12 rounded-full bg-black/40 items-center justify-center active:opacity-60"
+            className="w-12 h-12 rounded-full bg-scrim/55 items-center justify-center active:opacity-60"
           >
-            <RotateCwIcon size={22} color="#fff" />
+            <RotateCwIcon size={22} color={INK} />
           </Pressable>
         </View>
 
@@ -958,7 +934,7 @@ export function VideoPlayer({
             <MediaScrubber
               position={position}
               duration={duration}
-              accent="#FFFFFF"
+              accent={INK}
               onSeek={(seconds) => {
                 player.currentTime = seconds;
                 setPosition(seconds);
@@ -979,7 +955,7 @@ export function VideoPlayer({
                 reveal();
               }}
             >
-              {muted ? <VolumeXIcon size={22} color="#fff" /> : <Volume2Icon size={22} color="#fff" />}
+              {muted ? <VolumeXIcon size={22} color={INK} /> : <Volume2Icon size={22} color={INK} />}
             </FilmAction>
             {file.capabilities.download && (
               <FilmAction
@@ -988,19 +964,19 @@ export function VideoPlayer({
                 disabled={saving}
               >
                 {saving ? (
-                  <ActivityIndicator size="small" color="#fff" />
+                  <ActivityIndicator size="small" color={INK} />
                 ) : savedHere ? (
                   <CheckIcon size={22} color={SAVED} />
                 ) : (
-                  <DownloadIcon size={22} color="#fff" />
+                  <DownloadIcon size={22} color={INK} />
                 )}
               </FilmAction>
             )}
             <FilmAction label="Pop out" onPress={() => viewRef.current?.startPictureInPicture()}>
-              <PictureInPicture2Icon size={22} color="#fff" />
+              <PictureInPicture2Icon size={22} color={INK} />
             </FilmAction>
             <FilmAction label="Full screen" onPress={() => viewRef.current?.enterFullscreen()}>
-              <Maximize2Icon size={22} color="#fff" />
+              <Maximize2Icon size={22} color={INK} />
             </FilmAction>
           </View>
         </SafeAreaView>
@@ -1027,16 +1003,11 @@ function FilmAction({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
       className="flex-1 h-14 items-center justify-center gap-1 active:opacity-60"
     >
       {children}
-      <Text className="text-white/75 text-meta leading-4 font-medium">{label}</Text>
+      <Text className="text-white/75 text-meta font-semibold">{label}</Text>
     </Pressable>
   );
-}
-
-/** "21 December", from the camera when it wrote a date, else the upload day. */
-function dayLabel(file: StoredFile): string {
-  const [y, m, d] = (file.takenAt ?? file.createdAt).slice(0, 10).split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 }

@@ -1,6 +1,6 @@
 import { canDrawOriginal } from '@/src/lib/draw-original';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { SmartphoneIcon, XIcon } from 'lucide-react-native';
+import { FilmIcon, ImageIcon, ImagesIcon, SmartphoneIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   ActivityIndicator,
@@ -11,18 +11,21 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { Button, TextButton } from '@/components/Button';
+import { EmptyState } from '@/components/EmptyState';
+import { FilterChip } from '@/components/FilterChip';
 import { RemoteImage } from '@/components/RemoteImage';
+import { Skeleton } from '@/components/Skeleton';
 import { VideoThumbnail } from '@/components/VideoThumbnail';
 import { LoadFailed } from '@/components/LoadFailed';
 import { kindOf, useTheme } from '@/src/hooks';
 import type { StoredFile } from '@/src/api';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
 import { useUploadActions, useUploadQueue } from '@/src/providers/UploadProvider';
 import { FilmMark, type PieceKind } from './parts';
 
-for (const Icon of [SmartphoneIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(SmartphoneIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /** A file from the phone on its way into an album, known to the upload queue by its uri. */
 export interface PhoneUpload {
@@ -119,23 +122,21 @@ export function WorkPicker({
       {header}
 
       {phone?.saveTo ? (
-        <Text className="px-5 text-muted-foreground text-meta leading-[18px]">
-          New photos from your phone go to{' '}
-          <Text className="text-foreground font-semibold">{phone.saveTo}</Text>
+        <View className="px-5 flex-row items-center gap-3">
+          <Text className="flex-1 text-muted-foreground text-meta">
+            New photos from your phone go to{' '}
+            <Text className="text-foreground font-semibold">{phone.saveTo}</Text>
+          </Text>
           {phone.onChangeSaveTo ? (
-            <>
-              {' · '}
-              <Text
-                onPress={phone.onChangeSaveTo}
-                accessibilityRole="button"
-                accessibilityLabel={`Change where new photos go. Now ${phone.saveTo}`}
-                className="text-primary font-semibold"
-              >
-                Change
-              </Text>
-            </>
+            <TextButton
+              small
+              label="Change"
+              accessibilityLabel={`Change where new photos go. Now ${phone.saveTo}`}
+              onPress={phone.onChangeSaveTo}
+              className="-my-3"
+            />
           ) : null}
-        </Text>
+        </View>
       ) : null}
 
       {/* Where to look. What is chosen stays chosen across albums. */}
@@ -143,41 +144,26 @@ export function WorkPicker({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
+          contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, gap: 8 }}
         >
           {only ? (
-            <Pressable
-              onPress={onShowAll}
-              accessibilityRole="button"
+            // On, and a tap takes it off: the cross says so.
+            <FilterChip
+              on
+              icon={XIcon}
+              label={onlyLabel}
               accessibilityLabel={`Showing only ${onlyLabel.toLowerCase()}. Show everything`}
-              hitSlop={{ top: 4, bottom: 4 }}
-              className="h-9 pl-3.5 pr-2.5 rounded-full bg-primary/10 flex-row items-center gap-1.5 active:opacity-60"
-            >
-              <Text className="text-primary text-body font-semibold">{onlyLabel}</Text>
-              <XIcon size={15} className="text-primary" />
-            </Pressable>
+              onPress={onShowAll}
+            />
           ) : null}
-          {[{ id: undefined, name: 'All uploads' }, ...albums].map((album) => {
-            const on = album.id === albumId;
-            return (
-              <Pressable
-                key={album.id ?? 'all'}
-                onPress={() => onAlbum(album.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                hitSlop={{ top: 4, bottom: 4 }}
-                className={`h-9 px-3.5 rounded-full items-center justify-center active:opacity-60 ${on ? 'bg-foreground' : 'bg-muted'}`}
-              >
-                <Text
-                  numberOfLines={1}
-                  className={`text-body ${on ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}
-                  style={{ maxWidth: 180 }}
-                >
-                  {album.name}
-                </Text>
-              </Pressable>
-            );
-          })}
+          {[{ id: undefined, name: 'All uploads' }, ...albums].map((album) => (
+            <FilterChip
+              key={album.id ?? 'all'}
+              label={album.name}
+              on={album.id === albumId}
+              onPress={() => onAlbum(album.id)}
+            />
+          ))}
         </ScrollView>
       )}
     </View>
@@ -186,18 +172,13 @@ export function WorkPicker({
   const bottom = (
     <>
       {state === 'ready' && hasMore ? (
-        <Pressable
+        <Button
+          tone="quiet"
+          label="Show more"
+          busy={loadingMore && 'Loading…'}
           onPress={onMore}
-          disabled={loadingMore}
-          accessibilityRole="button"
-          className="mx-5 mt-4 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
-        >
-          {loadingMore ? (
-            <ActivityIndicator color={palette.primary} />
-          ) : (
-            <Text className="text-foreground text-body font-semibold">Show more</Text>
-          )}
-        </Pressable>
+          className="mx-5 mt-4"
+        />
       ) : null}
       <View style={{ height: 24 }} />
     </>
@@ -211,43 +192,40 @@ export function WorkPicker({
           ...files.map((file) => ({ kind: 'file' as const, key: file.key, file })),
         ]
       : [];
-  const nothing = state === 'loading' ? (
-          <View className="py-10 items-center">
-            <ActivityIndicator color={palette.primary} />
-          </View>
-        ) : state === 'failed' ? (
-          <View className="px-5">
-            <LoadFailed what="your work" onRetry={onRetry} compact />
-          </View>
-        ) : only ? (
-          <Text className="px-8 pt-4 text-muted-foreground text-body leading-[22px] text-center">
-            {only === 'video'
-              ? 'No films to post here yet. One shows once its preview is ready.'
-              : 'No photographs to post here yet.'}
-          </Text>
-        ) : albumId ? (
-          <Text className="px-8 pt-4 text-muted-foreground text-body leading-[22px] text-center">
-            Nothing in this album can be posted yet. Photographs show here once they are
-            uploaded, and films once their preview is ready.
-          </Text>
-        ) : (
-          <View className="px-8 pt-4 items-center gap-4">
-            <Text className="text-muted-foreground text-body leading-[22px] text-center">
-              {phone
-                ? 'Your photographs and films live in albums, and there are none here yet. Choose some from your phone above.'
-                : 'Your photographs and films live in albums, and there are none here yet. Upload some first and they will show up here.'}
-            </Text>
-            {phone ? null : (
-            <Pressable
-              onPress={onUpload}
-              accessibilityRole="button"
-              className="h-11 bg-action rounded-[14px] px-5 items-center justify-center active:opacity-60"
-            >
-              <Text className="text-action-foreground text-body font-semibold">Upload</Text>
-            </Pressable>
-            )}
-          </View>
-        );
+  const nothing =
+    state === 'loading' ? (
+      <GridSkeleton tile={tile} />
+    ) : state === 'failed' ? (
+      <LoadFailed what="your work" onRetry={onRetry} compact />
+    ) : only === 'video' ? (
+      <EmptyState
+        compact
+        icon={FilmIcon}
+        title="No films to post here yet"
+        body="One shows once its preview is ready."
+      />
+    ) : only ? (
+      <EmptyState compact icon={ImageIcon} title="No photographs to post here yet" />
+    ) : albumId ? (
+      <EmptyState
+        compact
+        icon={ImagesIcon}
+        title="Nothing in this album can be posted yet"
+        body="Photographs show here once they are uploaded, and films once their preview is ready."
+      />
+    ) : (
+      <EmptyState
+        compact
+        icon={ImagesIcon}
+        title="Nothing to post yet"
+        body={
+          phone
+            ? 'Your photographs and films live in albums, and there are none here yet. Choose some from your phone above.'
+            : 'Your photographs and films live in albums, and there are none here yet. Upload some first and they will show up here.'
+        }
+        action={phone ? undefined : { label: 'Upload', onPress: onUpload }}
+      />
+    );
 
   return (
     <FlatList
@@ -277,15 +255,15 @@ export function WorkPicker({
               accessibilityRole="button"
               accessibilityLabel="From your phone. Choose photos or a film on this phone to post"
               accessibilityState={{ busy: phone?.busy }}
-              style={{ width: tile, height: tile, borderWidth: 1.5, borderStyle: 'dashed', borderColor: palette.action }}
+              style={{ width: tile, height: tile, borderWidth: 1.5, borderStyle: 'dashed', borderColor: palette.primary }}
               className="items-center justify-center gap-1.5 bg-primary/10 active:opacity-60"
             >
               {phone?.busy ? (
-                <ActivityIndicator color={palette.action} />
+                <ActivityIndicator color={palette.primary} />
               ) : (
                 <SmartphoneIcon size={22} className="text-primary" />
               )}
-              <Text className="text-primary text-meta font-bold text-center leading-4">
+              <Text className="text-primary text-meta font-bold text-center">
                 {phone?.busy ? 'Preparing…' : 'From your\nphone'}
               </Text>
             </Pressable>
@@ -334,8 +312,7 @@ export function WorkPicker({
                 />
                 <View
                   pointerEvents="none"
-                  className="absolute right-1 top-1 h-7 min-w-7 px-1.5 rounded-full bg-action items-center justify-center"
-                  style={{ borderWidth: 2, borderColor: '#FFFFFF' }}
+                  className="absolute right-1 top-1 h-7 min-w-7 px-1.5 rounded-full bg-action items-center justify-center border-2 border-white"
                 >
                   <Text className="text-meta font-bold text-action-foreground">{at + 1}</Text>
                 </View>
@@ -343,14 +320,33 @@ export function WorkPicker({
             ) : (
               <View
                 pointerEvents="none"
-                className="absolute right-1.5 top-1.5 w-6 h-6 rounded-full"
-                style={{ borderWidth: 2, borderColor: '#FFFFFF', backgroundColor: 'rgba(20,16,13,0.25)' }}
+                className="absolute right-1.5 top-1.5 w-6 h-6 rounded-full border-2 border-white bg-scrim/25"
               />
             )}
           </Pressable>
         );
       }}
     />
+  );
+}
+
+/** The library in outline, while its first page loads. */
+function GridSkeleton({ tile }: { tile: number }) {
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading"
+      style={{ gap: GRID_GAP }}
+    >
+      {[0, 1, 2, 3].map((row) => (
+        <View key={row} className="flex-row" style={{ gap: GRID_GAP }}>
+          {[0, 1, 2].map((column) => (
+            <Skeleton key={column} className="rounded-none" style={{ width: tile, height: tile }} />
+          ))}
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -367,7 +363,7 @@ function PendingTile({ upload, n, size }: { upload: PhoneUpload; n: number; size
   const failed = task?.status === 'failed';
   const sent = task?.status === 'done';
   const line = failed
-    ? 'Didn’t upload. Tap to try again'
+    ? 'Didn’t upload. Tap to retry'
     : sent
       ? film ? 'Preparing the film…' : 'Adding…'
       : `${Math.round((task?.progress ?? 0) * 100)}%`;
@@ -387,7 +383,7 @@ function PendingTile({ upload, n, size }: { upload: PhoneUpload; n: number; size
       ) : (
         <RemoteImage source={{ uri: upload.uri }} style={{ flex: 1 }} recyclingKey={upload.uri} />
       )}
-      <View pointerEvents="none" className="absolute inset-0 items-center justify-center bg-black/40 px-2">
+      <View pointerEvents="none" className="absolute inset-0 items-center justify-center bg-scrim/55 px-2">
         {!failed && !sent ? <ActivityIndicator color="white" /> : null}
         <Text className="text-white text-meta font-semibold text-center mt-1">{line}</Text>
       </View>

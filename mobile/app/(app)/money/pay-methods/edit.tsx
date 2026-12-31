@@ -1,16 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { StarIcon, Trash2Icon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import { PAY_METHOD_KINDS, type DeleteProof, type PayMethodKind } from '@/src/api';
+import { useLocalSearchParams } from 'expo-router';
+import { StarIcon } from 'lucide-react-native';
+import { ApiError, PAY_METHOD_KINDS, type DeleteProof, type PayMethodKind } from '@/src/api';
 import {
   useCreateMoneyPayMethod,
   useDeleteMoneyPayMethod,
@@ -18,19 +9,25 @@ import {
   useMoneyPayMethods,
   useUpdateMoneyPayMethod,
 } from '@/src/hooks';
+import { TextButton } from '@/components/Button';
 import { DeleteConfirmSheet } from '@/components/DeleteConfirmSheet';
-import { usePlaceholderColor } from '@/components/Form';
+import { DetailFallback } from '@/components/DetailFallback';
+import {
+  ChoiceChip, ChoiceChips, FormCard, FormField, FormFooter, FormHint, FormInput,
+} from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
-import { CARD_SHADOW, Choice, Label, FormSaveBar } from '@/components/money/FormBits';
+import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
+import { ListRow } from '@/components/ListRow';
+import { goBackOr } from '@/components/ScreenHeader';
 import { ReceiptField, draftOf, receiptBusy, type ReceiptDraft } from '@/components/money/ReceiptField';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
-import { useKeyboardAwareScroll } from '@/src/lib/keyboard';
-import { alertError } from '@/src/lib/toast';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { toastError } from '@/src/lib/toast';
 
-for (const Icon of [StarIcon, Trash2Icon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+/** Where the form closes to when nothing is behind it. */
+const PAY_METHODS = '/money/pay-methods';
 
 const NUMBER_HINT: Record<PayMethodKind, string> = {
   gcash: 'The GCash number, e.g. 0917 123 4567',
@@ -51,9 +48,7 @@ const NUMBER_HINT: Record<PayMethodKind, string> = {
 export default function PayMethodForm() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const isEdit = Boolean(id);
-  const keyboard = useKeyboardAwareScroll();
-  const placeholder = usePlaceholderColor();
-  const { payMethods } = useMoneyPayMethods();
+  const { payMethods, data: listed, error: listError, isFetching, loadFailed, refetch } = useMoneyPayMethods();
   const existing = isEdit ? payMethods.find((m) => m.id === id) : undefined;
   const isMain = isEdit && payMethods[0]?.id === id;
 
@@ -91,7 +86,7 @@ export default function PayMethodForm() {
 
   const leave = () => {
     allowLeave();
-    router.back();
+    goBackOr(PAY_METHODS);
   };
 
   const fields = () => ({
@@ -114,20 +109,17 @@ export default function PayMethodForm() {
     );
   };
 
+  // Why Save waits, said under it: each was an alert of its own on the tap.
+  const stillNeeds = receiptBusy(qr)
+    ? 'The QR code is still uploading.'
+    : qr?.error
+      ? 'Check the QR code.'
+      : !accountNumber.trim() && !qr?.id
+        ? `Still needs the ${kind === 'bank' ? 'account number' : 'number'} or a QR code.`
+        : undefined;
+
   const save = () => {
-    if (saving) return;
-    if (receiptBusy(qr)) {
-      Alert.alert('One moment', 'The QR code is still uploading.');
-      return;
-    }
-    if (qr?.error) {
-      Alert.alert("The QR code didn't upload", 'Remove it and add it again, or save without it.');
-      return;
-    }
-    if (!accountNumber.trim() && !qr?.id) {
-      Alert.alert('Add the number or a QR code', 'Something a client can pay to.');
-      return;
-    }
+    if (saving || stillNeeds) return;
     if (isEdit && unchanged()) {
       leave();
       return;
@@ -151,86 +143,86 @@ export default function PayMethodForm() {
 
   const performRemove = (proof: DeleteProof) => remove.mutateAsync({ id: id as string, proof });
 
-  const setAsMain = () =>
-    id &&
-    makeMain.mutate(id, {
-      onError: (err) =>
-        alertError("Couldn't change it", err),
-    });
+  const setAsMain = () => {
+    if (id) makeMain.mutate(id, { onError: (err) => toastError("Couldn't change it", err, setAsMain) });
+  };
+
+  // Until the real one is there. The form was empty meanwhile, and what was
+  // typed in it was saved over the way to pay it had not shown. Once filled it
+  // stays: deleting takes the way to pay away while the form closes.
+  if (isEdit && !existing && !filled.current) {
+    // The list came, without this one in it.
+    const gone = !!listed && !isFetching && !loadFailed;
+    return (
+      <DetailFallback
+        form
+        title="Edit way to pay"
+        what="this way to pay"
+        gone="It was deleted."
+        fallback={PAY_METHODS}
+        error={gone ? new ApiError(404, 'Not found') : listError}
+        failed={loadFailed}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   return (
-    <InsetFrame>
-      <FormHeader
-        title={isEdit ? 'Edit way to pay' : 'Add a way to pay'}
-        action={{ label: 'Save', onPress: save, busy: saving }}
-      />
-      <View className="flex-1">
-        <ScrollView
-          className="flex-1"
-          ref={keyboard.scrollRef}
-          onScroll={keyboard.onScroll}
-          scrollEventThrottle={keyboard.scrollEventThrottle}
+    <InsetFrame edges={['top']}>
+      <FormHeader title={isEdit ? 'Edit way to pay' : 'Add a way to pay'} onClose={() => goBackOr(PAY_METHODS)} />
+      <KeyboardFrame>
+        <KeyboardScroll
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 32 + keyboard.room }}
+          className="flex-1"
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
         >
-          <View className="px-5 mt-5">
-            <Label>Pay with</Label>
-            <View className="flex-row flex-wrap gap-2">
+          <FormField label="Pay with">
+            <ChoiceChips>
               {PAY_METHOD_KINDS.map((k) => (
-                <Choice key={k.slug} label={k.label} on={kind === k.slug} onPress={() => setKind(k.slug)} />
+                <ChoiceChip key={k.slug} label={k.label} selected={kind === k.slug} onPress={() => setKind(k.slug)} />
               ))}
-            </View>
-          </View>
+            </ChoiceChips>
+          </FormField>
 
           {needsLabel ? (
-            <View className="px-5 mt-5">
-              <Label>{kind === 'bank' ? 'Bank' : 'What it is'}</Label>
-              <TextInput
-                onFocus={keyboard.onFocus}
+            <FormField label={kind === 'bank' ? 'Bank' : 'What it is'}>
+              <FormInput
                 value={label}
                 onChangeText={setLabel}
                 placeholder={kind === 'bank' ? 'e.g. BPI, BDO, UnionBank' : 'e.g. PayPal'}
-                placeholderTextColor={placeholder}
                 maxLength={60}
-                className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
-                style={CARD_SHADOW}
               />
-            </View>
+            </FormField>
           ) : null}
 
-          <View className="px-5 mt-5">
-            <Label optional>Account name</Label>
-            <TextInput
-              onFocus={keyboard.onFocus}
+          <FormField label="Account name" optional>
+            <FormInput
               value={accountName}
               onChangeText={setAccountName}
               placeholder="The name the client will see when they pay"
-              placeholderTextColor={placeholder}
               maxLength={120}
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
-              style={CARD_SHADOW}
             />
-          </View>
+          </FormField>
 
-          <View className="px-5 mt-5">
-            <Label>{kind === 'bank' ? 'Account number' : 'Number'}</Label>
-            <TextInput
-              onFocus={keyboard.onFocus}
+          <FormField label={kind === 'bank' ? 'Account number' : 'Number'}>
+            <FormInput
               value={accountNumber}
               onChangeText={setAccountNumber}
               placeholder={NUMBER_HINT[kind]}
-              placeholderTextColor={placeholder}
               keyboardType={kind === 'other' ? 'default' : 'number-pad'}
+              inputAccessoryViewButtonLabel={kind === 'other' ? undefined : KEYBOARD_DONE}
               maxLength={60}
-              className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
-              style={CARD_SHADOW}
             />
-          </View>
+          </FormField>
 
-          <View className="px-5 mt-5">
-            <Label optional>QR code</Label>
+          <FormField
+            label="QR code"
+            optional
+            wrong={!!qr?.error}
+            hint={qr?.error ? 'The QR code didn’t upload. Remove it and add it again, or save without it.' : undefined}
+          >
             <ReceiptField
               value={qr}
               onChange={setQr}
@@ -239,60 +231,47 @@ export default function PayMethodForm() {
               hint="A screenshot of your GCash, Maya or bank QR"
               imagesOnly
             />
-          </View>
+          </FormField>
 
           {isEdit ? (
-            <View className="px-5 mt-5">
+            <FormCard>
               {isMain ? (
-                <View className="flex-row items-center gap-2 px-1">
-                  <StarIcon size={15} className="text-primary" />
-                  <Text className="text-muted-foreground text-meta">
-                    Your main way to pay: first on Show QR and on statements.
-                  </Text>
-                </View>
+                <ListRow
+                  first
+                  icon={StarIcon}
+                  title="Your main way to pay"
+                  note="First on Show QR and on statements"
+                />
               ) : (
-                <Pressable
-                  onPress={setAsMain}
-                  disabled={makeMain.isPending || makeMain.isSuccess}
-                  accessibilityRole="button"
-                  className="min-h-12 flex-row items-center gap-3 rounded-2xl bg-card px-4 active:opacity-60"
-                  style={CARD_SHADOW}
-                >
-                  <StarIcon size={17} className="text-primary" />
-                  <Text className="flex-1 text-foreground text-body font-semibold">
-                    {makeMain.isSuccess ? 'This is now your main way to pay' : 'Make this my main way to pay'}
-                  </Text>
-                </Pressable>
+                <ListRow
+                  first
+                  lines={2}
+                  icon={StarIcon}
+                  title={makeMain.isSuccess ? 'This is now your main way to pay' : 'Make this my main way to pay'}
+                  onPress={makeMain.isSuccess ? undefined : setAsMain}
+                  arrow={false}
+                  busy={makeMain.isPending}
+                />
               )}
-            </View>
+            </FormCard>
           ) : null}
 
-          <Text className="text-muted-foreground text-meta leading-[17px] px-6 mt-5">
-            Saving asks for your password, and we email you when these details change. Virgo never takes or
-            holds a payment.
-          </Text>
+          <FormHint>
+            Saving asks for your password, and we email you when these details change. Virgo never takes or holds a
+            payment.
+          </FormHint>
 
-          {isEdit ? (
-            <View className="px-5 mt-8">
-              <Pressable
-                onPress={() => setConfirm('remove')}
-                disabled={remove.isPending}
-                accessibilityRole="button"
-                className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-60"
-              >
-                <Trash2Icon size={16} className="text-destructive" />
-                <Text className="text-destructive text-body font-semibold">Delete</Text>
-              </Pressable>
-            </View>
-          ) : null}
-        </ScrollView>
+          {isEdit ? <TextButton tone="danger" label="Delete way to pay" onPress={() => setConfirm('remove')} /> : null}
+        </KeyboardScroll>
 
-        <FormSaveBar
-          label={saving ? 'Saving…' : 'Save'}
+        <FormFooter
+          label={saving ? 'Saving…' : isEdit ? 'Save changes' : 'Save'}
           onPress={save}
+          disabled={!!stillNeeds}
+          note={stillNeeds}
           busy={saving}
         />
-      </View>
+      </KeyboardFrame>
 
       <DeleteConfirmSheet
         visible={confirm === 'save'}
@@ -301,6 +280,7 @@ export default function PayMethodForm() {
         title="Confirm it's you"
         message="This decides where your clients' money goes, so changing it needs your password. We'll email you when it changes."
         confirmLabel="Confirm and save"
+        busyLabel="Saving…"
         onCancel={() => setConfirm(null)}
         onConfirm={performSave}
         onDone={() => {

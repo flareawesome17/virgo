@@ -3,7 +3,7 @@ import { FolderIcon } from 'lucide-react-native';
 import { RemoteImage } from '@/components/RemoteImage';
 import { useAlbums, useTheme } from '@/src/hooks';
 import type { Album, Workspace } from '@/src/api';
-import { PALETTES } from '@/theme';
+import { PALETTES, softFill } from '@/theme';
 
 function useWorkspaceAlbumList(workspace: Workspace | undefined) {
   return useAlbums(
@@ -73,7 +73,7 @@ export function WorkspaceCover({
   return (
     <View
       className="overflow-hidden items-center justify-center"
-      style={{ width, height, borderRadius: radius, backgroundColor: `${accent}26` }}
+      style={{ width, height, borderRadius: radius, backgroundColor: softFill(accent) }}
     >
       {cover ? (
         <RemoteImage source={{ uri: cover }} style={{ width, height }} contentFit="cover" />

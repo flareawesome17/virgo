@@ -1,10 +1,9 @@
-import { PressableScale } from '@/components/PressableScale';
-import { View, Text, ScrollView, Pressable, RefreshControl, Alert } from 'react-native';
+import { useState } from 'react';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
+import { AlarmClockIcon, BellIcon, CalendarDaysIcon, ClockIcon, PencilIcon } from 'lucide-react-native';
 import type { UpdateReminderInput } from '@/src/api';
-import { DetailFallback } from '@/components/DetailFallback';
-import { AppSwitch } from '@/components/AppSwitch';
-import { goBackOr, ScreenHeader } from '@/components/ScreenHeader';
 import {
   useDeleteReminder,
   useReminder,
@@ -12,37 +11,32 @@ import {
   useTheme,
   useUpdateReminder,
 } from '@/src/hooks';
-import { useLocalSearchParams, router } from 'expo-router';
-import { useState } from 'react';
-import {
-  BellIcon, BellOffIcon, ClockIcon, CalendarDaysIcon,
-  ToggleLeftIcon, ToggleRightIcon, Trash2Icon, CheckCircleIcon,
-} from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import { alertError } from '@/src/lib/toast';
+import { Button, IconButton, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { LargeDateTile } from '@/components/DateTile';
+import { DetailFallback } from '@/components/DetailFallback';
+import { FormCard, FormSection, FormSwitchRow } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
+import { goBackOr, ScreenHeader } from '@/components/ScreenHeader';
+import { clockTime, shortDate } from '@/src/lib/dates';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { toastError } from '@/src/lib/toast';
 import { PALETTES } from '@/theme';
 
-cssInterop(BellIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(BellOffIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ClockIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(CalendarDaysIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ToggleLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ToggleRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(Trash2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(CheckCircleIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+/** Where Back goes when a notification opened this with nothing behind it. */
+const SCHEDULE = '/(app)/(tabs)/schedule';
 
-function formatDateTime(ts: string): { date: string; time: string } {
-  const d = new Date(ts);
-  return {
-    date: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
-    time: d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-  };
-}
-
+/**
+ * One reminder, laid out as an event is: the day as a tile beside what it is,
+ * the hour in a card, the notes at reading size, then its event and its
+ * alerts, a row each.
+ */
 export default function ReminderDetailScreen() {
   const { reminderId } = useLocalSearchParams<{ reminderId: string }>();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
+  const confirm = useConfirm();
   const [refreshing, setRefreshing] = useState(false);
 
   const {
@@ -65,26 +59,19 @@ export default function ReminderDetailScreen() {
       {
         // It used to fail silently and leave the switch where you put it.
         onError: (error) =>
-          alertError("Couldn't change it", error),
+          toastError('Couldn’t change it', error, () => updateReminder(updates)),
       },
     );
 
   const deleteReminderMutation = useDeleteReminder();
   // Asked first: it went on the first tap, with no undo, and failed silently.
   const deleteReminder = () =>
-    Alert.alert('Delete reminder', `"${reminder?.title ?? 'This reminder'}" and its alarm will be removed.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () =>
-          deleteReminderMutation.mutate(reminderId, {
-            onSuccess: () => goBackOr(),
-            onError: () =>
-              Alert.alert('Couldn’t delete the reminder', 'Check your connection and try again.'),
-          }),
-      },
-    ]);
+    confirm.ask({
+      title: 'Delete this reminder?',
+      message: `“${reminder?.title ?? 'This reminder'}” and its alarm will be removed. This cannot be undone.`,
+      onConfirm: () => deleteReminderMutation.mutateAsync(reminderId),
+      onDone: () => goBackOr(SCHEDULE),
+    });
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -98,6 +85,8 @@ export default function ReminderDetailScreen() {
         title="Reminder"
         what="this reminder"
         gone="It was deleted, perhaps along with its event."
+        icon={BellIcon}
+        fallback={SCHEDULE}
         error={reminderError}
         failed={reminderFailed || reminderPaused}
         onRetry={() => void refetchReminder()}
@@ -105,154 +94,129 @@ export default function ReminderDetailScreen() {
     );
   }
 
-  const { date, time } = formatDateTime(reminder.reminder_time);
-  const isPast = new Date(reminder.reminder_time) < new Date();
+  const day = new Date(reminder.reminder_time);
+  const isPast = day < new Date();
+
+  // Done shows on the tap, before the server has it. The button stays as it
+  // was until then: it changed under the finger, and a second tap took it back.
+  const saving = updateReminderMutation.isPending
+    ? updateReminderMutation.variables.is_completed
+    : undefined;
+  const offersUndo = saving === undefined ? reminder.is_completed : !saving;
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <ScrollView className="flex-1" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}
+      <ScreenHeader
+        title="Reminder"
+        onBack={() => goBackOr(SCHEDULE)}
+        right={
+          // It couldn’t be changed at all; a wrong time meant deleting it.
+          <IconButton
+            icon={PencilIcon}
+            label="Edit reminder"
+            onPress={() => router.push(`/schedule/reminders/create?edit=${reminder.id}`)}
+          />
+        }
+      />
+      <ScrollView
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: 8,
+          paddingBottom: pageBottom,
+          gap: SECTION_GAP,
+        }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
             tintColor={palette.primary}
           />
-        }>
-        <ScreenHeader
-          title="Reminder"
-          right={
-            // It couldn’t be changed at all; a wrong time meant deleting it.
-            <Pressable
-              onPress={() => router.push(`/schedule/reminders/create?edit=${reminder.id}`)}
-              accessibilityRole="button"
-              accessibilityLabel="Edit this reminder"
-              hitSlop={8}
-              className="min-h-11 justify-center px-2 active:opacity-60"
+        }
+      >
+        {/* What and when: the event page's date tile. */}
+        <View className="flex-row items-start gap-4">
+          <LargeDateTile day={day} />
+          <View className="flex-1 min-w-0 gap-1.5">
+            <Text
+              accessibilityRole="header"
+              className={`text-title font-bold tracking-tight ${reminder.is_completed ? 'text-muted-foreground' : 'text-foreground'}`}
             >
-              <Text className="text-primary text-body font-bold">Edit</Text>
-            </Pressable>
-          }
-        />
-
-        {/* Hero card */}
-        <View className="mx-5 mt-3 bg-card rounded-2xl p-5" style={{ shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 4 }}>
-          <View className="flex-row items-center gap-4 mb-4">
-            <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: reminder.is_alarm_enabled ? palette.primary + '18' : palette.mutedForeground + '20', alignItems: 'center', justifyContent: 'center' }}>
-              {reminder.is_completed ? <CheckCircleIcon size={24} className="text-success" /> :
-                reminder.is_alarm_enabled ? <BellIcon size={22} className="text-primary" /> :
-                <BellOffIcon size={22} className="text-muted-foreground" />}
-            </View>
-            <View className="flex-1">
-              <Text className={`text-heading font-bold ${reminder.is_completed ? 'text-muted-foreground' : 'text-foreground'}`}>{reminder.title}</Text>
-              <View className="flex-row items-center gap-2 mt-1">
-                {reminder.is_completed ? (
-                  <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, backgroundColor: palette.success + '18' }}>
-                    <Text style={{ color: palette.success, fontSize: 11, fontWeight: '700' }}>COMPLETED</Text>
-                  </View>
-                ) : isPast ? (
-                  <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, backgroundColor: palette.destructive + '18' }}>
-                    <Text style={{ color: palette.destructive, fontSize: 11, fontWeight: '700' }}>OVERDUE</Text>
-                  </View>
-                ) : null}
-              </View>
-            </View>
-          </View>
-
-          {/* DateTime */}
-          <View className="flex-row items-center gap-4 mt-1">
-            <View className="flex-row items-center gap-2 flex-1">
-              <CalendarDaysIcon size={15} className="text-primary" />
-              <View>
-                <Text className="text-muted-foreground text-eyebrow font-semibold uppercase">Date</Text>
-                <Text className="text-foreground text-body font-bold">{date}</Text>
-              </View>
-            </View>
-            <View className="flex-row items-center gap-2">
-              <ClockIcon size={15} className="text-primary" />
-              <View>
-                <Text className="text-muted-foreground text-eyebrow font-semibold uppercase">Time</Text>
-                <Text className="text-foreground text-body font-bold">{time}</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Description */}
-        {reminder.description && (
-          <View className="mx-5 mt-4 bg-card rounded-2xl p-4" style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-            <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mb-2">Notes</Text>
-            <Text className="text-foreground text-body leading-relaxed">{reminder.description}</Text>
-          </View>
-        )}
-
-        {/* Linked Event */}
-        {event && (
-          <Pressable onPress={() => router.push(`/schedule/${event.id}`)} accessibilityRole="button" className="mx-5 mt-4 bg-card rounded-2xl p-4 flex-row items-center gap-3 active:scale-[0.97]"
-            style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-            <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: palette.primary + '18', alignItems: 'center', justifyContent: 'center' }}>
-              <BellIcon size={15} className="text-primary" />
-            </View>
-            <View className="flex-1">
-              <Text className="text-muted-foreground text-eyebrow font-bold uppercase">Linked event</Text>
-              <Text className="text-foreground text-body font-semibold">{event.title}</Text>
-            </View>
-          </Pressable>
-        )}
-
-        {/* Toggles */}
-        <View className="mx-5 mt-5 bg-card rounded-2xl overflow-hidden" style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-          {/* Alarm toggle */}
-          <Pressable onPress={() => updateReminder({ is_alarm_enabled: !reminder.is_alarm_enabled })}
-            accessibilityRole="switch" accessibilityLabel="Alarm" accessibilityState={{ checked: reminder.is_alarm_enabled }}
-            className="flex-row items-center justify-between px-4 py-3.5 active:opacity-60" style={{ borderBottomWidth: 1, borderBottomColor: palette.muted }}>
-            <View className="flex-row items-center gap-3">
-              <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: reminder.is_alarm_enabled ? palette.primary + '18' : palette.mutedForeground + '20', alignItems: 'center', justifyContent: 'center' }}>
-                {reminder.is_alarm_enabled ? <BellIcon size={14} className="text-primary" /> : <BellOffIcon size={14} className="text-muted-foreground" />}
-              </View>
-              <View>
-                <Text className="text-foreground text-body font-semibold">Alarm</Text>
-                <Text className="text-muted-foreground text-meta mt-0.5">{reminder.is_alarm_enabled ? 'Sound alert will play' : 'No sound alert'}</Text>
-              </View>
-            </View>
-            {/* The row is the control, so the switch only shows its state. */}
-            <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <AppSwitch value={reminder.is_alarm_enabled} />
-            </View>
-          </Pressable>
-          {/* Push notification toggle */}
-          <Pressable onPress={() => updateReminder({ has_push_notification: !reminder.has_push_notification })}
-            accessibilityRole="switch" accessibilityLabel="Push notification" accessibilityState={{ checked: reminder.has_push_notification }}
-            className="flex-row items-center justify-between px-4 py-3.5 active:opacity-60">
-            <View className="flex-row items-center gap-3">
-              <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: palette.info + '18', alignItems: 'center', justifyContent: 'center' }}>
-                <BellIcon size={14} color={palette.info} />
-              </View>
-              <View>
-                <Text className="text-foreground text-body font-semibold">Push notification</Text>
-                <Text className="text-muted-foreground text-meta mt-0.5">{reminder.has_push_notification ? 'Will send push alert' : 'No push alert'}</Text>
-              </View>
-            </View>
-            <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <AppSwitch value={reminder.has_push_notification} />
-            </View>
-          </Pressable>
-        </View>
-
-        {/* Mark Complete / Delete */}
-        <View className="px-5 mt-6 gap-3">
-          <Pressable onPress={() => updateReminder({ is_completed: !reminder.is_completed })}
-            accessibilityRole="button"
-            className={`rounded-2xl py-3.5 items-center active:scale-[0.97] ${reminder.is_completed ? 'bg-muted' : 'bg-success'}`}>
-            <Text className={`text-control font-bold ${reminder.is_completed ? 'text-muted-foreground' : 'text-background'}`}>
-              {reminder.is_completed ? 'Mark incomplete' : 'Mark complete'}
+              {reminder.title}
             </Text>
-          </Pressable>
-          <PressableScale onPress={() => deleteReminder()} accessibilityRole="button" className="flex-row items-center justify-center gap-2 py-3">
-            <Trash2Icon size={15} className="text-destructive" />
-            <Text className="text-destructive text-body font-semibold">Delete reminder</Text>
-          </PressableScale>
+            {reminder.is_completed || isPast ? (
+              <View className="flex-row items-center gap-1.5">
+                <View className={`w-2 h-2 rounded-full ${reminder.is_completed ? 'bg-success' : 'bg-destructive'}`} />
+                <Text className={`text-meta ${reminder.is_completed ? 'text-secondary-foreground' : 'text-destructive'}`}>
+                  {reminder.is_completed ? 'Done' : 'Overdue'}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+
+        <FormCard>
+          <ListRow first icon={ClockIcon} title={clockTime(day)} note={shortDate(day)} />
+        </FormCard>
+
+        {/* Notes, to be read: on the page, at reading size. */}
+        {reminder.description ? (
+          <FormSection title="Notes">
+            <Text className="text-foreground text-body">{reminder.description}</Text>
+          </FormSection>
+        ) : null}
+
+        {event ? (
+          <FormSection title="Linked event">
+            <FormCard>
+              <ListRow
+                first
+                icon={CalendarDaysIcon}
+                title={event.title}
+                onPress={() => router.push(`/schedule/${event.id}`)}
+              />
+            </FormCard>
+          </FormSection>
+        ) : null}
+
+        <FormSection title="Alerts">
+          <FormCard>
+            <FormSwitchRow
+              first
+              icon={AlarmClockIcon}
+              label="Alarm"
+              hint={reminder.is_alarm_enabled ? 'Sound alert will play' : 'No sound alert'}
+              value={reminder.is_alarm_enabled}
+              onValueChange={(next) => updateReminder({ is_alarm_enabled: next })}
+            />
+            <FormSwitchRow
+              icon={BellIcon}
+              label="Push notification"
+              hint={reminder.has_push_notification ? 'Will send a notification' : 'No notification'}
+              value={reminder.has_push_notification}
+              onValueChange={(next) => updateReminder({ has_push_notification: next })}
+            />
+          </FormCard>
+        </FormSection>
+
+        <View className="gap-2">
+          <Button
+            size="lg"
+            tone={offersUndo ? 'quiet' : 'main'}
+            label={offersUndo ? 'Mark as not done' : 'Mark as done'}
+            busy={saving !== undefined && 'Saving…'}
+            onPress={() => updateReminder({ is_completed: !reminder.is_completed })}
+          />
+          <TextButton
+            tone="danger"
+            label="Delete reminder"
+            busy={deleteReminderMutation.isPending && 'Deleting…'}
+            onPress={deleteReminder}
+          />
         </View>
       </ScrollView>
+      {confirm.element}
     </SafeAreaView>
   );
 }

@@ -2,8 +2,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { authApi } from '@/src/api';
+import { CircleAlertIcon } from 'lucide-react-native';
+import { errorLine } from '@/src/lib/say-error';
+import { Button } from '@/components/Button';
 import { FormField, FormNotice } from '@/components/Form';
-import { AuthButton, AuthFooter, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
+import { AuthFooter, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { PasswordInput } from '@/components/auth/AuthFields';
 
 /**
@@ -25,8 +28,7 @@ export default function ResetPasswordScreen() {
 
   const reset = useMutation({
     mutationFn: () => authApi.resetPassword(token as string, password),
-    onError: (err: any) =>
-      setErrorMsg(err?.message || 'Couldn’t reset the password. Please try again.'),
+    onError: (err) => setErrorMsg(errorLine(err)),
   });
 
   // One field, with an eye. It was typed twice so a typo could be caught;
@@ -48,10 +50,9 @@ export default function ResetPasswordScreen() {
     return (
       <AuthFrame
         onBack={() => router.replace('/(auth)/sign-in')}
-        backLabel="Back"
         footer={
           <AuthFooter>
-            <AuthButton label="Request a new link" onPress={() => router.replace('/(auth)/forgot-password')} />
+            <Button size="lg" label="Request a new link" onPress={() => router.replace('/(auth)/forgot-password')} />
           </AuthFooter>
         }
       >
@@ -68,7 +69,7 @@ export default function ResetPasswordScreen() {
       <AuthFrame
         footer={
           <AuthFooter>
-            <AuthButton label="Sign in" onPress={() => router.replace('/(auth)/sign-in')} />
+            <Button size="lg" label="Sign in" onPress={() => router.replace('/(auth)/sign-in')} />
           </AuthFooter>
         }
       >
@@ -82,17 +83,19 @@ export default function ResetPasswordScreen() {
   return (
     <AuthFrame
       onBack={() => router.replace('/(auth)/sign-in')}
-      backLabel="Back"
       footer={
         <AuthFooter>
           {/* Usually about the link (used already, or too old), not about
               what was typed, so it is not hung on the field. */}
-          {errorMsg ? <FormNotice title="That did not save" body={errorMsg} /> : null}
-          <AuthButton
-            label={reset.isPending ? 'Saving…' : 'Set new password'}
+          {errorMsg ? (
+            <FormNotice tone="error" icon={CircleAlertIcon} title="That did not save" body={errorMsg} />
+          ) : null}
+          <Button
+            size="lg"
+            label="Set new password"
             onPress={submit}
             disabled={password.length < 8}
-            busy={reset.isPending}
+            busy={reset.isPending && 'Saving…'}
           />
         </AuthFooter>
       }

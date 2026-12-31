@@ -1,5 +1,8 @@
 import { Pressable, Text, View } from 'react-native';
 import { PinIcon, UserCheckIcon } from 'lucide-react-native';
+import { Button } from '@/components/Button';
+import { FormCard } from '@/components/Form';
+import { SectionHeading } from '@/components/SectionHeading';
 import { useAuth, useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 import { LATER_DAYS, setupLeft, setupLeftLine } from '@/src/lib/setup-left';
@@ -34,55 +37,34 @@ export function FinishSetupBanner() {
   };
 
   return (
-    <View
-      accessibilityRole="summary"
-      accessibilityLabel="Finish setting up"
-      className="mx-4 mt-4 mb-2 rounded-[20px] border border-primary/25 bg-primary/10 px-4 pt-4 pb-3"
-    >
-      <View className="flex-row items-start gap-3">
-        <View className="w-10 h-10 rounded-xl bg-primary/15 items-center justify-center">
-          <UserCheckIcon size={20} color={palette.primary} />
-        </View>
-        <View className="flex-1">
-          <Text accessibilityRole="header" className="text-foreground text-heading font-bold">
-            Finish setting up
-          </Text>
-          <Text className="text-secondary-foreground text-meta leading-5 mt-0.5">
-            {setupLeftLine(left)} The job board and Nearby run on {left.length === 1 ? 'it' : 'them'}.
-          </Text>
-        </View>
-      </View>
+    <View accessibilityRole="summary" accessibilityLabel="Finish setting up" className="mx-5 mt-4 mb-2">
+      <FormCard>
+        <View className="p-4 gap-3">
+          <View className="flex-row items-start gap-3">
+            <UserCheckIcon size={20} color={palette.primary} />
+            <SectionHeading
+              className="flex-1"
+              note={`${setupLeftLine(left)} The job board and Nearby run on ${left.length === 1 ? 'it' : 'them'}.`}
+            >
+              Finish setting up
+            </SectionHeading>
+          </View>
 
-      <View
-        className="flex-row gap-1 mt-3 mb-2.5"
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-      >
-        {Array.from({ length: total }, (_, i) => (
-          <View key={i} className={`flex-1 h-1 rounded-full ${i < done ? 'bg-action' : 'bg-primary/20'}`} />
-        ))}
-      </View>
+          <View className="flex-row gap-1" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            {Array.from({ length: total }, (_, i) => (
+              <View key={i} className={`flex-1 h-1 rounded-full ${i < done ? 'bg-primary' : 'bg-muted'}`} />
+            ))}
+          </View>
 
-      <View className="flex-row items-center gap-2">
-        <Pressable
-          onPress={() => openFinishSetup()}
-          accessibilityRole="button"
-          className="h-11 px-5 rounded-xl bg-action items-center justify-center active:opacity-80"
-        >
-          <Text className="text-action-foreground text-body font-semibold">Finish</Text>
-        </Pressable>
-        <Pressable
-          onPress={onLater}
-          accessibilityRole="button"
-          accessibilityHint={`Hides this for ${LATER_DAYS} days`}
-          className="h-11 px-3 items-center justify-center active:opacity-60"
-        >
-          <Text className="text-secondary-foreground text-body font-semibold">Later</Text>
-        </Pressable>
-        <Text className="ml-auto text-muted-foreground text-meta">
-          {done} of {total} done
-        </Text>
-      </View>
+          <View className="flex-row items-center gap-3">
+            <Text className="flex-1 text-muted-foreground text-meta">
+              {done} of {total} done
+            </Text>
+            <Button tone="quiet" label="Later" onPress={onLater} accessibilityHint={`Hides this for ${LATER_DAYS} days`} />
+            <Button label="Finish" onPress={() => openFinishSetup()} />
+          </View>
+        </View>
+      </FormCard>
     </View>
   );
 }
@@ -106,18 +88,16 @@ export function FinishSetupPinned() {
       onPress={() => openFinishSetup()}
       accessibilityRole="button"
       accessibilityLabel={`Finish setting up. ${setupLeftLine(left)} Pinned until it is done.`}
-      className="mx-4 mb-2 rounded-2xl border border-primary/25 bg-primary/10 p-3.5 flex-row items-center gap-3 active:opacity-80"
+      className="mx-5 mb-2 rounded-[14px] bg-primary/10 p-4 flex-row items-center gap-3 active:opacity-60"
     >
-      <View className="w-10 h-10 rounded-xl bg-primary/15 items-center justify-center">
-        <UserCheckIcon size={18} color={palette.primary} />
-      </View>
-      <View className="flex-1">
-        <Text className="text-foreground text-body font-bold">Finish setting up</Text>
-        <Text className="text-secondary-foreground text-meta leading-[18px]">
+      <UserCheckIcon size={20} color={palette.primary} />
+      <View className="flex-1 min-w-0">
+        <Text className="text-foreground text-body font-semibold">Finish setting up</Text>
+        <Text className="text-secondary-foreground text-meta">
           {left.length} {left.length === 1 ? 'thing' : 'things'} left · stays here until it’s done
         </Text>
       </View>
-      <PinIcon size={18} color={palette.primary} />
+      <PinIcon size={16} color={palette.primary} />
     </Pressable>
   );
 }

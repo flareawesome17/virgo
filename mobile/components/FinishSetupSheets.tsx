@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { BriefcaseIcon, ChevronRightIcon, MapPinIcon, UserIcon } from 'lucide-react-native';
-import { useAuth, useTheme } from '@/src/hooks';
-import { PALETTES } from '@/theme';
+import { ScrollView, View } from 'react-native';
+import { BriefcaseIcon, MapPinIcon, UserIcon } from 'lucide-react-native';
+import { useAuth } from '@/src/hooks';
 import { BottomSheet } from '@/components/BottomSheet';
+import { Button } from '@/components/Button';
+import { ListRow } from '@/components/ListRow';
+import { SheetHeader } from '@/components/SheetHeader';
 import { RolePicker } from '@/components/RolePicker';
 import { CustomRolesField } from '@/components/auth/CustomRolesField';
 import { CitySuggestions } from '@/components/LocationField';
 import { FormField, FormInput, FormNotice } from '@/components/Form';
 import { setupLeft, type SetupStep } from '@/src/lib/setup-left';
 import { closeFinishSetup, useFinishSetup, useFinishSetupRequest } from '@/src/lib/finish-setup';
+import { errorLine } from '@/src/lib/say-error';
 import { toast } from '@/src/lib/toast';
 
 /**
@@ -36,8 +39,6 @@ const ROWS: Record<SetupStep, { title: string; body: string; Icon: typeof UserIc
 export function FinishSetupSheets() {
   const request = useFinishSetupRequest();
   const { profile, updateProfile } = useAuth();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { left, total, done } = useFinishSetup(profile);
 
   // 'list', or the step on show. Set from each new request.
@@ -92,7 +93,7 @@ export function FinishSetupSheets() {
         }
         setView(stillLeft.length === 1 ? stillLeft[0] : 'list');
       },
-      onError: (err: any) => setError(err?.reason || err?.message || 'That did not save. Try again.'),
+      onError: (err) => setError(errorLine(err)),
     });
   };
 
@@ -107,134 +108,119 @@ export function FinishSetupSheets() {
 
   const saveButton = (step: SetupStep) => (
     <>
-      {error ? <FormNotice title="That did not save" body={error} /> : null}
-      <Pressable
+      {error ? <FormNotice tone="error" title="That did not save" body={error} /> : null}
+      <Button
+        size="lg"
+        label={direct && request?.saveLabel ? request.saveLabel : 'Save'}
+        busy={updateProfile.isPending && 'Saving…'}
+        disabled={!ready}
         onPress={() => save(step)}
-        disabled={!ready || updateProfile.isPending}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !ready || updateProfile.isPending }}
-        className={`h-[52px] rounded-[14px] items-center justify-center active:opacity-80 ${
-          ready ? 'bg-action' : 'bg-muted'
-        }`}
-      >
-        <Text className={`text-control font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
-          {updateProfile.isPending ? 'Saving…' : direct && request?.saveLabel ? request.saveLabel : 'Save'}
-        </Text>
-      </Pressable>
+      />
     </>
-  );
-
-  const title = (text: string, sub?: string) => (
-    <View className="mb-4">
-      <Text accessibilityRole="header" className="text-foreground text-title font-bold tracking-tight">
-        {text}
-      </Text>
-      {sub ? <Text className="text-muted-foreground text-meta leading-5 mt-1">{sub}</Text> : null}
-    </View>
   );
 
   return (
     <BottomSheet visible={visible} onClose={closeFinishSetup} closeLabel="Close Finish setting up">
-      <View className="px-5 pt-2 pb-4">
+      <View className="pb-4">
         {view === 'list' ? (
           <>
-            {title('Finish setting up', `${done} of ${total} done`)}
-            {left.map((step, i) => {
-              const { title: rowTitle, body, Icon } = ROWS[step];
-              return (
-                <Pressable
-                  key={step}
-                  onPress={() => {
-                    setError('');
-                    setView(step);
-                  }}
-                  accessibilityRole="button"
-                  className={`min-h-[64px] flex-row items-center gap-3 active:opacity-60 ${
-                    i > 0 ? 'border-t border-border/40' : ''
-                  }`}
-                >
-                  <View className="w-8 h-8 rounded-[10px] bg-primary/10 items-center justify-center">
-                    <Icon size={17} color={palette.primary} />
-                  </View>
-                  <View className="flex-1">
-                    <Text className="text-foreground text-body font-semibold">{rowTitle}</Text>
-                    <Text className="text-muted-foreground text-meta leading-[18px]">{body}</Text>
-                  </View>
-                  <ChevronRightIcon size={18} color={palette.mutedForeground} />
-                </Pressable>
-              );
-            })}
+            <SheetHeader title="Finish setting up" note={`${done} of ${total} done`} />
+            {left.map((step) => (
+              <ListRow
+                key={step}
+                sheet
+                arrow
+                icon={ROWS[step].Icon}
+                title={ROWS[step].title}
+                note={ROWS[step].body}
+                onPress={() => {
+                  setError('');
+                  setView(step);
+                }}
+              />
+            ))}
           </>
         ) : null}
 
         {view === 'name' ? (
-          <View className="gap-4">
-            {title('What should we call you?', 'Apple kept your name private. Clients see this on your albums.')}
-            <FormField label="Your name">
-              <FormInput
-                value={name}
-                onChangeText={setName}
-                placeholder="Your name"
-                autoCapitalize="words"
-                textContentType="name"
-                autoComplete="name"
-                maxLength={120}
-              />
-            </FormField>
-            {saveButton('name')}
-          </View>
+          <>
+            <SheetHeader
+              title="What should we call you?"
+              note="Apple kept your name private. Clients see this on your albums."
+            />
+            <View className="px-5 gap-4">
+              <FormField label="Your name">
+                <FormInput
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="Your name"
+                  autoCapitalize="words"
+                  textContentType="name"
+                  autoComplete="name"
+                  maxLength={120}
+                />
+              </FormField>
+              {saveButton('name')}
+            </View>
+          </>
         ) : null}
 
         {view === 'roles' ? (
-          <View className="gap-4">
-            {title(
-              'What do you do on a shoot?',
-              request?.saveLabel === 'Save and apply'
-                ? 'Whoever posted it sees your roles with your application.'
-                : 'Pick everything you do. You can change it in Settings.',
-            )}
-            <ScrollView style={{ maxHeight: 300 }} showsVerticalScrollIndicator={false}>
-              <RolePicker selected={roles} onChange={setRoles} />
-              <View className="mt-4">
-                <CustomRolesField value={customRoles} onChange={setCustomRoles} listed={roles} onListed={setRoles} />
-              </View>
-            </ScrollView>
-            {saveButton('roles')}
-          </View>
+          <>
+            <SheetHeader
+              title="What do you do on a shoot?"
+              note={
+                request?.saveLabel === 'Save and apply'
+                  ? 'Whoever posted it sees your roles with your application.'
+                  : 'Pick everything you do. You can change it in Settings.'
+              }
+            />
+            <View className="px-5 gap-4">
+              <ScrollView style={{ maxHeight: 300 }} showsVerticalScrollIndicator={false}>
+                <RolePicker selected={roles} onChange={setRoles} />
+                <View className="mt-4">
+                  <CustomRolesField value={customRoles} onChange={setCustomRoles} listed={roles} onListed={setRoles} />
+                </View>
+              </ScrollView>
+              {saveButton('roles')}
+            </View>
+          </>
         ) : null}
 
         {view === 'city' ? (
-          <View className="gap-4">
-            {title('Where do you work?')}
-            <FormField label="City or municipality">
-              <View>
-                <FormInput
-                  value={city}
-                  onChangeText={setCity}
-                  placeholder="Cebu City"
-                  maxLength={120}
-                  onFocus={() => setCityFocused(true)}
-                  // A beat late, so a tap on a suggestion lands first.
-                  onBlur={() => setTimeout(() => setCityFocused(false), 200)}
-                />
-                <CitySuggestions
-                  query={city}
-                  visible={cityFocused}
-                  onPick={(picked) => {
-                    setCity(picked);
-                    setCityFocused(false);
-                  }}
-                />
-              </View>
-            </FormField>
-            <FormField
-              label="Province"
-              hint="Your profile shows the city. Nearby uses it to place you. Virgo doesn’t ask for your street."
-            >
-              <FormInput value={province} onChangeText={setProvince} placeholder="Cebu" maxLength={120} />
-            </FormField>
-            {saveButton('city')}
-          </View>
+          <>
+            <SheetHeader title="Where do you work?" />
+            <View className="px-5 gap-4">
+              <FormField label="City or municipality">
+                <View>
+                  <FormInput
+                    value={city}
+                    onChangeText={setCity}
+                    placeholder="Cebu City"
+                    maxLength={120}
+                    onFocus={() => setCityFocused(true)}
+                    // A beat late, so a tap on a suggestion lands first.
+                    onBlur={() => setTimeout(() => setCityFocused(false), 200)}
+                  />
+                  <CitySuggestions
+                    query={city}
+                    visible={cityFocused}
+                    onPick={(picked) => {
+                      setCity(picked);
+                      setCityFocused(false);
+                    }}
+                  />
+                </View>
+              </FormField>
+              <FormField
+                label="Province"
+                hint="Your profile shows the city. Nearby uses it to place you. Virgo doesn’t ask for your street."
+              >
+                <FormInput value={province} onChangeText={setProvince} placeholder="Cebu" maxLength={120} />
+              </FormField>
+              {saveButton('city')}
+            </View>
+          </>
         ) : null}
       </View>
     </BottomSheet>

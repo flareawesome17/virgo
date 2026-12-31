@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,8 +11,12 @@ import { ChevronRightIcon, CircleAlertIcon, CloudOffIcon, RotateCwIcon, type Luc
 import { cssInterop } from 'nativewind';
 import { useTheme } from '@/src/hooks';
 import { AppSwitch } from '@/components/AppSwitch';
+import { Button, TextButton } from '@/components/Button';
+import { useCaret } from '@/components/caret';
+import { SectionHeading } from '@/components/SectionHeading';
 import { PALETTES } from '@/theme';
 import { useFooterInset, useKeyboardReveal } from '@/components/KeyboardForm';
+import { INK_ROOM } from '@/src/lib/ink-room';
 import { announce } from '@/src/lib/announce';
 import { sayError } from '@/src/lib/say-error';
 
@@ -34,17 +38,21 @@ cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: 
  *   FormFooter   the one filled button, pinned to the bottom
  */
 
-/** Placeholder text, in the theme's quiet ink. One grey, not three. */
+/**
+ * Placeholder text, in the theme's quiet ink. One grey, not three, and one
+ * dark enough to read: the lighter grey it had was 3:1 on the field.
+ */
 export function usePlaceholderColor(): string {
   const { isDark } = useTheme();
-  return (isDark ? PALETTES.dark : PALETTES.light).placeholder;
+  return (isDark ? PALETTES.dark : PALETTES.light).mutedForeground;
 }
 
 export function FormLabel({ children, optional }: { children: ReactNode; optional?: boolean }) {
   return (
-    <Text className="text-foreground text-body leading-5 font-semibold">
+    <Text textBreakStrategy="simple" className="text-foreground text-body font-semibold">
       {children}
       {optional ? <Text className="text-muted-foreground font-normal"> optional</Text> : null}
+      {INK_ROOM}
     </Text>
   );
 }
@@ -64,7 +72,7 @@ export function FormHint({ children, wrong, field }: { children: ReactNode; wron
   return (
     <View className="flex-row items-start gap-1.5">
       {wrong ? <WrongMark /> : null}
-      <Text className={`flex-1 text-meta leading-[18px] ${wrong ? 'text-destructive' : 'text-muted-foreground'}`}>{children}</Text>
+      <Text className={`flex-1 text-meta ${wrong ? 'text-destructive' : 'text-muted-foreground'}`}>{children}</Text>
     </View>
   );
 }
@@ -78,6 +86,9 @@ function WrongMark() {
     </View>
   );
 }
+
+/** What the field inside is called: a FormInput reads it out without being told. */
+const FieldName = createContext<string | undefined>(undefined);
 
 export function FormField({
   label,
@@ -96,7 +107,7 @@ export function FormField({
   return (
     <View className="gap-2">
       <FormLabel optional={optional}>{label}</FormLabel>
-      {children}
+      <FieldName.Provider value={label}>{children}</FieldName.Provider>
       {hint ? (
         <FormHint wrong={wrong} field={label}>
           {hint}
@@ -131,8 +142,10 @@ export function FormInput({
   /** For a multiline field. */
   minHeight?: number;
 }) {
+  const caret = useCaret();
   const [focused, setFocused] = useState(false);
   const placeholder = usePlaceholderColor();
+  const name = useContext(FieldName);
   // Inside a KeyboardFrame: kept above the keyboard while typed in.
   const keyboard = useKeyboardReveal();
   return (
@@ -144,9 +157,11 @@ export function FormInput({
     >
       {lead}
       <TextInput
+        {...caret}
         placeholderTextColor={placeholder}
         multiline={multiline}
         textAlignVertical={multiline ? 'top' : 'center'}
+        accessibilityLabel={name}
         {...props}
         onFocus={(event) => {
           setFocused(true);
@@ -162,7 +177,7 @@ export function FormInput({
           if (multiline && focused) keyboard.onGrow?.();
           onContentSizeChange?.(event);
         }}
-        className="flex-1 min-w-0 text-foreground text-control leading-[22px]"
+        className="flex-1 min-w-0 text-foreground text-control"
         style={[{ paddingVertical: multiline ? 14 : 0, minHeight: multiline ? minHeight - 2 : 50 }, style]}
       />
     </View>
@@ -180,12 +195,17 @@ export function ChoiceChip({
   selected,
   onPress,
   icon: Icon,
+  count,
+  disabled,
   multiple,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
   icon?: LucideIcon;
+  /** How many there are of it, after its name. None, and the name is greyed with it. */
+  count?: number;
+  disabled?: boolean;
   /** Several can be on at once: announced as a checkbox, not a radio. */
   multiple?: boolean;
 }) {
@@ -194,14 +214,24 @@ export function ChoiceChip({
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
+      // 40 to look at, 44 to touch.
+      hitSlop={{ top: 2, bottom: 2 }}
       accessibilityRole={multiple ? 'checkbox' : 'radio'}
-      accessibilityState={{ checked: selected }}
-      className={`h-10 px-4 rounded-full flex-row items-center gap-1.5 active:opacity-60 ${
+      accessibilityLabel={count === undefined ? label : `${label}, ${count}`}
+      accessibilityState={{ checked: selected, disabled: !!disabled }}
+      className={`min-h-[40px] px-4 rounded-full flex-row items-center gap-1.5 active:opacity-60 ${
         selected ? 'bg-foreground' : 'bg-muted'
-      }`}
+      } ${disabled ? 'opacity-50' : ''}`}
     >
       {Icon ? <Icon size={15} color={selected ? palette.background : palette.foreground} /> : null}
-      <Text className={`text-body font-semibold ${selected ? 'text-background' : 'text-foreground'}`}>{label}</Text>
+      <Text className={`text-body font-semibold ${selected ? 'text-background' : count === 0 ? 'text-muted-foreground' : 'text-foreground'}`}>
+        {label}
+        {INK_ROOM}
+      </Text>
+      {count !== undefined ? (
+        <Text className={`text-meta ${selected ? 'text-background' : 'text-muted-foreground'}`}>{count}</Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -215,11 +245,11 @@ export function FormCard({ children }: { children: ReactNode }) {
   return <View className="rounded-[20px] border border-border/40 bg-card overflow-hidden">{children}</View>;
 }
 
-const ROW = 'min-h-[52px] flex-row items-center gap-3 pl-4 pr-3.5';
+const ROW = 'min-h-[52px] flex-row items-center gap-3 px-4 py-2';
 
 /**
  * A row that opens something: a date, a workspace, a receipt. What is chosen
- * sits on the right, in bold; nothing chosen yet is said in grey.
+ * sits on the right; nothing chosen yet is said in grey.
  */
 export function FormRow({
   icon: Icon,
@@ -244,24 +274,43 @@ export function FormRow({
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={!onPress}
-      accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={`${label}${value ? `, ${value}` : ''}`}
-      accessibilityHint={accessibilityHint}
-      className={`${ROW} active:opacity-60 ${first ? '' : 'border-t border-border/40'}`}
-    >
-      {Icon ? <Icon size={19} color={palette.secondaryForeground} /> : null}
-      <Text className="text-foreground text-body font-medium">{label}</Text>
+  const look = `${ROW} ${first ? '' : 'border-t border-border/40'}`;
+  const said = `${label}${value ? `, ${value}` : ''}`;
+  const parts = (
+    <>
+      {Icon ? <Icon size={20} color={palette.secondaryForeground} /> : null}
+      <Text textBreakStrategy="simple" className="text-foreground text-body font-semibold">
+        {label}
+      </Text>
       <Text
-        className={`flex-1 text-right text-body ${empty ? 'text-muted-foreground' : 'text-foreground font-semibold'}`}
-        numberOfLines={1}
+        className={`flex-1 text-right text-body ${empty ? 'text-muted-foreground' : 'text-foreground'}`}
+        // Two, so that at a large text size a long name is not all dots.
+        numberOfLines={2}
       >
         {value}
       </Text>
-      {trailing ?? (onPress ? <ChevronRightIcon size={16} className="text-muted-foreground/60" /> : null)}
+      {trailing ?? (onPress ? <ChevronRightIcon size={16} className="text-muted-foreground" /> : null)}
+    </>
+  );
+
+  // A plain fact, as in ListRow: not a button that is turned off.
+  if (!onPress) {
+    return (
+      <View accessible={!trailing} accessibilityLabel={trailing ? undefined : said} className={look}>
+        {parts}
+      </View>
+    );
+  }
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={said}
+      accessibilityHint={accessibilityHint}
+      className={`${look} active:opacity-60`}
+    >
+      {parts}
     </Pressable>
   );
 }
@@ -274,6 +323,7 @@ export function FormSwitchRow({
   onValueChange,
   first,
   disabled,
+  busy,
   hint,
 }: {
   icon?: LucideIcon;
@@ -282,28 +332,47 @@ export function FormSwitchRow({
   onValueChange: (next: boolean) => void;
   first?: boolean;
   disabled?: boolean;
+  /**
+   * Being read or changed: a spinner stands where the switch was. The switch
+   * keeps its place unseen, so the words beside it do not wrap again and the
+   * row does not move.
+   */
+  busy?: boolean;
   /** What turning it on does, in a line under the label. */
   hint?: string;
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   return (
-    <View className={`${ROW} ${hint ? 'py-3' : ''} ${first ? '' : 'border-t border-border/40'}`}>
-      {Icon ? <Icon size={19} color={palette.secondaryForeground} /> : null}
+    <View className={`${ROW} ${first ? '' : 'border-t border-border/40'}`}>
+      {Icon ? <Icon size={20} color={palette.secondaryForeground} /> : null}
       {hint ? (
         <View className="flex-1">
-          <Text className="text-foreground text-body font-medium">{label}</Text>
-          <Text className="text-muted-foreground text-meta mt-0.5">{hint}</Text>
+          <Text className="text-foreground text-body font-semibold">{label}</Text>
+          <Text className="text-muted-foreground text-meta">{hint}</Text>
         </View>
       ) : (
-        <Text className="flex-1 text-foreground text-body font-medium">{label}</Text>
+        <Text className="flex-1 text-foreground text-body font-semibold">{label}</Text>
       )}
-      <AppSwitch
-        value={value}
-        onValueChange={onValueChange}
-        disabled={disabled}
-        accessibilityLabel={label}
-      />
+      <View>
+        <View
+          style={busy ? { opacity: 0 } : undefined}
+          accessibilityElementsHidden={busy}
+          importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
+        >
+          <AppSwitch
+            value={value}
+            onValueChange={onValueChange}
+            disabled={disabled || busy}
+            accessibilityLabel={label}
+          />
+        </View>
+        {busy ? (
+          <View className="absolute inset-0 items-end justify-center">
+            <ActivityIndicator size="small" color={palette.mutedForeground} accessibilityLabel={`${label}, loading`} />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -333,25 +402,17 @@ export function FormNotice({
     if (tone === 'error') announce(`${title}. ${body}`);
   }, [tone, title, body]);
   if (tone === 'error') {
-    const ActionIcon = action?.icon;
     return (
       <View
-        className="flex-row items-start gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 px-3.5 py-3.5"
+        className="flex-row items-start gap-3 rounded-[14px] bg-destructive/10 p-4"
         accessibilityRole="alert"
       >
         {Icon ? <Icon size={20} color={palette.destructive} /> : null}
         <View className="flex-1 gap-0.5">
-          <Text className="text-foreground text-body leading-5 font-bold">{title}</Text>
-          <Text className="text-secondary-foreground text-body leading-5">{body}</Text>
+          <Text className="text-foreground text-body font-bold">{title}</Text>
+          <Text className="text-secondary-foreground text-body">{body}</Text>
           {action ? (
-            <Pressable
-              onPress={action.onPress}
-              accessibilityRole="button"
-              className="self-start mt-2 h-9 px-3.5 rounded-[10px] bg-card border border-destructive/30 flex-row items-center gap-1.5 active:opacity-60"
-            >
-              {ActionIcon ? <ActionIcon size={16} color={palette.foreground} /> : null}
-              <Text className="text-foreground text-body font-semibold">{action.label}</Text>
-            </Pressable>
+            <Button size="sm" tone="quiet" label={action.label} icon={action.icon} onPress={action.onPress} className="self-start mt-2" />
           ) : null}
         </View>
       </View>
@@ -361,18 +422,16 @@ export function FormNotice({
   // muted ground, rather than a card that reads as content.
   return (
     <View
-      className={`flex-row items-start gap-3 rounded-2xl border px-4 py-3.5 ${Icon ? 'border-border bg-muted' : 'border-border/40 bg-card'}`}
+      className={`flex-row items-start gap-3 rounded-[14px] p-4 ${Icon ? 'bg-muted' : 'border border-border/40 bg-card'}`}
       accessibilityRole="alert"
     >
       {Icon ? <Icon size={20} color={palette.primary} /> : null}
       <View className="flex-1 gap-0.5">
-        <Text className="text-foreground text-body leading-5 font-semibold">{title}</Text>
-        <Text className="text-muted-foreground text-meta leading-[18px]">{body}</Text>
+        <Text className="text-foreground text-body font-semibold">{title}</Text>
+        <Text className="text-muted-foreground text-meta">{body}</Text>
       </View>
       {action ? (
-        <Pressable onPress={action.onPress} accessibilityRole="button" hitSlop={10} className="active:opacity-60">
-          <Text className="text-primary text-body font-semibold">{action.label}</Text>
-        </Pressable>
+        <TextButton label={action.label} icon={action.icon} onPress={action.onPress} className="-my-2" />
       ) : null}
     </View>
   );
@@ -392,6 +451,7 @@ export function FormSaveError({
   title,
   thing,
   onReload,
+  unsure,
 }: {
   error: unknown;
   /** What failed, as a failure: "Couldn't save". */
@@ -400,6 +460,11 @@ export function FormSaveError({
   thing?: string;
   /** For a conflict: fetch theirs again. */
   onReload?: () => void;
+  /**
+   * The error says "couldn't reach the server" for a timeout too (useAuth's
+   * do), so it cannot be promised that nothing was saved.
+   */
+  unsure?: boolean;
 }) {
   const said = sayError(error, title);
   if (said.kind === 'offline') {
@@ -408,7 +473,11 @@ export function FormSaveError({
         tone="error"
         icon={CloudOffIcon}
         title="No connection"
-        body="Nothing was saved yet. Your words are still here — tap Save again when you’re back online."
+        body={
+          unsure
+            ? 'Check your connection. It may have gone through, so check before you try again.'
+            : 'Nothing was saved yet. Your words are still here — try again when you’re back online.'
+        }
       />
     );
   }
@@ -437,9 +506,7 @@ export function FormSaveError({
 export function FormSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View className="gap-2.5">
-      <Text className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]" accessibilityRole="header">
-        {title}
-      </Text>
+      <SectionHeading>{title}</SectionHeading>
       {children}
     </View>
   );
@@ -471,28 +538,14 @@ export function FormFooter({
   notice?: ReactNode;
 }) {
   const bottomInset = useFooterInset();
-  const off = disabled || busy;
   return (
     <View
-      className="px-5 pt-3 bg-background border-t border-border/50 gap-2"
+      className="px-5 pt-3 bg-background border-t border-border/40 gap-2"
       style={{ paddingBottom: Math.max(bottomInset, 12) }}
     >
       {notice}
-      {note ? <Text className="text-muted-foreground text-meta leading-[18px] text-center">{note}</Text> : null}
-      <Pressable
-        onPress={onPress}
-        disabled={off}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !!off, busy: !!busy }}
-        className={`h-[52px] rounded-[14px] flex-row items-center justify-center gap-2 ${
-          disabled ? 'bg-muted' : 'bg-action active:opacity-60'
-        }`}
-      >
-        {busy ? <ActivityIndicator size="small" color={PALETTES.light.actionForeground} /> : null}
-        <Text className={`text-control font-semibold ${disabled ? 'text-muted-foreground' : 'text-action-foreground'}`}>
-          {label}
-        </Text>
-      </Pressable>
+      {note ? <Text className="text-muted-foreground text-meta text-center">{note}</Text> : null}
+      <Button size="lg" label={label} onPress={onPress} disabled={disabled} busy={busy ? label : false} />
     </View>
   );
 }

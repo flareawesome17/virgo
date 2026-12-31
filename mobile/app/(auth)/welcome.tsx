@@ -1,7 +1,9 @@
-import { View, Text, Image } from 'react-native';
+import { View, Text, Image, Platform, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
 import { useAuth } from '@/src/hooks';
-import { AuthButton, AuthFooter, AuthFrame, AuthTermsLine } from '@/components/auth/AuthFrame';
+import { Button } from '@/components/Button';
+import { AuthFooter, AuthFrame, AuthTermsLine } from '@/components/auth/AuthFrame';
 import { AppleButton } from '@/components/auth/AppleButton';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 
@@ -12,8 +14,23 @@ const REASONS = [
   { title: 'Know what you earned', line: 'Fees, expenses and what to set aside' },
 ] as const;
 
+/**
+ * How tall the page is with everything on it, buttons included, and with the
+ * tighter spacing of a small phone. Less than that and the last point goes:
+ * it ended up under the first button, cut through the middle of its words.
+ */
+const ROOMY = 692;
+const TIGHT = 625;
+/** Apple's button and the gap under it, on an iPhone only. */
+const APPLE = 62;
+
 export default function WelcomeScreen() {
   const { user } = useAuth();
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const room = height - insets.top - Math.max(insets.bottom, 12) - (Platform.OS === 'ios' ? APPLE : 0);
+  const tight = room < ROOMY;
+  const reasons = room < TIGHT ? REASONS.slice(0, 2) : REASONS;
 
   // Declarative redirect, not router.replace(). Calling replace() here ran a
   // navigation side effect during render, which updates the navigation
@@ -33,8 +50,8 @@ export default function WelcomeScreen() {
               account when there is none, then asks what sign-up would. */}
           <AppleButton />
           <GoogleButton />
-          <AuthButton label="Sign up with email" onPress={() => router.push('/sign-up')} />
-          <AuthButton label="Sign in" quiet onPress={() => router.push('/sign-in')} />
+          <Button size="lg" label="Sign up with email" onPress={() => router.push('/sign-up')} />
+          <Button size="lg" tone="quiet" label="Sign in" onPress={() => router.push('/sign-in')} />
 
           {/* Terms. Both used to be styled as links and were not tappable — the
               document lives outside (app) precisely so it can be read before
@@ -44,8 +61,9 @@ export default function WelcomeScreen() {
       }
     >
       {/* A little more room than a form gets: there is no bar above this one,
-          and it is the first thing anybody sees. */}
-      <View className="px-1 pt-[22px] gap-6">
+          and it is the first thing anybody sees. A small phone has none to
+          spare. */}
+      <View className={tight ? 'gap-4' : 'pt-[22px] gap-6'}>
         <View className="flex-row items-center gap-3">
           {/*
             The real mark, not a letter in a box.
@@ -62,26 +80,29 @@ export default function WelcomeScreen() {
             resizeMode="contain"
             accessibilityLabel="Virgo"
           />
-          <Text className="text-foreground text-title leading-[30px] font-bold tracking-[-0.5px]">Virgo</Text>
+          <Text className="text-foreground text-title font-bold tracking-tight">Virgo</Text>
         </View>
 
         <View className="gap-2.5">
           <Text
             accessibilityRole="header"
-            className="text-foreground text-display leading-[38px] font-bold tracking-[-1px]"
+            className="text-foreground text-display font-bold tracking-tight"
           >
             Your shoots, your clients, your money. One place.
           </Text>
-          <Text className="text-muted-foreground text-body leading-[22px]">
+          <Text className="text-muted-foreground text-body">
             Made for photographers and videographers in the Philippines.
           </Text>
         </View>
 
-        <View className="border-y border-border/60">
-          {REASONS.map((reason, i) => (
-            <View key={reason.title} className={`py-3.5 gap-0.5 ${i > 0 ? 'border-t border-border/60' : ''}`}>
-              <Text className="text-foreground text-body leading-5 font-semibold">{reason.title}</Text>
-              <Text className="text-muted-foreground text-meta leading-[18px]">{reason.line}</Text>
+        <View className="border-y border-border/40">
+          {reasons.map((reason, i) => (
+            <View
+              key={reason.title}
+              className={`${tight ? 'py-2' : 'py-3.5'} gap-0.5 ${i > 0 ? 'border-t border-border/40' : ''}`}
+            >
+              <Text className="text-foreground text-body font-semibold">{reason.title}</Text>
+              <Text className="text-muted-foreground text-meta">{reason.line}</Text>
             </View>
           ))}
         </View>

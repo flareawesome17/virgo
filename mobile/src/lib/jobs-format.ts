@@ -6,18 +6,8 @@
  * import them makes the router's job ambiguous for no benefit.
  */
 
-/** "Sat 19 Dec" — a job date is a day, and this year's year is noise. */
-export function jobDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return value;
-  const thisYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(thisYear ? {} : { year: 'numeric' }),
-  });
-}
+/** "Sat, Dec 19": a job's date is written like every other (dates.ts). */
+export { shortDate as jobDate } from './dates';
 
 /** "3 days ago" — how fresh a post is, which is most of how promising it is. */
 export function postedAgo(iso: string): string {

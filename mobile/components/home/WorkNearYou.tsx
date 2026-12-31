@@ -1,7 +1,9 @@
 import { router } from 'expo-router';
-import { HomeRow, Panel, PanelTitle, RowButton } from '@/components/home/HomePanel';
+import { Button } from '@/components/Button';
+import { HomeRow, Panel } from '@/components/home/HomePanel';
 import { shortDay } from '@/components/home/WaitingOnYou';
 import { PersonFace } from '@/components/PersonFace';
+import { SectionHeading } from '@/components/SectionHeading';
 import { useJobs } from '@/src/hooks';
 import { budgetLabel, distanceLabel, type JobPost } from '@/src/api';
 import { goToTab } from '@/src/lib/navigation';
@@ -15,10 +17,12 @@ export function WorkNearYou() {
 
   return (
     <Panel>
-      <PanelTitle
-        title={near ? 'Work near you' : 'Work you could take'}
-        link={{ label: 'All jobs', onPress: () => goToTab('/(app)/(tabs)/jobs') }}
-      />
+      <SectionHeading
+        className="px-5"
+        action={{ label: 'All jobs', onPress: () => goToTab('/(app)/(tabs)/jobs') }}
+      >
+        {near ? 'Work near you' : 'Work you could take'}
+      </SectionHeading>
       {open.map((job, i) => (
         <JobRow key={job.id} job={job} divided={i > 0} />
       ))}
@@ -39,7 +43,7 @@ function JobRow({ job, divided }: { job: JobPost; divided: boolean }) {
         .filter(Boolean)
         .join(' · ')}
       onPress={open}
-      end={<RowButton label="Apply" accessibilityLabel={`Apply for ${job.title}`} onPress={open} />}
+      end={<Button size="sm" label="Apply" accessibilityLabel={`Apply for ${job.title}`} onPress={open} />}
     />
   );
 }

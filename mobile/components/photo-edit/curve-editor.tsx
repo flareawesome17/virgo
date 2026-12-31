@@ -32,6 +32,8 @@ const REACH = 24;
 /** How far past the top or bottom a point is dragged to take it away. */
 const AWAY = 28;
 const MAX_POINTS = 16;
+/** The middle of the curve, across. */
+const MIDDLE = 128;
 
 /** `crs` with the curve `key` set to `points`, or left out when it's the straight line. */
 function withCurve(crs: CrsSettings, key: CurveKey, points: number[]): CrsSettings {
@@ -210,13 +212,39 @@ function PointCurve({ edit, spec }: { edit: EditApi; spec: (typeof CHANNELS)[num
       });
   }, [spec]);
 
+  /**
+   * A screen reader can't drag a point, so its adjust actions lift and lower
+   * the middle of the curve; Regions has sliders for the rest.
+   */
+  const liftMiddle = (by: number) => {
+    const pts = points.slice();
+    const last = pts.length - 2;
+    let at = -1;
+    for (let i = 2; i < last; i += 2) if (Math.abs(pts[i] - MIDDLE) <= 16 && (at < 0 || Math.abs(pts[i] - MIDDLE) < Math.abs(pts[at] - MIDDLE))) at = i;
+    if (at < 0) {
+      if (pts.length / 2 >= MAX_POINTS || pts[0] >= MIDDLE || pts[last] <= MIDDLE) return;
+      at = 2;
+      while (pts[at] < MIDDLE) at += 2;
+      pts.splice(at, 0, MIDDLE, Math.round(fn(MIDDLE / 255) * 255));
+    }
+    const y = Math.min(255, Math.max(0, pts[at + 1] + by));
+    if (y === pts[at + 1]) return;
+    pts[at + 1] = y;
+    edit.patch({ crs: withCurve(edit.recipe.crs, spec.key, pts) });
+    edit.commit(`${spec.channel} curve`);
+  };
+
   return (
     <View>
       <GestureDetector gesture={gesture}>
         <View
           onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
           accessible
+          accessibilityRole="adjustable"
           accessibilityLabel={`${spec.channel} curve, ${points.length / 2} points`}
+          accessibilityValue={{ text: `Middle at ${Math.round(fn(MIDDLE / 255) * 100)}%` }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={(event) => liftMiddle(event.nativeEvent.actionName === 'increment' ? 5 : -5)}
           accessibilityHint="Tap the line to add a point. Drag a point off the top or bottom to remove it. Double-tap to start over."
           style={{ height: HEIGHT }}
         >
@@ -244,7 +272,7 @@ function PointCurve({ edit, spec }: { edit: EditApi; spec: (typeof CHANNELS)[num
           )}
         </View>
       </GestureDetector>
-      <Text style={{ color: EDITOR.muted, fontSize: 12, lineHeight: 16, paddingTop: 8 }}>
+      <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18, paddingTop: 8 }}>
         Tap the line to add a point · drag one off the top or bottom to remove it · double-tap to start over
       </Text>
     </View>

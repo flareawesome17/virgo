@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { UsersIcon, type LucideIcon } from 'lucide-react-native';
+import { TextButton } from '@/components/Button';
+import { LoadFailed } from '@/components/LoadFailed';
 import { PersonFace } from '@/components/PersonFace';
 import { useTheme } from '@/src/hooks';
+import { CARD_PADDING } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
 
 /**
@@ -11,59 +14,19 @@ import { PALETTES } from '@/theme';
  *
  * Panels rather than cards, as on the Feed: a day reads downwards, and a
  * border around each part of it made the screen a wall of boxes.
+ *
+ * Everything in one starts at the page's margin (`px-5`), in line with the
+ * cover's words. The title is a SectionHeading with `px-5`.
  */
 export function Panel({ children, className = 'pt-4 pb-1.5' }: { children: ReactNode; className?: string }) {
   return <View className={`mt-2 bg-card ${className}`}>{children}</View>;
 }
 
-/** A panel's title, how many things are in it, and where the rest are. */
-export function PanelTitle({
-  title,
-  count,
-  link,
-}: {
-  title: string;
-  count?: number;
-  link?: { label: string; onPress: () => void };
-}) {
-  return (
-    <View className="min-h-[22px] flex-row items-center gap-2 px-4">
-      <Text
-        accessibilityRole="header"
-        accessibilityLabel={count ? `${title}, ${count}` : title}
-        className="shrink text-foreground text-heading font-bold tracking-tight"
-      >
-        {title}
-      </Text>
-      {count ? (
-        <View
-          className="min-w-[20px] min-h-[20px] px-1.5 rounded-full bg-action items-center justify-center"
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-        >
-          <Text maxFontSizeMultiplier={1.3} className="text-action-foreground text-eyebrow font-bold">
-            {count}
-          </Text>
-        </View>
-      ) : null}
-      <View className="flex-1" />
-      {link ? (
-        <Pressable
-          onPress={link.onPress}
-          accessibilityRole="button"
-          hitSlop={{ top: 12, bottom: 12, left: 16, right: 16 }}
-          className="active:opacity-60"
-        >
-          <Text className="text-primary text-body font-semibold">{link.label}</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 /**
  * One line: who or what it is about, two lines of words, and the one button
- * that deals with it. The row opens the thing; the button does the thing.
+ * that deals with it. The row opens the thing; the button does the thing, so
+ * they sit side by side: a button inside a button cannot be reached by
+ * VoiceOver.
  */
 export function HomeRow({
   lead,
@@ -83,7 +46,7 @@ export function HomeRow({
   accessibilityLabel?: string;
 }) {
   return (
-    <View className={`mx-4 min-h-[68px] flex-row items-center gap-3 ${divided ? 'border-t border-border/40' : ''}`}>
+    <View className={`mx-5 min-h-[68px] flex-row items-center gap-3 ${divided ? 'border-t border-border/40' : ''}`}>
       <Pressable
         onPress={onPress}
         disabled={!onPress}
@@ -93,11 +56,11 @@ export function HomeRow({
       >
         {lead}
         <View className="flex-1 min-w-0">
-          <Text numberOfLines={2} className="text-foreground text-body leading-5 font-semibold">
+          <Text numberOfLines={2} className="text-foreground text-body font-semibold">
             {title}
           </Text>
           {sub ? (
-            <Text numberOfLines={1} className="text-muted-foreground text-meta">
+            <Text numberOfLines={2} className="text-muted-foreground text-meta">
               {sub}
             </Text>
           ) : null}
@@ -108,41 +71,31 @@ export function HomeRow({
   );
 }
 
-/** The row's one button. 36 tall as drawn, 44 to the finger. */
-export function RowButton({
-  label,
-  accessibilityLabel,
-  onPress,
-  disabled,
-}: {
-  label: string;
-  /** With whom or what: five buttons called Reply are one button to VoiceOver. */
-  accessibilityLabel: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
+/** The rest of a panel's rows, in words across its foot: "Show 5 more". */
+export function PanelMore({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      hitSlop={{ top: 6, bottom: 6, left: 4, right: 8 }}
-      className={`min-h-9 px-[15px] rounded-full bg-action-soft items-center justify-center active:opacity-60 ${
-        disabled ? 'opacity-50' : ''
-      }`}
-    >
-      <Text maxFontSizeMultiplier={1.4} className="text-action-soft-foreground text-body font-semibold">
-        {label}
-      </Text>
-    </Pressable>
+    <View className="mx-5 border-t border-border/40">
+      <TextButton label={label} onPress={onPress} />
+    </View>
+  );
+}
+
+/** What a panel could not load, in one row, with the way to ask again. */
+export function PanelFailed({ what, onRetry, divided = false }: { what: string; onRetry: () => void; divided?: boolean }) {
+  return (
+    <View className={`mx-5 ${divided ? 'border-t border-border/40' : ''}`}>
+      {/* LoadFailed brings a card's margin; a panel has the page's already. */}
+      <View style={{ marginHorizontal: -CARD_PADDING }}>
+        <LoadFailed what={what} onRetry={onRetry} inline />
+      </View>
+    </View>
   );
 }
 
 const LEAD_TILE = {
   plain: 'bg-muted',
   destructive: 'bg-destructive/10',
-  done: 'bg-success/15',
+  done: 'bg-success/10',
 } as const;
 
 /** A thing rather than a person, at the front of a row. */
@@ -152,7 +105,7 @@ export function LeadTile({ icon: Icon, tone = 'plain' }: { icon: LucideIcon; ton
   const color = { plain: palette.secondaryForeground, destructive: palette.destructive, done: palette.success }[tone];
   return (
     <View className={`w-[46px] h-[46px] rounded-[14px] items-center justify-center ${LEAD_TILE[tone]}`}>
-      <Icon size={21} color={color} />
+      <Icon size={20} color={color} />
     </View>
   );
 }

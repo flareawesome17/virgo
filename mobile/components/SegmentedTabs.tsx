@@ -75,13 +75,13 @@ export function SegmentedTabs<K extends string>({
     if (measured > 0 && measured !== width) setWidth(measured);
   };
 
-  const height = size === 'sm' ? 'min-h-9' : 'min-h-11';
+  const height = size === 'sm' ? 'min-h-[36px]' : 'min-h-[44px]';
 
   return (
     <View
       accessibilityRole="tablist"
       onLayout={onLayout}
-      className="flex-row rounded-xl bg-secondary"
+      className="flex-row rounded-[14px] bg-muted"
       style={{ padding: PADDING }}
     >
       {segmentWidth > 0 && (
@@ -100,7 +100,7 @@ export function SegmentedTabs<K extends string>({
         >
           {/* The colour lives on a plain View: NativeWind does not reach
               Reanimated's components. */}
-          <View className="flex-1 rounded-lg bg-card border border-border/40" />
+          <View className="flex-1 rounded-[10px] bg-card border border-border/40" />
         </Animated.View>
       )}
       {segments.map((segment) => {
@@ -131,7 +131,7 @@ export function SegmentedTabs<K extends string>({
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.3}
-              className={`${size === 'sm' ? 'text-meta' : 'text-meta'} font-semibold ${
+              className={`text-meta font-semibold ${
                 on ? 'text-foreground' : 'text-muted-foreground'
               }`}
             >

@@ -1,16 +1,20 @@
-import { useEffect, useMemo } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
-import { ImagesIcon, XIcon } from 'lucide-react-native';
+import { useEffect, useMemo, useRef } from 'react';
+import { ScrollView, View } from 'react-native';
+import { router } from 'expo-router';
+import { ImagesIcon, PlusIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { describeAlbumCount, type Album } from '@/src/api';
-import { useInfiniteAlbums, useTheme } from '@/src/hooks';
+import { useInfiniteAlbums } from '@/src/hooks';
 import { BottomSheet } from '@/components/BottomSheet';
+import { IconButton, TextButton } from '@/components/Button';
+import { EmptyState } from '@/components/EmptyState';
+import { ListRow } from '@/components/ListRow';
+import { LoadFailed } from '@/components/LoadFailed';
 import { RemoteImage } from '@/components/RemoteImage';
-import { PALETTES } from '@/theme';
+import { SheetHeader } from '@/components/SheetHeader';
+import { RowsSkeleton } from '@/components/Skeleton';
 
-for (const Icon of [ImagesIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(ImagesIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /** What the server lets add files: the owner, and upload or manage access. */
 function canUploadTo(album: Album): boolean {
@@ -35,9 +39,31 @@ export function AlbumPickSheet({
   onClose: () => void;
   onPick: (album: Album) => void;
 }) {
+  // The new album's form opens once the sheet has gone: iOS shows nothing over
+  // one still leaving.
+  const makeOne = useRef(false);
   return (
-    <BottomSheet visible={visible} onClose={onClose} dismissible={!busyId}>
-      {visible ? <AlbumList busyId={busyId} onClose={onClose} onPick={onPick} /> : null}
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      onClosed={() => {
+        if (!makeOne.current) return;
+        makeOne.current = false;
+        router.push('/albums/create');
+      }}
+      dismissible={!busyId}
+    >
+      {visible ? (
+        <AlbumList
+          busyId={busyId}
+          onClose={onClose}
+          onPick={onPick}
+          onNew={() => {
+            makeOne.current = true;
+            onClose();
+          }}
+        />
+      ) : null}
     </BottomSheet>
   );
 }
@@ -46,13 +72,13 @@ function AlbumList({
   busyId,
   onClose,
   onPick,
+  onNew,
 }: {
   busyId: string | null;
   onClose: () => void;
   onPick: (album: Album) => void;
+  onNew: () => void;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const query = useInfiniteAlbums({ orderBy: 'updated_at', direction: 'desc' });
   const { albums: listed, isLoading, loadFailed, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = query;
   const albums = useMemo(() => listed.filter(canUploadTo), [listed]);
@@ -65,24 +91,18 @@ function AlbumList({
 
   let body;
   if (albums.length === 0 && (isLoading || searching)) {
-    body = (
-      <View className="py-10 items-center">
-        <ActivityIndicator size="small" color={palette.primary} />
-      </View>
-    );
+    body = <RowsSkeleton label="Loading your albums" />;
   } else if (albums.length === 0 && loadFailed) {
-    body = (
-      <Pressable onPress={() => void refetch()} accessibilityRole="button" className="px-5 py-8 active:opacity-60">
-        <Text className="text-muted-foreground text-body text-center">
-          {"Couldn't load your albums. Tap to try again."}
-        </Text>
-      </Pressable>
-    );
+    body = <LoadFailed what="your albums" onRetry={() => void refetch()} compact />;
   } else if (albums.length === 0) {
     body = (
-      <Text className="px-5 py-8 text-muted-foreground text-body text-center">
-        No albums you can add to yet. Make one, then add photos to it from here.
-      </Text>
+      <EmptyState
+        compact
+        icon={ImagesIcon}
+        title="No albums you can add to yet"
+        body="Make one, then add photos to it from here."
+        action={{ label: 'New album', icon: PlusIcon, onPress: onNew }}
+      />
     );
   } else {
     body = (
@@ -91,42 +111,34 @@ function AlbumList({
           const counts = album.counts ? describeAlbumCount(album.counts) : `${album.item_count} files`;
           const busy = busyId === album.id;
           return (
-            <Pressable
+            <ListRow
               key={album.id}
+              sheet
+              lead={
+                <View className="w-12 h-12 rounded-[10px] bg-muted overflow-hidden items-center justify-center">
+                  {album.cover_url ? (
+                    <RemoteImage source={{ uri: album.cover_url }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                  ) : (
+                    <ImagesIcon size={20} className="text-muted-foreground" />
+                  )}
+                </View>
+              }
+              title={album.name}
+              note={counts}
+              busy={busy}
+              disabled={!!busyId && !busy}
               onPress={() => onPick(album)}
-              disabled={!!busyId}
-              accessibilityRole="button"
-              accessibilityLabel={`${album.name}, ${counts}`}
               accessibilityHint="Adds a copy here"
-              className={`min-h-[64px] px-5 py-2 flex-row items-center gap-3 active:opacity-60 ${busyId && !busy ? 'opacity-50' : ''}`}
-            >
-              <View className="w-12 h-12 rounded-xl bg-muted overflow-hidden items-center justify-center">
-                {album.cover_url ? (
-                  <RemoteImage source={{ uri: album.cover_url }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
-                ) : (
-                  <ImagesIcon size={18} className="text-muted-foreground" />
-                )}
-              </View>
-              <View className="flex-1 min-w-0">
-                <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
-                  {album.name}
-                </Text>
-                <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
-                  {counts}
-                </Text>
-              </View>
-              {busy ? <ActivityIndicator size="small" color={palette.primary} /> : null}
-            </Pressable>
+            />
           );
         })}
-        {isFetchingNextPage ? (
-          <View className="py-3 items-center">
-            <ActivityIndicator size="small" color={palette.primary} />
-          </View>
-        ) : hasNextPage ? (
-          <Pressable onPress={() => void fetchNextPage()} accessibilityRole="button" className="py-3 items-center active:opacity-60">
-            <Text className="text-primary text-body font-semibold">Show more albums</Text>
-          </Pressable>
+        {hasNextPage ? (
+          <TextButton
+            label="Show more albums"
+            busy={isFetchingNextPage && 'Loading…'}
+            onPress={() => void fetchNextPage()}
+            className="mx-5"
+          />
         ) : null}
       </ScrollView>
     );
@@ -134,23 +146,11 @@ function AlbumList({
 
   return (
     <View style={{ flexShrink: 1 }}>
-      <View className="flex-row items-center pl-5 pr-2">
-        <Text className="flex-1 text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
-          Add to album
-        </Text>
-        <Pressable
-          onPress={onClose}
-          disabled={!!busyId}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <XIcon size={18} className="text-secondary-foreground" />
-        </Pressable>
-      </View>
-      <Text className="px-5 pb-2 text-muted-foreground text-meta leading-[18px]">
-        A copy goes into the album and counts there, like an upload.
-      </Text>
+      <SheetHeader
+        title="Add to album"
+        note="A copy goes into the album and counts there, like an upload."
+        right={<IconButton icon={XIcon} label="Close" onPress={onClose} disabled={!!busyId} />}
+      />
       {body}
     </View>
   );

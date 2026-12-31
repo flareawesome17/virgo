@@ -3,7 +3,7 @@ import { Alert } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
-import { contentTypeForAsset, formatBytes, isUploadable, storageApi } from '@/src/api';
+import { contentTypeForAsset, isUploadable, storageApi } from '@/src/api';
 import {
   planUploads,
   possibleDuplicatesMessage,
@@ -12,6 +12,7 @@ import {
 } from '@/src/api/upload-dedup';
 import { useUsage } from '@/src/hooks';
 import { isTooLarge, tooLargeHeading } from '@/src/lib/upload-limits';
+import { sizeText } from '@/src/lib/size-text';
 import { useUploadActions, type NewUpload } from '@/src/providers/UploadProvider';
 
 export type UploadSource = 'media' | 'audio';
@@ -53,7 +54,7 @@ function explainLeftOut(tooBig: Picked[], unsupported: Picked[]): void {
   if (tooBig.length > 0) {
     parts.push(
       `${tooLargeHeading(tooBig)}\n${tooBig
-        .map((item) => `${item.name} (${formatBytes(item.sizeBytes)})`)
+        .map((item) => `${item.name} (${sizeText(item.sizeBytes)})`)
         .join('\n')}`,
     );
   }
@@ -221,7 +222,7 @@ export function useUploadPicker({
         prepared();
         Alert.alert(
           'Not enough storage',
-          `These files need ${formatBytes(bytes)} but only ${formatBytes(
+          `These files need ${sizeText(bytes)} but only ${sizeText(
             Math.max(storageLimitBytes - storageUsedBytes, 0),
           )} is free. Choose fewer, or free up space.`,
         );

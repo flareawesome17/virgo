@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
+import { CircleAlertIcon } from 'lucide-react-native';
 import type { GoogleSignInClaim } from '@/src/api';
 import { useAuth, useTheme } from '@/src/hooks';
 import { FormNotice } from '@/components/Form';
+import { authErrorLine } from '@/components/auth/auth-error';
 import { askGoogle, googleSignInAvailable, lastGoogleAnswer } from '@/src/lib/google-sign-in';
 
 /** Google's "G", in its own four colours, as its branding guidelines ask. */
@@ -93,7 +95,7 @@ export function GoogleButton() {
         );
         return;
       }
-      setError(err?.reason || err?.message || 'Google sign-in did not go through. Try again.');
+      setError(authErrorLine(err));
     }
   };
 
@@ -106,8 +108,8 @@ export function GoogleButton() {
       // Closed Google's sheet: nothing to say.
       if (!answered) return;
       await claim(answered);
-    } catch (err: any) {
-      setError(err?.reason || err?.message || 'Google sign-in did not go through. Try again.');
+    } catch (err) {
+      setError(authErrorLine(err));
     } finally {
       setAsking(false);
     }
@@ -115,15 +117,17 @@ export function GoogleButton() {
 
   return (
     <View className="gap-3">
-      {error ? <FormNotice title="That did not go through" body={error} /> : null}
+      {error ? (
+        <FormNotice tone="error" icon={CircleAlertIcon} title="That did not go through" body={error} />
+      ) : null}
       <Pressable
         onPress={press}
         disabled={busy}
         accessibilityRole="button"
         accessibilityLabel="Continue with Google"
         accessibilityState={{ busy, disabled: busy }}
-        // Classes for the shape, as AuthButton has it: this app's Pressable
-        // takes a plain style, not a function of the press.
+        // Classes for the shape, the app's Button's: this Pressable takes a
+        // plain style, not a function of the press.
         className="h-[52px] w-full rounded-[14px] border flex-row items-center justify-center gap-2.5 active:opacity-60"
         style={{
           borderColor: isDark ? '#8E918F' : '#747775',

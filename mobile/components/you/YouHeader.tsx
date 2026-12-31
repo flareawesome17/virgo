@@ -50,7 +50,7 @@ export function YouHeader({
           busy={avatar.busy}
         />
         <View className="flex-1 min-w-0">
-          <Text accessibilityRole="header" numberOfLines={2} className="text-foreground text-title font-bold tracking-tight">
+          <Text accessibilityRole="header" numberOfLines={2} className="text-foreground text-display font-bold tracking-tight">
             {name}
           </Text>
           {what ? (

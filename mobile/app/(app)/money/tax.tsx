@@ -1,20 +1,9 @@
-import { useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useState } from 'react';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
+import { CalendarClockIcon, InfoIcon, LandmarkIcon } from 'lucide-react-native';
 import {
-  CalendarClockIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  CircleCheckIcon,
-  CircleIcon,
-  InfoIcon,
-  LandmarkIcon,
-} from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import {
-  ApiError,
-  dayLabel,
   formatMoney,
   TAX_FORM_LABELS,
   todayIso,
@@ -22,16 +11,15 @@ import {
   type MoneyTaxOption,
 } from '@/src/api';
 import { useMark2307, useMoneyTax, useTheme } from '@/src/hooks';
-import { CardListSkeleton, ScreenHeader } from '@/components';
-import { LoadFailed } from '@/components/LoadFailed';
+import { CardListSkeleton, ListRow, LoadFailed, ScreenHeader, TextButton } from '@/components';
+import { FormCard, FormNotice, FormSection } from '@/components/Form';
+import { PickRow } from '@/components/PickRow';
+import { Pill } from '@/components/WorkspaceBits';
+import { YearStepper } from '@/components/money/YearStepper';
+import { dayLabel } from '@/src/lib/dates';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { toastError } from '@/src/lib/toast';
 import { PALETTES } from '@/theme';
-import { alertError } from '@/src/lib/toast';
-
-for (const Icon of [
-  CalendarClockIcon, ChevronLeftIcon, ChevronRightIcon, CircleCheckIcon, CircleIcon, InfoIcon, LandmarkIcon,
-]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
 
 const FIRST_YEAR = 2000;
 
@@ -57,20 +45,6 @@ const OPTIONS: { key: 'eightPercent' | 'osd' | 'itemized'; title: string; plain:
     note: 'Your recorded expenses are deducted — each needs a receipt. Plus 3% percentage tax.',
   },
 ];
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View className="mt-6">
-      <Text
-        accessibilityRole="header"
-        className="px-1 text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mb-2"
-      >
-        {title}
-      </Text>
-      {children}
-    </View>
-  );
-}
 
 /** A figure on an estimate; `minus` for what comes off. */
 function Line({ label, minor, strong, minus }: { label: string; minor: number; strong?: boolean; minus?: boolean }) {
@@ -107,18 +81,21 @@ function OptionCard({
   lowest: boolean;
 }) {
   return (
-    <View className={`bg-card rounded-2xl p-4 ${lowest ? 'border border-primary' : 'border border-border/40'}`}>
-      <View className="flex-row items-center justify-between gap-2">
-        <Text className="text-foreground text-body font-bold flex-1">{title}</Text>
+    // FormCard's own shape, drawn here because the lowest one's line is terracotta.
+    <View className={`rounded-[20px] border bg-card p-4 ${lowest ? 'border-primary' : 'border-border/40'}`}>
+      {/* The mark drops under the name where the two do not fit on a line. */}
+      <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <Text className="text-foreground text-body font-bold">{title}</Text>
         {lowest ? (
-          <View className="rounded-full bg-primary/15 px-2.5 py-1">
-            <Text className="text-primary text-[12px] font-bold">Lowest on these numbers</Text>
-          </View>
+          <Pill>Lowest on these numbers</Pill>
         ) : null}
       </View>
       <Text className="text-muted-foreground text-meta mt-0.5">{plain}</Text>
       <Text
         className="text-foreground text-title font-bold tracking-tight mt-2"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.5}
         style={{ fontVariant: ['tabular-nums'] }}
       >
         {formatMoney(option.totalMinor)}
@@ -131,12 +108,12 @@ function OptionCard({
         ) : null}
         <Line label="Still to pay" minor={option.stillToPayMinor} strong />
         {option.excessCreditMinor > 0 ? (
-          <Text className="text-muted-foreground text-meta mt-1 leading-[17px]">
+          <Text className="text-muted-foreground text-meta mt-1">
             {formatMoney(option.excessCreditMinor)} more was withheld than this income tax — a credit to ask your accountant about.
           </Text>
         ) : null}
       </View>
-      <Text className="text-muted-foreground text-meta mt-3 leading-[17px]">{note}</Text>
+      <Text className="text-muted-foreground text-meta mt-3">{note}</Text>
     </View>
   );
 }
@@ -146,32 +123,107 @@ function Meter({ tax }: { tax: MoneyTax }) {
   const share = Math.min(1, tax.grossMinor / tax.threshold.limitMinor);
   const { status } = tax.threshold;
   return (
-    <View className="bg-card rounded-3xl border border-border/40 p-5">
-      <Text className="text-muted-foreground text-meta font-semibold">Gross receipts</Text>
-      <Text className="text-muted-foreground text-meta">Everything clients paid you this year, before expenses.</Text>
-      <Text
-        className="text-foreground text-display font-bold tracking-tight mt-1"
-        style={{ fontVariant: ['tabular-nums'] }}
-        numberOfLines={1}
-      >
-        {formatMoney(tax.grossMinor)}
-      </Text>
-      <Text className="text-muted-foreground text-meta">of the {formatMoney(tax.threshold.limitMinor)} line</Text>
-      <View className="h-2.5 rounded-full bg-muted mt-3 overflow-hidden">
-        <View
-          className={`h-full rounded-full ${status === 'under' ? 'bg-success' : status === 'near' ? 'bg-warning' : 'bg-destructive'}`}
-          style={{ width: `${Math.max(1, Math.round(share * 100))}%` }}
-        />
+    <FormCard>
+      <View className="p-4">
+        <Text className="text-muted-foreground text-meta font-semibold">Gross receipts</Text>
+        <Text className="text-muted-foreground text-meta">Everything clients paid you this year, before expenses.</Text>
+        <Text
+          className="text-foreground text-display font-bold tracking-tight mt-1"
+          style={{ fontVariant: ['tabular-nums'] }}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.5}
+        >
+          {formatMoney(tax.grossMinor)}
+        </Text>
+        <Text className="text-muted-foreground text-meta">of the {formatMoney(tax.threshold.limitMinor)} line</Text>
+        <View className="h-2.5 rounded-full bg-muted mt-3 overflow-hidden">
+          <View
+            className={`h-full rounded-full ${status === 'under' ? 'bg-success' : status === 'near' ? 'bg-warning' : 'bg-destructive'}`}
+            style={{ width: `${Math.max(1, Math.round(share * 100))}%` }}
+          />
+        </View>
+        <Text
+          className={`text-meta mt-3 ${status === 'under' ? 'text-muted-foreground' : status === 'near' ? 'text-warning font-semibold' : 'text-destructive font-semibold'}`}
+        >
+          {status === 'under'
+            ? 'Under ₱3M, so the 8% rate is open to you.'
+            : status === 'near'
+              ? 'Close to ₱3M. Above it you would register for VAT, and the 8% rate is no longer an option — talk to your accountant.'
+              : 'Over ₱3M. You would register for VAT, so the estimates below do not apply — talk to your accountant.'}
+        </Text>
       </View>
-      <Text
-        className={`text-meta mt-3 leading-[18px] ${status === 'under' ? 'text-muted-foreground' : status === 'near' ? 'text-warning font-semibold' : 'text-destructive font-semibold'}`}
-      >
-        {status === 'under'
-          ? 'Under ₱3M, so the 8% rate is open to you.'
-          : status === 'near'
-            ? 'Close to ₱3M. Above it you would register for VAT, and the 8% rate is no longer an option — talk to your accountant.'
-            : 'Over ₱3M. You would register for VAT, so the estimates below do not apply — talk to your accountant.'}
-      </Text>
+    </FormCard>
+  );
+}
+
+/** One quarter's figures. */
+function QuarterRow({ q }: { q: MoneyTax['quarters'][number] }) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={`Q${q.quarter}: ${formatMoney(q.grossMinor)} gross, ${formatMoney(q.expenseMinor)} expenses, ${formatMoney(q.withheldMinor)} withheld`}
+      className="flex-row items-center gap-2 py-2.5"
+    >
+      <Text className="w-10 text-foreground text-meta font-bold">Q{q.quarter}</Text>
+      {[q.grossMinor, q.expenseMinor, q.withheldMinor].map((v, i) => (
+        // It shrinks before it is cut: a figure missing its last digits is a wrong figure.
+        <Text
+          key={i}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.5}
+          className="flex-1 text-right text-foreground text-meta"
+          style={{ fontVariant: ['tabular-nums'] }}
+        >
+          {formatMoney(v)}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+/** When one return is due. A past one is marked, not faded: it is still there to be read. */
+function DeadlineRow({
+  deadline: d,
+  when,
+  first,
+}: {
+  deadline: MoneyTax['deadlines'][number];
+  when: 'past' | 'next' | 'later';
+  first: boolean;
+}) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const Icon = d.form === '1701A' ? LandmarkIcon : CalendarClockIcon;
+  const which = `Form ${d.form} · ${d.period}`;
+  const who = d.who === 'graduated' ? 'Only on the graduated rates' : 'Everyone';
+  const mark = when === 'next' ? 'Next' : when === 'past' ? 'Past' : null;
+  const due = dayLabel(d.dueOn);
+  return (
+    <View
+      accessible
+      accessibilityLabel={[TAX_FORM_LABELS[d.form], which, who, mark, due].filter(Boolean).join(', ')}
+    >
+      <ListRow
+        first={first}
+        lead={<Icon size={20} color={when === 'next' ? palette.primary : palette.secondaryForeground} />}
+        title={TAX_FORM_LABELS[d.form]}
+        lines={2}
+        note={`${which}\n${who}`}
+        trailing={
+          <View className="items-end">
+            {mark ? (
+              <Text className={`text-meta font-semibold ${when === 'next' ? 'text-primary' : 'text-muted-foreground'}`}>
+                {mark}
+              </Text>
+            ) : null}
+            <Text className={`text-meta ${when === 'next' ? 'text-foreground font-bold' : 'text-muted-foreground'}`}>
+              {due}
+            </Text>
+          </View>
+        }
+      />
     </View>
   );
 }
@@ -183,7 +235,7 @@ function Meter({ tax }: { tax: MoneyTax }) {
  * screen says so before anything else.
  */
 export default function MoneyTaxScreen() {
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const params = useLocalSearchParams<{ year?: string }>();
@@ -207,8 +259,7 @@ export default function MoneyTaxScreen() {
     mark.mutate(
       { entryIds, received },
       {
-        onError: (err) =>
-          alertError("Couldn't save that", err),
+        onError: (err) => toastError("Couldn't save that", err, () => toggle2307(entryIds, received)),
       },
     );
 
@@ -220,215 +271,135 @@ export default function MoneyTaxScreen() {
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScreenHeader title="Tax help" subtitle="Estimates for planning — not tax advice" />
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 32 }}
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: 12,
+          paddingBottom: pageBottom,
+          gap: SECTION_GAP,
+        }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.primary} />}
       >
         {/* Said before any number. */}
-        <View className="mt-1 flex-row gap-3 rounded-2xl bg-secondary p-4">
-          <InfoIcon size={18} className="text-foreground mt-0.5" />
-          <Text className="flex-1 text-foreground text-meta leading-[19px]">
-            These are estimates from what you&apos;ve recorded, to plan with. They are not tax advice — have your
-            accountant check them before you file. Virgo doesn&apos;t file returns.
-          </Text>
-        </View>
+        <FormNotice
+          icon={InfoIcon}
+          title="These are estimates from what you've recorded, to plan with."
+          body="They are not tax advice — have your accountant check them before you file. Virgo doesn't file returns."
+        />
 
-        <View className="mt-4 flex-row items-center gap-2">
-          <Pressable
-            onPress={() => setYear((y) => Math.max(FIRST_YEAR, y - 1))}
-            disabled={year <= FIRST_YEAR}
-            accessibilityRole="button"
-            accessibilityLabel="Previous year"
-            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-60"
-          >
-            <ChevronLeftIcon size={18} className="text-foreground" />
-          </Pressable>
-          <Text className="flex-1 text-center text-foreground text-heading font-bold" accessibilityRole="header">
-            {year}
-          </Text>
-          <Pressable
-            onPress={() => setYear((y) => Math.min(thisYear, y + 1))}
-            disabled={year >= thisYear}
-            accessibilityRole="button"
-            accessibilityLabel="Next year"
-            className="w-10 h-10 rounded-xl bg-secondary items-center justify-center active:opacity-60"
-            style={{ opacity: year >= thisYear ? 0.4 : 1 }}
-          >
-            <ChevronRightIcon size={18} className="text-foreground" />
-          </Pressable>
-        </View>
+        <YearStepper year={year} first={FIRST_YEAR} last={thisYear} onChange={setYear} />
 
         {!tax ? (
           isLoading ? (
-            <View className="-mx-5 mt-4">
+            <View className="-mx-5">
               <CardListSkeleton count={3} />
             </View>
           ) : loadFailed ? (
-            <View className="mt-10">
-              <LoadFailed what="your tax summary" onRetry={() => void refetch()} compact />
-            </View>
+            <LoadFailed what="your tax summary" onRetry={() => void refetch()} compact />
           ) : null
         ) : (
           <>
-            <View className="mt-4">
-              <Meter tax={tax} />
-            </View>
+            <Meter tax={tax} />
 
-            <Section title={year === thisYear ? `Estimates on ${year} so far` : `Estimates for ${year}`}>
+            <FormSection title={year === thisYear ? `Estimates on ${year} so far` : `Estimates for ${year}`}>
               {tax.estimates ? (
-                <View className="gap-3">
-                  <Text className="text-muted-foreground text-meta px-1 leading-[17px]">
+                <>
+                  <Text className="text-muted-foreground text-meta">
                     On {formatMoney(tax.grossMinor)} gross and {formatMoney(tax.expenseMinor)} of expenses
                     {year === thisYear ? ' recorded so far. If more comes in, these go up.' : ` in ${year}.`}
                   </Text>
-                  {OPTIONS.map((o) => (
-                    <OptionCard
-                      key={o.key}
-                      title={o.title}
-                      plain={o.plain}
-                      note={o.note}
-                      option={tax.estimates![o.key]}
-                      withheldMinor={tax.withheldMinor}
-                      lowest={tax.estimates!.lowest === o.key}
-                    />
-                  ))}
-                </View>
+                  <View className="gap-4">
+                    {OPTIONS.map((o) => (
+                      <OptionCard
+                        key={o.key}
+                        title={o.title}
+                        plain={o.plain}
+                        note={o.note}
+                        option={tax.estimates![o.key]}
+                        withheldMinor={tax.withheldMinor}
+                        lowest={tax.estimates!.lowest === o.key}
+                      />
+                    ))}
+                  </View>
+                </>
               ) : (
-                <Text className="text-muted-foreground text-meta px-1 leading-[19px]">
+                <Text className="text-muted-foreground text-meta">
                   Above ₱3M none of these apply. Your accountant can work out VAT and income tax with you.
                 </Text>
               )}
-            </Section>
+            </FormSection>
 
-            <Section title="By quarter">
-              <View className="bg-card rounded-2xl px-4 py-2">
-                <View className="flex-row py-2 border-b border-border">
-                  <Text className="w-10 text-muted-foreground text-eyebrow font-bold"> </Text>
-                  <Text className="flex-1 text-right text-muted-foreground text-eyebrow font-bold">Gross</Text>
-                  <Text className="flex-1 text-right text-muted-foreground text-eyebrow font-bold">Expenses</Text>
-                  <Text className="flex-1 text-right text-muted-foreground text-eyebrow font-bold">Withheld</Text>
-                </View>
-                {tax.quarters.map((q) => (
-                  <View key={q.quarter} className="flex-row py-2.5">
-                    <Text className="w-10 text-foreground text-meta font-bold">Q{q.quarter}</Text>
-                    {[q.grossMinor, q.expenseMinor, q.withheldMinor].map((v, i) => (
-                      <Text
-                        key={i}
-                        numberOfLines={1}
-                        className="flex-1 text-right text-foreground text-meta"
-                        style={{ fontVariant: ['tabular-nums'] }}
-                      >
-                        {formatMoney(v)}
-                      </Text>
-                    ))}
+            <FormSection title="By quarter">
+              <FormCard>
+                <View className="px-4 py-2">
+                  <View className="flex-row gap-2 py-2 border-b border-border/40">
+                    <View className="w-10" />
+                    <Text className="flex-1 text-right text-muted-foreground text-meta font-semibold">Gross</Text>
+                    <Text className="flex-1 text-right text-muted-foreground text-meta font-semibold">Expenses</Text>
+                    <Text className="flex-1 text-right text-muted-foreground text-meta font-semibold">Withheld</Text>
                   </View>
-                ))}
-              </View>
-            </Section>
+                  {tax.quarters.map((q) => (
+                    <QuarterRow key={q.quarter} q={q} />
+                  ))}
+                </View>
+              </FormCard>
+            </FormSection>
 
-            <Section title={missing > 0 ? `Forms 2307 · ${missing} to collect` : 'Forms 2307'}>
-              <Text className="text-muted-foreground text-meta px-1 mb-2 leading-[17px]">
+            <FormSection title={missing > 0 ? `Forms 2307 · ${missing} to collect` : 'Forms 2307'}>
+              <Text className="text-muted-foreground text-meta">
                 A company client who keeps tax from your fee owes you a BIR Form 2307 for each quarter. It is how
                 you claim that tax. Tick each one when you have it.
               </Text>
               {tax.form2307.length === 0 ? (
-                <Text className="text-muted-foreground text-meta px-1 leading-[19px]">
+                <Text className="text-muted-foreground text-meta">
                   No tax withheld in {year}. When a client keeps part of a fee, enter it as Tax withheld on the income.
                 </Text>
               ) : (
-                <View>
-                  {tax.form2307.map((g, i) => {
-                    const last = i === tax.form2307.length - 1;
-                    const ids = g.entries.map((e) => e.id);
-                    return (
-                      <Pressable
-                        key={`${g.client ?? ''}-${g.quarter}`}
-                        onPress={() => toggle2307(ids, !g.received)}
-                        disabled={mark.isPending}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: g.received }}
-                        aria-checked={g.received}
-                        accessibilityLabel={`${g.client ?? 'No client named'}, Q${g.quarter}: ${formatMoney(g.withheldMinor)} withheld`}
-                        className={`bg-card flex-row items-center gap-3 px-4 py-3 min-h-[60px] active:opacity-60 ${
-                          i === 0 ? 'rounded-t-2xl' : ''
-                        } ${last ? 'rounded-b-2xl' : 'border-b border-border'}`}
-                      >
-                        {g.received ? (
-                          <CircleCheckIcon size={22} className="text-success" />
-                        ) : (
-                          <CircleIcon size={22} className="text-muted-foreground" />
-                        )}
-                        <View className="flex-1 min-w-0">
-                          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-                            {g.client ?? 'No client named'} · Q{g.quarter}
-                          </Text>
-                          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-                            {formatMoney(g.withheldMinor)} withheld on {formatMoney(g.grossMinor)}
-                            {g.entries.length > 1 ? ` · ${g.entries.length} payments` : ''}
-                          </Text>
-                        </View>
-                        <Text className={`text-meta font-bold ${g.received ? 'text-success' : 'text-warning'}`}>
-                          {g.received ? 'Have it' : 'Missing'}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
-            </Section>
-
-            <Section title="When returns are due">
-              <View>
-                {tax.deadlines.map((d, i) => {
-                  const past = d.dueOn < today;
-                  const isNext = d.dueOn === next;
-                  return (
-                    <View
-                      key={`${d.form}-${d.period}`}
-                      className={`bg-card flex-row items-center gap-3 px-4 py-3 ${i === 0 ? 'rounded-t-2xl' : ''} ${
-                        i === tax.deadlines.length - 1 ? 'rounded-b-2xl' : 'border-b border-border'
+                <FormCard>
+                  {tax.form2307.map((g, i) => (
+                    <PickRow
+                      key={`${g.client ?? ''}-${g.quarter}`}
+                      many
+                      first={i === 0}
+                      title={`${g.client ?? 'No client named'} · Q${g.quarter}`}
+                      note={`${formatMoney(g.withheldMinor)} withheld on ${formatMoney(g.grossMinor)}${
+                        g.entries.length > 1 ? ` · ${g.entries.length} payments` : ''
                       }`}
-                      style={{ opacity: past ? 0.5 : 1 }}
-                    >
-                      {d.form === '1701A' ? (
-                        <LandmarkIcon size={18} className={isNext ? 'text-primary' : 'text-muted-foreground'} />
-                      ) : (
-                        <CalendarClockIcon size={18} className={isNext ? 'text-primary' : 'text-muted-foreground'} />
-                      )}
-                      <View className="flex-1 min-w-0">
-                        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-                          {TAX_FORM_LABELS[d.form]} ({d.form}) · {d.period}
-                        </Text>
-                        <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-                          {d.who === 'graduated' ? 'Only on the graduated rates' : 'Everyone'}
-                        </Text>
-                      </View>
-                      <View className="items-end">
-                        {isNext ? <Text className="text-primary text-eyebrow font-bold">Next</Text> : null}
-                        <Text className={`text-meta ${isNext ? 'text-foreground font-bold' : 'text-muted-foreground'}`}>
-                          {dayLabel(d.dueOn)}
-                        </Text>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-              <Text className="text-muted-foreground text-meta px-1 mt-2 leading-[17px]">
+                      value={g.received ? 'Have it' : 'Missing'}
+                      on={g.received}
+                      locked={mark.isPending}
+                      onPress={() => toggle2307(g.entries.map((e) => e.id), !g.received)}
+                    />
+                  ))}
+                </FormCard>
+              )}
+            </FormSection>
+
+            <FormSection title="When returns are due">
+              <FormCard>
+                {tax.deadlines.map((d, i) => (
+                  <DeadlineRow
+                    key={`${d.form}-${d.period}`}
+                    deadline={d}
+                    when={d.dueOn < today ? 'past' : d.dueOn === next ? 'next' : 'later'}
+                    first={i === 0}
+                  />
+                ))}
+              </FormCard>
+              <Text className="text-muted-foreground text-meta">
                 A deadline on a weekend moves to the Monday. Holidays can move them too — check the BIR&apos;s
                 announcements.
               </Text>
-            </Section>
+            </FormSection>
           </>
         )}
 
-        <Pressable
+        <TextButton
+          label={`See ${year} in Insights`}
           onPress={() => router.push(`/money/insights?year=${year}`)}
-          accessibilityRole="button"
-          className="mt-8 self-center min-h-10 justify-center active:opacity-60"
-        >
-          <Text className="text-primary text-meta font-bold">See {year} in Insights</Text>
-        </Pressable>
+          className="self-center"
+        />
 
-        <Text className="mt-4 text-muted-foreground text-meta leading-[17px] text-center">
+        <Text className="text-muted-foreground text-meta text-center">
           A summary for you and your accountant, counted on the day each payment moved. Virgo doesn&apos;t file or
           certify returns, and this isn&apos;t a book of accounts.
         </Text>

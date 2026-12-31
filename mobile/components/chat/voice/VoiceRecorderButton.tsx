@@ -14,13 +14,13 @@ import * as Haptics from 'expo-haptics';
 import { useQueryClient } from '@tanstack/react-query';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
+  ArrowUpIcon,
   ChevronLeftIcon,
   ChevronUpIcon,
   LockIcon,
   MicIcon,
   PauseIcon,
   PlayIcon,
-  SendIcon,
   SquareIcon,
   Trash2Icon,
 } from 'lucide-react-native';
@@ -29,10 +29,12 @@ import { MAX_VOICE_MS, voiceClock, type ConversationMessage } from '@/src/api';
 import { sendVoiceNote, useVoiceRecorder, type VoiceStart, type VoiceTake } from '@/src/lib/voice-recorder';
 import { pauseVoice, playVoice, stopVoice, useVoicePlayback } from '@/src/lib/voice-player';
 import { alertTurnedOff, quoteLine } from '../files/files-words';
+import { IconButton } from '@/components/Button';
 import { useTheme } from '@/src/hooks';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [ChevronLeftIcon, ChevronUpIcon, LockIcon, MicIcon, PauseIcon, PlayIcon, SendIcon, SquareIcon, Trash2Icon]) {
+for (const Icon of [ArrowUpIcon, ChevronLeftIcon, ChevronUpIcon, LockIcon, MicIcon, PauseIcon, PlayIcon, SquareIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -435,26 +437,25 @@ export function VoiceRecorderButton({
     <>
       {/* Recording or listening back: the composer row becomes the recorder. */}
       {open ? (
-        <View className="absolute left-0 right-0 top-0 bottom-0 bg-card border-t border-border/50">
+        <View className="absolute left-0 right-0 top-0 bottom-0 bg-card border-t border-border/40">
           <View
-            className="flex-row items-center pl-4"
+            className="flex-row items-center pl-5"
             style={{
               height: SLOT,
               marginTop: 8,
               gap: 10,
               // Clear of the button, and of the raised microphone while held.
-              paddingRight: 12 + SLOT + (holding ? (RAISED - SLOT) / 2 + 8 : 10),
+              paddingRight: PAGE_MARGIN + SLOT + (holding ? (RAISED - SLOT) / 2 + 8 : 10),
             }}
           >
             {locked || reviewing ? (
-              <Pressable
+              <IconButton
+                icon={Trash2Icon}
+                label="Throw away this voice note"
+                tone="danger"
                 onPress={() => void cancelNow()}
-                accessibilityRole="button"
-                accessibilityLabel="Throw away this voice note"
-                className="w-11 h-11 -ml-2 rounded-full items-center justify-center active:opacity-60"
-              >
-                <Trash2Icon size={20} className="text-destructive" />
-              </Pressable>
+                className="-ml-3"
+              />
             ) : null}
             {reviewing ? (
               <>
@@ -462,7 +463,7 @@ export function VoiceRecorderButton({
                   onPress={playTake}
                   accessibilityRole="button"
                   accessibilityLabel={playback.playing ? 'Pause' : 'Play your voice note'}
-                  className="w-9 h-9 rounded-full bg-primary/10 items-center justify-center active:opacity-60"
+                  className="w-11 h-11 rounded-full bg-primary/10 items-center justify-center active:opacity-60"
                 >
                   {playback.playing ? (
                     <PauseIcon size={16} className="text-primary" />
@@ -533,7 +534,7 @@ export function VoiceRecorderButton({
           </View>
           {footRoom ? (
             <Text
-              className="absolute left-0 right-0 text-center text-muted-foreground text-meta leading-4"
+              className="absolute left-0 right-0 text-center text-muted-foreground text-meta"
               style={{ bottom: Math.max(4, Math.round((bottomPad - 16) / 2)) }}
               numberOfLines={1}
             >
@@ -545,7 +546,7 @@ export function VoiceRecorderButton({
       {open && !footRoom ? (
         <Text
           pointerEvents="none"
-          className="absolute left-4 text-muted-foreground text-meta leading-4"
+          className="absolute left-5 text-muted-foreground text-meta"
           style={{ top: -22 }}
           numberOfLines={1}
         >
@@ -598,7 +599,7 @@ export function VoiceRecorderButton({
             }`}
           >
             {locked || reviewing ? (
-              <SendIcon size={17} className="text-action-foreground" />
+              <ArrowUpIcon size={20} strokeWidth={2.5} className="text-action-foreground" />
             ) : (
               <MicIcon size={20} className="text-action-foreground" />
             )}
@@ -629,10 +630,10 @@ export function VoiceRecorderButton({
             {/* On its own backing: it floats over the thread, often over a bubble's time. */}
             <View
               pointerEvents="none"
-              className="absolute rounded-full bg-background/95 border border-border/50 px-2.5 py-1"
+              className="absolute rounded-full bg-background/95 border border-border/40 px-2.5 py-1"
               style={{ right: SLOT + 8, bottom: SLOT + PILL_ABOVE + 60 }}
             >
-              <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
+              <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                 Slide up to lock
               </Text>
             </View>
@@ -642,8 +643,8 @@ export function VoiceRecorderButton({
         {/* A word about what just happened: too short, asked, or couldn't start. */}
         {hint ? (
           <View pointerEvents="none" className="absolute items-end" style={{ right: -4, bottom: SLOT + 10, width: 240 }}>
-            <View className="rounded-xl bg-foreground px-3 py-2">
-              <Text className="text-background text-meta leading-[18px] font-semibold">{hint}</Text>
+            <View className="rounded-[14px] bg-scrim px-3.5 py-2">
+              <Text className="text-white text-meta font-semibold">{hint}</Text>
             </View>
           </View>
         ) : null}

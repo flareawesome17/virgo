@@ -7,9 +7,19 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { CheckIcon, HeartIcon, PauseIcon, PlayIcon, ShuffleIcon } from 'lucide-react-native';
+import {
+  CheckIcon,
+  HeartIcon,
+  PauseIcon,
+  PlayIcon,
+  ShuffleIcon,
+  type LucideIcon,
+  type LucideProps,
+} from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { Button, IconButton } from '@/components/Button';
 import { useTheme } from '@/src/hooks';
+import { clockTime, shortDate } from '@/src/lib/dates';
 import { clock } from '@/src/lib/media-grid';
 import { PALETTES } from '@/theme';
 import type { StoredFile } from '@/src/api';
@@ -17,6 +27,10 @@ import type { StoredFile } from '@/src/api';
 for (const Icon of [CheckIcon, HeartIcon, PauseIcon, PlayIcon, ShuffleIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
+
+/** Play and pause are solid, and Button gives an icon its colour for the line alone. */
+const SolidPlay = ((props: LucideProps) => <PlayIcon {...props} fill={props.color} />) as unknown as LucideIcon;
+const SolidPause = ((props: LucideProps) => <PauseIcon {...props} fill={props.color} />) as unknown as LucideIcon;
 
 /** One bar of the equaliser, scaled from its base so it grows upward. */
 function Bar({ playing, from, duration, color }: { playing: boolean; from: number; duration: number; color: string }) {
@@ -55,18 +69,9 @@ export function PlayingBars({ playing, color }: { playing: boolean; color: strin
   );
 }
 
-/** "21 December · 3:48 PM", from the recorder when it wrote one, else the upload. */
+/** "Mon, Dec 21 · 3:48 PM", from the recorder when it wrote one, else the day of the upload. */
 export function recordedLabel(file: StoredFile): string {
-  const stamp = file.takenAt ?? file.createdAt;
-  const [date, time = ''] = stamp.split('T');
-  const [y, m, d] = date.split('-').map(Number);
-  const day = new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
-  // An upload time is in UTC and would be hours out; only the recorder's own
-  // clock, which carries no zone, is shown as a time of day.
-  if (!file.takenAt || !time) return day;
-  const [hh, mm] = time.split(':').map(Number);
-  const at = new Date(y, m - 1, d, hh, mm).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  return `${day} · ${at}`;
+  return file.takenAt ? `${shortDate(file.takenAt)} · ${clockTime(file.takenAt)}` : shortDate(file.createdAt);
 }
 
 /**
@@ -108,6 +113,11 @@ export function RecordingRow({
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const name = file.mediaTitle || file.originalName;
+  const length = file.durationMs
+    ? clock(file.durationMs / 1000)
+    : file.processingStatus === 'pending'
+      ? 'getting ready'
+      : null;
 
   return (
     <Pressable
@@ -116,22 +126,22 @@ export function RecordingRow({
       delayLongPress={280}
       accessibilityRole={selecting ? 'checkbox' : 'button'}
       accessibilityState={selecting ? { checked: !!selected } : { selected: active }}
-      accessibilityLabel={`Recording ${number}, ${name}${file.picked ? ', picked by your client' : ''}`}
-      accessibilityHint={selecting ? undefined : 'Hold for more'}
+      accessibilityLabel={`Recording ${number}, ${name}${length ? `, ${length}` : ''}${file.picked ? ', picked by your client' : ''}`}
+      accessibilityHint={selecting || !onLongPress ? undefined : 'Hold for more'}
       className={`min-h-[60px] flex-row items-center gap-3 pl-2.5 pr-4 bg-card border-x border-border/40 active:opacity-60 ${
         first ? 'rounded-t-[20px] border-t' : 'border-t'
       } ${last ? 'rounded-b-[20px] border-b' : ''}`}
     >
       <View
         className={`w-10 h-10 rounded-xl items-center justify-center ${
-          selected ? 'bg-action' : active ? 'bg-primary/15' : 'bg-muted'
+          selected ? 'bg-action' : active ? 'bg-primary/10' : 'bg-muted'
         }`}
       >
         {selecting ? (
           selected ? (
             <CheckIcon size={18} className="text-action-foreground" />
           ) : (
-            <View className="w-[18px] h-[18px] rounded-full border-2 border-muted-foreground/50" />
+            <View className="w-[18px] h-[18px] rounded-full border-2 border-muted-foreground" />
           )
         ) : active && loading ? (
           <ActivityIndicator size="small" color={palette.primary} />
@@ -143,12 +153,12 @@ export function RecordingRow({
       </View>
       <View className="flex-1 min-w-0">
         <Text
-          className={`text-body leading-5 font-semibold ${active && !selecting ? 'text-primary' : 'text-foreground'}`}
+          className={`text-body font-semibold ${active && !selecting ? 'text-primary' : 'text-foreground'}`}
           numberOfLines={1}
         >
           {name}
         </Text>
-        <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
+        <Text className="text-muted-foreground text-meta" numberOfLines={1}>
           {file.mediaArtist || recordedLabel(file)}
         </Text>
       </View>
@@ -177,34 +187,25 @@ export function PlayAllBar({
   onPlay: () => void;
   onShuffle: () => void;
 }) {
+  const { isDark } = useTheme();
   return (
     <View className="flex-row gap-2">
-      <Pressable
+      <Button
+        label={playing ? 'Pause' : 'Play all'}
+        icon={playing ? SolidPause : SolidPlay}
+        busy={loading && 'Loading…'}
         onPress={onPlay}
-        accessibilityRole="button"
-        accessibilityLabel={playing ? 'Pause' : 'Play all'}
-        className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-      >
-        {loading ? (
-          <ActivityIndicator size="small" color={PALETTES.light.actionForeground} />
-        ) : playing ? (
-          <PauseIcon size={15} color={PALETTES.light.actionForeground} fill={PALETTES.light.actionForeground} />
-        ) : (
-          <PlayIcon size={15} color={PALETTES.light.actionForeground} fill={PALETTES.light.actionForeground} />
-        )}
-        <Text className="text-action-foreground text-body font-semibold">{playing ? 'Pause' : 'Play all'}</Text>
-      </Pressable>
-      <Pressable
+        className="flex-1"
+      />
+      <IconButton
+        icon={ShuffleIcon}
+        label="Shuffle"
         onPress={onShuffle}
-        accessibilityRole="switch"
-        accessibilityState={{ checked: shuffle }}
-        accessibilityLabel="Shuffle"
-        className={`w-11 h-11 rounded-[14px] items-center justify-center active:opacity-60 ${
-          shuffle ? 'bg-primary/15' : 'bg-muted'
-        }`}
-      >
-        <ShuffleIcon size={19} className={shuffle ? 'text-primary' : 'text-foreground'} strokeWidth={shuffle ? 2.5 : 2} />
-      </Pressable>
+        selected={shuffle}
+        color={shuffle ? (isDark ? PALETTES.dark : PALETTES.light).primary : undefined}
+        filled={!shuffle}
+        className={shuffle ? 'bg-primary/10' : ''}
+      />
     </View>
   );
 }

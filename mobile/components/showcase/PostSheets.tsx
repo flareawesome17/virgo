@@ -1,23 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Pressable, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { CheckIcon, CopyIcon, EllipsisIcon, LockIcon, Trash2Icon } from 'lucide-react-native';
+import { CheckIcon, CopyIcon, EllipsisIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { Button } from '@/components/Button';
 import { RemoteImage } from '@/components/RemoteImage';
+import { SheetHeader } from '@/components/SheetHeader';
 import { makerOf, showcaseShareUrl, showcaseStatus, type FeedItem } from '@/src/api';
 import { SITE } from '@/src/lib/profile-media';
 import { isShareable } from '@/src/lib/showcase-share';
 
-for (const Icon of [CheckIcon, CopyIcon, EllipsisIcon, LockIcon, Trash2Icon]) {
+for (const Icon of [CheckIcon, CopyIcon, EllipsisIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
 /** What the owner is told about a post of theirs that has no public link. */
 export const NOT_SHAREABLE = 'Make it public to share it.';
-
-/** How long "Link copied" stays up before anything else happens. */
-export const COPIED_MS = 900;
 
 /**
  * Puts the post's link on the clipboard, and says whether it got there.
@@ -64,132 +63,6 @@ export function PostThumb({
   );
 }
 
-/** The quiet button that ends a sheet: Cancel, Keep it. */
-export function QuietButton({
-  label,
-  onPress,
-  disabled,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
-    >
-      <Text className="text-foreground text-body leading-5 font-semibold">{label}</Text>
-    </Pressable>
-  );
-}
-
-/** The one thing a sheet is there to do, across its foot. */
-function FootButton({
-  label,
-  onPress,
-  destructive,
-}: {
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      className={`h-[52px] rounded-[14px] items-center justify-center active:opacity-60 ${
-        destructive ? 'bg-destructive-solid' : 'bg-action'
-      }`}
-    >
-      <Text
-        className={`text-control leading-[22px] font-semibold ${
-          destructive ? 'text-destructive-foreground' : 'text-action-foreground'
-        }`}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-export type PostConfirm = { kind: 'delete' | 'private'; item: FeedItem };
-
-/**
- * "Delete this post?" and "Make this private?".
- *
- * Sheets rather than Alerts: an Alert cannot say which of the two buttons is
- * the dangerous one on Android, and reads as the phone talking, not the app.
- *
- * `onConfirm` is what the big button asks for. The host closes the sheet and
- * only then does it, so an error alert is never raised over a sheet that is
- * still leaving.
- */
-export function PostConfirmSheet({
-  confirm,
-  onConfirm,
-  onClose,
-  onClosed,
-}: {
-  confirm: PostConfirm | null;
-  onConfirm: (confirm: PostConfirm) => void;
-  onClose: () => void;
-  onClosed: () => void;
-}) {
-  let body: ReactNode = <View />;
-  if (confirm) {
-    const deleting = confirm.kind === 'delete';
-    const kept = confirm.item.keptCount ?? 0;
-    const sentence = !deleting
-      ? 'Only you will see it. It leaves the feed and your profile until you make it public again.'
-      : kept > 0
-        ? `It goes from the feed, your profile and the ${
-            kept === 1 ? 'shelf' : `${kept} shelves`
-          } it is kept on. Your album files stay where they are.`
-        : 'It goes from the feed and your profile. Your album files stay where they are.';
-    body = (
-      <View className="px-5 pt-1.5 pb-3 items-center">
-        <View
-          className={`w-12 h-12 rounded-2xl items-center justify-center mb-3 ${
-            deleting ? 'bg-destructive/10' : 'bg-muted'
-          }`}
-        >
-          {deleting ? (
-            <Trash2Icon size={22} className="text-destructive" />
-          ) : (
-            <LockIcon size={22} className="text-foreground" />
-          )}
-        </View>
-        <Text
-          className="text-foreground text-heading leading-[26px] font-bold text-center"
-          accessibilityRole="header"
-        >
-          {deleting ? 'Delete this post?' : 'Make this private?'}
-        </Text>
-        <Text className="text-muted-foreground text-body leading-[22px] text-center mt-1.5">
-          {sentence}
-        </Text>
-        <View className="self-stretch gap-2 mt-5">
-          <FootButton
-            label={deleting ? 'Delete post' : 'Make private'}
-            destructive={deleting}
-            onPress={() => onConfirm(confirm)}
-          />
-          <QuietButton label={deleting ? 'Keep it' : 'Cancel'} onPress={onClose} />
-        </View>
-      </View>
-    );
-  }
-
-  return (
-    <BottomSheet visible={confirm !== null} onClose={onClose} onClosed={onClosed}>
-      {body}
-    </BottomSheet>
-  );
-}
-
 /** One of the ways out of the share sheet: a tile and a word under it. */
 function ShareTile({
   icon,
@@ -207,8 +80,8 @@ function ShareTile({
       accessibilityLabel={label}
       className="w-[76px] items-center gap-1.5 active:opacity-60"
     >
-      <View className="w-14 h-14 rounded-[18px] bg-muted items-center justify-center">{icon}</View>
-      <Text className="text-muted-foreground text-meta leading-4 text-center">{label}</Text>
+      <View className="w-14 h-14 rounded-[14px] bg-muted items-center justify-center">{icon}</View>
+      <Text className="text-muted-foreground text-meta text-center">{label}</Text>
     </Pressable>
   );
 }
@@ -289,23 +162,19 @@ function ShareBody({
   const link = showcaseShareUrl(item.id, SITE).replace(/^https?:\/\//i, '');
 
   return (
-    <View className="px-5 pb-3">
-      <View className="min-h-[32px] justify-center">
-        <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
-          Share this post
-        </Text>
-      </View>
+    <View className="pb-3">
+      <SheetHeader title="Share this post" />
 
-      <View className="mt-3 mb-4 flex-row items-center gap-3 pr-3.5 rounded-[20px] border border-border/40 bg-card overflow-hidden">
+      <View className="mx-5 mb-5 flex-row items-center gap-3 pr-4 rounded-[20px] border border-border/40 bg-card overflow-hidden">
         <PostThumb item={item} size={76} rounded={false} />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {item.title?.trim() || 'Post'}
           </Text>
-          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta" numberOfLines={1}>
             by {makerOf(item).displayName}
           </Text>
-          <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta" numberOfLines={1}>
             {link}
           </Text>
         </View>
@@ -330,10 +199,10 @@ function ShareBody({
         />
       </View>
 
-      <Text className="text-muted-foreground text-meta leading-4 text-center mt-4 mb-2">
+      <Text className="mx-5 text-muted-foreground text-meta text-center mt-5 mb-3">
         Anyone with the link can see the post, with or without Virgo.
       </Text>
-      <QuietButton label="Cancel" onPress={onClose} />
+      <Button tone="quiet" label="Cancel" onPress={onClose} className="mx-5" />
     </View>
   );
 }
@@ -349,20 +218,28 @@ function NoLinkBody({
 }) {
   const removed = showcaseStatus(item) === 'removed';
   return (
-    <View className="px-5 pt-1.5 pb-3">
-      <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
-        {NOT_SHAREABLE}
-      </Text>
-      <Text className="text-muted-foreground text-body leading-[22px] mt-1.5">
-        {removed
-          ? 'Virgo took this post down, so it has no public link.'
-          : 'Only a public post has a link other people can open.'}
-      </Text>
-      <View className="gap-2 mt-5">
-        {/* Publishing a post Virgo took down changes nothing while the
-            moderation flag hides it, so it is not offered. */}
-        {removed ? null : <FootButton label="Make public" onPress={onMakePublic} />}
-        <QuietButton label={removed ? 'Close' : 'Cancel'} onPress={onClose} />
+    <View className="pb-3">
+      <SheetHeader
+        title={NOT_SHAREABLE}
+        note={
+          removed
+            ? 'Virgo took this post down, so it has no public link.'
+            : 'Only a public post has a link other people can open.'
+        }
+      />
+      {/* Publishing a post Virgo took down changes nothing while the
+          moderation flag hides it, so it is not offered. */}
+      <View className="px-5 pt-2 flex-row gap-3">
+        <Button
+          size="lg"
+          tone="quiet"
+          label={removed ? 'Close' : 'Cancel'}
+          onPress={onClose}
+          className="flex-1"
+        />
+        {removed ? null : (
+          <Button size="lg" label="Make public" onPress={onMakePublic} className="flex-1" />
+        )}
       </View>
     </View>
   );

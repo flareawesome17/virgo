@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { router } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
+import { CircleAlertIcon } from 'lucide-react-native';
 import { useAuth, useTheme } from '@/src/hooks';
 import { FormNotice } from '@/components/Form';
+import { authErrorLine } from '@/components/auth/auth-error';
 import { appleSignInAvailable, askApple } from '@/src/lib/apple-sign-in';
 
 /**
@@ -57,8 +59,8 @@ export function AppleButton() {
       }
       // Otherwise the session is set and the signed-out screens redirect on
       // their own; a new account is sent on to "Almost there" by the layout.
-    } catch (err: any) {
-      setError(err?.reason || err?.message || 'Apple sign-in did not go through. Try again.');
+    } catch (err) {
+      setError(authErrorLine(err));
     } finally {
       setAsking(false);
     }
@@ -66,7 +68,9 @@ export function AppleButton() {
 
   return (
     <View className="gap-3" style={{ opacity: busy ? 0.6 : 1 }} pointerEvents={busy ? 'none' : 'auto'}>
-      {error ? <FormNotice title="That did not go through" body={error} /> : null}
+      {error ? (
+        <FormNotice tone="error" icon={CircleAlertIcon} title="That did not go through" body={error} />
+      ) : null}
       <AppleAuthentication.AppleAuthenticationButton
         buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
         // Apple's rule: the white button on dark, the black one on light.

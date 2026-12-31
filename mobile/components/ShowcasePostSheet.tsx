@@ -1,25 +1,17 @@
 import { useCallback, useRef } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
-import { XIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { ImageOffIcon, XIcon } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
+import { IconButton, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
+import { SheetHeader } from '@/components/SheetHeader';
+import { FeedSkeleton } from '@/components/Skeleton';
 import { ShowcaseCard } from '@/components/ShowcaseCard';
 import { useShowcaseCardHost } from '@/components/ShowcaseCardHost';
-import { useAuth, useShowcase, useTheme } from '@/src/hooks';
+import { useAuth, useShowcase } from '@/src/hooks';
 import { ApiError } from '@/src/api';
-import { profileActionMessage } from '@/src/lib/profile-media';
-import { PALETTES } from '@/theme';
-
-cssInterop(XIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /** The API answers "not yours" and "not there" alike, so ids cannot be probed. */
 const isGone = (error: unknown) =>
@@ -64,8 +56,6 @@ export function ShowcasePostSheet({
   removeLabel?: string;
 }) {
   const { height: windowHeight } = useWindowDimensions();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { user } = useAuth();
   const { showcase, error, loadFailed, refetch } = useShowcase(showcaseId ?? undefined);
 
@@ -79,22 +69,17 @@ export function ShowcasePostSheet({
   }, []);
   const host = useShowcaseCardHost({ leave, onRemoved: () => latestClose.current() });
 
+  const question = useConfirm();
   const remove = () => {
     if (!showcaseId || !onRemove) return;
-    const id = showcaseId;
-    Alert.alert(`${removeLabel}?`, 'It stays in the feed and on their profile.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: () => {
-          onRemove(id).then(
-            () => latestClose.current(),
-            (e: unknown) => Alert.alert("Couldn't take it off", profileActionMessage(e, 'keep')),
-          );
-        },
-      },
-    ]);
+    question.ask({
+      title: `${removeLabel}?`,
+      message: 'It stays in the feed and on their profile.',
+      confirmLabel: 'Remove',
+      busyLabel: 'Removing…',
+      onConfirm: () => onRemove(showcaseId),
+      onDone: () => latestClose.current(),
+    });
   };
 
   const gone = !showcase && isGone(error);
@@ -113,33 +98,24 @@ export function ShowcasePostSheet({
     >
       {/* As tall as the sheet may be, shrinking only for a small screen. */}
       <View style={{ height: windowHeight, flexShrink: 1 }}>
-        <View className="flex-row items-center pl-5 pr-2 min-h-10">
-          <Text
-            accessibilityRole="header"
-            className="flex-1 text-foreground text-heading leading-[26px] font-bold"
-            numberOfLines={1}
-          >
-            {title ?? showcase?.title ?? 'Post'}
-          </Text>
-          {onRemove && showcase ? (
-            <Pressable
-              onPress={remove}
-              accessibilityRole="button"
-              accessibilityLabel={removeLabel}
-              className="min-h-[44px] px-2 items-center justify-center active:opacity-60"
-            >
-              <Text className="text-destructive text-body font-semibold">Take it off</Text>
-            </Pressable>
-          ) : null}
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            className="w-11 h-11 items-center justify-center rounded-full active:opacity-60"
-          >
-            <XIcon size={22} className="text-foreground" />
-          </Pressable>
-        </View>
+        <SheetHeader
+          title={title ?? showcase?.title ?? 'Post'}
+          right={
+            <>
+              {onRemove && showcase ? (
+                <TextButton
+                  tone="danger"
+                  icon={null}
+                  label="Take it off"
+                  accessibilityLabel={removeLabel}
+                  onPress={remove}
+                  className="px-2"
+                />
+              ) : null}
+              <IconButton icon={XIcon} label="Close" onPress={onClose} />
+            </>
+          }
+        />
 
         <ScrollView
           style={{ flex: 1 }}
@@ -147,11 +123,11 @@ export function ShowcasePostSheet({
           showsVerticalScrollIndicator={false}
         >
           {note && showcase ? (
-            <View className="mx-5 mt-1.5 mb-2 px-3.5 py-3 rounded-2xl bg-muted gap-0.5">
-              <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">
+            <View className="mx-5 mb-2 p-4 rounded-[14px] bg-muted gap-0.5">
+              <Text className="text-muted-foreground text-meta font-semibold">
                 {noteLabel}
               </Text>
-              <Text className="text-secondary-foreground text-body leading-[22px] italic">
+              <Text className="text-secondary-foreground text-body italic">
                 {note}
               </Text>
             </View>
@@ -167,37 +143,27 @@ export function ShowcasePostSheet({
           ) : gone ? (
             // Deleted, made private or taken down since the grid was drawn.
             // Not a connection problem, and a Retry could only fail again.
-            <View className="items-center px-10 pt-16">
-              <Text className="text-foreground text-body font-bold text-center">
-                This post is no longer available
-              </Text>
-              <Text className="text-muted-foreground text-meta text-center mt-2 leading-5">
-                Whoever posted it took it down or deleted it.
-              </Text>
-              {onRemove ? (
-                <Pressable
-                  onPress={remove}
-                  accessibilityRole="button"
-                  className="mt-5 h-11 px-5 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
-                >
-                  <Text className="text-foreground text-body font-semibold">
-                    {removeLabel}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
+            <EmptyState
+              compact
+              icon={ImageOffIcon}
+              title="This post is no longer available"
+              body="Whoever posted it took it down or deleted it."
+              action={onRemove ? { label: removeLabel, onPress: remove } : undefined}
+            />
           ) : loadFailed ? (
-            <View className="px-5 pt-10">
-              <LoadFailed what="this post" onRetry={() => refetch()} compact />
-            </View>
+            <LoadFailed what="this post" onRetry={() => refetch()} compact />
           ) : (
-            <View className="pt-16 items-center">
-              <ActivityIndicator color={palette.primary} />
+            // The feed's outline, under the name of what is loading here.
+            <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading the post">
+              <View importantForAccessibility="no-hide-descendants">
+                <FeedSkeleton />
+              </View>
             </View>
           )}
         </ScrollView>
       </View>
       {host.element}
+      {question.element}
     </BottomSheet>
   );
 }

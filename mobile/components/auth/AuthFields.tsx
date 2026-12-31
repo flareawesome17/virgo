@@ -1,13 +1,10 @@
 import { useEffect, useState, type Ref } from 'react';
 import { Pressable, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { EyeIcon, EyeOffIcon, XIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { IconButton } from '@/components/Button';
 import { FormInput } from '@/components/Form';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
-
-cssInterop(EyeIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(EyeOffIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * A password field: the form kit's text field with an eye at its right end.
@@ -41,18 +38,13 @@ export function PasswordInput({
         // Clear of the eye, which lies over the field's right end.
         style={[{ paddingRight: 36 }, style]}
       />
-      <Pressable
+      <IconButton
+        icon={shown ? EyeOffIcon : EyeIcon}
+        label={shown ? 'Hide password' : 'Show password'}
+        tone="muted"
         onPress={() => setShown((v) => !v)}
-        accessibilityRole="button"
-        accessibilityLabel={shown ? 'Hide password' : 'Show password'}
-        className="absolute right-1 top-1 w-11 h-11 items-center justify-center active:opacity-60"
-      >
-        {shown ? (
-          <EyeOffIcon size={20} className="text-muted-foreground" />
-        ) : (
-          <EyeIcon size={20} className="text-muted-foreground" />
-        )}
-      </Pressable>
+        className="absolute right-1 top-1"
+      />
     </View>
   );
 }
@@ -97,10 +89,10 @@ export function CodeBoxes({
               ? 'border-[1.5px] border-destructive'
               : focused && i === cursor
                 ? 'border-[1.5px] border-primary'
-                : 'border border-border'
+                : 'border border-input'
           }`}
         >
-          <Text className="text-foreground text-title leading-[30px] font-bold">{value[i] ?? ''}</Text>
+          <Text className="text-foreground text-title font-bold">{value[i] ?? ''}</Text>
         </View>
       ))}
       <TextInput
@@ -119,6 +111,7 @@ export function CodeBoxes({
         caretHidden
         selectionColor="transparent"
         accessibilityLabel={accessibilityLabel}
+        className="text-control"
         style={{
           position: 'absolute',
           top: 0,
@@ -126,7 +119,6 @@ export function CodeBoxes({
           bottom: 0,
           left: 0,
           color: 'transparent',
-          fontSize: 16,
         }}
       />
     </View>
@@ -136,10 +128,8 @@ export function CodeBoxes({
 /**
  * A role, as a chip.
  *
- * The form kit's chip at the height this screen needs: these are the main
- * thing on their step and are tapped with a thumb, so 44 points rather than
- * the kit's 40. Dark when chosen, as the kit's is. One typed in by hand
- * carries an X, and tapping it takes it away again.
+ * The form kit's choice chip, dark when chosen, with one thing more: a role
+ * typed in by hand carries an X, and tapping it takes it away again.
  */
 export function RoleChip({
   label,
@@ -158,15 +148,17 @@ export function RoleChip({
   return (
     <Pressable
       onPress={onPress}
+      // 40 to look at, 44 to touch.
+      hitSlop={{ top: 2, bottom: 2 }}
       accessibilityRole={removable ? 'button' : 'checkbox'}
       accessibilityState={removable ? undefined : { checked: selected }}
       accessibilityLabel={removable ? `Remove ${label}` : label}
-      className={`h-11 rounded-full flex-row items-center gap-1.5 active:opacity-60 ${
+      className={`min-h-[40px] rounded-full flex-row items-center gap-1.5 active:opacity-60 ${
         removable ? 'pl-4 pr-2.5' : 'px-4'
       } ${selected ? 'bg-foreground' : 'bg-muted'}`}
     >
       <Text
-        className={`text-body ${selected ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}
+        className={`text-body font-semibold ${selected ? 'text-background' : 'text-foreground'}`}
         numberOfLines={1}
       >
         {label}

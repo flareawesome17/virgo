@@ -1,6 +1,10 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { RotateCcwIcon } from 'lucide-react-native';
+import { RotateCcwIcon, type LucideIcon } from 'lucide-react-native';
+import { BottomSheet } from '@/components/BottomSheet';
+import { TextButton } from '@/components/Button';
+import { ListRow } from '@/components/ListRow';
+import { SheetHeader } from '@/components/SheetHeader';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 
@@ -67,5 +71,59 @@ export function NotSentFrame({
         {words}
       </Text>
     </View>
+  );
+}
+
+/** What can be done with one message, and what each does to it. */
+export interface MessageQuestion {
+  title: string;
+  /** The message's own words, or what each choice does. */
+  note: string;
+  actions: { icon: LucideIcon; label: string; danger?: boolean; onPress: () => void }[];
+  /** The way out: "Close" where "Cancel" could be read as stopping the send. */
+  leave?: string;
+}
+
+/** As much of a message as tells you which one it is. */
+export function firstWords(body: string): string {
+  return body.length > 160 ? `${body.slice(0, 160).trimEnd()}…` : body;
+}
+
+/**
+ * The choices for one message, in a sheet: retry, copy or discard one that
+ * did not go, or delete a sent one for you or for everyone. They were alerts
+ * with three buttons, which Android stacks in its own order.
+ *
+ * What was picked runs once the sheet has gone, as in every menu.
+ */
+export function MessageChoices({ question, onClose }: { question: MessageQuestion | null; onClose: () => void }) {
+  const chosen = useRef<(() => void) | null>(null);
+  const runChosen = () => {
+    const run = chosen.current;
+    chosen.current = null;
+    run?.();
+  };
+  return (
+    <BottomSheet visible={!!question} onClose={onClose} onClosed={runChosen}>
+      {question ? (
+        <>
+          <SheetHeader title={question.title} note={question.note} />
+          {question.actions.map((action) => (
+            <ListRow
+              key={action.label}
+              sheet
+              icon={action.icon}
+              title={action.label}
+              danger={action.danger}
+              onPress={() => {
+                chosen.current = action.onPress;
+                onClose();
+              }}
+            />
+          ))}
+          <TextButton tone="quiet" label={question.leave ?? 'Cancel'} onPress={onClose} className="mx-5" />
+        </>
+      ) : null}
+    </BottomSheet>
   );
 }
