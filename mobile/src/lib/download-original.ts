@@ -81,7 +81,7 @@ async function whole(
   url: string,
   target: string,
   size: number,
-  report: (fraction: number) => void,
+  report: ReturnType<typeof percentReporter>,
   renew?: () => Promise<string>,
 ): Promise<string> {
   const task = FileSystem.createDownloadResumable(url, target, {}, (data) => {
