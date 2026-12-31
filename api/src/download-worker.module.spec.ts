@@ -8,6 +8,7 @@ import { IS_PUBLIC_KEY } from './auth/public.decorator';
 import { DownloadWorkerModule } from './download-worker.module';
 import { DownloadDutyService } from './storage/download-duty.service';
 import { StorageController } from './storage/storage.controller';
+import { UploadsController } from './storage/uploads.controller';
 import { ZipCacheService } from './storage/zip-cache.service';
 import { ZipTicketController } from './storage/zip-ticket.controller';
 
@@ -68,7 +69,7 @@ describe('the load balancer', () => {
   });
 
   it('sends them nothing that only the API answers', () => {
-    const paths = [PublicAlbumController, StorageController].flatMap(addresses);
+    const paths = [PublicAlbumController, StorageController, UploadsController].flatMap(addresses);
     expect(paths.length).toBeGreaterThan(2);
     expect(paths.filter(isDownload)).toEqual([]);
   });

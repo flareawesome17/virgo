@@ -1,4 +1,4 @@
-import type { Logger } from '@nestjs/common';
+import { ValidationPipe, type Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
@@ -6,7 +6,7 @@ import { corsOptions } from './cors';
 
 /**
  * How requests are read and what every answer carries, the same wherever a
- * route is served: the API, or a download worker (download-worker.ts).
+ * route is served: the API, a download worker or an upload worker.
  */
 export function configureHttp(
   app: NestExpressApplication,
@@ -45,4 +45,16 @@ export function configureHttp(
         'accepted in addition to CORS_ORIGINS. Development only.',
     );
   }
+}
+
+/** What a request's body has to be, wherever a route that takes one is served. */
+export function bodyValidation(): ValidationPipe {
+  return new ValidationPipe({
+    // Strip unknown properties rather than passing them through: without
+    // this, a client could post user_id and have it reach the repository.
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+    transformOptions: { enableImplicitConversion: false },
+  });
 }

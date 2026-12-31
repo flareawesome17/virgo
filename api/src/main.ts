@@ -1,12 +1,12 @@
 import 'reflect-metadata';
 import './network-defaults';
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module';
-import { configureHttp } from './config/http';
+import { bodyValidation, configureHttp } from './config/http';
 import { DatabaseService } from './database/database.service';
 import { runMigrations } from './database/migrator';
 
@@ -31,16 +31,7 @@ async function bootstrap(): Promise<void> {
 
   configureHttp(app, config, logger);
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      // Strip unknown properties rather than passing them through: without
-      // this, a client could post user_id and have it reach the repository.
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: false },
-    }),
-  );
+  app.useGlobalPipes(bodyValidation());
 
   app.enableShutdownHooks();
 

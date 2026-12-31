@@ -825,7 +825,7 @@ function putPartToBucket(
   });
 }
 
-/** The server half of a multipart upload; see api/src/storage/storage.controller.ts. */
+/** The server half of a multipart upload; see api/src/storage/uploads.controller.ts. */
 const multipartDeps: MultipartDeps = {
   start: (body) => api.post('/storage/multipart/start', { body }),
   partUrl: (body) => api.post('/storage/multipart/part-url', { body }),

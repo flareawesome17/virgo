@@ -1,4 +1,4 @@
-import { validateEnv } from './env.validation';
+import { validateEnv, validateUploadWorkerEnv } from './env.validation';
 
 /** The console's signing key must be its own. */
 describe('validateEnv and ADMIN_JWT_SECRET', () => {
@@ -22,4 +22,26 @@ describe('validateEnv and ADMIN_JWT_SECRET', () => {
       );
     },
   );
+});
+
+describe('validateUploadWorkerEnv', () => {
+  const given = {
+    DATABASE_URL: 'postgresql://virgo@localhost/virgo',
+    JWT_ACCESS_SECRET: 'a'.repeat(48),
+    CORS_ORIGINS: 'https://web.virgo.ph',
+    NODE_ENV: 'production',
+  };
+
+  it('needs the secret it checks sign-ins with, and none of the others', () => {
+    expect(validateUploadWorkerEnv({ ...given, JWT_REFRESH_SECRET: '' })).toMatchObject(given);
+  });
+
+  it.each([
+    ['DATABASE_URL', ''],
+    ['JWT_ACCESS_SECRET', ''],
+    ['JWT_ACCESS_SECRET', 'short'],
+    ['CORS_ORIGINS', ''],
+  ])('does not start with %s set to "%s"', (name, value) => {
+    expect(() => validateUploadWorkerEnv({ ...given, [name]: value })).toThrow(name);
+  });
 });

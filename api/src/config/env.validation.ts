@@ -23,18 +23,8 @@ export function validateEnv(
     );
   }
 
-  for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const) {
-    const value = String(config[key]);
-    if (value.length < MIN_SECRET_LENGTH) {
-      throw new Error(
-        `${key} must be at least ${MIN_SECRET_LENGTH} characters. ` +
-          `Generate one with: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`,
-      );
-    }
-    if (value.startsWith('replace_me')) {
-      throw new Error(`${key} is still the placeholder from .env.example.`);
-    }
-  }
+  requireSecret(config, 'JWT_ACCESS_SECRET');
+  requireSecret(config, 'JWT_REFRESH_SECRET');
 
   if (config.JWT_ACCESS_SECRET === config.JWT_REFRESH_SECRET) {
     throw new Error(
@@ -76,6 +66,25 @@ export function validateEnv(
     }
   }
 
+  requireOrigins(config);
+
+  return config;
+}
+
+function requireSecret(config: Record<string, unknown>, key: string): void {
+  const value = String(config[key]);
+  if (value.length < MIN_SECRET_LENGTH) {
+    throw new Error(
+      `${key} must be at least ${MIN_SECRET_LENGTH} characters. ` +
+        `Generate one with: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`,
+    );
+  }
+  if (value.startsWith('replace_me')) {
+    throw new Error(`${key} is still the placeholder from .env.example.`);
+  }
+}
+
+function requireOrigins(config: Record<string, unknown>): void {
   /*
    * Production must name its allowed origins.
    *
@@ -97,12 +106,24 @@ export function validateEnv(
         'https://www.virgo.ph,https://console.virgo.ph',
     );
   }
-
-  return config;
 }
 
 /** For a worker. Only the database is checked for: it is not given the API's secrets. */
 export function validateWorkerEnv(config: Record<string, unknown>): Record<string, unknown> {
   if (!config.DATABASE_URL) throw new Error('Missing required environment variable: DATABASE_URL');
+  return config;
+}
+
+/**
+ * For an upload worker, which answers signed-in people: it checks their
+ * tokens as the API does, and is given that one secret and none of the rest.
+ */
+export function validateUploadWorkerEnv(config: Record<string, unknown>): Record<string, unknown> {
+  validateWorkerEnv(config);
+  if (!config.JWT_ACCESS_SECRET) {
+    throw new Error('Missing required environment variable: JWT_ACCESS_SECRET');
+  }
+  requireSecret(config, 'JWT_ACCESS_SECRET');
+  requireOrigins(config);
   return config;
 }

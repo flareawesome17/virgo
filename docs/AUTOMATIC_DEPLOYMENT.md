@@ -46,12 +46,12 @@ single containers reconnects the same names without recreating the tunnel.
 Postgres and pgAdmin are also excluded from normal application upgrades.
 
 The API remains a single instance. Scheduled jobs run inside it; Phase 2 never
-starts a second API replica. The media and download workers use the API's image
-but run none of its scheduled jobs. They are recreated last, when the compose
-file has them, and never fail a release. See
-[MEDIA_WORKERS.md](MEDIA_WORKERS.md) and
-[DOWNLOAD_WORKERS.md](DOWNLOAD_WORKERS.md). The download workers' load balancer
-is not touched by a release.
+starts a second API replica. The media, upload and download workers use the
+API's image but run none of its scheduled jobs. They are recreated last, when
+the compose file has them, and never fail a release. See
+[MEDIA_WORKERS.md](MEDIA_WORKERS.md), [UPLOAD_WORKERS.md](UPLOAD_WORKERS.md) and
+[DOWNLOAD_WORKERS.md](DOWNLOAD_WORKERS.md). The two load balancers are not
+touched by a release.
 
 ## Production files
 

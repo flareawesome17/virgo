@@ -112,7 +112,7 @@ export interface Workers {
   /** Seen in the last WORKER_GONE_SECONDS, and in the last few days. */
   live: number;
   known: number;
-  /** MEDIA_WORKERS or DOWNLOAD_WORKERS. Null when it is not set. */
+  /** MEDIA_WORKERS, DOWNLOAD_WORKERS or UPLOAD_WORKERS. Null when it is not set. */
   expected: number | null;
 }
 
@@ -130,6 +130,7 @@ export interface MediaHealth {
   zips_done: number;
   media: Workers;
   downloads: Workers;
+  uploads: Workers;
 }
 
 export type MediaProblem =
@@ -138,7 +139,8 @@ export type MediaProblem =
   | 'photos-failing'
   | 'workers-down'
   | 'zips-failing'
-  | 'download-workers-down';
+  | 'download-workers-down'
+  | 'upload-workers-down';
 
 const PROBLEMS: Record<MediaProblem, string> = {
   'photos-late': 'Photos are waiting too long for their thumbnails',
@@ -147,6 +149,7 @@ const PROBLEMS: Record<MediaProblem, string> = {
   'workers-down': 'A media worker has stopped',
   'zips-failing': 'Album downloads are failing',
   'download-workers-down': 'A download worker has stopped',
+  'upload-workers-down': 'An upload worker has stopped',
 };
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -213,6 +216,15 @@ export function problemsIn(health: MediaHealth): Map<MediaProblem, string> {
         : `Only ${downloads} download workers ${health.downloads.live === 1 ? 'is' : 'are'} running. Downloads still work, but more of them share one worker.`,
     );
   }
+  const uploads = missing(health.uploads);
+  if (uploads) {
+    problems.set(
+      'upload-workers-down',
+      health.uploads.live === 0
+        ? 'No upload worker is running. The API is taking uploads itself for now, so they still work, but a big batch will slow the whole app down.'
+        : `Only ${uploads} upload workers ${health.uploads.live === 1 ? 'is' : 'are'} running. Uploads still work, but more of them share one worker.`,
+    );
+  }
   return problems;
 }
 
@@ -251,6 +263,7 @@ export class MediaAlertsService {
     this.expected = {
       media_workers: expected('MEDIA_WORKERS'),
       download_workers: expected('DOWNLOAD_WORKERS'),
+      upload_workers: expected('UPLOAD_WORKERS'),
     };
   }
 
@@ -284,7 +297,7 @@ export class MediaAlertsService {
 
   private async health(): Promise<MediaHealth> {
     const queue = await this.db.queryOne<
-      Omit<MediaHealth, 'zips_failed' | 'zips_done' | 'media' | 'downloads'>
+      Omit<MediaHealth, 'zips_failed' | 'zips_done' | 'media' | 'downloads' | 'uploads'>
     >(
       MEDIA_HEALTH_SQL,
       [
@@ -312,6 +325,7 @@ export class MediaAlertsService {
       zips_done: zips?.zips_done ?? 0,
       media: await this.workers('media_workers'),
       downloads: await this.workers('download_workers'),
+      uploads: await this.workers('upload_workers'),
     };
   }
 
