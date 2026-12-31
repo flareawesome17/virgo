@@ -18,6 +18,7 @@ import {
   MailIcon,
   SlidersHorizontalIcon,
   Trash2Icon,
+  type LucideIcon,
 } from 'lucide-react-native';
 import {
   useDeleteNotifications,
@@ -26,29 +27,60 @@ import {
   useNotificationFeed,
   useTheme,
 } from '@/src/hooks';
+import { IconButton } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { FilterChip } from '@/components/FilterChip';
 import { LoadFailed } from '@/components/LoadFailed';
-import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
-import { destination } from '@/src/lib/notification-topics';
-import { openHref } from '@/src/lib/navigation';
 import { NotificationIcon } from '@/components/NotificationIcon';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CardListSkeleton } from '@/components/Skeleton';
 import { FinishSetupPinned } from '@/components/home/FinishSetupBanner';
 import type { AppNotification, NotificationCategory } from '@/src/api';
-import {
-  CATEGORY_LABELS,
-  FILTER_CATEGORIES,
-  groupByDay,
-  timeOfDay,
-} from '@/src/lib/notification-categories';
+import { agoLabel, clockTime, dayLabel } from '@/src/lib/dates';
+import { PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
+import { openHref } from '@/src/lib/navigation';
+import { CATEGORY_LABELS, FILTER_CATEGORIES, groupByDay } from '@/src/lib/notification-categories';
+import { destination } from '@/src/lib/notification-topics';
+import { toastError } from '@/src/lib/toast';
 import { PALETTES, type Palette } from '@/theme';
 
-/** "4m", "3h" — for today's rows, where the day heading already says the date. */
-function ago(iso: string): string {
-  const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (seconds < 60) return 'now';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h`;
-  return timeOfDay(iso);
+/** What a swipe uncovers: one of the two things to do with a row. */
+function SwipeAction({
+  icon: Icon,
+  label,
+  name = label,
+  danger,
+  palette,
+  onPress,
+}: {
+  icon: LucideIcon;
+  label: string;
+  /** Read out in place of the label, which is cut to fit. */
+  name?: string;
+  danger?: boolean;
+  palette: Palette;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      className={`w-[78px] items-center justify-center gap-1 active:opacity-60 ${
+        danger ? 'bg-destructive-solid' : 'bg-muted'
+      }`}
+    >
+      <Icon size={20} color={danger ? palette.destructiveForeground : palette.foreground} />
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.3}
+        className={`text-meta font-semibold ${danger ? 'text-destructive-foreground' : 'text-foreground'}`}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
 }
 
 /**
@@ -81,112 +113,75 @@ function Row({
   const opensDetail = WORDS_ARE_THE_POINT.has(n.topic) || !destination(n);
 
   return (
-    <ReanimatedSwipeable
-      friction={2}
-      rightThreshold={48}
-      overshootRight={false}
-      containerStyle={{
-        marginHorizontal: 16,
-        backgroundColor: palette.card,
-        borderColor: palette.border,
-        borderLeftWidth: 1,
-        borderRightWidth: 1,
-        borderTopWidth: first ? 1 : 0,
-        borderBottomWidth: last ? 1 : 0,
-        borderTopLeftRadius: first ? 14 : 0,
-        borderTopRightRadius: first ? 14 : 0,
-        borderBottomLeftRadius: last ? 14 : 0,
-        borderBottomRightRadius: last ? 14 : 0,
-        overflow: 'hidden',
-      }}
-      renderRightActions={(_progress, _translation, swipeable) => (
-        <View style={{ flexDirection: 'row' }}>
-          <Pressable className="active:opacity-60"
-            onPress={() => {
-              swipeable.close();
-              onToggleRead(n);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={unread ? 'Mark as read' : 'Mark as unread'}
-            style={{
-              width: 78,
-              backgroundColor: palette.info,
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 4,
-            }}
-          >
-            {unread ? <CheckIcon size={18} color="#fff" /> : <MailIcon size={18} color="#fff" />}
-            <Text style={{ color: '#fff', fontSize: 13, fontWeight: '600' }}>
-              {unread ? 'Read' : 'Unread'}
-            </Text>
-          </Pressable>
-          <Pressable className="active:opacity-60"
-            onPress={() => onDelete(n)}
-            accessibilityRole="button"
-            accessibilityLabel="Delete"
-            style={{
-              width: 78,
-              backgroundColor: palette.destructiveSolid,
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 4,
-            }}
-          >
-            <Trash2Icon size={18} color="#fff" />
-            <Text style={{ color: '#fff', fontSize: 13, fontWeight: '600' }}>Delete</Text>
-          </Pressable>
-        </View>
-      )}
+    // Each row draws its own part of the day's card, so a long list still recycles.
+    <View
+      className={`mx-5 overflow-hidden border-x border-border/40 bg-card ${first ? 'rounded-t-[20px] border-t' : ''} ${
+        last ? 'rounded-b-[20px] border-b' : ''
+      }`}
     >
-      <Pressable
-        onPress={() => onOpen(n)}
-        accessibilityRole="button"
-        accessibilityHint={opensDetail ? 'Opens the whole notification' : 'Opens what it is about'}
-        accessibilityActions={[
-          { name: unread ? 'markRead' : 'markUnread', label: unread ? 'Mark as read' : 'Mark as unread' },
-          { name: 'delete', label: 'Delete' },
-        ]}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === 'delete') onDelete(n);
-          else onToggleRead(n);
-        }}
-        className="flex-row items-start gap-3 px-3.5 py-3 active:opacity-60"
-        style={{
-          backgroundColor: unread ? `${palette.primary}0D` : palette.card,
-          borderTopWidth: first ? 0 : 1,
-          borderTopColor: `${palette.border}80`,
-        }}
-      >
-        <NotificationIcon topic={n.topic} palette={palette} />
-        <View className="min-w-0 flex-1" style={{ gap: 2 }}>
-          <View className="flex-row items-baseline gap-2">
-            <Text
-              className="text-foreground min-w-0 flex-1 text-body leading-5"
-              style={{ fontWeight: unread ? '600' : '500' }}
-            >
-              {n.title}
-            </Text>
-            <Text className="text-muted-foreground text-meta">
-              {today ? ago(n.createdAt) : timeOfDay(n.createdAt)}
-            </Text>
+      <ReanimatedSwipeable
+        friction={2}
+        rightThreshold={48}
+        overshootRight={false}
+        renderRightActions={(_progress, _translation, swipeable) => (
+          <View className="flex-row">
+            <SwipeAction
+              icon={unread ? CheckIcon : MailIcon}
+              label={unread ? 'Read' : 'Unread'}
+              name={unread ? 'Mark as read' : 'Mark as unread'}
+              palette={palette}
+              onPress={() => {
+                swipeable.close();
+                onToggleRead(n);
+              }}
+            />
+            <SwipeAction icon={Trash2Icon} label="Delete" danger palette={palette} onPress={() => onDelete(n)} />
           </View>
-          <Text
-            className={`text-meta leading-[18px] ${unread ? 'text-foreground/80' : 'text-muted-foreground'}`}
-            numberOfLines={2}
-          >
-            {n.body}
-          </Text>
-        </View>
-        {unread && (
-          <View
-            accessibilityLabel="Unread"
-            className="mt-2 rounded-full"
-            style={{ width: 8, height: 8, backgroundColor: palette.primary }}
-          />
         )}
-      </Pressable>
-    </ReanimatedSwipeable>
+      >
+        {/* Solid under the unread tint, or the buttons show through a row half swiped. */}
+        <View className="bg-card">
+          <Pressable
+            onPress={() => onOpen(n)}
+            accessibilityRole="button"
+            accessibilityHint={opensDetail ? 'Opens the whole notification' : 'Opens what it is about'}
+            accessibilityActions={[
+              { name: unread ? 'markRead' : 'markUnread', label: unread ? 'Mark as read' : 'Mark as unread' },
+              { name: 'delete', label: 'Delete' },
+            ]}
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === 'delete') onDelete(n);
+              else onToggleRead(n);
+            }}
+            className={`min-h-[52px] flex-row items-start gap-3 p-4 active:opacity-60 ${unread ? 'bg-primary/5' : ''} ${
+              first ? '' : 'border-t border-border/40'
+            }`}
+          >
+            <NotificationIcon topic={n.topic} palette={palette} />
+            <View className="min-w-0 flex-1 gap-0.5">
+              <View className="flex-row items-baseline gap-2">
+                <Text
+                  // As in Messages: unread is what gets weight.
+                  className={`min-w-0 flex-1 text-foreground text-body ${unread ? 'font-bold' : 'font-semibold'}`}
+                >
+                  {n.title}
+                </Text>
+                <Text className="text-muted-foreground text-meta">
+                  {today ? agoLabel(n.createdAt) : clockTime(n.createdAt)}
+                </Text>
+              </View>
+              <Text
+                className={`text-meta ${unread ? 'text-secondary-foreground' : 'text-muted-foreground'}`}
+                numberOfLines={2}
+              >
+                {n.body}
+              </Text>
+            </View>
+            {unread && <View accessibilityLabel="Unread" className="mt-2 h-2 w-2 rounded-full bg-primary" />}
+          </Pressable>
+        </View>
+      </ReanimatedSwipeable>
+    </View>
   );
 }
 
@@ -204,6 +199,7 @@ const WORDS_ARE_THE_POINT = new Set<AppNotification['topic']>(['app-update', 'an
 export default function NotificationsScreen() {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [category, setCategory] = useState<NotificationCategory | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -227,7 +223,12 @@ export default function NotificationsScreen() {
   const remove = useDeleteNotifications();
 
   const sections = useMemo(
-    () => groupByDay(notifications).map((day) => ({ title: day.title, data: day.items })),
+    () =>
+      groupByDay(notifications).map(({ items }) => ({
+        // The day as the whole app names it: "Yesterday", "Sat, Dec 19".
+        title: dayLabel(items[0].createdAt),
+        data: items,
+      })),
     [notifications],
   );
 
@@ -237,8 +238,28 @@ export default function NotificationsScreen() {
     setRefreshing(false);
   };
 
-  const toggleRead = (n: AppNotification) =>
-    n.readAt ? markUnread.mutate([n.id]) : markRead.mutate([n.id]);
+  /*
+   * mutateAsync, not per-call callbacks: those are dropped for every swipe but
+   * the last, and once the list has closed, and a failure then said nothing.
+   */
+  const setRead = (id: string, read: boolean): void => {
+    (read ? markRead : markUnread)
+      .mutateAsync([id])
+      .catch((error: unknown) =>
+        toastError(read ? 'Couldn’t mark it as read' : 'Couldn’t mark it as unread', error, () => setRead(id, read)),
+      );
+  };
+  const markAllRead = (kind: NotificationCategory | null): void => {
+    markRead
+      .mutateAsync(kind ? { category: kind } : undefined)
+      .catch((error: unknown) => toastError('Couldn’t mark them all as read', error, () => markAllRead(kind)));
+  };
+  // At once, with nothing to undo it: the server has no way to bring one back.
+  const deleteOne = (id: string): void => {
+    remove
+      .mutateAsync([id])
+      .catch((error: unknown) => toastError('Couldn’t delete the notification', error, () => deleteOne(id)));
+  };
 
   /**
    * A row opens what it is about (board 280), where a push for the same thing
@@ -248,7 +269,7 @@ export default function NotificationsScreen() {
    * nowhere else to go. Opened is read, as with a push.
    */
   const openRow = (n: AppNotification) => {
-    if (!n.readAt) markRead.mutate([n.id]);
+    if (!n.readAt) setRead(n.id, true);
     const href = destination(n);
     if (!href || WORDS_ARE_THE_POINT.has(n.topic) || /^https?:\/\//.test(href)) {
       router.push(`/notifications/${n.id}` as never);
@@ -257,28 +278,10 @@ export default function NotificationsScreen() {
     openHref(href);
   };
 
-  const chip = (label: string, active: boolean, onPress: () => void) => (
-    <Pressable
-      key={label}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      // 44pt to tap, as everywhere else; it was 34.
-      className="h-11 justify-center rounded-full px-4 active:opacity-60"
-      style={{
-        backgroundColor: active ? palette.foreground : palette.card,
-        borderWidth: active ? 0 : 1,
-        borderColor: palette.border,
-      }}
-    >
-      <Text
-        className="text-meta"
-        style={{ color: active ? palette.background : palette.foreground, fontWeight: active ? '600' : '500' }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
+  const showAll = () => {
+    setUnreadOnly(false);
+    setCategory(null);
+  };
 
   const emptyTitle = unreadOnly
     ? 'Nothing unread'
@@ -287,26 +290,26 @@ export default function NotificationsScreen() {
       : 'Nothing yet';
 
   return (
-    // 'top' as well as 'bottom'. The stack runs headerShown:false, so nothing
-    // above this reserves the status bar.
-    <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
+    // The stack runs headerShown:false, so nothing above this reserves the
+    // status bar.
+    <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScreenHeader
         title="Notifications"
         subtitle={unread > 0 ? `${unread} unread` : undefined}
         right={
-          <View className="flex-row items-center">
-            <HeaderIconButton
+          <>
+            <IconButton
               icon={CheckCheckIcon}
               label="Mark all read"
-              onPress={() => markRead.mutate(category ? { category } : undefined)}
+              onPress={() => markAllRead(category)}
               disabled={unread === 0 || markRead.isPending}
             />
-            <HeaderIconButton
+            <IconButton
               icon={SlidersHorizontalIcon}
               label="Notification settings"
               onPress={() => router.push('/settings/notifications' as never)}
             />
-          </View>
+          </>
         }
       />
 
@@ -314,20 +317,19 @@ export default function NotificationsScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8, paddingHorizontal: 20, paddingBottom: 12 }}
+          // The 4 above is the chips' own reach: past the scroller a tap is lost.
+          contentContainerStyle={{ gap: 8, paddingHorizontal: PAGE_MARGIN, paddingTop: 4, paddingBottom: 10 }}
         >
-          {chip('All', !unreadOnly && !category, () => {
-            setUnreadOnly(false);
-            setCategory(null);
-          })}
-          {chip(unread > 0 ? `Unread · ${unread}` : 'Unread', unreadOnly, () =>
-            setUnreadOnly(!unreadOnly),
-          )}
-          {FILTER_CATEGORIES.map((key) =>
-            chip(CATEGORY_LABELS[key], category === key, () =>
-              setCategory(category === key ? null : key),
-            ),
-          )}
+          <FilterChip label="All" on={!unreadOnly && !category} onPress={showAll} />
+          <FilterChip label="Unread" count={unread} on={unreadOnly} onPress={() => setUnreadOnly(!unreadOnly)} />
+          {FILTER_CATEGORIES.map((key) => (
+            <FilterChip
+              key={key}
+              label={CATEGORY_LABELS[key]}
+              on={category === key}
+              onPress={() => setCategory(category === key ? null : key)}
+            />
+          ))}
         </ScrollView>
       </View>
 
@@ -336,30 +338,19 @@ export default function NotificationsScreen() {
       <FinishSetupPinned />
 
       {isLoading && notifications.length === 0 ? (
-        <ActivityIndicator color={palette.primary} className="mt-10" />
+        <CardListSkeleton />
       ) : loadFailed && notifications.length === 0 ? (
         <LoadFailed what="your notifications" onRetry={() => refetch()} />
-      ) : notifications.length === 0 ? (
-        <View className="mt-4">
-          <EmptyState
-            icon={BellIcon}
-            title={emptyTitle}
-            body="Applications, answers, bookings and client picks will show up here."
-          />
-        </View>
       ) : (
         <SectionList
           sections={sections}
           keyExtractor={(n) => n.id}
           stickySectionHeadersEnabled={false}
-          contentContainerStyle={{ paddingBottom: 40 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: pageBottom }}
           renderSectionHeader={({ section }) => (
-            <Text
-              className="text-muted-foreground px-5 pb-2 pt-4 text-eyebrow font-bold uppercase"
-              style={{ letterSpacing: 1.5 }}
-            >
+            <SectionHeading quiet className={`px-5 pb-2 ${section.title === sections[0].title ? 'pt-2' : 'pt-5'}`}>
               {section.title}
-            </Text>
+            </SectionHeading>
           )}
           renderItem={({ item, index, section }) => (
             <Row
@@ -368,8 +359,8 @@ export default function NotificationsScreen() {
               first={index === 0}
               last={index === section.data.length - 1}
               palette={palette}
-              onToggleRead={toggleRead}
-              onDelete={(n) => remove.mutate([n.id])}
+              onToggleRead={(n) => setRead(n.id, !n.readAt)}
+              onDelete={(n) => deleteOne(n.id)}
               onOpen={openRow}
             />
           )}
@@ -377,11 +368,21 @@ export default function NotificationsScreen() {
             if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
           }}
           onEndReachedThreshold={0.5}
+          ListEmptyComponent={
+            <View className="flex-1 justify-center">
+              <EmptyState
+                icon={BellIcon}
+                title={emptyTitle}
+                body="Applications, answers, bookings and client picks will show up here."
+                action={unreadOnly || category ? { label: 'Show all', onPress: showAll } : undefined}
+              />
+            </View>
+          }
           ListFooterComponent={
             isFetchingNextPage ? (
               <ActivityIndicator color={palette.primary} className="mt-5" />
-            ) : !hasNextPage ? (
-              <Text className="text-muted-foreground mt-6 text-center text-meta">
+            ) : !hasNextPage && notifications.length > 0 ? (
+              <Text className="mt-5 px-5 text-center text-muted-foreground text-meta">
                 That is everything from the last 90 days.
               </Text>
             ) : null

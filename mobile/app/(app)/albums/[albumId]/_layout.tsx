@@ -12,6 +12,11 @@ export default function AlbumMediaLayout() {
       {/* Full screen and dark like the viewer it opens from; a drag down
           would throw away a crop being dragged, so it doesn't close that way. */}
       <Stack.Screen name="edit" options={{ animation: 'fade', gestureEnabled: false }} />
+      {/* A form with an X and one Save, so it rises like the others (CREATE_FORMS). */}
+      <Stack.Screen
+        name="retention"
+        options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+      />
       <Stack.Screen name="videos" />
       <Stack.Screen name="audio" />
     </Stack>

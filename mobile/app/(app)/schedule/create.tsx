@@ -1,4 +1,3 @@
-import { Alert } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { DetailFallback } from '@/components/DetailFallback';
 import { InsetFrame } from '@/components/InsetFrame';
@@ -13,17 +12,19 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormHeader } from '@/components/FormHeader';
+import { goBackOr } from '@/components/ScreenHeader';
 import { useEffect, useRef, useState } from 'react';
 import {
   TagIcon, ScissorsIcon, EyeIcon, PackageIcon, PresentationIcon,
   CalendarDaysIcon, ClockIcon, FolderIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import { DateTimeField, InvitePeoplePicker } from '@/components';
+import { DateTimeField } from '@/components/DateTimeField';
+import { InvitePeoplePicker } from '@/components/EventInvites';
 import { LocationField } from '@/components/LocationField';
 import {
-  ChoiceChip, ChoiceChips, FormCard, FormField, FormFooter, FormHint, FormInput, FormRow, FormSection,
-  FormSwitchRow, FormSaveError } from '@/components/Form';
+  ChoiceChip, ChoiceChips, FormCard, FormField, FormFooter, FormHint, FormInput, FormRow, FormSaveError,
+  FormSection, FormSwitchRow,
+} from '@/components/Form';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
 import type { EventType } from '@/src/api';
 import {
@@ -32,16 +33,13 @@ import {
   dateToTimeString,
   parseDateKey,
 } from '@/src/lib/calendar';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { serverWords } from '@/src/lib/say-error';
+import { toast } from '@/src/lib/toast';
 
-cssInterop(TagIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ScissorsIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(EyeIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(PackageIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(PresentationIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(CalendarDaysIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(ClockIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+/** Where the form closes to when nothing is behind it. */
+const SCHEDULE = '/(app)/(tabs)/schedule';
 
 const EVENT_TYPES: { key: EventType; label: string; icon: typeof TagIcon }[] = [
   { key: 'event', label: 'Event', icon: CalendarDaysIcon },
@@ -57,7 +55,6 @@ const OTHER_LABEL_MAX = 40;
 
 /** The sheet's value for no workspace: it chooses among strings. */
 const NO_WORKSPACE = 'none';
-
 
 export default function CreateEventScreen() {
   // A code fetched from email, or a form half filled: see useHoldUpdates.
@@ -134,12 +131,12 @@ export default function CreateEventScreen() {
     setSelectedWsId(existing.workspace_id ?? null);
   }, [existing]);
 
-  // Archived ones too, so an event already filed under one still shows it.
   const { allowLeave } = useDiscardGuard(
-    { eventType, otherLabel, location, title, description, when: when.getTime(), hasTime, guests },
+    { eventType, otherLabel, location, title, description, when: when.getTime(), hasTime, guests, workspace: selectedWsId },
     !editing || (!!existing && prefilledFor.current === existing.id),
   );
 
+  // Archived ones too, so an event already filed under one still shows it.
   const { workspaces: listed } = useWorkspaces(
     { orderBy: 'name', direction: 'asc', limit: 100, archived: 'include' },
     { enabled: !!user?.id },
@@ -213,9 +210,9 @@ export default function CreateEventScreen() {
       {
         onSuccess: () => {
           allowLeave();
-          router.back();
+          goBackOr(SCHEDULE);
         },
-        onError: (err: any) => setSaveError(err),
+        onError: (err) => setSaveError(err),
       },
     );
   };
@@ -240,16 +237,16 @@ export default function CreateEventScreen() {
           //
           // Awaited before leaving. It was fired and then the screen replaced
           // at once, and a mutation's own callbacks do not run once the screen
-          // that made it is gone — so this alert could never appear, and a
-          // failed invitation went unmentioned.
+          // that made it is gone — so this could never be said, and a failed
+          // invitation went unmentioned.
           if (guests.length > 0) {
             try {
               await inviteToEvent.mutateAsync({ eventId: event.id, userIds: guests });
-            } catch (err: any) {
-              Alert.alert(
-                'Event created, but the invitations failed',
-                serverWords(err) ?? 'Try inviting them from the event.',
-              );
+            } catch (err) {
+              toast({
+                text: `Event created, but the invitations failed. ${serverWords(err) ?? 'Try inviting them from the event.'}`,
+                icon: 'failed',
+              });
             }
           }
           allowLeave();
@@ -259,7 +256,7 @@ export default function CreateEventScreen() {
         // hides the difference between a validation problem, an expired
         // session and the server being unreachable — all of which need a
         // different response from the user.
-        onError: (err: any) => setSaveError(err),
+        onError: (err) => setSaveError(err),
       },
     );
   };
@@ -269,9 +266,11 @@ export default function CreateEventScreen() {
   if (editing && !existing) {
     return (
       <DetailFallback
+        form
         title="Edit event"
         what="this event"
         gone="It was deleted, or you were taken off it."
+        fallback={SCHEDULE}
         error={existingError}
         failed={existingFailed || existingPaused}
         onRetry={() => void refetchExisting()}
@@ -281,7 +280,7 @@ export default function CreateEventScreen() {
 
   return (
     <InsetFrame edges={['top']}>
-      <FormHeader title={editing ? 'Edit event' : 'New event'} />
+      <FormHeader title={editing ? 'Edit event' : 'New event'} onClose={() => goBackOr(SCHEDULE)} />
       {/* Lifts the form above the keyboard. Without this the fields nearest
           the bottom sat underneath it on iOS with no way to scroll to them. */}
       <KeyboardFrame>
@@ -289,7 +288,7 @@ export default function CreateEventScreen() {
           keyboardDismissMode="on-drag"
           className="flex-1"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 24 }}
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
           keyboardShouldPersistTaps="handled"
         >
           {/* What it is, first: it was third, under a row of chips. */}
@@ -357,7 +356,7 @@ export default function CreateEventScreen() {
           </FormSection>
 
           <FormField label="Where" optional>
-            <LocationField form value={location} onChange={setLocation} placeholder="Cebu City, or the venue" />
+            <LocationField form label="Where" value={location} onChange={setLocation} placeholder="Cebu City, or the venue" />
           </FormField>
 
           {/* Workspace — the organiser's to decide, so hidden when editing
@@ -408,10 +407,11 @@ export default function CreateEventScreen() {
         {/* One button. There was a Cancel beside it, and an X above that
             already did the same thing. */}
         <FormFooter
-          label={editing ? 'Save changes' : 'Create event'}
+          label={saving ? (editing ? 'Saving…' : 'Creating…') : editing ? 'Save changes' : 'Create event'}
           onPress={() => {
             setSaveError(null);
-            (editing ? handleUpdate() : handleCreate());
+            if (editing) handleUpdate();
+            else handleCreate();
           }}
           notice={saveError ? <FormSaveError error={saveError} title={editing ? 'Couldn’t save the event' : 'Couldn’t create the event'} /> : undefined}
           disabled={!canSave}

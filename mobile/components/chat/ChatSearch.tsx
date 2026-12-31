@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
-import { ChevronDownIcon, ChevronUpIcon, InfoIcon, SearchIcon, XIcon } from 'lucide-react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { ChevronDownIcon, ChevronUpIcon, InfoIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { usePlaceholderColor } from '@/components/Form';
+import { IconButton, TextButton } from '@/components/Button';
+import { SearchField } from '@/components/SearchField';
+import { useTheme } from '@/src/hooks';
+import { PALETTES } from '@/theme';
 
-for (const Icon of [ChevronDownIcon, ChevronUpIcon, InfoIcon, SearchIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(InfoIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /** Searching one chat: the thread's header becomes the box, with Done to go back. */
 export function ChatSearchHeader({
@@ -20,42 +21,16 @@ export function ChatSearchHeader({
   onDone: () => void;
   autoFocus: boolean;
 }) {
-  const placeholder = usePlaceholderColor();
   return (
-    <View className="min-h-[56px] pl-3 pr-1 py-1.5 flex-row items-center gap-2">
-      <View className="flex-1 h-11 rounded-[14px] bg-muted flex-row items-center gap-2.5 pl-3.5 pr-1.5">
-        <SearchIcon size={18} className="text-muted-foreground" />
-        <TextInput
-          value={value}
-          onChangeText={onChangeText}
-          placeholder="Search this chat"
-          placeholderTextColor={placeholder}
-          accessibilityLabel="Search this chat"
-          autoFocus={autoFocus}
-          autoCorrect={false}
-          returnKeyType="search"
-          className="flex-1 text-foreground text-body"
-        />
-        {value.length > 0 ? (
-          <Pressable
-            onPress={() => onChangeText('')}
-            accessibilityRole="button"
-            accessibilityLabel="Clear"
-            hitSlop={6}
-            className="w-8 h-8 items-center justify-center active:opacity-60"
-          >
-            <XIcon size={16} className="text-muted-foreground" />
-          </Pressable>
-        ) : null}
-      </View>
-      <Pressable
-        onPress={onDone}
-        accessibilityRole="button"
-        accessibilityHint="Goes back to the latest messages"
-        className="h-11 px-2.5 items-center justify-center active:opacity-60"
-      >
-        <Text className="text-primary text-body font-semibold">Done</Text>
-      </Pressable>
+    <View className="min-h-[56px] px-5 py-1.5 flex-row items-center gap-3">
+      <SearchField
+        value={value}
+        onChangeText={onChangeText}
+        placeholder="Search this chat"
+        autoFocus={autoFocus}
+        className="flex-1"
+      />
+      <TextButton label="Done" accessibilityHint="Goes back to the latest messages" onPress={onDone} />
     </View>
   );
 }
@@ -85,6 +60,8 @@ export function ChatSearchCount({
   onOlder: () => void;
   onNewer: () => void;
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const hasOlder = total > 0 && at < total - 1;
   const hasNewer = total > 0 && at > 0;
   let line: ReactNode;
@@ -118,35 +95,15 @@ export function ChatSearchCount({
   }
   return (
     <View
-      className="h-12 pl-5 pr-1 flex-row items-center gap-1 border-b border-border/50"
+      className="min-h-12 pl-5 pr-3 flex-row items-center gap-1 border-b border-border/40"
       accessibilityLiveRegion="polite"
     >
       <View className="flex-1 min-w-0 flex-row items-center gap-2">
         {line}
-        {loading && total > 0 ? <ActivityIndicator size="small" /> : null}
+        {loading && total > 0 ? <ActivityIndicator size="small" color={palette.primary} /> : null}
       </View>
-      <Pressable
-        onPress={onOlder}
-        disabled={!hasOlder}
-        accessibilityRole="button"
-        accessibilityLabel="Older match"
-        accessibilityState={{ disabled: !hasOlder }}
-        className="w-11 h-11 items-center justify-center active:opacity-60"
-        style={{ opacity: hasOlder ? 1 : 0.35 }}
-      >
-        <ChevronUpIcon size={20} className="text-foreground" />
-      </Pressable>
-      <Pressable
-        onPress={onNewer}
-        disabled={!hasNewer}
-        accessibilityRole="button"
-        accessibilityLabel="Newer match"
-        accessibilityState={{ disabled: !hasNewer }}
-        className="w-11 h-11 items-center justify-center active:opacity-60"
-        style={{ opacity: hasNewer ? 1 : 0.35 }}
-      >
-        <ChevronDownIcon size={20} className="text-foreground" />
-      </Pressable>
+      <IconButton icon={ChevronUpIcon} label="Older match" disabled={!hasOlder} onPress={onOlder} />
+      <IconButton icon={ChevronDownIcon} label="Newer match" disabled={!hasNewer} onPress={onNewer} />
     </View>
   );
 }
@@ -155,11 +112,11 @@ export function ChatSearchCount({
 export function ChatSearchFooter({ bottomInset }: { bottomInset: number }) {
   return (
     <View
-      className="px-5 pt-3 flex-row items-center gap-2.5 border-t border-border/50"
+      className="px-5 pt-3 flex-row items-center gap-2.5 border-t border-border/40"
       style={{ paddingBottom: bottomInset + 12 }}
     >
       <InfoIcon size={16} className="text-muted-foreground" />
-      <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">
+      <Text className="flex-1 text-muted-foreground text-meta">
         Searching the list finds this chat too, and opens it here
       </Text>
     </View>

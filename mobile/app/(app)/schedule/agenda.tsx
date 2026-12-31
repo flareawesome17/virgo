@@ -1,51 +1,51 @@
 import { View, Text, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useAuth, useReminders, useScheduleEventRange, useTheme } from '@/src/hooks';
+import { useAuth, useReminders, useScheduleEventRange } from '@/src/hooks';
 import { useLocalSearchParams, router } from 'expo-router';
-import { PlusIcon, BellIcon, AlarmClockIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { BellIcon, BellOffIcon, PlusIcon } from 'lucide-react-native';
 import {
   dateToKey,
   eventColor,
   eventTypeLabel,
+  formatTime,
   isSameDayKey,
-  labelForDateKey,
   parseDateKey,
 } from '@/src/lib/calendar';
-import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
-import { PALETTES } from '@/theme';
+import { IconButton } from '@/components/Button';
+import { FormCard, FormSection } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
+import { goBackOr, ScreenHeader } from '@/components/ScreenHeader';
+import { Skeleton } from '@/components/Skeleton';
+import { clockTime, dayLabel } from '@/src/lib/dates';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
 import { plural } from '@/src/lib/workspaces';
 
-cssInterop(BellIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(AlarmClockIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-
-function formatTime(timeStr: string | null): string {
-  if (!timeStr) return '';
-  const [h, m] = timeStr.split(':');
-  const hour = parseInt(h), ampm = hour >= 12 ? 'PM' : 'AM', h12 = hour % 12 || 12;
-  return `${h12}:${m} ${ampm}`;
-}
-/*
- * The day's own label and "today", from the date key as a LOCAL date. These
- * parsed `YYYY-MM-DD` with new Date(), which is UTC midnight — the day before
- * anywhere west of UTC.
- */
-const dateLabel = (key: string) => {
-  const label = labelForDateKey(key);
-  return label === 'Today' || label === 'Tomorrow'
-    ? label
-    : parseDateKey(key).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-};
+/** Where Back goes when this was opened from outside the app. */
+const SCHEDULE = '/(app)/(tabs)/schedule';
 
 /** Where the timeline starts when nothing is earlier. */
 const DAY_STARTS = 6;
 
+/** The column the hours stand in: "12 PM" and "All day" on one line, at a large text size too. */
+const HOUR_COLUMN = 'w-[56px] items-end pt-1';
+
+function HourLabel({ children, now }: { children: string; now?: boolean }) {
+  return (
+    <Text
+      numberOfLines={1}
+      maxFontSizeMultiplier={1.3}
+      className={`text-meta font-semibold ${now ? 'text-primary' : 'text-muted-foreground'}`}
+    >
+      {children}
+    </Text>
+  );
+}
+
 export default function AgendaScreen() {
   const { date } = useLocalSearchParams<{ date: string }>();
   const { user } = useAuth();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
 
   // A single-day agenda is the range endpoint with from == to; it already
   // orders by event_date then event_time, which is what this screen wants.
@@ -89,138 +89,162 @@ export default function AgendaScreen() {
   const earliest = Math.min(DAY_STARTS, ...Object.keys(eventsByHour).map(Number));
   const HOURS = Array.from({ length: 24 - earliest }, (_, i) => i + earliest);
 
-  const renderEvent = (ev: (typeof events)[number]) => {
-    const color = eventColor(ev.event_type);
-    return (
-      <Pressable key={ev.id} onPress={() => router.push(`/schedule/${ev.id}`)}
-        accessibilityRole="button"
-        className="bg-card rounded-2xl p-3 flex-row items-center gap-3 active:scale-[0.97]"
-        style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-        <View style={{ width: 3, height: 34, borderRadius: 2, backgroundColor: color }} />
-        <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body font-bold" numberOfLines={1}>{ev.title}</Text>
-          {ev.description ? <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>{ev.description}</Text> : null}
-        </View>
-        <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, backgroundColor: `${color}14` }}>
-          <Text numberOfLines={1} className="text-meta font-semibold" style={{ color }}>{eventTypeLabel(ev)}</Text>
-        </View>
-      </Pressable>
-    );
-  };
+  /** One hour's events in a card, a row each, drawn as Schedule draws them. */
+  const renderEvents = (list: typeof events) => (
+    <FormCard>
+      {list.map((ev, i) => {
+        const about = [eventTypeLabel(ev), ev.description?.trim()].filter(Boolean).join(' · ');
+        // The hour is written beside the card; half past needs saying here.
+        const past = ev.event_time && !/^\d+:00/.test(ev.event_time) ? formatTime(ev.event_time) : null;
+        return (
+          <Pressable
+            key={ev.id}
+            onPress={() => router.push(`/schedule/${ev.id}`)}
+            accessibilityRole="button"
+            accessibilityLabel={[ev.title, ev.event_time ? formatTime(ev.event_time) : 'All day', about].join(', ')}
+            className={`min-h-[60px] flex-row items-center px-4 py-2.5 active:opacity-60 ${i > 0 ? 'border-t border-border/40' : ''}`}
+          >
+            <View className="flex-1 min-w-0">
+              <Text className="text-foreground text-body font-semibold" numberOfLines={1}>{ev.title}</Text>
+              <View className="flex-row items-center gap-1.5">
+                <View className="w-2 h-2 rounded-full" style={{ backgroundColor: eventColor(ev.event_type) }} />
+                <Text className="flex-1 text-muted-foreground text-meta" numberOfLines={1}>
+                  {[past, about].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+            </View>
+          </Pressable>
+        );
+      })}
+    </FormCard>
+  );
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <ScrollView className="flex-1" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
-        <ScreenHeader
-          title={date ? dateLabel(date) : 'Agenda'}
-          subtitle={
-            loading
-              ? 'Loading…'
-              : failed
-                ? undefined
-                : events.length + dayReminders.length === 0
-                  ? 'Nothing planned'
-                  : [events.length ? plural(events.length, 'event', 'events') : null, dayReminders.length ? plural(dayReminders.length, 'reminder', 'reminders') : null].filter(Boolean).join(' · ')
-          }
-          right={
-            // Without a date (a bare deep link) this sent "date=undefined", an
-            // Invalid Date in the new event's pickers.
-            <HeaderIconButton
-              icon={PlusIcon}
-              label="New event"
-              onPress={() => router.push(date ? `/schedule/create?date=${date}` : '/schedule/create')}
-            />
-          }
-        />
+      <ScreenHeader
+        title={date ? dayLabel(date) : 'Agenda'}
+        subtitle={
+          loading
+            ? 'Loading…'
+            : failed
+              ? undefined
+              : events.length + dayReminders.length === 0
+                ? 'Nothing planned'
+                : [events.length ? plural(events.length, 'event', 'events') : null, dayReminders.length ? plural(dayReminders.length, 'reminder', 'reminders') : null].filter(Boolean).join(' · ')
+        }
+        onBack={() => goBackOr(SCHEDULE)}
+        right={
+          // Without a date (a bare deep link) this sent "date=undefined", an
+          // Invalid Date in the new event's pickers.
+          <IconButton
+            icon={PlusIcon}
+            label="New event"
+            onPress={() => router.push(date ? `/schedule/create?date=${date}` : '/schedule/create')}
+          />
+        }
+      />
 
-        {failed ? (
-          <View className="mt-16">
-            <LoadFailed what="this day" onRetry={retry} compact />
-          </View>
-        ) : loading ? (
-          <View className="px-5 mt-5 gap-3" accessibilityLabel="Loading">
-            {[0, 1, 2, 3].map((i) => (
-              <View key={i} className="flex-row gap-3">
-                <View className="w-[52px] h-4 rounded bg-muted" />
-                <View className="flex-1 h-14 rounded-2xl bg-muted" style={{ opacity: 1 - i * 0.2 }} />
-              </View>
-            ))}
-          </View>
-        ) : (
-        <>
-        {/* All day */}
-        {allDay.length > 0 && (
-          <View className="px-5 mt-5 flex-row gap-3">
-            <View className="w-[52px] items-end pt-1">
-              <Text className="text-meta font-bold text-muted-foreground">All day</Text>
-            </View>
-            <View className="flex-1 ml-3 gap-2">{allDay.map(renderEvent)}</View>
-          </View>
-        )}
-
-        {/* Timeline */}
-        <View className="px-5 mt-5">
-          {HOURS.map((hour) => {
-            const hourEvents = eventsByHour[hour] || [];
-            const ampm = hour >= 12 ? 'PM' : 'AM';
-            const h12 = hour % 12 || 12;
-            const label = `${h12}:00 ${ampm}`;
-            const now = new Date();
-            const isNow = date && isSameDayKey(date, now) && now.getHours() === hour;
-
-            return (
-              <View key={hour} className="flex-row gap-3 min-h-[48px]">
-                {/* Time label */}
-                <View className="w-[52px] items-end pt-1">
-                  <Text className={`text-meta font-bold ${isNow ? 'text-primary' : 'text-muted-foreground'}`}>{label}</Text>
-                  {isNow && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: palette.primary, marginTop: 2 }} />}
-                </View>
-                {/* Events column */}
-                <View className="flex-1 pb-3" style={hour < 23 ? { borderLeftWidth: 1, borderLeftColor: palette.muted } : undefined}>
-                  {hourEvents.length > 0 ? (
-                    <View className="ml-3 gap-2">{hourEvents.map(renderEvent)}</View>
-                  ) : (
-                    <View className="ml-3 h-6" />
-                  )}
-                </View>
-              </View>
-            );
-          })}
-        </View>
-
-        {/* Reminders for this day */}
-        {dayReminders.length > 0 && (
-          <View className="px-5 mt-6">
-            <Text className="text-foreground text-control font-bold tracking-tight mb-3">Reminders</Text>
-            <View className="bg-card rounded-2xl overflow-hidden" style={{ shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-              {dayReminders.map((rem, i) => (
-                <Pressable key={rem.id} onPress={() => router.push(`/schedule/reminders/${rem.id}`)}
-                  accessibilityRole="button"
-                  className="flex-row items-center gap-3 px-4 py-3 active:opacity-60"
-                  style={i < dayReminders.length - 1 ? { borderBottomWidth: 1, borderBottomColor: palette.muted } : undefined}>
-                  <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: rem.is_alarm_enabled ? palette.primary + '18' : palette.mutedForeground + '20', alignItems: 'center', justifyContent: 'center' }}>
-                    {rem.is_alarm_enabled ? <AlarmClockIcon size={15} className="text-primary" /> : <BellIcon size={15} className="text-muted-foreground" />}
+      {failed ? (
+        <LoadFailed what="this day" onRetry={retry} />
+      ) : (
+        <ScrollView
+          className="flex-1"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            paddingHorizontal: PAGE_MARGIN,
+            paddingTop: 8,
+            paddingBottom: pageBottom,
+            gap: SECTION_GAP,
+          }}
+        >
+          {loading ? (
+            <View className="gap-3" accessible accessibilityLabel="Loading" accessibilityRole="progressbar">
+              {[0, 1, 2, 3].map((i) => (
+                <View key={i} className="flex-row gap-3" style={{ opacity: 1 - i * 0.2 }}>
+                  <Skeleton style={{ width: 56, height: 16 }} />
+                  <View className="flex-1">
+                    <Skeleton className="rounded-[20px]" style={{ height: 60 }} />
                   </View>
-                  <View className="flex-1 min-w-0">
-                    <Text className="text-foreground text-body font-semibold" numberOfLines={1}>{rem.title}</Text>
-                    {/* In words, with the time: an 8pt PUSH badge said less than
-                        nothing (board 336). */}
-                    <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-                      {[
-                        formatTime(new Date(rem.reminder_time).toTimeString().slice(0, 5)),
-                        rem.is_alarm_enabled ? 'Alarm' : null,
-                        rem.has_push_notification ? 'Notification' : null,
-                      ].filter(Boolean).join(' · ')}
-                    </Text>
-                  </View>
-                </Pressable>
+                </View>
               ))}
             </View>
-          </View>
-        )}
-        </>
-        )}
-      </ScrollView>
+          ) : (
+            <>
+              {/* All day */}
+              {allDay.length > 0 && (
+                <View className="flex-row gap-3">
+                  <View className={HOUR_COLUMN}>
+                    <HourLabel>All day</HourLabel>
+                  </View>
+                  <View className="flex-1 ml-3">{renderEvents(allDay)}</View>
+                </View>
+              )}
+
+              {/* Timeline */}
+              <View>
+                {HOURS.map((hour) => {
+                  const hourEvents = eventsByHour[hour] || [];
+                  const now = new Date();
+                  const isNow = !!date && isSameDayKey(date, now) && now.getHours() === hour;
+
+                  return (
+                    <View key={hour} className="flex-row gap-3 min-h-[48px]">
+                      <View className={HOUR_COLUMN}>
+                        <HourLabel now={isNow}>{`${hour % 12 || 12} ${hour >= 12 ? 'PM' : 'AM'}`}</HourLabel>
+                        {isNow && <View className="w-1.5 h-1.5 rounded-full bg-primary mt-0.5" />}
+                      </View>
+                      {/* Events column */}
+                      <View className={`flex-1 pl-3 pb-3 ${hour < 23 ? 'border-l border-border/40' : ''}`}>
+                        {hourEvents.length > 0 ? renderEvents(hourEvents) : null}
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+
+              {/* Reminders for this day */}
+              {dayReminders.length > 0 && (
+                <FormSection title="Reminders">
+                  <FormCard>
+                    {dayReminders.map((rem, i) => {
+                      const state = rem.is_completed ? 'Done' : Date.parse(rem.reminder_time) < Date.now() ? 'Overdue' : null;
+                      // In words, with the time: an 8pt PUSH badge said less
+                      // than nothing (board 336).
+                      const about = [
+                        clockTime(rem.reminder_time),
+                        rem.is_alarm_enabled ? 'Alarm' : null,
+                        rem.has_push_notification ? 'Notification' : null,
+                      ].filter(Boolean).join(' · ');
+                      return (
+                        <ListRow
+                          key={rem.id}
+                          first={i === 0}
+                          icon={rem.is_alarm_enabled ? BellIcon : BellOffIcon}
+                          title={rem.title}
+                          note={about}
+                          arrow={false}
+                          trailing={
+                            state ? (
+                              <View className="flex-row items-center gap-1.5">
+                                <View className={`w-2 h-2 rounded-full ${rem.is_completed ? 'bg-success' : 'bg-destructive'}`} />
+                                <Text className={`text-meta ${rem.is_completed ? 'text-secondary-foreground' : 'text-destructive'}`}>
+                                  {state}
+                                </Text>
+                              </View>
+                            ) : undefined
+                          }
+                          onPress={() => router.push(`/schedule/reminders/${rem.id}`)}
+                          accessibilityLabel={[rem.title, about, state].filter(Boolean).join(', ')}
+                        />
+                      );
+                    })}
+                  </FormCard>
+                </FormSection>
+              )}
+            </>
+          )}
+        </ScrollView>
+      )}
     </SafeAreaView>
   );
 }

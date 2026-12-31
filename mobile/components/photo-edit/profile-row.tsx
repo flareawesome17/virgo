@@ -57,6 +57,7 @@ export function ProfileRow({
           accessibilityRole="button"
           accessibilityLabel={`Profile: ${elsewhere ?? phoneLabel(chosen)}. ${open ? 'Hide' : 'Show'} the profiles`}
           accessibilityState={{ expanded: open }}
+          hitSlop={8}
           style={({ pressed }) => ({
             height: 28,
             maxWidth: '75%',
@@ -67,7 +68,7 @@ export function ProfileRow({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 4,
-            opacity: pressed ? 0.7 : 1,
+            opacity: pressed ? 0.6 : 1,
           })}
         >
           <Text numberOfLines={1} style={{ flexShrink: 1, color: EDITOR.text, fontSize: 13, fontWeight: '600' }}>
@@ -128,7 +129,7 @@ function ProfileTile({
       accessibilityLabel={`Profile ${label}`}
       accessibilityHint={look.description}
       accessibilityState={{ selected: on }}
-      style={({ pressed }) => ({ width: TILE_WIDTH, gap: 5, opacity: pressed ? 0.75 : 1 })}
+      style={({ pressed }) => ({ width: TILE_WIDTH, gap: 5, opacity: pressed ? 0.6 : 1 })}
     >
       <View
         style={{
@@ -149,7 +150,7 @@ function ProfileTile({
           </Canvas>
         )}
       </View>
-      <Text numberOfLines={1} style={{ color: on ? EDITOR.text : EDITOR.soft, fontSize: 12, fontWeight: on ? '700' : '500' }}>
+      <Text numberOfLines={1} style={{ color: on ? EDITOR.text : EDITOR.soft, fontSize: 13, fontWeight: on ? '700' : '500' }}>
         {label}
       </Text>
     </Pressable>

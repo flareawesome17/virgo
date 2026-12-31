@@ -1,8 +1,11 @@
 import type { ReactNode, Ref } from 'react';
 import { Pressable, Text, View, useWindowDimensions, type AccessibilityActionEvent } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import { Button } from '@/components/Button';
+import { PAGE_MARGIN } from '@/src/lib/layout';
+import { BUBBLE_SHARE } from '../LinkPreviewCard';
 
-/** How wide a card on someone's side is, as on the boards; never past 80% of the thread. */
+/** How wide a card on someone's side is, as on the boards; never past BUBBLE_SHARE of the thread. */
 export const CARD_WIDTH = 280;
 
 /**
@@ -16,6 +19,28 @@ export function holdActions(onHold: () => void) {
       if (e.nativeEvent.actionName === 'longpress') onHold();
     },
   };
+}
+
+/**
+ * The outside of a card on someone's side: its corners, and the accent's edge
+ * on yours or a hairline on theirs. The card shown while one is on its way
+ * wears it too, so it does not change shape when it is sent.
+ */
+export function cardEdge(mine: boolean) {
+  return {
+    className: mine ? 'border-[1.5px] border-action' : 'border border-border/40',
+    style: {
+      borderRadius: 20,
+      borderBottomRightRadius: mine ? 6 : 20,
+      borderBottomLeftRadius: mine ? 20 : 6,
+    },
+  };
+}
+
+/** As wide as asked, and never past BUBBLE_SHARE of the thread. */
+export function useCardWidth(width: number): number {
+  const { width: windowWidth } = useWindowDimensions();
+  return Math.min(width, Math.floor((windowWidth - PAGE_MARGIN * 2) * BUBBLE_SHARE));
 }
 
 /**
@@ -63,8 +88,8 @@ export function CardFrame({
   pills: ReactNode;
   children: ReactNode;
 }) {
-  const { width: windowWidth } = useWindowDimensions();
-  const side = Math.min(width, Math.floor((windowWidth - 32) * 0.8));
+  const side = useCardWidth(width);
+  const edge = cardEdge(mine);
   const whole = !!onPress;
 
   return (
@@ -85,18 +110,9 @@ export function CardFrame({
         accessibilityHint={whole ? hint : undefined}
         {...(whole ? holdActions(onHold) : {})}
         className={`bg-card overflow-hidden ${whole ? 'active:opacity-60' : ''} ${
-          centred ? 'my-1.5 border border-border/40' : mine ? 'border-[1.5px] border-action' : 'border border-border/40'
-        } ${padded ? (centred ? 'p-4' : 'px-3.5 pt-3 pb-3.5') : ''}`}
-        style={
-          centred
-            ? { borderRadius: 20 }
-            : {
-                width: side,
-                borderRadius: 20,
-                borderBottomRightRadius: mine ? 6 : 20,
-                borderBottomLeftRadius: mine ? 20 : 6,
-              }
-        }
+          centred ? 'my-1.5 border border-border/40' : edge.className
+        } ${padded ? 'p-4' : ''}`}
+        style={centred ? { borderRadius: 20 } : { width: side, ...edge.style }}
       >
         {children}
       </Pressable>
@@ -127,7 +143,7 @@ export function CardKindLabel({
   return (
     <View className="flex-row items-center gap-1.5">
       <Icon size={14} className="text-muted-foreground" />
-      <Text className="flex-1 text-muted-foreground text-meta leading-4 font-bold" numberOfLines={1}>
+      <Text className="flex-1 text-muted-foreground text-meta font-bold" numberOfLines={1}>
         {label}
       </Text>
       {right}
@@ -150,22 +166,19 @@ export function CardButton({
   accessibilityLabel?: string;
 }) {
   return (
-    <Pressable
+    <Button
+      tone="quiet"
+      label={label}
       onPress={onPress}
       onLongPress={onHold}
-      delayLongPress={300}
       disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled: !!disabled }}
-      className="mt-2.5 h-10 rounded-xl bg-muted items-center justify-center active:opacity-60"
-    >
-      <Text className="text-foreground text-body font-semibold">{label}</Text>
-    </Pressable>
+      accessibilityLabel={accessibilityLabel}
+      className="mt-3"
+    />
   );
 }
 
 /** What a card says when the thing it shows is gone, or no longer its sender's to show. */
 export function CardGone({ words }: { words: string }) {
-  return <Text className="text-muted-foreground text-meta leading-5 italic">{words}</Text>;
+  return <Text className="text-muted-foreground text-meta italic">{words}</Text>;
 }

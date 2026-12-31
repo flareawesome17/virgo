@@ -1,39 +1,44 @@
 /**
  * The presets' sheets (boards 215–217): the list of groups, with Bring in and
- * Show or hide; the menu a held preset opens; renaming and moving one; and
- * New preset, which asks what the preset carries, as Lightroom's Create
- * Preset does.
+ * Show or hide; the menu a held preset opens; moving one (renaming one is
+ * RenameSheet, in sheet-parts.tsx); and New preset, which asks what the preset
+ * carries, as Lightroom's Create Preset does.
  */
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import {
-  CheckIcon,
   DownloadIcon,
   EyeIcon,
   EyeOffIcon,
   FolderInputIcon,
   PencilIcon,
+  PlusIcon,
   RefreshCwIcon,
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react-native';
-import { BottomSheet, useShade } from '@/components/BottomSheet';
+import { BottomSheet } from '@/components/BottomSheet';
+import { Button, TextButton } from '@/components/Button';
+import { FormInput } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
+import { SectionHeading } from '@/components/SectionHeading';
+import { PickMark } from '@/components/PickMark';
+import { PickRow } from '@/components/PickRow';
+import { SheetHeader } from '@/components/SheetHeader';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 import { changedGroups, type GroupKey, type Preset } from '@/src/lib/photo-edit/presets';
 import type { PresetGroup } from '@/src/lib/photo-edit/preset-groups';
 import type { Recipe } from '@/src/lib/photo-edit/recipe';
+import { SheetButtons, attempt } from './sheet-parts';
 
-const NAME_MAX = 80;
+/** A preset's name, at most what the API keeps. */
+export const PRESET_NAME_MAX = 80;
 const GROUP_MAX = 120;
 
 function usePalette() {
   const { isDark } = useTheme();
   return isDark ? PALETTES.dark : PALETTES.light;
-}
-
-function SectionLabel({ children }: { children: string }) {
-  return <Text className="text-muted-foreground text-xs font-bold uppercase tracking-wider px-2 pt-3 pb-1">{children}</Text>;
 }
 
 // ---------------------------------------------------------------- groups (215)
@@ -75,11 +80,8 @@ export function GroupsSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} dismissible={!bringing}>
-      <View style={{ flexShrink: 1, paddingHorizontal: 12, paddingBottom: 12 }}>
-        <Text accessibilityRole="header" className="text-foreground text-[19px] font-bold px-2 pt-1 pb-1">
-          {editing ? 'Show or hide groups' : 'Preset groups'}
-        </Text>
-        {editing && <Text className="text-muted-foreground text-[13px] leading-[18px] px-2 pb-1">Hidden here only: the computer still shows them.</Text>}
+      <SheetHeader title={editing ? 'Show or hide groups' : 'Preset groups'} note={editing ? 'Hidden here only: the computer still shows them.' : undefined} />
+      <View style={{ flexShrink: 1, paddingHorizontal: 13, paddingBottom: 12 }}>
         <ScrollView style={{ flexShrink: 1 }}>
           {shown.map((group) => {
             const label = lastKind !== group.kind ? SECTION[group.kind] : null;
@@ -90,21 +92,21 @@ export function GroupsSheet({
               group.kind === 'brought' ? `From Lightroom${group.approximate ? ' · some settings drawn close, not exact' : ''}` : null;
             return (
               <View key={`${group.kind}:${group.name}`}>
-                {label && <SectionLabel>{label}</SectionLabel>}
+                {label && <SectionHeading quiet className="px-2 pt-3 pb-1">{label}</SectionHeading>}
                 <Pressable
                   onPress={() => (editing ? onToggleHidden(group.name) : onChoose(group.name))}
                   accessibilityRole={editing ? 'switch' : 'button'}
                   accessibilityState={editing ? { checked: !isHidden } : { selected: on }}
                   accessibilityLabel={editing ? `${group.name}: ${isHidden ? 'hidden' : 'shown'}` : `${group.name}, ${group.presets.length} presets`}
-                  className={`flex-row items-center gap-2.5 min-h-[46px] px-2 rounded-xl active:opacity-70 ${on && !editing ? 'bg-muted' : ''}`}
+                  className={`flex-row items-center gap-3 min-h-[52px] px-2 rounded-[14px] active:opacity-60`}
                 >
-                  <View className="flex-1 py-1.5" style={{ opacity: editing && isHidden ? 0.45 : 1 }}>
-                    <Text numberOfLines={1} className={`text-foreground text-[15px] leading-5 ${on && !editing ? 'font-bold' : 'font-medium'}`}>
+                  <View className={`flex-1 py-2.5 ${editing && isHidden ? 'opacity-50' : ''}`}>
+                    <Text numberOfLines={1} className="text-foreground text-body font-semibold">
                       {group.name}
                     </Text>
-                    {sub && <Text className="text-muted-foreground text-xs leading-4">{sub}</Text>}
+                    {sub && <Text className="text-muted-foreground text-meta">{sub}</Text>}
                   </View>
-                  <Text className="text-muted-foreground text-[13px]" style={{ fontVariant: ['tabular-nums'] }}>
+                  <Text className="text-muted-foreground text-meta" style={{ fontVariant: ['tabular-nums'] }}>
                     {group.presets.length}
                   </Text>
                   {editing ? (
@@ -114,46 +116,25 @@ export function GroupsSheet({
                       <EyeIcon size={19} color={palette.foreground} />
                     )
                   ) : (
-                    on && <CheckIcon size={18} color={palette.primary} strokeWidth={2.6} />
+                    <PickMark on={on} />
                   )}
                 </Pressable>
               </View>
             );
           })}
         </ScrollView>
-        <View className="flex-row gap-2 pt-2">
+        <View className="flex-row gap-3 pt-3 px-2">
           {editing ? (
-            <Pressable onPress={() => setEditing(false)} accessibilityRole="button" className="flex-1 h-[46px] rounded-[14px] bg-action items-center justify-center active:opacity-85">
-              <Text className="text-action-foreground text-[15px] font-bold">Done</Text>
-            </Pressable>
+            <Button size="lg" label="Done" onPress={() => setEditing(false)} className="flex-1" />
           ) : (
             <>
-              <Pressable
-                onPress={onBringIn}
-                disabled={!!bringing}
-                accessibilityRole="button"
-                accessibilityLabel="Bring in presets from Files"
-                className="flex-1 h-[46px] rounded-[14px] bg-muted flex-row items-center justify-center gap-2 active:opacity-70"
-              >
-                {bringing ? <ActivityIndicator color={palette.foreground} /> : <DownloadIcon size={17} color={palette.foreground} />}
-                <Text numberOfLines={1} className="text-foreground text-sm font-bold">
-                  {bringing ?? 'Bring in presets'}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setEditing(true)}
-                disabled={!!bringing}
-                accessibilityRole="button"
-                className="flex-1 h-[46px] rounded-[14px] bg-muted flex-row items-center justify-center gap-2 active:opacity-70"
-              >
-                <EyeOffIcon size={17} color={palette.foreground} />
-                <Text className="text-foreground text-sm font-bold">Show or hide</Text>
-              </Pressable>
+              <Button tone="quiet" icon={DownloadIcon} label="Bring in" busy={bringing} onPress={onBringIn} accessibilityLabel="Bring in presets from Files" className="flex-1" />
+              <Button tone="quiet" icon={EyeOffIcon} label="Show or hide" disabled={!!bringing} onPress={() => setEditing(true)} className="flex-1" />
             </>
           )}
         </View>
         {!editing && (
-          <Text className="text-muted-foreground text-xs leading-4 px-1 pt-2">
+          <Text className="text-muted-foreground text-meta px-2 pt-2">
             Bring in .xmp, .lrtemplate or a .zip of them from Files, as on the computer. They go to your account and show there too.
           </Text>
         )}
@@ -166,9 +147,18 @@ export function GroupsSheet({
 
 export type PresetAction = 'update' | 'rename' | 'move' | 'delete' | 'hide';
 
-export function PresetMenu({ preset, onPick, onClose }: { preset: Preset | null; onPick: (action: PresetAction) => void; onClose: () => void }) {
-  const shade = useShade();
-  const palette = usePalette();
+export function PresetMenu({
+  preset,
+  onPick,
+  onClose,
+  onClosed,
+}: {
+  preset: Preset | null;
+  onPick: (action: PresetAction) => void;
+  onClose: () => void;
+  /** Once the menu has fully gone: the time to open what was picked. */
+  onClosed?: () => void;
+}) {
   const rows: { action: PresetAction; label: string; icon: LucideIcon; danger?: boolean }[] = preset?.builtIn
     ? [{ action: 'hide', label: `Hide this group`, icon: EyeOffIcon }]
     : [
@@ -178,162 +168,55 @@ export function PresetMenu({ preset, onPick, onClose }: { preset: Preset | null;
         { action: 'delete', label: 'Delete', icon: Trash2Icon, danger: true },
       ];
   return (
-    <Modal visible={!!preset} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={{ flex: 1, backgroundColor: shade, justifyContent: 'center', paddingHorizontal: 40 }}>
-        <Pressable accessibilityRole="menu" accessibilityLabel={preset?.name} onPress={() => {}} className="bg-card rounded-2xl p-1.5 border border-border">
-          <Text numberOfLines={1} className="text-muted-foreground text-[13px] font-bold px-2.5 pt-2 pb-1.5">
-            {preset?.name}
-            {preset?.builtIn ? ` · ${preset.group}` : ''}
-          </Text>
-          {preset?.builtIn && (
-            <Text className="text-muted-foreground text-xs leading-4 px-2.5 pb-1.5">Virgo’s own presets can’t be changed. Hidden here only.</Text>
-          )}
-          {rows.map(({ action, label, icon: Icon, danger }) => (
-            <Pressable
-              key={action}
-              onPress={() => onPick(action)}
-              accessibilityRole="menuitem"
-              className="flex-row items-center gap-3 min-h-[46px] px-2.5 rounded-xl active:bg-muted"
-            >
-              <Icon size={19} color={danger ? palette.destructive : palette.foreground} />
-              <Text className={`text-[15px] ${danger ? 'text-destructive' : 'text-foreground'}`}>{label}</Text>
-            </Pressable>
-          ))}
-        </Pressable>
-      </Pressable>
-    </Modal>
-  );
-}
-
-// ---------------------------------------------------------------- rename, move
-
-function Buttons({ busy, ready, label, onCancel, onDone }: { busy: boolean; ready: boolean; label: string; onCancel: () => void; onDone: () => void }) {
-  const palette = usePalette();
-  return (
-    <View className="flex-row gap-3 mt-5">
-      <Pressable onPress={onCancel} disabled={busy} accessibilityRole="button" className="flex-1 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-70">
-        <Text className="text-foreground text-[15px] font-semibold">Cancel</Text>
-      </Pressable>
-      <Pressable
-        onPress={onDone}
-        disabled={!ready || busy}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !ready, busy }}
-        className={`flex-[2] h-11 rounded-[14px] items-center justify-center active:opacity-85 ${ready ? 'bg-action' : 'bg-muted'}`}
-      >
-        {busy ? (
-          <ActivityIndicator color={palette.actionForeground} />
-        ) : (
-          <Text className={`text-[15px] font-semibold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>{label}</Text>
-        )}
-      </Pressable>
-    </View>
-  );
-}
-
-async function attempt(run: () => Promise<void>, setBusy: (busy: boolean) => void, setProblem: (problem: string | null) => void, onDone: () => void) {
-  setBusy(true);
-  setProblem(null);
-  try {
-    await run();
-    onDone();
-  } catch (err) {
-    setProblem(err instanceof Error && err.message ? err.message : 'Check your connection and try again.');
-  } finally {
-    setBusy(false);
-  }
-}
-
-export function RenameSheet({ preset, onSave, onClose }: { preset: Preset | null; onSave: (preset: Preset, name: string) => Promise<void>; onClose: () => void }) {
-  const palette = usePalette();
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    if (!preset) return;
-    setName(preset.name);
-    setProblem(null);
-  }, [preset]);
-  const ready = !!preset && name.trim().length > 0 && name.trim() !== preset.name;
-  const submit = () => preset && ready && void attempt(() => onSave(preset, name.trim()), setBusy, setProblem, onClose);
-  return (
-    <BottomSheet visible={!!preset} onClose={onClose} dismissible={!busy}>
-      <View style={{ paddingHorizontal: 20, paddingBottom: 12 }}>
-        <Text accessibilityRole="header" className="text-foreground text-[17px] leading-6 font-bold pt-1 pb-3">
-          Rename preset
-        </Text>
-        <TextInput
-          value={name}
-          onChangeText={setName}
-          autoFocus
-          selectTextOnFocus
-          maxLength={NAME_MAX}
-          placeholderTextColor={palette.mutedForeground}
-          returnKeyType="done"
-          onSubmitEditing={submit}
-          accessibilityLabel="Name"
-          className="rounded-[14px] border border-input bg-background px-4 h-12 text-foreground text-[15px]"
-        />
-        {problem && <Text className="text-destructive text-[13px] mt-2">Couldn’t rename it. {problem}</Text>}
-        <Buttons busy={busy} ready={ready} label="Rename" onCancel={onClose} onDone={submit} />
-      </View>
+    <BottomSheet visible={!!preset} onClose={onClose} onClosed={onClosed}>
+      <SheetHeader
+        title={preset ? `${preset.name}${preset.builtIn ? ` · ${preset.group}` : ''}` : ''}
+        note={preset?.builtIn ? 'Virgo’s own presets can’t be changed. Hidden here only.' : undefined}
+      />
+      {rows.map(({ action, label, icon, danger }) => (
+        <ListRow key={action} sheet icon={icon} title={label} danger={danger} onPress={() => onPick(action)} />
+      ))}
     </BottomSheet>
   );
 }
 
+// ---------------------------------------------------------------- moving one
+
 /** A choice of the person's groups, or a new one typed in. */
 function GroupPicker({ groups, value, onChange }: { groups: readonly string[]; value: string; onChange: (group: string) => void }) {
-  const palette = usePalette();
   // Only where it starts. After that the person says which it is: working it
   // out from the text again blanked "Wedding" at "Wed" for anyone with a group
   // called Wed.
   const [writing, setWriting] = useState(!groups.includes(value));
   return (
-    <View className="gap-1">
-      {groups.map((group) => {
-        const on = !writing && group === value;
-        return (
-          <Pressable
-            key={group}
-            onPress={() => {
-              setWriting(false);
-              onChange(group);
-            }}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
-            className={`flex-row items-center gap-3 min-h-[44px] px-3 rounded-xl ${on ? 'bg-muted' : ''}`}
-          >
-            <View className={`w-5 h-5 rounded-full items-center justify-center border-2 ${on ? 'border-primary' : 'border-input'}`}>
-              {on && <View className="w-2.5 h-2.5 rounded-full bg-primary" />}
-            </View>
-            <Text numberOfLines={1} className="flex-1 text-foreground text-[15px]">
-              {group}
-            </Text>
-          </Pressable>
-        );
-      })}
-      {writing ? (
-        <TextInput
-          value={value}
-          onChangeText={onChange}
-          autoFocus
-          maxLength={GROUP_MAX}
-          placeholder="New group name"
-          placeholderTextColor={palette.mutedForeground}
-          accessibilityLabel="New group name"
-          className="rounded-[14px] border border-input bg-background px-4 h-12 text-foreground text-[15px] mt-1"
+    <View className="gap-1" accessibilityRole="radiogroup">
+      {groups.map((group) => (
+        <PickRow
+          bare
+          className="px-2"
+          key={group}
+          title={group}
+          on={!writing && group === value}
+          onPress={() => {
+            setWriting(false);
+            onChange(group);
+          }}
         />
+      ))}
+      {writing ? (
+        <View className="px-2 pt-1">
+          <FormInput value={value} onChangeText={onChange} autoFocus maxLength={GROUP_MAX} placeholder="New group name" accessibilityLabel="New group name" />
+        </View>
       ) : (
-        <Pressable
+        <TextButton
+          label="New group"
+          icon={PlusIcon}
           onPress={() => {
             setWriting(true);
             onChange('');
           }}
-          accessibilityRole="button"
-          className="min-h-[44px] px-3 justify-center rounded-xl active:bg-muted"
-        >
-          <Text className="text-primary text-[15px] font-semibold">+ New group</Text>
-        </Pressable>
+          className="self-start px-2"
+        />
       )}
     </View>
   );
@@ -367,14 +250,20 @@ export function MoveSheet({
   const submit = () => preset && ready && void attempt(() => onMove(preset, group.trim()), setBusy, setProblem, onClose);
   return (
     <BottomSheet visible={!!preset} onClose={onClose} dismissible={!busy}>
-      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 12 }}>
-        <Text accessibilityRole="header" className="text-foreground text-[17px] leading-6 font-bold pt-1 pb-3">
-          Move “{preset?.name}” to
-        </Text>
+      <SheetHeader title={`Move “${preset?.name ?? ''}” to`} />
+      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 13 }}>
         {preset && <GroupPicker key={preset.id} groups={groups} value={group} onChange={setGroup} />}
-        {problem && <Text className="text-destructive text-[13px] mt-2">Couldn’t move it. {problem}</Text>}
-        <Buttons busy={busy} ready={ready} label="Move" onCancel={onClose} onDone={submit} />
+        {problem && <Text className="text-destructive text-meta mt-2 px-2">Couldn’t move it. {problem}</Text>}
       </ScrollView>
+      <SheetButtons
+        label="Move"
+        busyLabel="Moving…"
+        busy={busy}
+        ready={ready}
+        missing={group.trim() ? 'It’s in this group now. Choose another.' : 'Give the new group a name.'}
+        onCancel={onClose}
+        onDone={submit}
+      />
     </BottomSheet>
   );
 }
@@ -418,7 +307,6 @@ export function NewPresetSheet({
   onSave: (name: string, group: string, parts: GroupKey[], withLens: boolean) => Promise<void>;
   onClose: () => void;
 }) {
-  const palette = usePalette();
   const [name, setName] = useState('');
   const [group, setGroup] = useState(defaultGroup);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -446,54 +334,60 @@ export function NewPresetSheet({
   const ready = name.trim().length > 0 && group.trim().length > 0 && parts.length > 0;
   const submit = () => ready && void attempt(() => onSave(name.trim(), group.trim(), parts, chosen.has('lens')), setBusy, setProblem, onClose);
 
+  const missing = !changed.size
+    ? null
+    : !name.trim()
+      ? 'Give it a name to save it.'
+      : !group.trim()
+        ? 'Give the new group a name.'
+        : 'Choose at least one thing for it to carry.';
+
+  /** Asks before a typed name goes, as every form does (useDiscardGuard). */
+  const close = () => {
+    if (!name.trim()) {
+      onClose();
+      return;
+    }
+    Alert.alert('Discard this preset?', 'What you have typed here will be lost.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onClose },
+    ]);
+  };
+
   return (
-    <BottomSheet visible={visible} onClose={onClose} dismissible={!busy}>
-      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 12 }}>
-        <View className="flex-row items-center pt-1 pb-2">
-          <Text accessibilityRole="header" className="flex-1 text-foreground text-[19px] font-bold">
-            New preset
-          </Text>
-          <Pressable
-            onPress={submit}
-            disabled={!ready || busy}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !ready, busy }}
-            className={`h-[34px] px-4 rounded-full items-center justify-center ${ready ? 'bg-action' : 'bg-muted'}`}
-          >
-            {busy ? (
-              <ActivityIndicator color={palette.actionForeground} />
-            ) : (
-              <Text className={`text-sm font-bold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>Save</Text>
-            )}
-          </Pressable>
-        </View>
+    <BottomSheet visible={visible} onClose={close} dismissible={!busy}>
+      <SheetHeader title="New preset" />
+      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 13, paddingBottom: 4 }}>
         {changed.size === 0 ? (
-          <Text className="text-foreground text-[15px] mt-2">Make an edit first: there’s nothing to keep in a preset yet.</Text>
+          <Text className="text-foreground text-body px-2">Make an edit first: there’s nothing to keep in a preset yet.</Text>
         ) : (
           <>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              autoFocus
-              maxLength={NAME_MAX}
-              placeholder="Name, like Golden wedding"
-              placeholderTextColor={palette.mutedForeground}
-              returnKeyType="done"
-              accessibilityLabel="Name"
-              className="rounded-[14px] border border-input bg-background px-4 h-12 text-foreground text-[15px]"
-            />
-            <SectionLabel>Group</SectionLabel>
+            <View className="px-2">
+              <FormInput
+                value={name}
+                onChangeText={setName}
+                autoFocus
+                maxLength={PRESET_NAME_MAX}
+                placeholder="Name, like Golden wedding"
+                returnKeyType="done"
+                accessibilityLabel="Name"
+              />
+            </View>
+            <SectionHeading quiet className="px-2 pt-4 pb-1">Group</SectionHeading>
             <GroupPicker key={visible ? 'open' : 'shut'} groups={groups} value={group} onChange={setGroup} />
-            <SectionLabel>It carries</SectionLabel>
+            <SectionHeading quiet className="px-2 pt-4 pb-1">It carries</SectionHeading>
             {CARRY.map((choice) => {
               const available = has(choice);
-              const on = available && chosen.has(choice.key);
               return (
-                <Pressable
+                <PickRow
+                  bare
+                  className="px-2"
                   key={choice.key}
+                  many
+                  title={choice.label}
+                  note={available ? choice.detail : 'Not in this edit'}
+                  on={available && chosen.has(choice.key)}
                   disabled={!available}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on, disabled: !available }}
                   onPress={() =>
                     setChosen((now) => {
                       const next = new Set(now);
@@ -502,26 +396,17 @@ export function NewPresetSheet({
                       return next;
                     })
                   }
-                  className="flex-row items-center gap-3 py-2 px-1 active:opacity-70"
-                  style={{ opacity: available ? 1 : 0.45 }}
-                >
-                  <View className={`w-[22px] h-[22px] rounded-md items-center justify-center ${on ? 'bg-primary' : 'border-2 border-input'}`}>
-                    {on && <CheckIcon size={15} color={palette.primaryForeground} strokeWidth={3} />}
-                  </View>
-                  <View className="flex-1">
-                    <Text className="text-foreground text-[15px] leading-5">{choice.label}</Text>
-                    <Text className="text-muted-foreground text-xs leading-4">{available ? choice.detail : 'Not in this edit'}</Text>
-                  </View>
-                </Pressable>
+                />
               );
             })}
-            <Text className="text-muted-foreground text-xs leading-4 pt-2.5 px-1">
+            <Text className="text-muted-foreground text-meta pt-2.5 px-2">
               Kept in your account: it shows on the computer and the website too. The same choices as Lightroom’s Create Preset.
             </Text>
           </>
         )}
-        {problem && <Text className="text-destructive text-[13px] mt-2">Couldn’t save the preset. {problem}</Text>}
+        {problem && <Text className="text-destructive text-meta mt-2 px-2">Couldn’t save the preset. {problem}</Text>}
       </ScrollView>
+      <SheetButtons label="Save" busyLabel="Saving…" busy={busy} ready={ready} missing={missing} onCancel={close} onDone={submit} />
     </BottomSheet>
   );
 }

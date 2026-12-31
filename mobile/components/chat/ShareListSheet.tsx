@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
-import { ChevronRightIcon, FilmIcon, type LucideIcon } from 'lucide-react-native';
+import { ScrollView, View } from 'react-native';
+import { FilmIcon, type LucideIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   formatMoney,
@@ -12,18 +12,19 @@ import {
   type SendCardInput,
   type Showcase,
 } from '@/src/api';
-import { useBookings, useMoneyPackages, useMyJobs, useMyShowcases, useTheme } from '@/src/hooks';
+import { useBookings, useMoneyPackages, useMyJobs, useMyShowcases } from '@/src/hooks';
 import { BottomSheet } from '@/components/BottomSheet';
+import { EmptyState } from '@/components/EmptyState';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
 import { RemoteImage } from '@/components/RemoteImage';
-import { PALETTES } from '@/theme';
+import { SheetHeader } from '@/components/SheetHeader';
+import { RowsSkeleton } from '@/components/Skeleton';
+import { toast } from '@/src/lib/toast';
 import { CARD_ICON } from './cards/card-icons';
 import { useCardSender } from './cards/useCardSender';
-import { useChatToast } from './ChatToast';
 
-for (const Icon of [ChevronRightIcon, FilmIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(FilmIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 export type ShareListKind = 'booking' | 'job-post' | 'post' | 'package';
 
@@ -54,8 +55,6 @@ export function ShareListSheet({
   onSent: () => void;
 }) {
   const sender = useCardSender(conversationId);
-  const toast = useChatToast(12);
-  const showToast = toast.show;
   const [sendingKey, setSendingKey] = useState<string | null>(null);
 
   const send = useCallback(
@@ -69,11 +68,11 @@ export function ShareListSheet({
         },
         onError: (words) => {
           setSendingKey(null);
-          showToast(words);
+          toast({ text: words, icon: 'failed' });
         },
       });
     },
-    [sender, onSent, showToast],
+    [sender, onSent],
   );
 
   const close = () => {
@@ -88,24 +87,16 @@ export function ShareListSheet({
     <BottomSheet visible={kind !== null} onClose={close}>
       {kind && heading ? (
         <View style={{ flexShrink: 1 }}>
-          <Text className="text-foreground text-heading leading-[26px] font-bold px-5" accessibilityRole="header">
-            {heading.title}
-          </Text>
-          {heading.note ? (
-            <Text className="text-muted-foreground text-meta leading-[18px] px-5 pt-0.5">{heading.note}</Text>
-          ) : null}
-          <View className="pt-3" style={{ flexShrink: 1 }}>
-            {kind === 'booking' ? (
-              <BookingList sendingKey={sendingKey} busy={sender.isPending} onSend={send} />
-            ) : kind === 'job-post' ? (
-              <JobList sendingKey={sendingKey} busy={sender.isPending} onSend={send} />
-            ) : kind === 'post' ? (
-              <PostList sendingKey={sendingKey} busy={sender.isPending} onSend={send} />
-            ) : (
-              <PackageList sendingKey={sendingKey} busy={sender.isPending} onSend={send} />
-            )}
-          </View>
-          {toast.element}
+          <SheetHeader title={heading.title} note={heading.note} />
+          {kind === 'booking' ? (
+            <BookingList sendingKey={sendingKey} busy={sender.isPending} onSend={send} />
+          ) : kind === 'job-post' ? (
+            <JobList sendingKey={sendingKey} busy={sender.isPending} onSend={send} />
+          ) : kind === 'post' ? (
+            <PostList sendingKey={sendingKey} busy={sender.isPending} onSend={send} />
+          ) : (
+            <PackageList sendingKey={sendingKey} busy={sender.isPending} onSend={send} />
+          )}
         </View>
       ) : null}
     </BottomSheet>
@@ -125,7 +116,7 @@ function ListBody({
   what,
   onRetry,
   empty,
-  emptyIcon: Icon,
+  emptyIcon,
   emptyBody,
   children,
   count,
@@ -141,27 +132,10 @@ function ListBody({
   count: number;
   children: ReactNode;
 }) {
-  const { isDark } = useTheme();
-  if (count === 0 && isLoading) {
-    return (
-      <View className="items-center py-10">
-        <ActivityIndicator size="small" color={(isDark ? PALETTES.dark : PALETTES.light).primary} />
-      </View>
-    );
-  }
+  if (count === 0 && isLoading) return <RowsSkeleton label={`Loading ${what}`} />;
   if (count === 0 && loadFailed) return <LoadFailed compact what={what} onRetry={onRetry} />;
   if (count === 0) {
-    return (
-      <View className="items-center px-10 py-8">
-        <View className="w-12 h-12 rounded-full bg-primary/10 items-center justify-center">
-          <Icon size={22} className="text-primary" />
-        </View>
-        <Text className="text-foreground text-body font-bold text-center mt-3">{empty}</Text>
-        {emptyBody ? (
-          <Text className="text-muted-foreground text-meta leading-[18px] text-center mt-1">{emptyBody}</Text>
-        ) : null}
-      </View>
-    );
+    return <EmptyState compact icon={emptyIcon} title={empty} body={emptyBody} />;
   }
   return (
     <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 8 }}>
@@ -170,60 +144,38 @@ function ListBody({
   );
 }
 
+/** One thing to send: a tap sends it, so there is no arrow. */
 function Row({
   title,
   detail,
+  icon,
   lead,
   sending,
   disabled,
   onPress,
-  label,
 }: {
   title: string;
-  detail: string | null;
+  detail: string;
+  icon?: LucideIcon;
+  /** In place of the icon: a picture of it. */
   lead?: ReactNode;
   sending: boolean;
   disabled: boolean;
   onPress: () => void;
-  label: string;
 }) {
-  const { isDark } = useTheme();
   return (
-    <Pressable
+    <ListRow
+      sheet
+      icon={icon}
+      lead={lead}
+      title={title}
+      lines={2}
+      note={detail || undefined}
+      busy={sending}
+      disabled={disabled && !sending}
       onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
       accessibilityHint="Sends it in this chat"
-      accessibilityState={{ busy: sending, disabled }}
-      className="min-h-[60px] px-5 py-2.5 flex-row items-center gap-3 active:opacity-60"
-      style={{ opacity: disabled && !sending ? 0.5 : 1 }}
-    >
-      {lead}
-      <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
-          {title}
-        </Text>
-        {detail ? (
-          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={2}>
-            {detail}
-          </Text>
-        ) : null}
-      </View>
-      {sending ? (
-        <ActivityIndicator size="small" color={(isDark ? PALETTES.dark : PALETTES.light).primary} />
-      ) : (
-        <ChevronRightIcon size={16} className="text-muted-foreground/60" />
-      )}
-    </Pressable>
-  );
-}
-
-function KindTile({ icon: Icon }: { icon: LucideIcon }) {
-  return (
-    <View className="w-10 h-10 rounded-xl bg-muted items-center justify-center">
-      <Icon size={18} className="text-foreground" />
-    </View>
+    />
   );
 }
 
@@ -261,10 +213,9 @@ function BookingList({ sendingKey, busy, onSend }: ListProps) {
             key={b.id}
             title={title}
             detail={detail}
-            lead={<KindTile icon={CARD_ICON.booking} />}
+            icon={CARD_ICON.booking}
             sending={sendingKey === key}
             disabled={busy}
-            label={`${title}, ${detail}`}
             onPress={() => onSend(key, { kind: 'booking', bookingId: b.id })}
           />
         );
@@ -303,10 +254,9 @@ function JobList({ sendingKey, busy, onSend }: ListProps) {
             key={j.id}
             title={j.title}
             detail={detail}
-            lead={<KindTile icon={CARD_ICON['job-post']} />}
+            icon={CARD_ICON['job-post']}
             sending={sendingKey === key}
             disabled={busy}
-            label={`${j.title}, ${detail}`}
             onPress={() => onSend(key, { kind: 'job-post', postId: j.id })}
           />
         );
@@ -320,13 +270,13 @@ function JobList({ sendingKey, busy, onSend }: ListProps) {
 function PostThumb({ post }: { post: Showcase }) {
   const first = post.pieces[0];
   return (
-    <View className="w-10 h-[50px] rounded-lg bg-muted overflow-hidden">
+    <View className="w-10 h-[50px] rounded-[10px] bg-muted overflow-hidden">
       {first?.url ? (
         <RemoteImage source={{ uri: first.url }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
       ) : null}
       {first?.kind === 'video' ? (
         <View className="absolute bottom-0.5 left-0.5">
-          <FilmIcon size={11} color={PALETTES.light.actionForeground} />
+          <FilmIcon size={11} className="text-white" />
         </View>
       ) : null}
     </View>
@@ -366,7 +316,6 @@ function PostList({ sendingKey, busy, onSend }: ListProps) {
             lead={<PostThumb post={s} />}
             sending={sendingKey === key}
             disabled={busy}
-            label={`${title}, ${detail}`}
             onPress={() => onSend(key, { kind: 'post', showcaseId: s.id })}
           />
         );
@@ -405,10 +354,9 @@ function PackageList({ sendingKey, busy, onSend }: ListProps) {
             key={p.id}
             title={p.title}
             detail={detail}
-            lead={<KindTile icon={CARD_ICON.package} />}
+            icon={CARD_ICON.package}
             sending={sendingKey === key}
             disabled={busy}
-            label={`${p.title}, ${detail}`}
             onPress={() => onSend(key, { kind: 'package', packageId: p.id })}
           />
         );

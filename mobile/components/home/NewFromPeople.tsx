@@ -1,10 +1,12 @@
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
-import { Panel, PanelTitle } from '@/components/home/HomePanel';
+import { Panel } from '@/components/home/HomePanel';
 import { PersonFace } from '@/components/PersonFace';
 import { RemoteImage } from '@/components/RemoteImage';
+import { SectionHeading } from '@/components/SectionHeading';
 import { useAuth, useFeed } from '@/src/hooks';
 import { longEdgeToCover, pieceSource, type FeedItem } from '@/src/api';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { goToTab } from '@/src/lib/navigation';
 
 const TILE = { width: 116, height: 150 };
@@ -25,15 +27,17 @@ export function NewFromPeople() {
   if (newest.length === 0) return null;
 
   return (
-    <Panel className="pt-4 pb-3.5">
-      <PanelTitle
-        title="New from your people"
-        link={{ label: 'Feed', onPress: () => goToTab('/(app)/(tabs)/feed') }}
-      />
+    <Panel className="pt-4 pb-4">
+      <SectionHeading
+        className="px-5"
+        action={{ label: 'Feed', onPress: () => goToTab('/(app)/(tabs)/feed') }}
+      >
+        New from your connections
+      </SectionHeading>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}
+        contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: 12, gap: 10.5 }}
       >
         {newest.map((item) => (
           <PostTile key={item.id} item={item} />
@@ -52,7 +56,7 @@ function PostTile({ item }: { item: FeedItem }) {
       onPress={() => router.push(`/showcase/${item.id}`)}
       accessibilityRole="button"
       accessibilityLabel={`${name}${item.title ? `, ${item.title}` : ', new post'}`}
-      className="rounded-2xl overflow-hidden bg-muted active:opacity-80"
+      className="rounded-2xl overflow-hidden bg-muted active:opacity-60"
       style={TILE}
     >
       <RemoteImage
@@ -60,7 +64,7 @@ function PostTile({ item }: { item: FeedItem }) {
         contentFit="cover"
         style={TILE}
       />
-      <View className="absolute left-2 top-2 rounded-full bg-card" style={{ borderWidth: 2, borderColor: '#FFFFFF' }}>
+      <View className="absolute left-2 top-2 rounded-full bg-card border-2 border-white">
         <PersonFace name={name} url={item.maker.avatarUrl} size={30} />
       </View>
     </Pressable>

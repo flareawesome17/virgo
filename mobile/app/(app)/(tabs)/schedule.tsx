@@ -2,21 +2,34 @@ import { View, Text, RefreshControl, Pressable } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useAuth, useReminders, useScheduleEventRange, useTheme, useUpdateReminder } from '@/src/hooks';
 import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, type ReactNode } from 'react';
 import { router } from 'expo-router';
 import {
+  AlarmClockIcon,
+  BellIcon,
   CalendarDaysIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  BellIcon,
-  BellOffIcon,
-  CheckCircleIcon,
-  CircleIcon,
+  PlusIcon,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { AttendeeSummary, EventInvitationsCard, TabScreen, useTabBottomInset } from '@/components';
+import {
+  AttendeeSummary,
+  Button,
+  EventInvitationsCard,
+  IconButton,
+  LoadFailed,
+  SectionHeading,
+  Skeleton,
+  TabScreen,
+  TextButton,
+  useTabBottomInset,
+} from '@/components';
 import { DateTile, timeParts } from '@/components/DateTile';
-import { LoadFailed } from '@/components/LoadFailed';
+import { FormCard } from '@/components/Form';
+import { ReminderRow } from '@/components/ReminderRow';
+import type { ScheduleEvent } from '@/src/api';
 import {
   DAY_DOT_SIZE,
   DAYS,
@@ -25,26 +38,126 @@ import {
   eventColor,
   formatTime,
   getMonthWeeks,
-  labelForDateKey,
   parseDateKey,
   todayKey, isEventUpcoming, eventTypeLabel, dateToKey } from '@/src/lib/calendar';
+import { dayLabel } from '@/src/lib/dates';
 import { PALETTES } from '@/theme';
-import { alertError } from '@/src/lib/toast';
+import { toastError } from '@/src/lib/toast';
 import { useMinuteClock } from '@/src/lib/minute-clock';
 
-for (const Icon of [
-  CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, BellIcon, BellOffIcon, CheckCircleIcon, CircleIcon,
-]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+cssInterop(BellIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+
+/** What an event is, where, and whose: the line under its title, and read out with it. */
+function aboutEvent(event: ScheduleEvent): string {
+  return [eventTypeLabel(event), event.location?.trim(), event.is_owner === false ? 'Guest' : null]
+    .filter(Boolean)
+    .join(' · ');
 }
 
-/** The one card on this screen, the same one your page uses. */
-const CARD = 'bg-card rounded-[20px] border border-border/40 overflow-hidden';
-const TITLE = 'text-foreground text-heading leading-6 font-bold tracking-tight';
-const LINK = 'text-primary text-body font-semibold';
 // Date helpers and the event colour table live in src/lib/calendar.ts — both
 // were duplicated across these screens. The date copies mishandled month/year
 // rollover; the colour table had drifted into five copies.
+
+/** An event in a card: its hour or its day, what it is, and what it is about. */
+function EventRow({
+  event,
+  first,
+  tile,
+  under,
+  end,
+  accessibilityLabel,
+}: {
+  event: ScheduleEvent;
+  first: boolean;
+  tile: ReactNode;
+  under?: ReactNode;
+  end?: ReactNode;
+  accessibilityLabel: string;
+}) {
+  return (
+    <Pressable
+      onPress={() => router.push(`/schedule/${event.id}`)}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      className={`min-h-[60px] flex-row items-center gap-3 px-4 py-2.5 active:opacity-60 ${first ? '' : 'border-t border-border/40'}`}
+    >
+      {tile}
+      <View className="flex-1 min-w-0">
+        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
+          {event.title}
+        </Text>
+        <View className="flex-row items-center gap-1.5">
+          <View className="w-2 h-2 rounded-full" style={{ backgroundColor: eventColor(event.event_type) }} />
+          <Text className="flex-1 text-muted-foreground text-meta" numberOfLines={1}>
+            {aboutEvent(event)}
+          </Text>
+        </View>
+        {under}
+      </View>
+      {end}
+    </Pressable>
+  );
+}
+
+/** Rows on their way, in the shape they will have. */
+function LoadingRows({ count = 1 }: { count?: number }) {
+  return (
+    <FormCard>
+      <View accessible accessibilityLabel="Loading" accessibilityRole="progressbar">
+        {Array.from({ length: count }, (_, i) => (
+          <View key={i} className={`min-h-[60px] flex-row items-center gap-3 px-4 ${i > 0 ? 'border-t border-border/40' : ''}`}>
+            <Skeleton className="rounded-xl" style={{ width: 52, height: 44 }} />
+            <View className="flex-1 gap-2">
+              <Skeleton style={{ width: '58%', height: 14 }} />
+              <Skeleton style={{ width: '36%', height: 11 }} />
+            </View>
+          </View>
+        ))}
+      </View>
+    </FormCard>
+  );
+}
+
+/** One part of the page that did not arrive. The rest of it stays. */
+function FailedRow({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <FormCard>
+      <LoadFailed what={what} onRetry={onRetry} inline />
+    </FormCard>
+  );
+}
+
+/**
+ * Nothing in a part of the page: one row, not a block, because an empty day
+ * is the usual day. All of it is the button, when there is something to add.
+ */
+function NothingRow({
+  icon: Icon,
+  words,
+  add,
+}: {
+  icon: LucideIcon;
+  words: string;
+  add?: { label: string; accessibilityLabel: string; onPress: () => void };
+}) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  return (
+    <FormCard>
+      <Pressable
+        onPress={add?.onPress}
+        disabled={!add}
+        accessibilityRole={add ? 'button' : 'text'}
+        accessibilityLabel={add ? `${words}. ${add.accessibilityLabel}` : words}
+        className="min-h-[60px] flex-row items-center gap-3 px-4 py-2.5 active:opacity-60"
+      >
+        <Icon size={20} color={palette.secondaryForeground} />
+        <Text className="flex-1 text-muted-foreground text-body">{words}</Text>
+        {add ? <Text className="text-primary text-body font-semibold">{add.label}</Text> : null}
+      </Pressable>
+    </FormCard>
+  );
+}
 
 export default function ScheduleScreen() {
   const onScroll = useChromeScroll();
@@ -79,7 +192,7 @@ export default function ScheduleScreen() {
    * next 60 days.
    */
   const monthWeeks = getMonthWeeks(viewYear, viewMonth);
-  const { events, refetch: refetchEvents, loadFailed: monthFailed } = useScheduleEventRange(
+  const { events, data: monthData, refetch: refetchEvents, loadFailed: monthFailed } = useScheduleEventRange(
     monthWeeks[0]?.[0]?.key,
     monthWeeks[monthWeeks.length - 1]?.[6]?.key,
   );
@@ -89,7 +202,7 @@ export default function ScheduleScreen() {
     end.setDate(end.getDate() + 60);
     return { from: todayStr, to: dateToKey(end) };
   }, [todayStr]);
-  const { events: soonEvents, refetch: refetchSoon, loadFailed: soonFailed } = useScheduleEventRange(
+  const { events: soonEvents, data: soonData, refetch: refetchSoon, loadFailed: soonFailed } = useScheduleEventRange(
     soonWindow.from,
     soonWindow.to,
   );
@@ -97,7 +210,7 @@ export default function ScheduleScreen() {
   // Not done, oldest first: the overdue as well as what is coming. Counted
   // from today only, one whose time had passed unticked dropped off Schedule
   // for good. The same query as Reminders › See all, so it is one fetch.
-  const { reminders, refetch: refetchReminders, loadFailed: remindersFailed } = useReminders(
+  const { reminders, data: remindersData, refetch: refetchReminders, loadFailed: remindersFailed } = useReminders(
     { is_completed: false, orderBy: 'reminder_time', direction: 'asc', limit: 100 },
     { enabled: !!user?.id },
   );
@@ -109,7 +222,7 @@ export default function ScheduleScreen() {
       { id, is_completed },
       {
         onError: (error) =>
-          alertError("Couldn't update it", error),
+          toastError('Couldn’t update it', error, () => toggleReminder(id, is_completed)),
       },
     );
 
@@ -164,53 +277,25 @@ export default function ScheduleScreen() {
         contentContainerStyle={{ paddingBottom: bottomInset }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />}>
 
-        {/* A failed load drew "No upcoming events" and "No active reminders" —
-            a confident empty day, from requests that never arrived. */}
-        {(monthFailed || soonFailed || remindersFailed) &&
-          events.length === 0 && soonEvents.length === 0 && reminders.length === 0 && (
-          <View className={`mx-5 mt-3 ${CARD}`}>
-            <LoadFailed what="your schedule" onRetry={() => void onRefresh()} compact />
-          </View>
-        )}
-
         {/* The month, on the page itself. It sat in a tinted panel with white
             discs for arrows, which made the calendar the heaviest thing on a
             screen whose point is the day under it. */}
         <View className="px-5 pt-2">
           {/* The month, a way home when you have wandered off it, and the
               arrows together on the right where the thumb is. */}
-          <View className="flex-row items-center">
-            <Text accessibilityRole="header" className={`flex-1 ${TITLE}`}>
-              {MONTHS[viewMonth]} {viewYear}
-            </Text>
-            {awayFromToday && (
-              <Pressable
-                onPress={goToday}
-                accessibilityRole="button"
-                accessibilityLabel="Go to today"
-                hitSlop={6}
-                className="h-8 px-3 rounded-full bg-muted items-center justify-center active:opacity-60"
-              >
-                <Text className="text-secondary-foreground text-meta font-semibold">Today</Text>
-              </Pressable>
-            )}
-            <Pressable
-              onPress={goPrevMonth}
-              accessibilityRole="button"
-              accessibilityLabel="Previous month"
-              className="w-11 h-11 items-center justify-center active:opacity-60"
-            >
-              <ChevronLeftIcon size={20} className="text-foreground" />
-            </Pressable>
-            <Pressable
-              onPress={goNextMonth}
-              accessibilityRole="button"
-              accessibilityLabel="Next month"
-              className="w-11 h-11 -mr-3 items-center justify-center active:opacity-60"
-            >
-              <ChevronRightIcon size={20} className="text-foreground" />
-            </Pressable>
-          </View>
+          <SectionHeading
+            right={
+              <View className="flex-row items-center">
+                {awayFromToday && (
+                  <Button size="sm" tone="quiet" label="Today" accessibilityLabel="Go to today" onPress={goToday} />
+                )}
+                <IconButton icon={ChevronLeftIcon} label="Previous month" onPress={goPrevMonth} />
+                <IconButton icon={ChevronRightIcon} label="Next month" onPress={goNextMonth} className="-mr-3" />
+              </View>
+            }
+          >
+            {`${MONTHS[viewMonth]} ${viewYear}`}
+          </SectionHeading>
           {/* Day labels — flex-1 so the columns line up exactly with the grid */}
           <View className="flex-row mt-1 mb-1">
             {DAYS.map((d, i) => (
@@ -240,7 +325,12 @@ export default function ScheduleScreen() {
                     }
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={`${labelForDateKey(cell.key)}, ${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
+                  // No count until the month is here: "0 events" would be a guess.
+                  accessibilityLabel={
+                    monthData
+                      ? `${dayLabel(cell.key)}, ${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`
+                      : dayLabel(cell.key)
+                  }
                   accessibilityState={{ selected: isSel }}
                   style={{ flex: 1 }}
                   className="items-center min-h-[46px] pt-0.5 active:opacity-60"
@@ -258,10 +348,10 @@ export default function ScheduleScreen() {
                         cell.isToday
                           ? 'text-action-foreground font-bold'
                           : cell.isOutside
-                            ? 'text-muted-foreground/60 font-medium'
+                            ? 'text-muted-foreground'
                             : isSel
                               ? 'text-foreground font-bold'
-                              : 'text-foreground font-medium'
+                              : 'text-foreground font-semibold'
                       }`}
                       style={{ fontVariant: ['tabular-nums'] }}
                     >
@@ -298,187 +388,177 @@ export default function ScheduleScreen() {
         <EventInvitationsCard />
 
         {/* The chosen day. Its rows lead with the hour, because the day is
-            already in the title. */}
-        <View className="px-5 mt-7">
-          <View className="flex-row items-center justify-between mb-2.5">
-            <Text accessibilityRole="header" className={TITLE}>{labelForDateKey(selectedDate)}</Text>
-            <Pressable onPress={() => router.push(`/schedule/agenda?date=${selectedDate}`)} accessibilityRole="button" hitSlop={12} className="active:opacity-60">
-              <Text className={LINK}>Agenda</Text>
-            </Pressable>
-          </View>
-          {selectedEvents.length === 0 ? (
-            // One row, not a block: an empty day is the usual day.
-            <Pressable
-              onPress={() => router.push(`/schedule/create?date=${selectedDate}`)}
-              accessibilityRole="button"
-              accessibilityLabel="Nothing on this day. Add an event"
-              className={`${CARD} min-h-[60px] flex-row items-center gap-3 px-4 active:opacity-60`}
-            >
-              <View className="w-9 h-9 rounded-xl bg-muted items-center justify-center">
-                <CalendarDaysIcon size={18} className="text-secondary-foreground" />
-              </View>
-              <Text className="flex-1 text-muted-foreground text-body">Nothing on this day</Text>
-              <Text className={LINK}>Add event</Text>
-            </Pressable>
+            already in the title.
+
+            Each part below says for itself that it is loading or did not
+            load. "Nothing on this day" is a claim, and it was made from
+            requests that had not come back, or never would. */}
+        <View className="px-5 mt-5 gap-2.5">
+          <SectionHeading
+            action={{ label: 'Agenda', onPress: () => router.push(`/schedule/agenda?date=${selectedDate}`) }}
+          >
+            {dayLabel(selectedDate)}
+          </SectionHeading>
+          {monthData === undefined ? (
+            monthFailed ? (
+              <FailedRow what="this day" onRetry={() => void refetchEvents()} />
+            ) : (
+              <LoadingRows />
+            )
+          ) : selectedEvents.length === 0 ? (
+            <NothingRow
+              icon={CalendarDaysIcon}
+              words="Nothing on this day"
+              add={{
+                label: 'Add event',
+                accessibilityLabel: 'Add an event',
+                onPress: () => router.push(`/schedule/create?date=${selectedDate}`),
+              }}
+            />
           ) : (
-            <View className={CARD}>
+            <FormCard>
               {selectedEvents.map((ev, i) => {
-                const evReminders = reminders.filter(r => r.schedule_event_id === ev.id);
+                const reminded = reminders.some((r) => r.schedule_event_id === ev.id);
                 const time = ev.event_time ? timeParts(ev.event_time) : null;
                 return (
-                  <Pressable key={ev.id} onPress={() => router.push(`/schedule/${ev.id}`)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${ev.title}${ev.event_time ? `, ${formatTime(ev.event_time)}` : ''}`}
-                    className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-4 py-2.5 active:opacity-60 ${i > 0 ? 'border-t border-border/30' : ''}`}>
-                    <DateTile small={time ? time.half : 'DAY'} large={time ? time.clock : 'All'} largeFirst wide />
-                    <View className="flex-1 min-w-0">
-                      <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>{ev.title}</Text>
-                      <View className="flex-row items-center gap-1.5 mt-0.5">
-                        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: eventColor(ev.event_type) }} />
-                        <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
-                          {eventTypeLabel(ev)}
-                          {ev.location?.trim() ? ` · ${ev.location.trim()}` : ''}
-                          {ev.is_owner === false ? ' · Guest' : ''}
-                        </Text>
-                      </View>
-                      {/* Renders nothing unless somebody was invited. */}
-                      {ev.is_owner !== false && <AttendeeSummary eventId={ev.id} />}
-                    </View>
-                    {evReminders.length > 0 && <BellIcon size={15} className="text-secondary-foreground" />}
-                  </Pressable>
+                  <EventRow
+                    key={ev.id}
+                    event={ev}
+                    first={i === 0}
+                    accessibilityLabel={[
+                      ev.title,
+                      ev.event_time ? formatTime(ev.event_time) : 'All day',
+                      aboutEvent(ev),
+                      reminded ? 'Reminder set' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                    tile={<DateTile small={time ? time.half : 'DAY'} large={time ? time.clock : 'All'} largeFirst wide />}
+                    // Renders nothing unless somebody was invited.
+                    under={ev.is_owner !== false ? <AttendeeSummary eventId={ev.id} /> : null}
+                    end={reminded ? <BellIcon size={16} className="text-secondary-foreground" /> : null}
+                  />
                 );
               })}
-            </View>
+            </FormCard>
           )}
         </View>
 
         {/* What follows, in Home's rows, led by the date. The chosen
             day is left out: it is the list above, and it showed in both. */}
-        <View className="px-5 mt-7">
-          <View className="flex-row items-center justify-between mb-2.5">
-            {/* No Calendar link: the month above is the calendar, and a second
-                one with its own rules was one too many (board 336). */}
-            <Text accessibilityRole="header" className={TITLE}>Coming up</Text>
-          </View>
-          {upcomingEvents.length === 0 ? (
-            <View className={`${CARD} min-h-[60px] justify-center px-4`}>
-              <Text className="text-muted-foreground text-body">Nothing else in the next 60 days</Text>
-            </View>
+        <View className="px-5 mt-5 gap-2.5">
+          {/* No Calendar link: the month above is the calendar, and a second
+              one with its own rules was one too many (board 336). */}
+          <SectionHeading>Coming up</SectionHeading>
+          {soonData === undefined ? (
+            soonFailed ? (
+              <FailedRow what="what is coming up" onRetry={() => void refetchSoon()} />
+            ) : (
+              <LoadingRows count={3} />
+            )
+          ) : upcomingEvents.length === 0 ? (
+            <NothingRow icon={CalendarDaysIcon} words="Nothing else in the next 60 days" />
           ) : (
-            <View className={CARD}>
+            <FormCard>
               {upcomingEvents.map((ev, i) => {
                 const d = parseDateKey(ev.event_date.slice(0, 10));
                 return (
-                  <Pressable key={ev.id} onPress={() => router.push(`/schedule/${ev.id}`)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${ev.title}, ${labelForDateKey(ev.event_date)}`}
-                    className={`min-h-16 flex-row items-center gap-3 pl-2.5 pr-4 py-2.5 active:opacity-60 ${i > 0 ? 'border-t border-border/30' : ''}`}>
-                    <DateTile
-                      small={d.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}
-                      large={d.getDate()}
-                      wide
-                    />
-                    <View className="flex-1 min-w-0">
-                      <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>{ev.title}</Text>
-                      <View className="flex-row items-center gap-1.5 mt-0.5">
-                        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: eventColor(ev.event_type) }} />
-                        <Text className="flex-1 text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
-                          {eventTypeLabel(ev)}
-                          {ev.location?.trim() ? ` · ${ev.location.trim()}` : ''}
-                        </Text>
-                      </View>
-                    </View>
-                    {ev.event_time ? (
-                      <Text className="text-secondary-foreground text-meta font-semibold">{formatTime(ev.event_time)}</Text>
-                    ) : null}
-                  </Pressable>
+                  <EventRow
+                    key={ev.id}
+                    event={ev}
+                    first={i === 0}
+                    accessibilityLabel={[
+                      ev.title,
+                      dayLabel(ev.event_date.slice(0, 10)),
+                      ev.event_time ? formatTime(ev.event_time) : 'All day',
+                      aboutEvent(ev),
+                    ].join(', ')}
+                    tile={
+                      <DateTile
+                        small={d.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}
+                        large={d.getDate()}
+                        wide
+                      />
+                    }
+                    end={
+                      ev.event_time ? (
+                        <Text className="text-secondary-foreground text-meta font-semibold">{formatTime(ev.event_time)}</Text>
+                      ) : null
+                    }
+                  />
                 );
               })}
-            </View>
+            </FormCard>
           )}
         </View>
 
         {/* Reminders. Their own, not only from inside an event: a reminder
             to back up a card or send an invoice belongs to no event. */}
-        <View className="px-5 mt-7">
-          <View className="flex-row items-center justify-between mb-2.5">
-            <Text accessibilityRole="header" className={TITLE}>Reminders</Text>
-            <View className="flex-row items-center gap-5">
-              {/* Only four show here; the rest were unreachable. */}
-              {(activeReminders.length > 4 || overdueReminders.length > 0) && (
-                <Pressable
-                  onPress={() => router.push('/schedule/reminders')}
-                  accessibilityRole="button"
-                  hitSlop={10}
-                  className="active:opacity-60"
-                >
-                  <Text className={LINK}>See all</Text>
-                </Pressable>
-              )}
-              <Pressable
-                onPress={() => router.push('/schedule/reminders/create')}
-                accessibilityRole="button"
-                accessibilityLabel="New reminder"
-                hitSlop={10}
-                className="active:opacity-60"
-              >
-                <Text className={LINK}>New</Text>
-              </Pressable>
-            </View>
-          </View>
+        <View className="px-5 mt-5 gap-2.5">
+          <SectionHeading
+            right={
+              // Pulled in, so the heading's line is no taller than the others.
+              <View className="flex-row items-center gap-2 -my-3">
+                {/* Only four show here; the rest were unreachable. */}
+                {(activeReminders.length > 4 || overdueReminders.length > 0) && (
+                  <TextButton
+                    small
+                    label="See all"
+                    accessibilityLabel="See all reminders"
+                    onPress={() => router.push('/schedule/reminders')}
+                  />
+                )}
+                <IconButton
+                  icon={PlusIcon}
+                  label="New reminder"
+                  onPress={() => router.push('/schedule/reminders/create')}
+                  className="-mr-3"
+                />
+              </View>
+            }
+          >
+            Reminders
+          </SectionHeading>
           {overdueReminders.length > 0 && (
             <Pressable
               onPress={() => router.push('/schedule/reminders')}
               accessibilityRole="button"
-              className="flex-row items-center gap-2.5 rounded-[14px] bg-destructive/10 px-4 min-h-[44px] mb-2.5 active:opacity-60"
+              className="flex-row items-center gap-3 rounded-[14px] bg-destructive/10 px-4 py-2.5 min-h-[44px] active:opacity-60"
             >
-              <BellIcon size={16} className="text-destructive" />
+              <BellIcon size={20} className="text-destructive" />
               <Text className="text-destructive text-body font-semibold flex-1">
                 {overdueReminders.length} overdue — tick {overdueReminders.length === 1 ? 'it' : 'them'} off or move {overdueReminders.length === 1 ? 'it' : 'them'}
               </Text>
             </Pressable>
           )}
-          {activeReminders.length === 0 ? (
-            <View className={`${CARD} min-h-[60px] justify-center px-4`}>
-              {/* Under the overdue strip, "No reminders set" contradicted it. */}
-              <Text className="text-muted-foreground text-body">
-                {overdueReminders.length > 0 ? 'Nothing else coming up' : 'No reminders set'}
-              </Text>
-            </View>
+          {remindersData === undefined ? (
+            remindersFailed ? (
+              <FailedRow what="your reminders" onRetry={() => void refetchReminders()} />
+            ) : (
+              <LoadingRows count={2} />
+            )
+          ) : activeReminders.length === 0 ? (
+            <NothingRow
+              icon={AlarmClockIcon}
+              // Under the overdue strip, "No reminders set" contradicted it.
+              words={overdueReminders.length > 0 ? 'Nothing else coming up' : 'No reminders set'}
+              add={{
+                label: 'Add reminder',
+                accessibilityLabel: 'Add a reminder',
+                onPress: () => router.push('/schedule/reminders/create'),
+              }}
+            />
           ) : (
-            <View className={CARD}>
+            <FormCard>
               {activeReminders.slice(0, 4).map((rem, i) => (
-                <Pressable key={rem.id} onPress={() => router.push(`/schedule/reminders/${rem.id}`)}
-                  accessibilityRole="button"
-                  accessibilityLabel={rem.title}
-                  className={`min-h-[60px] flex-row items-center gap-3 pl-4 pr-1 active:opacity-60 ${i > 0 ? 'border-t border-border/30' : ''}`}>
-                  <View className="w-9 h-9 rounded-xl bg-muted items-center justify-center">
-                    {rem.is_alarm_enabled ? <BellIcon size={18} className="text-secondary-foreground" /> : <BellOffIcon size={18} className="text-muted-foreground" />}
-                  </View>
-                  <View className="flex-1 min-w-0">
-                    <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>{rem.title}</Text>
-                    <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
-                      {new Date(rem.reminder_time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                      {' · '}
-                      {new Date(rem.reminder_time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-                      {rem.has_push_notification ? ' · Push' : ''}
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={(event) => {
-                      event.stopPropagation();
-                      toggleReminder(rem.id, !rem.is_completed);
-                    }}
-                    accessibilityRole="checkbox"
-                    accessibilityLabel={`Mark ${rem.title} ${rem.is_completed ? 'incomplete' : 'complete'}`}
-                    accessibilityState={{ checked: rem.is_completed }}
-                    className="w-11 h-11 items-center justify-center active:scale-[0.97]"
-                  >
-                    {rem.is_completed ? <CheckCircleIcon size={20} className="text-success" /> : <CircleIcon size={20} className="text-muted-foreground" />}
-                  </Pressable>
-                </Pressable>
+                <ReminderRow
+                  key={rem.id}
+                  reminder={rem}
+                  first={i === 0}
+                  onToggle={() => toggleReminder(rem.id, !rem.is_completed)}
+                />
               ))}
-            </View>
+            </FormCard>
           )}
         </View>
       </Animated.ScrollView>

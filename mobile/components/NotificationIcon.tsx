@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 import { CATEGORY_OF_TOPIC, type NotificationTopic } from '@/src/api';
 import { tintFor, topicIcon } from '@/src/lib/notification-topics';
-import type { Palette } from '@/theme';
+import { type Palette, softFill } from '@/theme';
 
 /**
  * The round icon a notification is drawn with, tinted by its kind.
@@ -27,7 +27,7 @@ export function NotificationIcon({
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: `${tint}1F`,
+        backgroundColor: softFill(tint),
         alignItems: 'center',
         justifyContent: 'center',
       }}

@@ -1,16 +1,19 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { Button } from '@/components/Button';
 import { PersonFace } from '@/components/PersonFace';
+import { SectionHeading } from '@/components/SectionHeading';
 import { Skeleton } from '@/components/Skeleton';
 import { useNearbyPeople, useSendFriendRequest } from '@/src/hooks';
 import type { NearbyPerson } from '@/src/api';
-import { profileActionMessage } from '@/src/lib/profile-media';
+import { PAGE_MARGIN } from '@/src/lib/layout';
+import { toastError } from '@/src/lib/toast';
 import { townOf } from './parts';
 
 /** A handful to meet, not the whole list: "See more" is the whole list. */
 const SHOWN = 10;
-const CARD = 'w-[136px] rounded-[18px] border border-border/40 px-2.5 pt-3.5 pb-2.5 items-center';
+const CARD = 'w-[136px] rounded-[20px] border border-border/40 px-2.5 pt-3.5 pb-2.5 items-center';
 
 /**
  * How far, said as honestly as the server knows it, as Nearby says it: a
@@ -50,7 +53,7 @@ export function useAsking(): Asking {
           next.delete(person.id);
           return next;
         });
-        Alert.alert(`Couldn't ask ${person.name}`, profileActionMessage(err, 'connect'));
+        toastError(`Couldn’t ask ${person.name}`, err);
       });
     },
     [mutateAsync],
@@ -75,24 +78,20 @@ export function PeopleNearYou({ asking }: { asking: Asking }) {
 
   return (
     <View className="mb-2 pt-3.5 pb-4 bg-card">
-      <View className="flex-row items-center justify-between px-4">
-        <Text accessibilityRole="header" className="text-foreground text-control font-semibold">
-          People near you
-        </Text>
-        <Pressable
-          onPress={() => router.push('/discover/nearby')}
-          accessibilityRole="button"
-          accessibilityLabel="See more people near you"
-          hitSlop={12}
-          className="active:opacity-60"
-        >
-          <Text className="text-primary text-[14px] leading-5 font-semibold">See more</Text>
-        </Pressable>
-      </View>
+      <SectionHeading
+        className="px-5"
+        action={{
+          label: 'See more',
+          accessibilityLabel: 'See more people near you',
+          onPress: () => router.push('/discover/nearby'),
+        }}
+      >
+        People near you
+      </SectionHeading>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, gap: 10 }}
+        contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: 12, gap: 10 }}
       >
         {isLoading
           ? [0, 1, 2].map((i) => <CardLoading key={i} />)
@@ -118,41 +117,37 @@ function PersonCard({
   asked: boolean;
   onConnect: () => void;
 }) {
-  const line = [person.roles?.[0], howFar(person)].filter(Boolean).join(' · ');
+  // On a line each: side by side, a long role left no room to say how far.
+  const lines = [person.roles?.[0], howFar(person)].filter((line): line is string => Boolean(line));
   return (
     <View className={CARD}>
       <Pressable
         onPress={person.handle ? () => router.push(`/u/${person.handle}`) : undefined}
         disabled={!person.handle}
         accessibilityRole={person.handle ? 'button' : undefined}
-        accessibilityLabel={`${person.name}. ${line}`}
+        accessibilityLabel={[person.name, ...lines].join('. ')}
         accessibilityHint={person.handle ? 'Opens their profile' : undefined}
-        className="self-stretch items-center active:opacity-60"
+        className="self-stretch mb-[11px] items-center active:opacity-60"
       >
         <PersonFace name={person.name} url={person.avatarUrl} size={60} />
-        <Text className="mt-[9px] text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+        <Text className="mt-[9px] text-foreground text-body font-semibold" numberOfLines={1}>
           {person.name}
         </Text>
-        <Text className="text-muted-foreground text-meta" numberOfLines={1}>
-          {line}
-        </Text>
+        {lines.map((line) => (
+          <Text key={line} className="text-muted-foreground text-meta" numberOfLines={1}>
+            {line}
+          </Text>
+        ))}
       </Pressable>
-      <Pressable
-        onPress={onConnect}
-        disabled={asked}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: asked }}
+      {/* At the foot, so the buttons line up beside somebody with a line less. */}
+      <Button
+        size="sm"
+        label={asked ? 'Requested' : 'Connect'}
         accessibilityLabel={asked ? `Asked ${person.name}` : `Connect with ${person.name}`}
-        // 36pt to look at, 44pt to touch.
-        hitSlop={{ top: 4, bottom: 4 }}
-        className={`mt-[11px] self-stretch h-9 rounded-full items-center justify-center active:opacity-60 ${asked ? 'bg-muted' : 'bg-action-soft'}`}
-      >
-        <Text
-          className={`text-[14px] leading-5 font-semibold ${asked ? 'text-muted-foreground' : 'text-action-soft-foreground'}`}
-        >
-          {asked ? 'Requested' : 'Connect'}
-        </Text>
-      </Pressable>
+        disabled={asked}
+        onPress={onConnect}
+        className="mt-auto self-stretch"
+      />
     </View>
   );
 }
@@ -162,7 +157,8 @@ function CardLoading() {
     <View className={CARD}>
       <Skeleton className="rounded-full" style={{ width: 60, height: 60 }} />
       <Skeleton style={{ width: 84, height: 12, marginTop: 13 }} />
-      <Skeleton style={{ width: 60, height: 10, marginTop: 8 }} />
+      <Skeleton style={{ width: 72, height: 10, marginTop: 9 }} />
+      <Skeleton style={{ width: 44, height: 10, marginTop: 8 }} />
       <Skeleton className="rounded-full" style={{ width: 114, height: 36, marginTop: 15 }} />
     </View>
   );

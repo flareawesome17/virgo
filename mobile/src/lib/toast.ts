@@ -29,8 +29,9 @@ export interface ToastInput {
   /** One button on the right: "Try again", "Undo", "Change". */
   action?: ToastAction;
   /**
-   * Points above the screen's bottom edge. Default: clear of the tab bar and
-   * of a form's pinned button. A chat thread passes its composer's height.
+   * Points above the phone's own bottom edge, or above the keyboard while it
+   * is up. Default: clear of the tab bar and of a form's pinned button. The
+   * host adds the edge itself; do not add an inset to it.
    */
   bottom?: number;
 }

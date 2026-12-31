@@ -21,7 +21,7 @@ module.exports = {
       // The type scale: seven sizes, named for what they are for. Before it the
       // app used 21 sizes from 8pt to 34pt, picked by hand 1,533 times, and the
       // smallest were the explanations people most needed. No sentence goes
-      // below `meta`; `eyebrow` is for capitals labels, counts and badges only.
+      // below `meta`; `eyebrow` is for counts and badges only.
       fontSize: {
         display: ['28px', { lineHeight: '34px' }],
         title: ['22px', { lineHeight: '28px' }],
@@ -31,13 +31,29 @@ module.exports = {
         meta: ['13px', { lineHeight: '18px' }],
         eyebrow: ['11px', { lineHeight: '14px' }],
       },
+      // True points for the steps a finger or a page margin depends on. A rem is
+      // 14 on a phone and 16 in a browser, so h-11 came out 38.5 high rather than
+      // 44, and px-5 sat 2.5 inside the cards laid out at 20.
+      spacing: {
+        5: '20px',
+        9: '36px',
+        10: '40px',
+        11: '44px',
+        12: '48px',
+      },
+      // Fixed for the same reason: --radius reaches a phone as text, which it
+      // ignores, so these four drew square corners there.
       borderRadius: {
-        DEFAULT: 'var(--radius)',
-        lg: 'calc(var(--radius) * 1.5)',
-        md: 'var(--radius)',
-        sm: 'calc(var(--radius) * 0.5)',
+        DEFAULT: '6px',
+        lg: '14px',
+        md: '10px',
+        sm: '4px',
       },
       colors: {
+        // What dims a photo, or floats over one: dark in both themes. The text
+        // colour did it in places, and turns cream in dark mode. SCRIM in theme.ts.
+        scrim: 'rgb(20 16 13 / <alpha-value>)',
+
         // Core semantic colors (CSS variable-based from theme.ts)
         background: 'rgb(var(--background) / <alpha-value>)',
         foreground: 'rgb(var(--foreground) / <alpha-value>)',

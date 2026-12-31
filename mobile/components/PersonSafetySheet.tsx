@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { ActionSheet } from '@/components/WorkspaceBits';
+import { useConfirm, type Question } from '@/components/ConfirmSheet';
 import { ReportSheet } from '@/components/ReportSheet';
+import { toast } from '@/src/lib/toast';
 import { useBlockPerson, useReportPerson, useUnblock } from '@/src/hooks';
 import {
   ApiError,
@@ -37,37 +39,42 @@ export function firstName(name: string): string {
 }
 
 /** The block confirmation, worded once for every screen that offers it. */
-export function askToBlock(name: string, onConfirm: () => void): void {
+export function blockQuestion(name: string, onConfirm: Question['onConfirm'], onDone?: () => void): Question {
   const first = firstName(name);
-  Alert.alert(
-    `Block ${first}?`,
-    "They won't be able to message you, send you connection requests, enquiries or invitations, or apply to your jobs, and you won't see each other in search, Nearby or the job board. Anything between you that's still waiting for an answer — connection requests, enquiries, job applications and invitations — is closed. Your chat history stays, and in groups you share you'll both stay but won't be notified about each other. We won't tell them.",
-    [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Block', style: 'destructive', onPress: onConfirm },
-    ],
-  );
+  return {
+    title: `Block ${first}?`,
+    message:
+      "They won't be able to message you, send you connection requests, enquiries or invitations, or apply to your jobs, and you won't see each other in search, Nearby or the job board. Anything between you that's still waiting for an answer — connection requests, enquiries, job applications and invitations — is closed. Your chat history stays, and in groups you share you'll both stay but won't be notified about each other. We won't tell them.",
+    confirmLabel: 'Block',
+    busyLabel: 'Blocking…',
+    onConfirm,
+    onDone,
+    explain: safetyError,
+  };
 }
 
 /** The unblock confirmation. Says plainly that the connection is not restored. */
-export function askToUnblock(name: string, onConfirm: () => void): void {
+export function unblockQuestion(name: string, onConfirm: Question['onConfirm'], onDone?: () => void): Question {
   const first = firstName(name);
-  Alert.alert(
-    `Unblock ${first}?`,
-    "They'll be able to find you and send you requests again. Your connection isn't restored — send a new request if you want to reconnect.",
-    [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Unblock', onPress: onConfirm },
-    ],
-  );
+  return {
+    title: `Unblock ${first}?`,
+    message:
+      "They'll be able to find you and send you requests again. Your connection isn't restored — send a new request if you want to reconnect.",
+    confirmLabel: 'Unblock',
+    busyLabel: 'Unblocking…',
+    tone: 'main',
+    onConfirm,
+    onDone,
+    explain: safetyError,
+  };
 }
 
 /**
  * Report, block and unblock for one person, without the menu.
  *
  * For screens that put these on rows of their own — chat info — rather than
- * behind a More button. `sheets` is the report sheet and has to be rendered
- * for `openReport` to show anything.
+ * behind a More button. `sheets` is the report sheet and the block question,
+ * and has to be rendered for any of them to show.
  *
  * `target` may be null while the screen is still loading; every action is a
  * no-op until it is set.
@@ -96,6 +103,7 @@ export function usePersonSafety({
   const block = useBlockPerson();
   const unblock = useUnblock();
   const report = useReportPerson();
+  const confirm = useConfirm();
   const first = firstName(name);
 
   const [reportOpen, setReportOpen] = useState(false);
@@ -108,28 +116,24 @@ export function usePersonSafety({
 
   const confirmBlock = () => {
     if (!target) return;
-    askToBlock(name, () =>
-      block.mutate(target, {
-        onSuccess: (blocked) => {
-          Alert.alert(
-            'Blocked',
-            `${first} is blocked. You can unblock them in Settings > Blocked people.`,
-          );
+    let blocked: BlockedPerson;
+    confirm.ask(
+      blockQuestion(
+        name,
+        async () => {
+          blocked = await block.mutateAsync(target);
+        },
+        () => {
+          toast({ text: `${first} is blocked. You can unblock them in Settings.` });
           onBlocked?.(blocked);
         },
-        onError: (err) => Alert.alert('Couldn’t block', safetyError(err)),
-      }),
+      ),
     );
   };
 
   const confirmUnblock = () => {
     if (!blockId) return;
-    askToUnblock(name, () =>
-      unblock.mutate(blockId, {
-        onSuccess: () => onUnblocked?.(),
-        onError: (err) => Alert.alert('Couldn’t unblock', safetyError(err)),
-      }),
-    );
+    confirm.ask(unblockQuestion(name, () => unblock.mutateAsync(blockId), onUnblocked));
   };
 
   const openReport = () => {
@@ -151,12 +155,12 @@ export function usePersonSafety({
           // Queued, not shown: the sheet is still on screen, and iOS drops an
           // alert raised while a modal is on its way out.
           after.current = () =>
-            Alert.alert('Thanks for telling us', 'We’ll review it.', [
-              { text: 'Done' },
-              ...(blockId
-                ? []
-                : [{ text: `Block ${first}`, style: 'destructive' as const, onPress: confirmBlock }]),
-            ]);
+            blockId
+              ? toast({ text: 'Thanks for telling us. We’ll review it.' })
+              : Alert.alert('Thanks for telling us', 'We’ll review it.', [
+                  { text: 'Done' },
+                  { text: `Block ${first}`, style: 'destructive', onPress: confirmBlock },
+                ]);
           setReportOpen(false);
         },
         onError: (err) => setReportError(safetyError(err)),
@@ -165,29 +169,32 @@ export function usePersonSafety({
   };
 
   const sheets = (
-    <ReportSheet
-      visible={reportOpen}
-      title={`Report ${first}`}
-      hint="Reports are private. They won't know it was you."
-      reasons={USER_REPORT_REASONS}
-      pending={report.isPending}
-      error={reportError}
-      onSubmit={submitReport}
-      include={
-        attached
-          ? {
-              label: `Include the last ${attached.messageIds.length} message${attached.messageIds.length === 1 ? '' : 's'}`,
-              detail: 'From this chat, so we can see what happened. Only Virgo’s safety team reads them.',
-            }
-          : null
-      }
-      onClose={() => setReportOpen(false)}
-      onClosed={() => {
-        const run = after.current;
-        after.current = null;
-        run?.();
-      }}
-    />
+    <>
+      <ReportSheet
+        visible={reportOpen}
+        title={`Report ${first}`}
+        hint="Reports are private. They won't know it was you."
+        reasons={USER_REPORT_REASONS}
+        pending={report.isPending}
+        error={reportError}
+        onSubmit={submitReport}
+        include={
+          attached
+            ? {
+                label: `Include the last ${attached.messageIds.length} message${attached.messageIds.length === 1 ? '' : 's'}`,
+                detail: 'From this chat, so we can see what happened. Only Virgo’s safety team reads them.',
+              }
+            : null
+        }
+        onClose={() => setReportOpen(false)}
+        onClosed={() => {
+          const run = after.current;
+          after.current = null;
+          run?.();
+        }}
+      />
+      {confirm.element}
+    </>
   );
 
   return {

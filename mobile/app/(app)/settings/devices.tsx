@@ -3,9 +3,6 @@ import {
   View,
   Text,
   FlatList,
-  Pressable,
-  Alert,
-  ActivityIndicator,
   RefreshControl,
   type ListRenderItem,
 } from 'react-native';
@@ -15,23 +12,25 @@ import {
   GlobeIcon,
   KeyRoundIcon,
   LaptopIcon,
+  LogOutIcon,
   MonitorSmartphoneIcon,
   SmartphoneIcon,
   type LucideIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { useSessions, useSignOutOtherSessions, useSignOutSession, useTheme } from '@/src/hooks';
 import { type DeviceSession } from '@/src/api';
+import { Button, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
 import { EmptyState } from '@/components/EmptyState';
+import { FormCard } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { CardListSkeleton } from '@/components/Skeleton';
+import { shortDate } from '@/src/lib/dates';
+import { INK_ROOM } from '@/src/lib/ink-room';
+import { PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
-import { errorLine } from '@/src/lib/say-error';
-
-// MonitorSmartphoneIcon goes to EmptyState, which registers its own icons.
-for (const Icon of [GlobeIcon, KeyRoundIcon, LaptopIcon, SmartphoneIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
 
 function iconFor(session: DeviceSession): LucideIcon {
   if (session.client === 'ios' || session.client === 'android') return SmartphoneIcon;
@@ -55,16 +54,6 @@ function lastActive(iso: string, now = Date.now()): string {
   return days === 1 ? 'Active yesterday' : `Active ${days} days ago`;
 }
 
-function signedInOn(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-function problem(err: unknown): string {
-  return errorLine(err);
-}
-
 /**
  * Every device signed in to your account, and a Sign out for each.
  *
@@ -80,8 +69,7 @@ export default function DevicesScreen() {
   const { sessions, isLoading, loadFailed, refetch } = useSessions();
   const signOut = useSignOutSession();
   const signOutOthers = useSignOutOtherSessions();
-  /** The row whose sign-out is on its way, for its spinner. */
-  const [ending, setEnding] = useState<string | null>(null);
+  const bottom = usePageBottom();
   const [refreshing, setRefreshing] = useState(false);
 
   const others = sessions.filter((s) => !s.current);
@@ -92,133 +80,101 @@ export default function DevicesScreen() {
     setRefreshing(false);
   }, [refetch]);
 
+  const { ask, element: confirmElement } = useConfirm();
   const confirmSignOut = useCallback(
     (session: DeviceSession) =>
-      Alert.alert(
-        `Sign out ${session.device}?`,
-        `${session.app} will need your password to get back in. If you don't recognise it, change your password too.`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Sign out',
-            style: 'destructive',
-            onPress: () => {
-              setEnding(session.id);
-              signOut.mutate(session.id, {
-                onError: (err) => Alert.alert('Couldn’t sign it out', problem(err)),
-                onSettled: () => setEnding(null),
-              });
-            },
-          },
-        ],
-      ),
-    [signOut],
+      ask({
+        title: `Sign out ${session.device}?`,
+        message: `${session.app} will need your password to get back in. If you don't recognise it, change your password too.`,
+        confirmLabel: 'Sign out',
+        busyLabel: 'Signing out…',
+        onConfirm: () => signOut.mutateAsync(session.id),
+      }),
+    [ask, signOut],
   );
 
-  const confirmSignOutOthers = useCallback(
-    () =>
-      Alert.alert(
-        'Sign out every other device?',
-        'Everything but this phone will need your password to get back in.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Sign out all',
-            style: 'destructive',
-            onPress: () =>
-              signOutOthers.mutate(undefined, {
-                onError: (err) => Alert.alert('Couldn’t sign them out', problem(err)),
-              }),
-          },
-        ],
-      ),
-    [signOutOthers],
-  );
+  const confirmSignOutOthers = () =>
+    ask({
+      title: 'Sign out every other device?',
+      message: 'Everything but this phone will need your password to get back in.',
+      confirmLabel: 'Sign out all',
+      busyLabel: 'Signing out…',
+      onConfirm: () => signOutOthers.mutateAsync(),
+    });
 
   const keyExtractor = useCallback((session: DeviceSession) => session.id, []);
 
   const renderItem = useCallback<ListRenderItem<DeviceSession>>(
-    ({ item }) => {
-      const Icon = iconFor(item);
-      return (
-        <View className="bg-card rounded-2xl border border-border/30 px-4 py-3 flex-row items-center gap-3">
-          <View className="w-11 h-11 rounded-full bg-primary/10 items-center justify-center">
-            <Icon size={20} className="text-primary" />
-          </View>
-          <View className="flex-1 min-w-0">
-            <View className="flex-row items-center gap-2">
-              <Text className="text-foreground text-body font-semibold shrink" numberOfLines={1}>
-                {item.device}
-              </Text>
-              {item.current ? (
-                <View className="bg-primary/10 rounded-full px-2 py-0.5">
-                  <Text className="text-primary text-meta font-semibold">This device</Text>
-                </View>
-              ) : null}
-            </View>
-            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-              {item.app}
-            </Text>
-            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-              {item.current
-                ? `Signed in ${signedInOn(item.signedInAt)}`
-                : `${lastActive(item.lastActiveAt)} · Signed in ${signedInOn(item.signedInAt)}`}
-            </Text>
-          </View>
-          {item.current ? null : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Sign out ${item.device}, ${item.app}`}
-              onPress={() => confirmSignOut(item)}
-              disabled={ending !== null || signOutOthers.isPending}
-              className="bg-muted rounded-xl px-3.5 min-h-11 flex-row items-center gap-1.5 active:opacity-60"
-            >
-              {ending === item.id ? (
-                <ActivityIndicator size="small" color={palette.foreground} />
-              ) : null}
-              <Text className="text-foreground text-meta font-bold">Sign out</Text>
-            </Pressable>
-          )}
-        </View>
-      );
-    },
-    [confirmSignOut, ending, signOutOthers.isPending, palette.foreground],
+    ({ item, index }) => (
+      // One card, drawn a row at a time.
+      <View
+        className={`bg-card border-border/40 border-x overflow-hidden ${index === 0 ? 'border-t rounded-t-[20px]' : ''} ${
+          index === sessions.length - 1 ? 'border-b rounded-b-[20px]' : ''
+        }`}
+      >
+        <ListRow
+          first={index === 0}
+          icon={iconFor(item)}
+          title={item.device}
+          lines={2}
+          // A line each: sharing one, the day it signed in was cut off, and
+          // that is what says whether a device is yours.
+          note={[
+            item.app,
+            item.current ? null : lastActive(item.lastActiveAt),
+            `Signed in ${shortDate(item.signedInAt)}`,
+          ]
+            .filter(Boolean)
+            .join('\n')}
+          trailing={
+            item.current ? (
+              <View className="bg-muted rounded-full px-2 py-0.5">
+                <Text className="text-secondary-foreground text-eyebrow font-bold">This device{INK_ROOM}</Text>
+              </View>
+            ) : (
+              <Button
+                size="sm"
+                tone="quiet"
+                label="Sign out"
+                accessibilityLabel={`Sign out ${item.device}, ${item.app}`}
+                onPress={() => confirmSignOut(item)}
+              />
+            )
+          }
+        />
+      </View>
+    ),
+    [confirmSignOut, sessions.length],
   );
 
   const intro = (
-    <Text className="text-muted-foreground text-meta leading-5 mb-4">
+    <Text className="text-muted-foreground text-meta mb-4">
       {"Everywhere your account is signed in. We email you whenever a new device signs in. If you don't recognise one, sign it out and change your password."}
     </Text>
   );
 
   const footer = (
-    <View className="mt-5 gap-3">
+    <View className="mt-5 gap-5">
+      <FormCard>
+        <ListRow
+          first
+          icon={KeyRoundIcon}
+          title="Change password"
+          // The server hands this phone a fresh session (sessionAfterPasswordChange):
+          // "this one included" was wrong, and scared people off it (board 337).
+          note="Changing your password signs out every other device. This phone stays signed in. It’s the way to lock out someone who knows it."
+          onPress={() => router.push('/settings/password')}
+        />
+      </FormCard>
       {others.length > 0 ? (
-        <Pressable
-          accessibilityRole="button"
+        <TextButton
+          tone="danger"
+          icon={LogOutIcon}
+          label="Sign out all other devices"
+          busy={signOutOthers.isPending && 'Signing out…'}
           onPress={confirmSignOutOthers}
-          disabled={signOutOthers.isPending}
-          className="bg-card rounded-2xl border border-border/30 px-4 py-3.5 flex-row items-center justify-center gap-2 active:opacity-60"
-        >
-          {signOutOthers.isPending ? (
-            <ActivityIndicator size="small" color={palette.destructive} />
-          ) : null}
-          <Text className="text-destructive text-body font-bold">Sign out all other devices</Text>
-        </Pressable>
+        />
       ) : null}
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => router.push('/settings/password')}
-        className="flex-row items-center gap-3 px-1 py-2 active:opacity-60"
-      >
-        <KeyRoundIcon size={16} className="text-muted-foreground" />
-        <Text className="text-muted-foreground text-meta leading-5 flex-1">
-          {/* The server hands this phone a fresh session (sessionAfterPasswordChange):
-              "this one included" was wrong, and scared people off it (board 337). */}
-          Changing your password signs out every other device. This phone stays signed in.
-          It’s the way to lock out someone who knows it.
-        </Text>
-      </Pressable>
     </View>
   );
 
@@ -227,9 +183,7 @@ export default function DevicesScreen() {
       <ScreenHeader title="Devices" />
 
       {isLoading && sessions.length === 0 ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={palette.primary} />
-        </View>
+        <CardListSkeleton />
       ) : loadFailed && sessions.length === 0 ? (
         <LoadFailed what="your devices" onRetry={() => refetch()} />
       ) : (
@@ -239,8 +193,7 @@ export default function DevicesScreen() {
           renderItem={renderItem}
           ListHeaderComponent={intro}
           ListFooterComponent={footer}
-          ItemSeparatorComponent={Gap}
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 60 }}
+          contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: 12, paddingBottom: bottom }}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
           }
@@ -253,10 +206,7 @@ export default function DevicesScreen() {
           }
         />
       )}
+      {confirmElement}
     </SafeAreaView>
   );
-}
-
-function Gap() {
-  return <View className="h-2.5" />;
 }

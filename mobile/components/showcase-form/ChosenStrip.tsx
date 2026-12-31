@@ -1,14 +1,13 @@
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { AlertCircleIcon } from 'lucide-react-native';
 import { RemoteImage } from '@/components/RemoteImage';
+import { SectionHeading } from '@/components/SectionHeading';
 import { VideoThumbnail } from '@/components/VideoThumbnail';
 import { MAX_SHOWCASE_ITEMS } from '@/src/api';
 import { useTheme } from '@/src/hooks';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
 import { FilmMark, pieceLine, type PieceAbout, type PieceKind } from './parts';
-
-/** On a photograph, whatever the theme. */
-const ON_PHOTO = 'rgba(20,16,13,0.6)';
 
 /**
  * What is chosen, in order — including anything picked in another album,
@@ -66,22 +65,19 @@ export function ChosenStrip({
           </View>
         ) : null}
         {numbered ? (
-          <View
-            className="absolute left-1 top-1 h-[18px] min-w-[18px] px-1 rounded-full items-center justify-center"
-            style={{ backgroundColor: ON_PHOTO }}
-          >
-            <Text className="text-eyebrow font-bold" style={{ color: '#FFFFFF' }}>{i + 1}</Text>
+          <View className="absolute left-1 top-1 h-[18px] min-w-[18px] px-1 rounded-full items-center justify-center bg-scrim/55">
+            <Text className="text-white text-eyebrow font-bold">{i + 1}</Text>
           </View>
         ) : null}
         {numbered && i === 0 ? (
-          <View className="absolute left-0 right-0 bottom-0 py-0.5" style={{ backgroundColor: ON_PHOTO }}>
-            <Text className="text-eyebrow font-bold text-center" style={{ color: '#FFFFFF' }}>Cover</Text>
+          <View className="absolute left-0 right-0 bottom-0 py-0.5 bg-scrim/55">
+            <Text className="text-white text-eyebrow font-bold text-center">Cover</Text>
           </View>
         ) : null}
         {!numbered && film ? <FilmMark durationMs={about[key]?.durationMs} /> : null}
         {bad ? (
           <View className="absolute right-1 top-1 w-5 h-5 rounded-full bg-destructive-solid items-center justify-center">
-            <AlertCircleIcon size={12} color="#FFFFFF" />
+            <AlertCircleIcon size={12} color={palette.destructiveForeground} />
           </View>
         ) : null}
       </Pressable>
@@ -90,27 +86,26 @@ export function ChosenStrip({
 
   return (
     <View className="gap-3">
-      <View className="px-5 flex-row items-baseline justify-between">
-        <Text
-          accessibilityRole="header"
-          className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]"
-        >
-          Chosen
-        </Text>
-        <Text className="text-muted-foreground text-meta leading-[18px]">
-          {filmAlone ? 'One film' : `${picked.length} of ${MAX_SHOWCASE_ITEMS}`}
-        </Text>
-      </View>
+      <SectionHeading
+        className="px-5"
+        right={
+          <Text className="text-muted-foreground text-meta">
+            {filmAlone ? 'One film' : `${picked.length} of ${MAX_SHOWCASE_ITEMS}`}
+          </Text>
+        }
+      >
+        Chosen
+      </SectionHeading>
 
       {filmAlone ? (
         <View className="px-5 flex-row items-center gap-3">
           {thumb(picked[0], 0, false)}
           <View className="flex-1 min-w-0">
-            <Text numberOfLines={1} className="text-foreground text-body leading-5 font-semibold">
+            <Text numberOfLines={1} className="text-foreground text-body font-semibold">
               {about[picked[0]]?.name ?? 'A film'}
             </Text>
             {pieceLine(about[picked[0]], true) ? (
-              <Text numberOfLines={1} className="text-muted-foreground text-meta leading-[18px]">
+              <Text numberOfLines={1} className="text-muted-foreground text-meta">
                 {pieceLine(about[picked[0]], true)}
               </Text>
             ) : null}
@@ -121,11 +116,11 @@ export function ChosenStrip({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
+            contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, gap: 8 }}
           >
             {picked.map((key, i) => thumb(key, i, true))}
           </ScrollView>
-          <Text className="px-5 text-muted-foreground text-meta leading-[18px]">
+          <Text className="px-5 text-muted-foreground text-meta">
             The first is the cover. Tap one to move it or take it out.
           </Text>
         </>

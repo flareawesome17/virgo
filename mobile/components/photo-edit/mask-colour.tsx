@@ -5,12 +5,12 @@
  * MaskColour and `crs`), so the computer's Masks panel draws the same.
  */
 import { useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { MIXER_COLOURS, MIXER_SWATCH, crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
+import { Text, View } from 'react-native';
+import { crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
 import { MASK_ZONES, hueRgb, maskColourValue, patchMaskColour, patchMaskCrs, withoutColour, type Mask, type MaskZone } from '@/src/lib/photo-edit/masks';
 import { EditSlider } from './EditSlider';
 import { OTHER_TIPS, gradingTip } from './slider-tips';
-import { Chip, ChipRow } from './bits';
+import { Chip, ChipRow, ColourSwatches } from './bits';
 import { GradingWheel } from './grading-wheel';
 import { MIXER_TRACKS } from './panels';
 import { EDITOR } from './theme';
@@ -38,7 +38,7 @@ export function MaskSwatch({ mask, onDraft, onCommit }: MaskColourProps) {
   return (
     <View style={{ marginTop: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 }}>
-        <Text style={{ color: EDITOR.soft, fontSize: 12, fontWeight: '600' }}>Colour</Text>
+        <Text style={{ color: EDITOR.soft, fontSize: 13, fontWeight: '600' }}>Colour</Text>
         <View
           accessibilityElementsHidden
           importantForAccessibility="no"
@@ -116,36 +116,11 @@ export function MaskMixer({ mask, onDraft, onCommit }: MaskColourProps) {
   };
   return (
     <View>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Colour" style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 6, paddingBottom: 10, paddingHorizontal: 2 }}>
-        {MIXER_COLOURS.map((c) => {
-          const on = c === colour;
-          return (
-            <Pressable className="active:opacity-60"
-              key={c}
-              onPress={() => setColour(c)}
-              accessibilityRole="radio"
-              accessibilityLabel={c}
-              accessibilityState={{ checked: on }}
-              hitSlop={4}
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: 15,
-                backgroundColor: MIXER_SWATCH[c],
-                borderWidth: on ? 3 : 0,
-                borderColor: EDITOR.panel,
-                outlineColor: '#FFFFFF',
-                outlineWidth: on ? 2 : 0,
-                outlineStyle: 'solid',
-              }}
-            />
-          );
-        })}
-      </View>
+      <ColourSwatches value={colour} onChange={setColour} />
       {slider('HueAdjustment', 'Hue', MIXER_TRACKS.hue(colour), OTHER_TIPS.mixerHue)}
       {slider('SaturationAdjustment', 'Saturation', MIXER_TRACKS.sat(colour), OTHER_TIPS.mixerSaturation)}
       {slider('LuminanceAdjustment', 'Luminance', MIXER_TRACKS.lum(colour), OTHER_TIPS.mixerLuminance)}
-      <Text style={{ color: EDITOR.muted, fontSize: 12, lineHeight: 17, marginTop: 6 }}>
+      <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18, marginTop: 6 }}>
         Moves each colour only where the mask is. A black and white photo leaves it out.
       </Text>
     </View>
@@ -200,7 +175,7 @@ export function MaskGrading(props: MaskColourProps) {
         onDraft={(v) => onDraft(draft(mask, { ColorGradeBalance: Math.round(v) }))}
         onCommit={commit}
       />
-      <Text style={{ color: EDITOR.soft, fontSize: 12, lineHeight: 17, marginTop: 6 }}>
+      <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18, marginTop: 6 }}>
         Drag in the wheel to tint that part of the mask. Double-tap it to clear.
       </Text>
     </View>

@@ -1,13 +1,16 @@
-import { View, Text, Pressable, TextInput, Alert } from 'react-native';
+import { View, TextInput, Alert } from 'react-native';
 import { useAuth } from '@/src/hooks';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { holdSignupCredentials } from '@/src/lib/signup-credentials';
 import { useRef, useState } from 'react';
+import { Button, TextButton } from '@/components/Button';
 import { FormField, FormHint, FormInput, FormLabel } from '@/components/Form';
-import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
+import { goBackOr } from '@/components/ScreenHeader';
+import { AuthFooter, AuthFooterLine, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { AppleButton } from '@/components/auth/AppleButton';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { PasswordInput } from '@/components/auth/AuthFields';
+import { authErrorLine } from '@/components/auth/auth-error';
 
 export default function SignInScreen() {
   const { signIn, user } = useAuth();
@@ -81,11 +84,7 @@ export default function SignInScreen() {
             );
             return;
           }
-          const msg =
-            err?.reason ||
-            err?.message ||
-            'That email and password do not match. Check both, or reset the password.';
-          setErrorMsg(msg);
+          setErrorMsg(authErrorLine(err));
         },
       }
     );
@@ -93,14 +92,15 @@ export default function SignInScreen() {
 
   return (
     <AuthFrame
-      onBack={() => router.back()}
+      onBack={() => goBackOr('/welcome')}
       footer={
         <AuthFooter>
-          <AuthButton
-            label={signIn.isPending ? 'Signing in…' : 'Sign in'}
+          <Button
+            size="lg"
+            label="Sign in"
             onPress={() => handleSignIn()}
             disabled={!canSubmit}
-            busy={signIn.isPending}
+            busy={signIn.isPending && 'Signing in…'}
           />
           {/* Apple's draws on an iPhone only, Google's wherever the API has
               a Google client; each draws nothing otherwise. */}
@@ -132,23 +132,22 @@ export default function SignInScreen() {
           forgotten password sits on the label's own line, beside the field it
           is about, and the kit's label is a word alone. */}
       <View className="gap-2">
-        <View className="flex-row items-baseline justify-between">
+        <View className="flex-row items-center justify-between">
           <FormLabel>Password</FormLabel>
-          <Pressable
-            onPress={() => router.push('/forgot-password')}
-            accessibilityRole="button"
+          {/* 44 to the finger without making the label's line that tall. */}
+          <TextButton
+            label="Forgot it?"
             accessibilityLabel="Forgot password?"
-            hitSlop={12}
-            className="active:opacity-60"
-          >
-            <Text className="text-primary text-body leading-5 font-semibold">Forgot it?</Text>
-          </Pressable>
+            onPress={() => router.push('/forgot-password')}
+            className="-my-3"
+          />
         </View>
         <PasswordInput
           inputRef={passwordRef}
           value={password}
           onChangeText={setPassword}
           placeholder="Your password"
+          accessibilityLabel="Password"
           wrong={!!errorMsg}
           textContentType="password"
           autoComplete="current-password"

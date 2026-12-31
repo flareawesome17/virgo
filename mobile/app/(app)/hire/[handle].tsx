@@ -1,17 +1,14 @@
-import {
-  View, Text, ScrollView, Pressable, TextInput, Alert,
-  ActivityIndicator, } from 'react-native';
+import { View, Text, ScrollView, Alert } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
-import { RemoteImage } from '@/components/RemoteImage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { hireDrafts } from '@/src/lib/hire-draft';
-import { useHireEnquiries, usePublicProfile, useSendEnquiry, useTheme } from '@/src/hooks';
+import { useHireEnquiries, usePublicProfile, useSendEnquiry } from '@/src/hooks';
 import { UserSearchIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import { PLACEHOLDER_IMAGE } from '@/src/lib/placeholder';
-import { LoadFailed } from '@/components/LoadFailed';
+import { Button } from '@/components/Button';
 import { DateTimeField } from '@/components/DateTimeField';
+import { DetailFallback } from '@/components/DetailFallback';
+import { EmptyState } from '@/components/EmptyState';
 import {
   ChoiceChip,
   ChoiceChips,
@@ -21,16 +18,16 @@ import {
   FormHint,
   FormInput,
   FormLabel,
-  usePlaceholderColor,
 } from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
+import { PersonFace } from '@/components/PersonFace';
 import { goBackOr } from '@/components/ScreenHeader';
 import { dateToKey, parseDateKey } from '@/src/lib/calendar';
-import { PALETTES } from '@/theme';
+import { shortDate } from '@/src/lib/dates';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
-
-cssInterop(UserSearchIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+import { CARD_GAP, PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { errorLine } from '@/src/lib/say-error';
 
 /** "a photographer", "an editor". */
 const article = (word: string) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
@@ -50,22 +47,21 @@ function PersonCard({
   about: string;
 }) {
   return (
-    <View className="flex-row items-center gap-3 p-3 rounded-[20px] border border-border/40 bg-card">
-      <RemoteImage
-        source={{ uri: avatarUrl ?? PLACEHOLDER_IMAGE }}
-        style={{ width: 48, height: 48, borderRadius: 24 }}
-      />
-      <View className="flex-1 min-w-0">
-        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
-          {name}
-        </Text>
-        {about ? (
-          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
-            {about}
+    <FormCard>
+      <View className="flex-row items-center gap-3 p-4">
+        <PersonFace name={name} url={avatarUrl} size={48} />
+        <View className="flex-1 min-w-0">
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
+            {name}
           </Text>
-        ) : null}
+          {about ? (
+            <Text className="text-muted-foreground text-meta" numberOfLines={1}>
+              {about}
+            </Text>
+          ) : null}
+        </View>
       </View>
-    </View>
+    </FormCard>
   );
 }
 
@@ -79,9 +75,7 @@ function PersonCard({
 export default function HireScreen() {
   const { handle } = useLocalSearchParams<{ handle: string }>();
   const send = useSendEnquiry();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholder = usePlaceholderColor();
+  const pageBottom = usePageBottom();
 
   // The same query, and so the same cache entry, as the profile this is
   // opened from: arriving here from it costs no second fetch.
@@ -99,25 +93,20 @@ export default function HireScreen() {
   // X, Back and the swipe ask before a written brief is thrown away (board 326).
   const { allowLeave } = useDiscardGuard({ message, roleWanted, eventDate, budget });
 
-  if (profile.isLoading) {
-    return (
-      <InsetFrame edges={['top']}>
-        <FormHeader title="Send an enquiry" />
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={palette.primary} />
-        </View>
-      </InsetFrame>
-    );
-  }
-
   // A failed load is not a missing profile: saying "not found" to somebody
   // on a bad connection sends them away from a person who is right there.
-  if (!profile.notFound && profile.loadFailed) {
+  if (profile.isLoading || (!profile.notFound && profile.loadFailed)) {
     return (
-      <InsetFrame edges={['top']}>
-        <FormHeader title="Send an enquiry" />
-        <LoadFailed what="this profile" onRetry={() => profile.refetch()} />
-      </InsetFrame>
+      <DetailFallback
+        form
+        title="Send an enquiry"
+        what="this profile"
+        gone="This profile is private, or the handle has changed."
+        icon={UserSearchIcon}
+        error={profile.error}
+        failed={profile.loadFailed}
+        onRetry={() => void profile.refetch()}
+      />
     );
   }
 
@@ -125,19 +114,13 @@ export default function HireScreen() {
     return (
       <InsetFrame edges={['top']}>
         <FormHeader title="Send an enquiry" />
-        <View className="flex-1 items-center justify-center px-10">
-          <UserSearchIcon size={30} className="text-muted-foreground" />
-          <Text className="text-foreground text-heading leading-6 font-bold mt-3">Profile not found</Text>
-          <Text className="text-muted-foreground text-body leading-[22px] text-center mt-1.5">
-            This profile is private, or the handle has changed.
-          </Text>
-          <Pressable
-            onPress={() => goBackOr()}
-            accessibilityRole="button"
-            className="mt-5 h-11 px-5 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
-          >
-            <Text className="text-foreground text-body font-semibold">Go back</Text>
-          </Pressable>
+        <View className="flex-1 justify-center pb-12">
+          <EmptyState
+            icon={UserSearchIcon}
+            title="Profile not found"
+            body="This profile is private, or the handle has changed."
+            action={{ label: 'Go back', onPress: () => goBackOr() }}
+          />
         </View>
       </InsetFrame>
     );
@@ -187,7 +170,7 @@ export default function HireScreen() {
       .catch((error: unknown) =>
         Alert.alert(
           `Your enquiry to ${firstName} was not sent`,
-          `${error instanceof Error && error.message ? error.message : 'Check your connection.'} What you wrote has been kept.`,
+          `${errorLine(error)} What you wrote has been kept.`,
           [
             { text: 'Not now', style: 'cancel' },
             { text: 'Open it again', onPress: () => router.push(`/hire/${to}`) },
@@ -204,35 +187,30 @@ export default function HireScreen() {
         <FormHeader title="Send an enquiry" />
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ padding: 20, paddingBottom: 40, gap: 16 }}
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: pageBottom, gap: CARD_GAP }}
         >
           <PersonCard avatarUrl={person.avatarUrl} name={person.displayName} about={about} />
 
           {/* The one dark card on the page: it is the answer to "did it send?". */}
           <View className="rounded-[20px] bg-foreground p-4 gap-1.5">
-            <Text className="text-background text-meta leading-[18px] font-semibold" style={{ opacity: 0.7 }}>
-              Sent{' '}
-              {new Date(waiting.createdAt).toLocaleDateString(undefined, {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-              })}
+            <Text className="text-background/70 text-meta font-semibold">
+              Sent {shortDate(waiting.createdAt)}
               {waiting.roleWanted ? `, for ${article(waiting.roleWanted)} ${waiting.roleWanted}` : ''}
             </Text>
-            <Text className="text-background text-heading leading-6 font-bold tracking-[-0.2px]">
+            <Text accessibilityRole="header" className="text-background text-heading font-bold">
               You’ve already asked {firstName}
             </Text>
-            <Text className="text-background text-body leading-[22px]" style={{ opacity: 0.9 }}>
+            <Text className="text-background/90 text-body">
               They haven’t answered yet. You’ll hear when they do, and a chat opens if they accept.
             </Text>
           </View>
 
-          <View className="rounded-2xl bg-muted p-3.5 gap-1">
-            <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">
+          <View className="rounded-[14px] bg-muted p-4 gap-1">
+            <Text className="text-muted-foreground text-meta font-semibold">
               What you sent
             </Text>
             <Text
-              className="text-secondary-foreground text-body leading-[22px] italic"
+              className="text-secondary-foreground text-body italic"
               numberOfLines={4}
             >
               {waiting.message}
@@ -240,20 +218,8 @@ export default function HireScreen() {
           </View>
 
           <View className="gap-2 mt-1">
-            <Pressable
-              onPress={() => router.replace('/friends/enquiries')}
-              accessibilityRole="button"
-              className="h-11 rounded-[14px] items-center justify-center bg-action active:opacity-60"
-            >
-              <Text className="text-action-foreground text-body font-semibold">See your enquiries</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setAskAgain(true)}
-              accessibilityRole="button"
-              className="h-11 rounded-[14px] items-center justify-center bg-muted active:opacity-60"
-            >
-              <Text className="text-foreground text-body font-semibold">Ask about a different job</Text>
-            </Pressable>
+            <Button label="See your enquiries" onPress={() => router.replace('/friends/enquiries')} />
+            <Button tone="quiet" label="Ask about a different job" onPress={() => setAskAgain(true)} />
           </View>
         </ScrollView>
       </InsetFrame>
@@ -269,7 +235,7 @@ export default function HireScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           className="flex-1"
-          contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 24 }}
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
         >
           <PersonCard avatarUrl={person.avatarUrl} name={person.displayName} about={about} />
 
@@ -306,28 +272,25 @@ export default function HireScreen() {
               clearable
               onChange={(picked) => setEventDate(picked ? dateToKey(picked) : '')}
             />
-            <View className="min-h-[52px] flex-row items-center gap-3 px-4 border-t border-border/40">
-              <Text className="w-[19px] text-center text-muted-foreground text-control font-semibold">₱</Text>
-              <Text className="text-foreground text-body font-medium">Budget</Text>
-              <TextInput
-                value={budget}
-                onChangeText={setBudget}
-                placeholder="25,000"
-                placeholderTextColor={placeholder}
-                maxLength={60}
-                returnKeyType="done"
-                accessibilityLabel="Budget in pesos, optional"
-                className="flex-1 min-w-0 text-right text-foreground text-body font-semibold"
-                style={{ minHeight: 50, paddingVertical: 0 }}
-              />
-            </View>
           </FormCard>
+
+          <FormField label="Budget" optional>
+            <FormInput
+              value={budget}
+              onChangeText={setBudget}
+              placeholder="25,000"
+              maxLength={60}
+              returnKeyType="done"
+              accessibilityLabel="Budget in pesos, optional"
+              lead={<Text className="text-muted-foreground text-control font-semibold">₱</Text>}
+            />
+          </FormField>
 
           <View className="gap-2">
             <View className="flex-row items-baseline justify-between">
               <FormLabel>The brief</FormLabel>
               {!tooShort ? (
-                <Text className="text-muted-foreground text-meta leading-4">
+                <Text className="text-muted-foreground text-meta">
                   {message.length.toLocaleString('en-US')} of 2,000
                 </Text>
               ) : null}
@@ -352,7 +315,7 @@ export default function HireScreen() {
         </KeyboardScroll>
 
         <FormFooter
-          label="Send enquiry"
+          label={send.isPending ? 'Sending…' : 'Send enquiry'}
           onPress={onSubmit}
           disabled={tooShort}
           busy={send.isPending}

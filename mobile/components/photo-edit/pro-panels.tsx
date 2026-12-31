@@ -4,7 +4,7 @@
  * same settings as the computer's panels, by Camera Raw's names, so an edit
  * made on either opens on the other as it was left.
  */
-import { ActivityIndicator, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { ArrowLeftRightIcon, Maximize2Icon, Trash2Icon } from 'lucide-react-native';
 import { crsNumber } from '@/src/lib/photo-edit/crs';
 import { crsGroup } from '@/src/lib/photo-edit/presets';
@@ -12,9 +12,9 @@ import { sizeFromSteps, stepsFromSize, type Spot, type SpotKind } from '@/src/li
 import type { UprightMode } from '@/src/lib/photo-edit/upright';
 import { EditSlider } from './EditSlider';
 import { OTHER_TIPS } from './slider-tips';
-import { Chip, ChipRow, PanelHead, Segments, SmallButton } from './bits';
+import { Chip, ChipRow, EditorSwitch, PanelHead, SectionTitle, Segments, SmallButton } from './bits';
 import type { EditApi } from './edit-api';
-import { CrsSlider, LensCorrections, SectionTitle, type LensUi } from './panels';
+import { CrsSlider, LensCorrections, type LensUi } from './panels';
 import { TipsButton } from './tips-context';
 import { EDITOR } from './theme';
 
@@ -36,13 +36,7 @@ function SwitchRow({ label, detail, on, onChange }: { label: string; detail?: st
         <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '600' }}>{label}</Text>
         {detail ? <Text style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18 }}>{detail}</Text> : null}
       </View>
-      <Switch
-        value={on}
-        onValueChange={onChange}
-        trackColor={{ false: '#57514C', true: EDITOR.accent }}
-        ios_backgroundColor="#57514C"
-        accessibilityLabel={label}
-      />
+      <EditorSwitch value={on} onValueChange={onChange} accessibilityLabel={label} />
     </View>
   );
 }
@@ -57,7 +51,7 @@ export function DetailPanel({ edit }: { edit: EditApi }) {
         <SmallButton label="Reset" disabled={groupUntouched(edit, 'detail')} onPress={() => resetGroup(edit, 'detail', 'Reset detail')} accessibilityLabel="Reset sharpening and noise reduction" />
         <TipsButton />
       </PanelHead>
-      <Text style={{ color: EDITOR.muted, fontSize: 12, lineHeight: 16 }}>The photo zooms in while you slide, to show the fine detail.</Text>
+      <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>The photo zooms in while you slide, to show the fine detail.</Text>
       <SectionTitle title="Sharpening" />
       <CrsSlider name="Sharpness" label="Amount" edit={edit} />
       <CrsSlider name="SharpenRadius" edit={edit} />
@@ -158,7 +152,7 @@ export function GeometryPanel({
           <Text style={{ color: EDITOR.soft, fontSize: 13 }}>Finding the lines in the photo…</Text>
         </View>
       ) : (
-        <Text style={{ color: EDITOR.muted, fontSize: 12, lineHeight: 16 }}>Upright sets the sliders below from the lines in the photo. The grid helps judge what stands straight.</Text>
+        <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>Upright sets the sliders below from the lines in the photo. The grid helps judge what stands straight.</Text>
       )}
       <CrsSlider name="PerspectiveVertical" edit={edit} />
       <CrsSlider name="PerspectiveHorizontal" edit={edit} />

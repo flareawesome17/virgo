@@ -24,6 +24,8 @@ const FINE = 0.25;
 /** Movement smaller than this, in points, counts as resting. */
 const RESTING = 3;
 const DOUBLE_TAP_MS = 300;
+/** How far round one of a screen reader's hue steps goes, in degrees. */
+const HUE_STEP = 15;
 
 export interface GradingWheelProps {
   hue: number;
@@ -131,6 +133,21 @@ export function GradingWheel({ hue, saturation, size, label, onDraft, onCommit, 
       });
   }, []);
 
+  // The same steps a drag makes, for a screen reader: up and down for how much colour, and an action each way round for which.
+  const nudge = (action: string) => {
+    let nextHue = hue;
+    let nextSaturation = saturation;
+    if (action === 'increment') nextSaturation = Math.min(100, saturation + 5);
+    else if (action === 'decrement') nextSaturation = Math.max(0, saturation - 5);
+    else if (action === 'hue-on') nextHue = (hue + HUE_STEP) % 360;
+    else if (action === 'hue-back') nextHue = (hue + 360 - HUE_STEP) % 360;
+    else nextSaturation = 0;
+    if (nextHue === hue && nextSaturation === saturation) return;
+    if (nextSaturation === 0) onDraft(undefined, undefined);
+    else onDraft(nextHue, nextSaturation);
+    onCommit();
+  };
+
   return (
     <GestureDetector gesture={gesture}>
       <View
@@ -139,6 +156,19 @@ export function GradingWheel({ hue, saturation, size, label, onDraft, onCommit, 
         accessibilityLabel={label}
         accessibilityValue={{ text: saturation ? `Hue ${hue} degrees, saturation ${saturation}` : 'No colour' }}
         accessibilityHint="Drag to tint. Double-tap to clear."
+        accessibilityActions={[
+          { name: 'increment' },
+          { name: 'decrement' },
+          // With no colour there is no hue to turn.
+          ...(saturation
+            ? [
+                { name: 'hue-on', label: `Turn the hue forward ${HUE_STEP} degrees` },
+                { name: 'hue-back', label: `Turn the hue back ${HUE_STEP} degrees` },
+                { name: 'clear', label: 'Clear the colour' },
+              ]
+            : []),
+        ]}
+        onAccessibilityAction={(event) => nudge(event.nativeEvent.actionName)}
         style={{ width: size, height: size }}
       >
         <Canvas style={{ width: size, height: size }} pointerEvents="none">

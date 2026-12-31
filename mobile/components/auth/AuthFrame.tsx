@@ -1,12 +1,9 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { KeyboardFrame, KeyboardScroll, useFooterInset } from '@/components/KeyboardForm';
-import { ArrowLeftIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { InsetFrame } from '@/components/InsetFrame';
-import { PALETTES } from '@/theme';
-
-cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+import { BackButton } from '@/components/ScreenHeader';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 
 /**
  * The frame every signed-out screen sits in.
@@ -19,15 +16,17 @@ cssInterop(ArrowLeftIcon, { className: { target: 'style', nativeStyleToProp: { c
  *   AuthFrame        a bar with the back arrow, the page, and the footer
  *   AuthTitle        the title and the sentence under it
  *   AuthFooter       what sits above the keyboard: buttons, then a line
- *   AuthButton       one full-width button, filled or quiet
  *   AuthFooterLine   "New to Virgo? Create an account"
+ *
+ * Its buttons are the app's own, `Button size="lg"`, and its back arrow is the
+ * one every pushed screen has.
  *
  * No icons but the ones that do something: the owner asked for that. The back
  * arrow goes back; nothing sits above a title or inside a field to decorate it.
  */
 export function AuthFrame({
   onBack,
-  backLabel = 'Go back',
+  backLabel,
   progress,
   footer,
   children,
@@ -44,17 +43,10 @@ export function AuthFrame({
     <InsetFrame edges={['top']}>
       <KeyboardFrame>
         {onBack ? (
-          <View className="h-12 flex-row items-center justify-between px-2">
-            <Pressable
-              onPress={onBack}
-              accessibilityRole="button"
-              accessibilityLabel={backLabel}
-              className="w-11 h-11 items-center justify-center active:opacity-60"
-            >
-              <ArrowLeftIcon size={22} className="text-foreground" />
-            </Pressable>
+          <View className="px-5 pt-3 pb-2 flex-row items-center justify-between">
+            <BackButton onPress={onBack} label={backLabel} />
             {progress ? (
-              <Text className="pr-3 text-muted-foreground text-meta leading-[18px]">
+              <Text className="text-muted-foreground text-meta">
                 Step {progress.step} of {progress.of}
               </Text>
             ) : null}
@@ -66,10 +58,10 @@ export function AuthFrame({
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
-            paddingHorizontal: 20,
+            paddingHorizontal: PAGE_MARGIN,
             paddingTop: progress ? 4 : 12,
             paddingBottom: 32,
-            gap: 24,
+            gap: SECTION_GAP,
           }}
         >
           {/* How far in. A bare line now: the bar says the number, and each
@@ -105,11 +97,11 @@ export function AuthTitle({ title, children }: { title: string; children?: React
     <View className="gap-1.5">
       <Text
         accessibilityRole="header"
-        className="text-foreground text-display font-bold tracking-[-0.5px]"
+        className="text-foreground text-display font-bold tracking-tight"
       >
         {title}
       </Text>
-      {children ? <Text className="text-muted-foreground text-body leading-[22px]">{children}</Text> : null}
+      {children ? <Text className="text-muted-foreground text-body">{children}</Text> : null}
     </View>
   );
 }
@@ -133,42 +125,9 @@ export function AuthFooter({
   const bottomInset = useFooterInset();
   return (
     <View className="px-5 pt-3 bg-background gap-3" style={{ paddingBottom: Math.max(bottomInset, 12) }}>
-      {note ? <Text className="text-muted-foreground text-meta leading-[18px] text-center">{note}</Text> : null}
+      {note ? <Text className="text-muted-foreground text-meta text-center">{note}</Text> : null}
       {children}
     </View>
-  );
-}
-
-/** One full-width button. Filled is the screen's one action; quiet is the other way on. */
-export function AuthButton({
-  label,
-  onPress,
-  disabled,
-  busy,
-  quiet,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  busy?: boolean;
-  quiet?: boolean;
-}) {
-  const off = disabled || busy;
-  const fill = quiet ? 'bg-secondary active:opacity-60' : disabled ? 'bg-muted' : 'bg-action active:opacity-60';
-  const ink = quiet ? 'text-foreground' : disabled ? 'text-muted-foreground' : 'text-action-foreground';
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={off}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !!off, busy: !!busy }}
-      className={`h-[52px] rounded-[14px] flex-row items-center justify-center gap-2 ${fill}`}
-    >
-      {busy && !quiet && !disabled ? (
-        <ActivityIndicator size="small" color={PALETTES.light.actionForeground} />
-      ) : null}
-      <Text className={`text-control font-semibold ${ink}`}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -190,7 +149,7 @@ export function AuthFooterLine({
       hitSlop={12}
       className="self-center active:opacity-60"
     >
-      <Text className="text-muted-foreground text-body leading-5 text-center">
+      <Text className="text-muted-foreground text-body text-center">
         {lead} <Text className="text-primary font-semibold">{action}</Text>
       </Text>
     </Pressable>

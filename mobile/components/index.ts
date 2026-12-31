@@ -2,7 +2,16 @@
  * Components
  */
 
+export { Button, IconButton, TextButton } from '@/components/Button'
+export { ConfirmSheet, useConfirm } from '@/components/ConfirmSheet'
 export { DateTimeField } from '@/components/DateTimeField'
+export { ListRow } from '@/components/ListRow'
+export { OfflineStrip } from '@/components/OfflineStrip'
+export { PersonFace } from '@/components/PersonFace'
+export { SearchField } from '@/components/SearchField'
+export { SectionHeading } from '@/components/SectionHeading'
+export { SheetHeader } from '@/components/SheetHeader'
+export { ViewerBar } from '@/components/ViewerBar'
 export {
   InvitePeoplePicker,
   EventAttendeesSection,
@@ -31,7 +40,7 @@ export { JobsFeed } from '@/components/JobsFeed'
 export { JobAcceptedCard } from '@/components/JobAcceptedCard'
 export { JobsTabs } from '@/components/JobsTabs'
 export { LoadFailed } from '@/components/LoadFailed'
-export { ScreenHeader, goBackOr } from '@/components/ScreenHeader'
+export { BackButton, ScreenHeader, goBackOr } from '@/components/ScreenHeader'
 export { NotificationBell } from '@/components/NotificationBell'
 export { AppTopBar } from '@/components/AppTopBar'
 export { TabScreen, useTabBottomInset, useTabObstruction } from '@/components/TabScreen'
@@ -39,7 +48,7 @@ export { CreateSheet, type CreateKind } from '@/components/CreateSheet'
 export { FormHeader } from '@/components/FormHeader'
 export { SegmentedTabs, type Segment } from '@/components/SegmentedTabs'
 export { FilterChip } from '@/components/FilterChip'
-export { PressableScale } from '@/components/PressableScale'
+export { PressableFade } from '@/components/PressableFade'
 export { Skeleton, CardListSkeleton, FeedSkeleton } from '@/components/Skeleton'
 export { EmptyState } from '@/components/EmptyState'
 export { AppTabBar } from '@/components/AppTabBar'
@@ -54,8 +63,8 @@ export {
   PersonSafetySheet,
   usePersonSafety,
   safetyError,
-  askToBlock,
-  askToUnblock,
+  blockQuestion,
+  unblockQuestion,
 } from '@/components/PersonSafetySheet'
 export {
   ProfileCover,

@@ -51,8 +51,8 @@ export const ReactionPills = memo(function ReactionPills({
             onPress={canReact ? () => onToggle(g.reaction) : onShowWho}
             onLongPress={onShowWho}
             delayLongPress={300}
-            // 24 high as drawn, 40 to the thumb.
-            hitSlop={{ top: 8, bottom: 8, left: 2, right: 2 }}
+            // 24 high as drawn, 44 to the thumb.
+            hitSlop={{ top: 10, bottom: 10, left: 2, right: 2 }}
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityHint={
@@ -68,11 +68,11 @@ export const ReactionPills = memo(function ReactionPills({
               { name: 'longpress', label: 'See who reacted' },
             ]}
             onAccessibilityAction={onAction}
-            className={`h-6 px-2 rounded-full bg-card flex-row items-center gap-1 active:opacity-60 ${
-              g.mine ? 'border-[1.5px] border-primary' : 'border border-border/60'
+            className={`h-[24px] px-2 rounded-full bg-card flex-row items-center gap-1 active:opacity-60 ${
+              g.mine ? 'border-[1.5px] border-primary' : 'border border-border/40'
             }`}
           >
-            <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 13, lineHeight: 16 }}>
+            <Text maxFontSizeMultiplier={1.3} className="text-meta">
               {REACTION_EMOJI[g.reaction]}
             </Text>
             <Text maxFontSizeMultiplier={1.3} className="text-secondary-foreground text-meta font-semibold">

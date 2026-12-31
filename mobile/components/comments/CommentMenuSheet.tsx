@@ -1,15 +1,13 @@
-import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { CopyIcon, Trash2Icon, UserRoundIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { Button } from '@/components/Button';
+import { ListRow } from '@/components/ListRow';
 import { PersonFace } from '@/components/PersonFace';
+import { SheetHeader } from '@/components/SheetHeader';
 import type { Comment } from '@/src/api';
-
-for (const Icon of [CopyIcon, Trash2Icon, UserRoundIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+import { toast } from '@/src/lib/toast';
 
 /**
  * What can be done with one comment: copy it, go to whoever wrote it, take it
@@ -57,104 +55,54 @@ export function CommentMenuSheet({
   return (
     <BottomSheet visible={comment !== null} onClose={onClose} onClosed={onClosed}>
       {comment ? (
-        <View className="pb-2">
-          <Text
-            accessibilityRole="header"
-            className="text-foreground text-heading leading-[26px] font-bold px-5"
-          >
-            This comment
-          </Text>
-          <View className="mx-5 mt-2 mb-2 p-3.5 rounded-2xl bg-muted flex-row gap-2.5">
+        <View className="pb-3">
+          <SheetHeader title="This comment" />
+          <View className="mx-5 mb-2 p-4 rounded-[14px] bg-muted flex-row gap-3">
             <PersonFace
               name={comment.author.displayName}
               url={comment.author.avatarUrl}
               size={28}
             />
-            <Text
-              numberOfLines={4}
-              className="flex-1 text-secondary-foreground text-body leading-[22px]"
-            >
+            <Text numberOfLines={4} className="flex-1 text-secondary-foreground text-body">
               <Text className="text-foreground font-semibold">{comment.author.displayName}</Text>{' '}
               {comment.body}
             </Text>
           </View>
 
-          <MenuRow
-            icon={<CopyIcon size={20} className="text-foreground" />}
-            label="Copy the words"
+          <ListRow
+            sheet
+            icon={CopyIcon}
+            title="Copy the words"
             onPress={() => {
-              void Clipboard.setStringAsync(comment.body);
+              void Clipboard.setStringAsync(comment.body).then(
+                () => toast('Copied'),
+                () => undefined,
+              );
               onClose();
             }}
           />
           {handle && onViewProfile ? (
-            <MenuRow
-              icon={<UserRoundIcon size={20} className="text-foreground" />}
-              label={first ? `View ${first}'s profile` : 'View their profile'}
+            <ListRow
+              sheet
+              icon={UserRoundIcon}
+              title={first ? `View ${first}'s profile` : 'View their profile'}
               onPress={() => onViewProfile(handle)}
             />
           ) : null}
           {comment.canRemove ? (
-            <MenuRow
-              destructive
-              icon={<Trash2Icon size={20} className="text-destructive" />}
-              label={mine ? 'Delete your comment' : 'Remove from your post'}
+            <ListRow
+              sheet
+              danger
+              icon={Trash2Icon}
+              title={mine ? 'Delete your comment' : 'Remove from your post'}
               note={note || undefined}
               onPress={() => onRemove(comment)}
             />
           ) : null}
 
-          <View className="px-5 pt-2">
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
-            >
-              <Text className="text-foreground text-body leading-5 font-semibold">Cancel</Text>
-            </Pressable>
-          </View>
+          <Button tone="quiet" label="Cancel" onPress={onClose} className="mx-5 mt-2" />
         </View>
       ) : null}
     </BottomSheet>
-  );
-}
-
-function MenuRow({
-  icon,
-  label,
-  note,
-  destructive = false,
-  onPress,
-}: {
-  icon: ReactNode;
-  label: string;
-  note?: string;
-  destructive?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={note}
-      className="min-h-[56px] flex-row items-center gap-3.5 px-5 py-2 active:opacity-60"
-    >
-      <View
-        className={`w-10 h-10 rounded-xl items-center justify-center ${destructive ? 'bg-destructive/10' : 'bg-muted'}`}
-      >
-        {icon}
-      </View>
-      <View className="flex-1 min-w-0">
-        <Text
-          className={`text-body leading-5 font-semibold ${destructive ? 'text-destructive' : 'text-foreground'}`}
-        >
-          {label}
-        </Text>
-        {note ? (
-          <Text className="text-muted-foreground text-meta leading-[18px]">{note}</Text>
-        ) : null}
-      </View>
-    </Pressable>
   );
 }

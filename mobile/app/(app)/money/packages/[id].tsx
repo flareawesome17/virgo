@@ -1,23 +1,20 @@
-import { Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useState } from 'react';
+import { Alert, RefreshControl, ScrollView, Share, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   CalendarPlusIcon,
   MinusIcon,
   PencilIcon,
-  PlusIcon,
   QrCodeIcon,
-  Share2Icon,
-  Trash2Icon,
   WalletIcon,
+  type LucideIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import {
-  ApiError,
-  dayLabel,
   formatMoney,
   payMethodName,
   todayIso,
+  type MoneyEntry,
 } from '@/src/api';
 import {
   useAuth,
@@ -25,22 +22,22 @@ import {
   useMoneyPackage,
   useMoneyPayMethods,
   useShareMoneyPackage,
+  useTheme,
   useUnshareMoneyPackage,
   useUpdateMoneyEntry,
 } from '@/src/hooks';
+import { Button, IconButton, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
 import { DetailFallback } from '@/components/DetailFallback';
-import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
-import { PressableScale } from '@/components/PressableScale';
-import { MoneyRow, rowOf } from '@/components/money/MoneyRow';
+import { FormCard } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
+import { dayInLine, moneyDay, MoneyRow, rowOf } from '@/components/money/MoneyRow';
 import { packageProgress } from '@/components/money/PackageRow';
-
-for (const Icon of [CalendarPlusIcon, MinusIcon, PlusIcon, QrCodeIcon, Share2Icon, Trash2Icon, WalletIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
-
-function message(err: unknown, fallback: string): string {
-  return err instanceof ApiError && err.status !== 0 ? err.message : fallback;
-}
+import { goBackOr, ScreenHeader } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CARD_GAP, PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { toastError } from '@/src/lib/toast';
+import { PALETTES } from '@/theme';
 
 /**
  * One package: what is in, what is left and when it is due, every payment
@@ -50,14 +47,18 @@ function message(err: unknown, fallback: string): string {
  */
 export default function MoneyPackageScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { pkg, entries, error, loadFailed, refetch } = useMoneyPackage(id);
-  const { payMethods } = useMoneyPayMethods();
+  const { payMethods, data: savedMethods, refetch: refetchMethods } = useMoneyPayMethods();
   const { profile } = useAuth();
   const share = useShareMoneyPackage();
   const unshare = useUnshareMoneyPackage();
   const remove = useDeleteMoneyPackage();
   const update = useUpdateMoneyEntry();
+  const confirm = useConfirm();
+  const [refreshing, setRefreshing] = useState(false);
 
   if (!pkg) {
     return (
@@ -72,6 +73,8 @@ export default function MoneyPackageScreen() {
     );
   }
 
+  // Known to be none, as opposed to not loaded yet, or not loaded at all.
+  const noMethods = savedMethods !== undefined && savedMethods.length === 0;
   const progress = packageProgress(pkg);
   const payments = entries.filter((e) => e.kind === 'income');
   const costs = entries.filter((e) => e.kind === 'expense');
@@ -82,7 +85,14 @@ export default function MoneyPackageScreen() {
   const collectMinor = nextDue ? nextDue.amountMinor - nextDue.withheldMinor : pkg.balanceMinor;
   const costsMinor = pkg.costsMinor ?? 0;
   const profitMinor = pkg.profitMinor ?? pkg.receivedMinor - costsMinor;
-  const subtitle = [pkg.clientName, pkg.eventDate ? dayLabel(pkg.eventDate) : null].filter(Boolean).join(' · ');
+  const about = [pkg.clientName, pkg.eventDate ? moneyDay(pkg.eventDate) : null].filter(Boolean).join(' · ');
+  const unscheduled = pkg.unscheduledMinor > 0 && !pkg.paidInFull;
+
+  const refresh = async () => {
+    setRefreshing(true);
+    await Promise.all([refetch(), refetchMethods()]);
+    setRefreshing(false);
+  };
 
   const sendStatement = () => {
     const go = () =>
@@ -93,16 +103,16 @@ export default function MoneyPackageScreen() {
             message: `${pkg.title} — statement${from ? ` from ${from}` : ''}: what's paid, what's left, and how to pay.\n${url}`,
           });
         },
-        onError: (err) => Alert.alert("Couldn't share it", message(err, 'Check your connection and try again.')),
+        onError: (err) => toastError('Couldn’t share it', err, go),
       });
-    if (payMethods.length === 0 && !pkg.paidInFull) {
+    if (noMethods && !pkg.paidInFull) {
       Alert.alert(
         'Add how they can pay you?',
         'The statement can show your GCash, Maya or bank details and QR code, so the client can pay straight from it.',
         [
-          { text: 'Add a way to pay', onPress: () => router.push('/money/pay-methods/edit') },
-          { text: 'Share without', onPress: go },
           { text: 'Cancel', style: 'cancel' },
+          { text: 'Share without', onPress: go },
+          { text: 'Add a way to pay', onPress: () => router.push('/money/pay-methods/edit') },
         ],
       );
       return;
@@ -111,53 +121,55 @@ export default function MoneyPackageScreen() {
   };
 
   const stopSharing = () =>
-    Alert.alert(
-      'Stop sharing this statement?',
-      'The link stops working for whoever has it. If you share again, it will be a new link.',
-      [
-        { text: 'Keep sharing', style: 'cancel' },
-        {
-          text: 'Stop sharing',
-          style: 'destructive',
-          onPress: () =>
-            unshare.mutate(pkg.id, {
-              onError: (err) => Alert.alert("Couldn't stop sharing", message(err, 'Please try again.')),
-            }),
-        },
-      ],
-    );
+    confirm.ask({
+      title: 'Stop sharing this statement?',
+      message: 'The link stops working for whoever has it. If you share again, it will be a new link.',
+      confirmLabel: 'Stop sharing',
+      busyLabel: 'Stopping…',
+      cancelLabel: 'Keep sharing',
+      onConfirm: () => unshare.mutateAsync(pkg.id),
+    });
 
   const confirmDelete = () =>
-    Alert.alert(
-      'Delete this package?',
-      'Payments still due are deleted with it. Payments you have received, and its costs, stay in your Money.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () =>
-            remove.mutate(pkg.id, {
-              onSuccess: () => router.back(),
-              onError: (err) => Alert.alert("Couldn't delete it", message(err, 'Please try again.')),
-            }),
-        },
-      ],
+    confirm.ask({
+      title: 'Delete this package?',
+      message:
+        'Payments still due are deleted with it. Payments you have received, and its costs, stay in your Money.',
+      onConfirm: () => remove.mutateAsync(pkg.id),
+      onDone: () => goBackOr('/money'),
+    });
+
+  const markPaid = (entry: MoneyEntry) =>
+    update.mutate(
+      { id: entry.id, paidOn: todayIso() },
+      { onError: (err) => toastError('Couldn’t mark it paid', err, () => markPaid(entry)) },
     );
 
-  const markPaid = (entryId: string) =>
-    update.mutate(
-      { id: entryId, paidOn: todayIso() },
-      { onError: (err) => Alert.alert("Couldn't mark it paid", message(err, 'Please try again.')) },
-    );
+  const addUnscheduled = (
+    <EndRow
+      icon={CalendarPlusIcon}
+      title={`${formatMoney(pkg.unscheduledMinor)} not scheduled yet`}
+      note="Add it as a payment, with when it is due"
+      first={payments.length > 0}
+      onPress={() => router.push(`/money/new?package=${pkg.id}`)}
+    />
+  );
+  const addCost = (
+    <EndRow
+      icon={MinusIcon}
+      title="Add a cost"
+      note={costs.length > 0 ? 'Crew, transport, the venue' : 'Crew, transport, the venue — to see what the job earned'}
+      first
+      onPress={() => router.push(`/money/new?package=${pkg.id}&kind=expense`)}
+    />
+  );
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScreenHeader
-        title={pkg.title}
-        subtitle={subtitle || undefined}
+        title="Package"
         right={
-          <HeaderIconButton
+          <IconButton
             icon={PencilIcon}
             label="Edit package"
             onPress={() => router.push(`/money/packages/new?edit=${pkg.id}`)}
@@ -165,121 +177,125 @@ export default function MoneyPackageScreen() {
         }
       />
       <ScrollView
-        contentContainerClassName="px-5 gap-4"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: 8,
+          paddingBottom: pageBottom,
+          gap: SECTION_GAP,
+        }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.primary} />}
       >
-        {/* Where it stands. */}
-        <View className="bg-card rounded-3xl border border-border/40 p-5">
-          {pkg.paidInFull ? (
-            <Text className="text-success text-title font-bold tracking-tight">Paid in full</Text>
-          ) : (
-            <Text
-              className="text-foreground text-display font-bold tracking-tight"
-              style={{ fontVariant: ['tabular-nums'] }}
-            >
-              {formatMoney(pkg.balanceMinor)} <Text className="text-muted-foreground text-control font-semibold">left</Text>
-            </Text>
-          )}
-          <View className="h-2 rounded-full bg-muted mt-3 overflow-hidden">
-            <View
-              className={`h-full rounded-full ${pkg.paidInFull ? 'bg-success' : 'bg-primary'}`}
-              style={{ width: `${Math.round(progress * 100)}%` }}
-            />
-          </View>
-          <Text className="text-muted-foreground text-meta mt-2" style={{ fontVariant: ['tabular-nums'] }}>
-            {formatMoney(pkg.receivedMinor)} paid of {formatMoney(pkg.totalMinor)}
+        <View>
+          <Text
+            className="text-foreground text-title font-bold tracking-tight"
+            numberOfLines={2}
+            accessibilityRole="header"
+          >
+            {pkg.title}
           </Text>
-          {!pkg.paidInFull && pkg.nextDueOn ? (
-            <Text className={`text-body font-semibold mt-3 ${pkg.overdue ? 'text-destructive' : 'text-foreground'}`}>
-              {pkg.overdue ? 'A payment is overdue — it was due' : 'Next payment due'} {dayLabel(pkg.nextDueOn)}
-            </Text>
-          ) : null}
-          {costsMinor > 0 ? (
-            <View className="mt-4 pt-3 border-t border-border gap-1.5">
-              <View className="flex-row justify-between">
-                <Text className="text-muted-foreground text-meta font-semibold">Costs</Text>
-                <Text className="text-foreground text-body font-bold" style={{ fontVariant: ['tabular-nums'] }}>
-                  {formatMoney(costsMinor)}
-                </Text>
-              </View>
-              <View className="flex-row justify-between">
-                <Text className="text-foreground text-body font-bold">Earned so far</Text>
+          {about ? <Text className="text-muted-foreground text-meta mt-0.5">{about}</Text> : null}
+        </View>
+
+        <View style={{ gap: CARD_GAP }}>
+          {/* Where it stands. */}
+          <FormCard>
+            <View className="p-4">
+              {pkg.paidInFull ? (
+                <Text className="text-success text-title font-bold tracking-tight">Paid in full</Text>
+              ) : (
                 <Text
-                  className={`text-body font-bold ${profitMinor < 0 ? 'text-destructive' : 'text-success'}`}
+                  className="text-foreground text-display font-bold tracking-tight"
                   style={{ fontVariant: ['tabular-nums'] }}
                 >
-                  {formatMoney(profitMinor)}
+                  {formatMoney(pkg.balanceMinor)}{' '}
+                  <Text className="text-muted-foreground text-control font-semibold">left</Text>
                 </Text>
+              )}
+              <View className="h-2 rounded-full bg-muted mt-3 overflow-hidden">
+                <View
+                  className={`h-full rounded-full ${pkg.paidInFull ? 'bg-success' : 'bg-secondary-foreground'}`}
+                  style={{ width: `${Math.round(progress * 100)}%` }}
+                />
               </View>
+              <Text className="text-muted-foreground text-meta mt-2" style={{ fontVariant: ['tabular-nums'] }}>
+                {formatMoney(pkg.receivedMinor)} paid of {formatMoney(pkg.totalMinor)}
+              </Text>
+              {!pkg.paidInFull && pkg.nextDueOn ? (
+                <Text className={`text-body font-semibold mt-3 ${pkg.overdue ? 'text-destructive' : 'text-foreground'}`}>
+                  {pkg.overdue ? 'A payment is overdue — it was due' : 'Next payment due'} {dayInLine(pkg.nextDueOn)}
+                </Text>
+              ) : null}
+              {costsMinor > 0 ? (
+                <View className="mt-4 pt-3 border-t border-border/40 gap-1.5">
+                  <View className="flex-row justify-between">
+                    <Text className="text-muted-foreground text-meta">Costs</Text>
+                    <Text className="text-foreground text-body font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+                      {formatMoney(costsMinor)}
+                    </Text>
+                  </View>
+                  <View className="flex-row justify-between">
+                    <Text className="text-foreground text-body font-semibold">Earned so far</Text>
+                    <Text
+                      className={`text-body font-bold ${profitMinor < 0 ? 'text-destructive' : 'text-success'}`}
+                      style={{ fontVariant: ['tabular-nums'] }}
+                    >
+                      {formatMoney(profitMinor)}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
             </View>
+          </FormCard>
+
+          {/* No icons on these two: with them, "Share statement" is cut short on a small phone. */}
+          <View className="flex-row gap-3">
+            <Button
+              tone="quiet"
+              label={pkg.shareUrl ? 'Send statement' : 'Share statement'}
+              onPress={sendStatement}
+              busy={share.isPending && 'Sharing…'}
+              className="flex-1"
+            />
+            <Button
+              label="Record payment"
+              onPress={() => router.push(`/money/new?package=${pkg.id}`)}
+              className="flex-1"
+            />
+          </View>
+
+          {pkg.shareUrl ? (
+            <View className="flex-row items-center gap-3 -my-2">
+              <Text className="text-muted-foreground text-meta flex-1">
+                Shared — anyone with the link can see this statement.
+              </Text>
+              <TextButton small tone="danger" icon={null} label="Stop sharing" onPress={stopSharing} />
+            </View>
+          ) : null}
+
+          {/* Collecting in person: the QR full size, led by what is due. Until
+              the ways to pay are known it opens Show QR, which says how it stands. */}
+          {!pkg.paidInFull ? (
+            <Button
+              tone="quiet"
+              icon={QrCodeIcon}
+              label={noMethods ? 'Add a QR to collect in person' : `Show QR to collect ${formatMoney(collectMinor)}`}
+              onPress={() =>
+                noMethods
+                  ? router.push('/money/pay-methods/edit')
+                  : router.push(`/money/pay-methods/show?package=${pkg.id}`)
+              }
+            />
           ) : null}
         </View>
 
-        <View className="flex-row gap-3">
-          <PressableScale
-            onPress={() => router.push(`/money/new?package=${pkg.id}`)}
-            accessibilityRole="button"
-            scaleTo={0.97}
-            style={{ flex: 1 }}
-            className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl bg-success/15"
-          >
-            <PlusIcon size={17} className="text-success" />
-            <Text className="text-success text-body font-bold">Record payment</Text>
-          </PressableScale>
-          <PressableScale
-            onPress={sendStatement}
-            disabled={share.isPending}
-            accessibilityRole="button"
-            scaleTo={0.97}
-            style={{ flex: 1, opacity: share.isPending ? 0.6 : 1 }}
-            className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl bg-primary/10"
-          >
-            <Share2Icon size={17} className="text-primary" />
-            <Text className="text-primary text-body font-bold">
-              {pkg.shareUrl ? 'Send statement' : 'Share statement'}
-            </Text>
-          </PressableScale>
-        </View>
-
-        {pkg.shareUrl ? (
-          <View className="flex-row items-center justify-between -mt-1 px-1">
-            <Text className="text-muted-foreground text-meta flex-1">
-              Shared — anyone with the link can see this statement.
-            </Text>
-            <Pressable onPress={stopSharing} accessibilityRole="button" className="min-h-11 justify-center pl-3 active:opacity-60">
-              <Text className="text-destructive text-meta font-semibold">Stop sharing</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* Collecting in person: the QR full size, led by what is due. */}
-        {!pkg.paidInFull ? (
-          <PressableScale
-            onPress={() =>
-              payMethods.length === 0
-                ? router.push('/money/pay-methods/edit')
-                : router.push(`/money/pay-methods/show?package=${pkg.id}`)
-            }
-            accessibilityRole="button"
-            scaleTo={0.97}
-            className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl bg-secondary"
-          >
-            <QrCodeIcon size={17} className="text-foreground" />
-            <Text className="text-foreground text-body font-bold">
-              {payMethods.length === 0
-                ? 'Add a QR to collect in person'
-                : `Show QR to collect ${formatMoney(collectMinor)}`}
-            </Text>
-          </PressableScale>
-        ) : null}
-
         {/* Every payment toward it, in the order they fall. */}
-        <View>
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mb-2 ml-1">
-            Payments
-          </Text>
+        <View className="gap-2.5">
+          <SectionHeading>Payments</SectionHeading>
           {payments.length === 0 ? (
-            <Text className="text-muted-foreground text-meta ml-1">No payments yet.</Text>
+            <FormCard>
+              <Text className="text-muted-foreground text-meta p-4">No payments yet. Each one you record shows here.</Text>
+              {unscheduled ? addUnscheduled : null}
+            </FormCard>
           ) : (
             <View>
               {payments.map((entry, i) => (
@@ -287,40 +303,22 @@ export default function MoneyPackageScreen() {
                   key={entry.id}
                   row={rowOf(entry)}
                   first={i === 0}
-                  last={i === payments.length - 1 && (pkg.unscheduledMinor === 0 || pkg.paidInFull)}
+                  last={i === payments.length - 1 && !unscheduled}
                   onPress={() => router.push(`/money/new?edit=${entry.id}`)}
-                  onMarkPaid={entry.paidOn === null ? () => markPaid(entry.id) : undefined}
+                  onMarkPaid={entry.paidOn === null ? () => markPaid(entry) : undefined}
                 />
               ))}
+              {unscheduled ? <View className={CARD_FOOT}>{addUnscheduled}</View> : null}
             </View>
           )}
-          {pkg.unscheduledMinor > 0 && !pkg.paidInFull ? (
-            <Pressable
-              onPress={() => router.push(`/money/new?package=${pkg.id}`)}
-              accessibilityRole="button"
-              className={`bg-card flex-row items-center gap-3 px-4 py-3 min-h-[56px] active:opacity-60 ${
-                payments.length === 0 ? 'rounded-2xl' : 'rounded-b-2xl border-t border-border'
-              }`}
-            >
-              <View className="w-9 h-9 rounded-xl items-center justify-center bg-muted">
-                <CalendarPlusIcon size={16} className="text-muted-foreground" />
-              </View>
-              <View className="flex-1">
-                <Text className="text-foreground text-body font-semibold">
-                  {formatMoney(pkg.unscheduledMinor)} not scheduled yet
-                </Text>
-                <Text className="text-muted-foreground text-meta mt-0.5">Add it as a payment, with when it is due</Text>
-              </View>
-            </Pressable>
-          ) : null}
         </View>
 
         {/* What the job cost: kept here, never on the client's statement. */}
-        <View>
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] mb-2 ml-1">
-            Costs
-          </Text>
-          {costs.length > 0 ? (
+        <View className="gap-2.5">
+          <SectionHeading>Costs</SectionHeading>
+          {costs.length === 0 ? (
+            <FormCard>{addCost}</FormCard>
+          ) : (
             <View>
               {costs.map((entry, i) => (
                 <MoneyRow
@@ -329,63 +327,68 @@ export default function MoneyPackageScreen() {
                   first={i === 0}
                   last={false}
                   onPress={() => router.push(`/money/new?edit=${entry.id}`)}
-                  onMarkPaid={entry.paidOn === null ? () => markPaid(entry.id) : undefined}
+                  onMarkPaid={entry.paidOn === null ? () => markPaid(entry) : undefined}
                 />
               ))}
+              <View className={CARD_FOOT}>{addCost}</View>
             </View>
-          ) : null}
-          <Pressable
-            onPress={() => router.push(`/money/new?package=${pkg.id}&kind=expense`)}
-            accessibilityRole="button"
-            className={`bg-card flex-row items-center gap-3 px-4 py-3 min-h-[56px] active:opacity-60 ${
-              costs.length === 0 ? 'rounded-2xl' : 'rounded-b-2xl'
-            }`}
-          >
-            <View className="w-9 h-9 rounded-xl items-center justify-center bg-primary/10">
-              <MinusIcon size={16} className="text-primary" />
-            </View>
-            <View className="flex-1">
-              <Text className="text-foreground text-body font-semibold">Add a cost</Text>
-              <Text className="text-muted-foreground text-meta mt-0.5">
-                {costs.length > 0 ? 'Crew, transport, the venue' : 'Crew, transport, the venue — to see what the job earned'}
-              </Text>
-            </View>
-          </Pressable>
+          )}
         </View>
 
         {/* What the statement offers the client to pay with. */}
-        <Pressable
-          onPress={() => router.push('/money/pay-methods')}
-          accessibilityRole="button"
-          className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
-        >
-          <WalletIcon size={18} className="text-muted-foreground" />
-          <View className="flex-1">
-            <Text className="text-foreground text-body font-semibold">How clients pay you</Text>
-            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-              {payMethods.length > 0
-                ? payMethods.map(payMethodName).join(' · ')
-                : 'Add GCash, Maya or bank details for your statements'}
-            </Text>
-          </View>
-        </Pressable>
+        <FormCard>
+          <ListRow
+            first
+            icon={WalletIcon}
+            title="How clients pay you"
+            note={
+              noMethods
+                ? 'Add GCash, Maya or bank details for your statements'
+                : payMethods.map(payMethodName).join(' · ') || undefined
+            }
+            onPress={() => router.push('/money/pay-methods')}
+          />
+        </FormCard>
 
-        {pkg.note ? (
-          <Text className="text-muted-foreground text-meta leading-[19px] px-1">{pkg.note}</Text>
-        ) : null}
+        {pkg.note ? <Text className="text-muted-foreground text-meta">{pkg.note}</Text> : null}
 
-        <Pressable
-          onPress={confirmDelete}
-          disabled={remove.isPending}
-          accessibilityRole="button"
-          className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-60 mt-4"
-        >
-          <Trash2Icon size={16} className="text-destructive" />
-          <Text className="text-destructive text-body font-semibold">
-            {remove.isPending ? 'Deleting…' : 'Delete package'}
-          </Text>
-        </Pressable>
+        <TextButton tone="danger" label="Delete package" onPress={confirmDelete} />
       </ScrollView>
+      {confirm.element}
     </SafeAreaView>
+  );
+}
+
+/** Ends a card that MoneyRows began: the same side lines and corners. */
+const CARD_FOOT = 'bg-card border-x border-b border-border/40 rounded-b-[20px] overflow-hidden';
+
+/** The last row of a list of entries, which adds one. Its icon is on MoneyRow's tile, so the titles line up. */
+function EndRow({
+  icon: Icon,
+  title,
+  note,
+  first,
+  onPress,
+}: {
+  icon: LucideIcon;
+  title: string;
+  note: string;
+  first?: boolean;
+  onPress: () => void;
+}) {
+  const { isDark } = useTheme();
+  return (
+    <ListRow
+      first={first}
+      lines={2}
+      lead={
+        <View className="w-10 h-10 rounded-xl bg-muted items-center justify-center">
+          <Icon size={20} color={(isDark ? PALETTES.dark : PALETTES.light).foreground} />
+        </View>
+      }
+      title={title}
+      note={note}
+      onPress={onPress}
+    />
   );
 }

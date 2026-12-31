@@ -42,7 +42,7 @@ export function PackageCard({ message, mine, senderName, meta, cardRef, onHold, 
         className="gap-1.5"
       >
         <CardKindLabel icon={ReceiptIcon} label="Package" />
-        <Text className="text-foreground text-control leading-[22px] font-bold" numberOfLines={2}>
+        <Text className="text-foreground text-body font-bold" numberOfLines={2}>
           {pkg.title}
         </Text>
         <View className="h-2 rounded-full bg-muted overflow-hidden">
@@ -69,7 +69,7 @@ export function PackageCard({ message, mine, senderName, meta, cardRef, onHold, 
       {statement ? (
         <CardButton label="Open statement" onPress={() => openChatLink(statement)} onHold={onHold} />
       ) : (
-        <Text className="mt-2.5 text-muted-foreground text-meta leading-[18px] text-center">No longer shared</Text>
+        <Text className="mt-3 text-muted-foreground text-meta text-center">No longer shared</Text>
       )}
     </CardFrame>
   );

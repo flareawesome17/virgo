@@ -2,6 +2,9 @@ import { type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { CameraIcon, UsersIcon, type LucideIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import * as Linking from 'expo-linking';
+import { FormCard } from '@/components/Form';
+import { PersonFace } from '@/components/PersonFace';
 import { RemoteImage } from '@/components/RemoteImage';
 import { useTheme } from '@/src/hooks';
 import {
@@ -10,6 +13,8 @@ import {
   profileStatsLine,
   type ProfileStats,
 } from '@/src/api';
+import { profileActionMessage, type ProfileAction } from '@/src/lib/profile-media';
+import { toast } from '@/src/lib/toast';
 import { PALETTES } from '@/theme';
 
 // Every icon drawn here. One left out renders without its colour rather than
@@ -73,7 +78,7 @@ export function ProfileCover({
           className="absolute right-3 bottom-3 rounded-full bg-background/90 px-3 py-2 flex-row items-center gap-1.5 active:opacity-60"
         >
           <CameraIcon size={14} className="text-foreground" />
-          <Text className="text-foreground text-meta font-bold">
+          <Text className="text-foreground text-meta font-semibold">
             {edit.busy ? 'Uploading…' : edit.label}
           </Text>
         </Pressable>
@@ -82,12 +87,12 @@ export function ProfileCover({
   );
 }
 
+/** The ring round the profile photo, in the page's own background. */
+const RING = 4;
+
 /**
  * The profile photo, ringed in the page's own background so it reads as
  * cut out of the cover it overlaps.
- *
- * Initials rather than a stock placeholder when there is none: a blank tile
- * looks like a photo that failed to load, and a letter says "not set yet".
  */
 export function ProfileAvatar({
   url,
@@ -104,7 +109,6 @@ export function ProfileAvatar({
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const initial = (name.trim().charAt(0) || '?').toUpperCase();
 
   return (
     <View style={{ width: size, height: size }}>
@@ -116,19 +120,11 @@ export function ProfileAvatar({
           width: size,
           height: size,
           borderRadius: size / 2,
-          borderWidth: 4,
+          borderWidth: RING,
           borderColor: palette.background,
         }}
       >
-        {url ? (
-          <RemoteImage source={{ uri: url }} style={{ flex: 1 }} contentFit="cover" />
-        ) : (
-          <View className="flex-1 bg-primary/10 items-center justify-center">
-            <Text className="text-primary font-bold" style={{ fontSize: size * 0.36 }}>
-              {initial}
-            </Text>
-          </View>
-        )}
+        <PersonFace name={name} url={url} size={size - RING * 2} />
       </View>
       {onEdit && (
         <Pressable
@@ -208,6 +204,29 @@ const TONE_ICON = {
 } as const;
 
 /**
+ * Opens somebody's website, with the https:// they may have left out. The
+ * address is as they typed it, so the phone may have nothing to open it with.
+ */
+export function openWebsite(site: string) {
+  Linking.openURL(/^https?:\/\//i.test(site) ? site : `https://${site}`).catch(() =>
+    toast({
+      text: 'Couldn’t open that website',
+      icon: 'failed',
+      action: { label: 'Try again', onPress: () => openWebsite(site) },
+    }),
+  );
+}
+
+/**
+ * A profile action that failed, in one line for a toast: `title` and the
+ * reason, or the reason alone when it already says what failed.
+ */
+export function profileFailure(title: string, err: unknown, action: ProfileAction): string {
+  const why = profileActionMessage(err, action);
+  return why.startsWith("Couldn't") ? why : `${title}. ${why}`;
+}
+
+/**
  * The facts about somebody, one row each, only the rows that apply.
  *
  * A card of rows on your own About, where some of them have something to
@@ -219,32 +238,34 @@ const TONE_ICON = {
  */
 export function ProfileDetails({ rows, plain = false }: { rows: ProfileDetailRow[]; plain?: boolean }) {
   if (rows.length === 0) return null;
+  const Frame = plain ? View : FormCard;
   return (
-    <View className={plain ? '' : 'bg-card rounded-[20px] border border-border/40 px-4'}>
+    <Frame>
       {rows.map((row, i) => {
         const tone = row.tone ?? 'default';
         const Icon = row.icon;
         const body = (
           <>
-            <Icon size={plain ? 16 : 18} className={TONE_ICON[tone]} />
+            <Icon size={plain ? 16 : 20} className={TONE_ICON[tone]} />
             <View className="flex-1 min-w-0">
               <Text
-                className={`${TONE_TEXT[tone]} ${plain ? 'text-body leading-5' : 'text-body leading-5'} ${
-                  tone === 'success' ? 'font-semibold' : ''
-                }`}
+                className={`text-body ${TONE_TEXT[tone]} ${tone === 'success' ? 'font-semibold' : ''}`}
                 numberOfLines={1}
               >
                 {row.text}
               </Text>
               {row.sub ? (
-                <Text className="text-muted-foreground text-meta leading-[18px]">{row.sub}</Text>
+                <Text className="text-muted-foreground text-meta">{row.sub}</Text>
               ) : null}
             </View>
           </>
         );
         const rowClass = plain
-          ? 'min-h-8 flex-row items-center gap-2.5'
-          : `min-h-[52px] flex-row items-center gap-3 py-2 ${i > 0 ? 'border-t border-border/30' : ''}`;
+          ? 'min-h-8 flex-row items-center gap-3'
+          : `min-h-[52px] flex-row items-center gap-3 px-4 ${i > 0 ? 'border-t border-border/40' : ''}`;
+        // The row's height is inside, on what is pressed, so a link in a card
+        // is as tall to the finger as its row.
+        const bodyClass = `flex-1 min-w-0 self-stretch flex-row items-center gap-3 ${plain ? '' : 'py-2'}`;
         // The trailing action sits beside the row, not inside it: a button
         // nested in a pressable row is one accessibility element on iOS and
         // could never be reached on its own.
@@ -253,19 +274,21 @@ export function ProfileDetails({ rows, plain = false }: { rows: ProfileDetailRow
             {row.onPress ? (
               <Pressable
                 onPress={row.onPress}
+                // A plain row is 28 to look at, and 44 to touch.
+                hitSlop={plain ? { top: 8, bottom: 8 } : undefined}
                 accessibilityRole="link"
                 accessibilityLabel={row.accessibilityLabel ?? row.text}
-                className="flex-1 min-w-0 flex-row items-center gap-3 active:opacity-60"
+                className={`${bodyClass} active:opacity-60`}
               >
                 {body}
               </Pressable>
             ) : (
-              <View className="flex-1 min-w-0 flex-row items-center gap-3">{body}</View>
+              <View className={bodyClass}>{body}</View>
             )}
             {row.trailing}
           </View>
         );
       })}
-    </View>
+    </Frame>
   );
 }

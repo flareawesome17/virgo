@@ -1,28 +1,29 @@
-import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutationState, useQueryClient } from '@tanstack/react-query';
 import {
+  CheckIcon,
+  CloudUploadIcon,
+  HardDriveIcon,
+  RefreshCwIcon,
   WifiIcon,
   WifiOffIcon,
-  RefreshCwIcon,
-  CheckIcon,
   XIcon,
-  ChevronRightIcon,
-  HardDriveIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { useOffline, useTheme } from '@/src/hooks';
+import { Button } from '@/components/Button';
+import { FormCard } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { agoLabel } from '@/src/lib/dates';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { useMoneyOutbox } from '@/src/lib/money-outbox';
+import { useOutboxWaiting } from '@/src/lib/outbox';
+import { toast } from '@/src/lib/toast';
 import { PALETTES } from '@/theme';
-
-for (const Icon of [
-  WifiIcon, WifiOffIcon, RefreshCwIcon, CheckIcon, XIcon,
-  ChevronRightIcon, HardDriveIcon,
-]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
 
 /**
  * What actually survives a lost connection.
@@ -55,8 +56,8 @@ const CAPABILITIES: { label: string; works: boolean; detail: string }[] = [
   },
   {
     label: 'Send messages',
-    works: false,
-    detail: 'Kept in the thread and marked unsent, so you can retry rather than retype',
+    works: true,
+    detail: 'Kept on this phone and sent when you are back online',
   },
   {
     label: 'Log income and expenses',
@@ -70,25 +71,45 @@ const CAPABILITIES: { label: string; works: boolean; detail: string }[] = [
   },
 ];
 
-function whenLabel(at: Date | null): string {
-  if (!at) return 'not yet this session';
-  const mins = Math.floor((Date.now() - at.getTime()) / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} minute${mins === 1 ? '' : 's'} ago`;
-  return at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+/** "1 message", "3 messages"; nothing for none. */
+function count(n: number, one: string, many: string): string | null {
+  return n > 0 ? `${n} ${n === 1 ? one : many}` : null;
+}
+
+/**
+ * What this phone still holds for the server, and of what kind. The same three
+ * counts Settings adds up for its "3 waiting", which used to open a screen
+ * that said nothing about them.
+ */
+function useWaiting(): { total: number; what: string } {
+  const messages = useOutboxWaiting();
+  const money = useMoneyOutbox().filter((e) => !e.error).length;
+  const edits = useMutationState({ filters: { predicate: (m) => m.state.isPaused } }).length;
+  const kinds = [
+    count(messages, 'message', 'messages'),
+    count(money, 'money entry', 'money entries'),
+    // On its own, "2 other changes" would ask: other than what?
+    count(edits, messages + money > 0 ? 'other change' : 'edit', messages + money > 0 ? 'other changes' : 'edits'),
+  ].filter((kind): kind is string => !!kind);
+  return {
+    total: messages + money + edits,
+    what: kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds[kinds.length - 1]}` : (kinds[0] ?? ''),
+  };
 }
 
 export default function OfflineSyncScreen() {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { isOffline, lastSyncTime } = useOffline();
+  const waiting = useWaiting();
   const queryClient = useQueryClient();
+  const bottom = usePageBottom();
   const [syncing, setSyncing] = useState(false);
 
   /** Refetches everything currently cached, so the whole app catches up at once. */
   const syncNow = async () => {
     if (isOffline) {
-      Alert.alert('No connection', 'Reconnect and try again.');
+      toast({ text: 'No connection. Reconnect and try again.', icon: 'offline' });
       return;
     }
     setSyncing(true);
@@ -100,128 +121,85 @@ export default function OfflineSyncScreen() {
     }
   };
 
-  const border = palette.muted;
-  const cardShadow = {
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  } as const;
-
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
+      <ScreenHeader title="Offline sync" subtitle="What works without a connection" />
       <ScrollView
         className="flex-1"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 60 }}
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: 12,
+          paddingBottom: bottom,
+          gap: SECTION_GAP,
+        }}
       >
-        <ScreenHeader title="Offline sync" subtitle="What works without a connection" />
-
-        {/* Status */}
-        <View className="px-5 mt-5">
-          <View className="bg-card rounded-2xl p-4" style={cardShadow}>
-            <View className="flex-row items-center gap-3">
-              <View
-                className="w-11 h-11 rounded-2xl items-center justify-center"
-                style={{ backgroundColor: isOffline ? `${palette.destructive}18` : `${palette.success}18` }}
-              >
-                {isOffline ? (
-                  <WifiOffIcon size={19} color={palette.destructive} />
-                ) : (
-                  <WifiIcon size={19} color={palette.success} />
-                )}
-              </View>
-              <View className="flex-1">
-                <Text className="text-foreground text-control font-bold">
-                  {isOffline ? 'Offline' : 'Online'}
-                </Text>
-                <Text className="text-muted-foreground text-meta mt-0.5">
-                  Last synced {whenLabel(lastSyncTime)}
-                </Text>
-              </View>
-            </View>
-
-            <Pressable
-              onPress={() => void syncNow()}
-              disabled={syncing || isOffline}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: syncing || isOffline, busy: syncing }}
-              className={`mt-4 rounded-xl py-3 flex-row items-center justify-center gap-2 active:scale-[0.97] ${
-                isOffline ? 'bg-muted' : 'bg-action'
-              }`}
-            >
-              {syncing ? (
-                <ActivityIndicator size="small" color={palette.actionForeground} />
+        <FormCard>
+          <ListRow
+            first
+            lead={
+              isOffline ? (
+                <WifiOffIcon size={20} color={palette.destructive} />
               ) : (
-                <RefreshCwIcon
-                  size={15}
-                  color={isOffline ? palette.mutedForeground : palette.actionForeground}
-                />
-              )}
-              <Text
-                className={`text-meta font-bold ${isOffline ? 'text-muted-foreground' : 'text-action-foreground'}`}
-              >
-                {syncing ? 'Syncing…' : 'Sync now'}
-              </Text>
-            </Pressable>
+                <WifiIcon size={20} color={palette.success} />
+              )
+            }
+            title={isOffline ? 'Offline' : 'Online'}
+            note={`Last synced ${lastSyncTime ? agoLabel(lastSyncTime) : 'not yet this session'}`}
+          />
+          {waiting.total > 0 ? (
+            <ListRow
+              icon={CloudUploadIcon}
+              title={`${waiting.total} ${waiting.total === 1 ? 'change' : 'changes'} waiting to send`}
+              note={waiting.what}
+            />
+          ) : null}
+          <View className="p-4 border-t border-border/40">
+            <Button
+              icon={RefreshCwIcon}
+              label="Sync now"
+              busy={syncing && 'Syncing…'}
+              disabled={isOffline}
+              onPress={() => void syncNow()}
+            />
           </View>
-        </View>
+        </FormCard>
 
-        {/* What works */}
-        <View className="px-5 mt-6">
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
-            Without a connection
-          </Text>
-          <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
+        <View className="gap-2">
+          <SectionHeading>Without a connection</SectionHeading>
+          <FormCard>
             {CAPABILITIES.map((c, i) => (
-              <View
+              <ListRow
                 key={c.label}
-                className="px-4 py-3 flex-row items-start gap-3"
-                style={i < CAPABILITIES.length - 1 ? { borderBottomWidth: 1, borderBottomColor: border } : undefined}
-              >
-                <View
-                  className="w-5 h-5 rounded-full items-center justify-center mt-0.5"
-                  style={{ backgroundColor: c.works ? `${palette.success}18` : `${palette.destructive}18` }}
-                >
-                  {c.works ? (
-                    <CheckIcon size={12} color={palette.success} />
+                first={i === 0}
+                lead={
+                  c.works ? (
+                    <CheckIcon size={20} color={palette.success} />
                   ) : (
-                    <XIcon size={12} color={palette.destructive} />
-                  )}
-                </View>
-                <View className="flex-1">
-                  <Text className="text-foreground text-body font-semibold">{c.label}</Text>
-                  <Text className="text-muted-foreground text-meta mt-0.5 leading-4">
-                    {c.detail}
-                  </Text>
-                </View>
-              </View>
+                    <XIcon size={20} color={palette.destructive} />
+                  )
+                }
+                title={c.label}
+                lines={2}
+                note={c.detail}
+                // The tick and the cross are the whole answer, and neither is read out.
+                accessibilityLabel={`${c.label}, ${c.works ? 'works' : 'needs a connection'}. ${c.detail}`}
+              />
             ))}
-          </View>
+          </FormCard>
         </View>
 
-        <View className="px-5 mt-6">
-          <Pressable
+        <FormCard>
+          <ListRow
+            first
+            icon={HardDriveIcon}
+            title="Storage"
+            note="What is stored in the cloud, and how to wipe it"
             onPress={() => router.push('/settings/storage')}
-            accessibilityRole="button"
-            className="bg-card rounded-2xl px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
-            style={cardShadow}
-          >
-            <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.warning}14`, alignItems: 'center', justifyContent: 'center' }}>
-              <HardDriveIcon size={15} color={palette.warning} />
-            </View>
-            <View className="flex-1">
-              <Text className="text-foreground text-body font-semibold">Storage</Text>
-              <Text className="text-muted-foreground text-meta mt-0.5">
-                What is stored in the cloud, and how to wipe it
-              </Text>
-            </View>
-            <ChevronRightIcon size={14} className="text-muted-foreground" />
-          </Pressable>
-        </View>
+          />
+        </FormCard>
 
-        <Text className="text-muted-foreground text-meta px-6 mt-5 leading-5">
+        <Text className="text-muted-foreground text-meta">
           Cached data is kept on this device so the app opens with your work
           already on screen. Signing out clears it.
         </Text>

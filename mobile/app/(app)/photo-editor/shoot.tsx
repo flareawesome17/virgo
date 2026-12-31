@@ -6,18 +6,23 @@
 import { useMemo, useRef, useState } from 'react';
 import { FlatList, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
 import { Pressable } from '@/components/pressable';
+import { goBackOr } from '@/components/ScreenHeader';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { ChevronLeftIcon, CheckIcon, MonitorIcon, SlidersHorizontalIcon, StarIcon, XIcon } from 'lucide-react-native';
+import { DarkButton } from '@/components/photo-edit/bits';
 import { EDITOR } from '@/components/photo-edit/theme';
 import type { ShootFlag, ShootItem } from '@/src/api/endpoints/shoots';
+import { dateAndTime } from '@/src/lib/dates';
 import { handToEditor } from '@/src/lib/photo-edit/editor-handoff';
 import { markShootPhoto, markedItem, shootCopy, shootFile, shootLoupe, useComputerShoot } from '@/src/lib/photo-edit/offline/computer-shoots';
 
 const GOLD = '#E8C36A';
+
+const leave = () => goBackOr('/(app)/(tabs)/photo-editor');
 
 function when(taken: string | null): string | null {
   if (!taken) return null;
@@ -26,7 +31,7 @@ function when(taken: string | null): string | null {
   if (!match) return null;
   const [, y, m, d, h, min] = match;
   const date = new Date(Number(y), Number(m) - 1, Number(d), Number(h), Number(min));
-  return `${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+  return dateAndTime(date);
 }
 
 export default function ShootLoupe() {
@@ -52,10 +57,9 @@ export default function ShootLoupe() {
   if (!status || !item) {
     return (
       <View style={{ flex: 1, backgroundColor: EDITOR.background, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 16 }}>
-        <Text style={{ color: EDITOR.muted, textAlign: 'center' }}>This photo isn’t on the phone any more. The computer may have stopped sending its shoot.</Text>
-        <Pressable className="active:opacity-60" onPress={() => router.back()} accessibilityRole="button">
-          <Text style={{ color: EDITOR.accent, fontWeight: '700' }}>Back</Text>
-        </Pressable>
+        <StatusBar style="light" />
+        <Text style={{ color: EDITOR.muted, fontSize: 15, lineHeight: 21, textAlign: 'center' }}>This photo isn’t on the phone any more. The computer may have stopped sending its shoot.</Text>
+        <DarkButton label="Back" onPress={leave} />
       </View>
     );
   }
@@ -79,14 +83,14 @@ export default function ShootLoupe() {
     <View style={{ flex: 1, backgroundColor: EDITOR.background, paddingTop: insets.top }}>
       <StatusBar style="light" />
       <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
-        <Pressable className="active:opacity-60" onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back to the shoot" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+        <Pressable className="active:opacity-60" onPress={leave} accessibilityRole="button" accessibilityLabel="Back to the shoot" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
           <ChevronLeftIcon size={26} color={EDITOR.text} />
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
           <Text numberOfLines={1} style={{ color: EDITOR.text, fontSize: 15, fontWeight: '600' }}>
             {item.name}
           </Text>
-          <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 12 }}>
+          <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 13 }}>
             {taken ? `${taken} · ` : ''}
             {(index + 1).toLocaleString('en-US')} of {list.length.toLocaleString('en-US')}
           </Text>
@@ -111,9 +115,9 @@ export default function ShootLoupe() {
           return (
             <View style={{ width, height: pageHeight, alignItems: 'center', justifyContent: 'center' }}>
               {uri ? (
-                <Image source={{ uri }} contentFit="contain" recyclingKey={entry.key} style={{ width: '100%', height: '100%', opacity: entry.flag === -1 ? 0.45 : 1 }} accessibilityLabel={entry.name} />
+                <Image accessible accessibilityRole="image" source={{ uri }} contentFit="contain" recyclingKey={entry.key} style={{ width: '100%', height: '100%', opacity: entry.flag === -1 ? 0.45 : 1 }} accessibilityLabel={entry.name} />
               ) : (
-                <Text style={{ color: EDITOR.muted }}>Still coming down from the computer.</Text>
+                <Text style={{ color: EDITOR.muted, fontSize: 15 }}>Still coming down from the computer.</Text>
               )}
             </View>
           );
@@ -136,9 +140,10 @@ export default function ShootLoupe() {
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
                 style={{ height: 40, paddingLeft: 12, paddingRight: 16, borderRadius: 999, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: on ? '#FFFFFF' : EDITOR.raised }}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
               >
-                <Icon size={16} color={on ? '#141210' : '#FFFFFF'} strokeWidth={on ? 3 : 2.6} />
-                <Text style={{ color: on ? '#141210' : '#FFFFFF', fontSize: 14, fontWeight: on ? '700' : '600' }}>{on ? onLabel : offLabel}</Text>
+                <Icon size={16} color={on ? EDITOR.panel : EDITOR.text} strokeWidth={on ? 3 : 2.6} />
+                <Text style={{ color: on ? EDITOR.panel : EDITOR.text, fontSize: 15, fontWeight: on ? '700' : '600' }}>{on ? onLabel : offLabel}</Text>
               </Pressable>
             );
           })}
@@ -153,7 +158,7 @@ export default function ShootLoupe() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: item.rating === n }}
                 accessibilityLabel={`${n} star${n > 1 ? 's' : ''}`}
-                hitSlop={4}
+                hitSlop={{ top: 6, bottom: 6, left: 5, right: 5 }}
                 style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
               >
                 <StarIcon size={22} color={on ? GOLD : 'rgba(255,255,255,0.45)'} fill={on ? GOLD : 'none'} />
@@ -163,19 +168,12 @@ export default function ShootLoupe() {
         </View>
       </View>
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 12), height: 70 + Math.max(insets.bottom, 12) }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 12), height: 70 + Math.max(insets.bottom, 12) }}>
         <MonitorIcon size={16} color={EDITOR.muted} />
-        <Text style={{ flex: 1, color: EDITOR.muted, fontSize: 12, lineHeight: 16 }}>
+        <Text style={{ flex: 1, color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>
           Picks, stars and edits go back to {status.shoot.share.computer ?? 'the computer'}.
         </Text>
-        <Pressable
-          onPress={edit}
-          accessibilityRole="button"
-          style={({ pressed }) => ({ height: 44, paddingHorizontal: 20, borderRadius: 999, backgroundColor: EDITOR.fill, flexDirection: 'row', alignItems: 'center', gap: 8, opacity: pressed ? 0.8 : 1 })}
-        >
-          <SlidersHorizontalIcon size={18} color="#FFFFFF" />
-          <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700' }}>Edit</Text>
-        </Pressable>
+        <DarkButton fill icon={SlidersHorizontalIcon} label="Edit" onPress={edit} />
       </View>
     </View>
   );

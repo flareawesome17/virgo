@@ -1,31 +1,28 @@
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
-import { BriefcaseIcon, ChevronDownIcon, MapPinIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { BriefcaseIcon, MapPinIcon } from 'lucide-react-native';
 import { useAuth, useJobs, useRoles, useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import type { JobPost } from '@/src/api';
+import { CARD_GAP, PAGE_MARGIN } from '@/src/lib/layout';
 import { LoadFailed } from '@/components/LoadFailed';
 import { FilterChip } from '@/components/FilterChip';
 import { EmptyState } from '@/components/EmptyState';
-import { PressableScale } from '@/components/PressableScale';
+import { SectionHeading } from '@/components/SectionHeading';
 import { CardListSkeleton } from '@/components/Skeleton';
 import { useTabObstruction } from '@/components/TabScreen';
 import { BestJobCard, JobCard, isFreshJob, myStanding } from '@/components/jobs/JobCard';
 import { JobsFilterSheet, type JobFilters } from '@/components/jobs/JobsFilterSheet';
 
-for (const Icon of [BriefcaseIcon, ChevronDownIcon, MapPinIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
 
 /** Below this many, the end of the board needs no saying. */
 const JOBS_END_AFTER = 6;
 
 const renderJob = ({ item }: { item: JobPost }) => <JobCard job={item} />;
-const JobGap = () => <View className="h-3" />;
+const JobGap = () => <View style={{ height: CARD_GAP }} />;
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((value) => b.includes(value));
 
@@ -127,33 +124,17 @@ export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
           horizontal
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}
+          contentContainerStyle={{ gap: 8, paddingHorizontal: PAGE_MARGIN }}
         >
-          {/* Where: a chip like the rest, dark once a place is set. */}
-          <PressableScale
-            onPress={() => setSheet(true)}
-            scaleTo={0.95}
-            hitSlop={{ top: 4, bottom: 4 }}
-            accessibilityRole="button"
+          <FilterChip
+            label={place || 'Anywhere'}
+            icon={MapPinIcon}
+            on={!!place}
+            opens
+            busy={isRefiltering}
             accessibilityLabel={place ? `Jobs in ${place}. Change where and which roles` : 'Jobs anywhere. Choose where and which roles'}
-            className={`h-9 rounded-full pl-3 pr-2.5 flex-row items-center gap-1.5 ${
-              place ? 'bg-foreground' : 'bg-card border border-border'
-            }`}
-          >
-            <MapPinIcon size={15} className={place ? 'text-background' : 'text-secondary-foreground'} />
-            <Text
-              className={`text-body ${place ? 'text-background font-semibold' : 'text-secondary-foreground font-medium'}`}
-              numberOfLines={1}
-              style={{ maxWidth: 140 }}
-            >
-              {place || 'Anywhere'}
-            </Text>
-            {isRefiltering ? (
-              <ActivityIndicator size="small" color={place ? palette.background : palette.primary} />
-            ) : (
-              <ChevronDownIcon size={14} className={place ? 'text-background' : 'text-muted-foreground'} />
-            )}
-          </PressableScale>
+            onPress={() => setSheet(true)}
+          />
           {myRoles.length > 0 ? (
             <FilterChip
               label="For you"
@@ -227,7 +208,7 @@ export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
           onScroll={onScroll}
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: bottomPadding }}
+          contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: 4, paddingBottom: bottomPadding }}
           ItemSeparatorComponent={JobGap}
           refreshControl={refresher}
           initialNumToRender={5}
@@ -238,41 +219,41 @@ export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
           }}
           onEndReachedThreshold={0.6}
           ListHeaderComponent={
-            <View className="gap-3 pb-3">
+            <View className="gap-5 pb-3">
               {best ? (
-                <View className="mb-2">
-                  <BestJobCard
-                    job={best}
-                    reason={myRoles.length > 0 ? 'Closest to you, and one of your roles' : 'Closest to you'}
-                  />
-                </View>
+                <BestJobCard
+                  job={best}
+                  reason={myRoles.length > 0 ? 'Closest to you, and one of your roles' : 'Closest to you'}
+                />
               ) : null}
-              <View className="flex-row items-baseline justify-between gap-3 min-h-[28px]">
-                <Text className="flex-1 text-foreground text-heading leading-6 font-bold" accessibilityRole="header" numberOfLines={1}>
-                  {heading}
-                </Text>
-                {filtered ? (
-                  <Pressable onPress={clearFilters} accessibilityRole="button" hitSlop={10} className="active:opacity-60">
-                    <Text className="text-primary text-body font-semibold">Clear</Text>
-                  </Pressable>
-                ) : fresh > 0 ? (
-                  <Text className="text-muted-foreground text-meta leading-[18px]">{fresh} new since yesterday</Text>
-                ) : null}
-              </View>
+              <SectionHeading
+                action={
+                  filtered
+                    ? { label: 'Clear', onPress: clearFilters, accessibilityLabel: 'Clear filters' }
+                    : undefined
+                }
+                right={
+                  !filtered && fresh > 0 ? (
+                    <Text className="text-muted-foreground text-meta">{fresh} new since yesterday</Text>
+                  ) : undefined
+                }
+              >
+                {heading}
+              </SectionHeading>
             </View>
           }
           ListFooterComponent={
             isFetchingNextPage ? (
               <View className="py-5 items-center gap-2" accessibilityLiveRegion="polite">
                 <ActivityIndicator color={palette.primary} />
-                <Text className="text-muted-foreground text-meta leading-[18px]">
+                <Text className="text-muted-foreground text-meta">
                   Loading more jobs ({jobs.length} of {total})
                 </Text>
               </View>
             ) : !hasNextPage && jobs.length > JOBS_END_AFTER ? (
               // Said only once there was enough to scroll through: under a few
               // cards it is plain to see that the list has ended.
-              <Text className="text-muted-foreground text-meta leading-[18px] text-center py-6">
+              <Text className="text-muted-foreground text-meta text-center py-6">
                 That is every open job{filtered ? ' that matches' : ''}.
               </Text>
             ) : null
@@ -283,7 +264,6 @@ export function JobsFeed({ bottomPadding = 40 }: { bottomPadding?: number }) {
       <JobsFilterSheet
         visible={sheet}
         filters={filters}
-        allRoles={allRoles}
         myRoles={myRoles}
         myTown={myTown}
         onApply={setFilters}

@@ -1,10 +1,6 @@
-import { goBackOr } from '@/components/ScreenHeader';
-import {
-  View, Text, Pressable, Alert, Share,
-  ActivityIndicator, } from 'react-native';
+import { View, Text, Pressable, Share } from 'react-native';
 import { KeyboardFrame, KeyboardScroll, useFooterInset } from '@/components/KeyboardForm';
-import { RemoteImage } from '@/components/RemoteImage';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import {
@@ -15,7 +11,6 @@ import {
   useProfileWork,
   usePublicProfile,
   useReportJob,
-  useTheme,
   useWithdrawApplication,
 } from '@/src/hooks';
 import { useStartCrewChat } from '@/src/hooks/useChatCrew';
@@ -32,44 +27,33 @@ import {
   type ReportReason,
 } from '@/src/api';
 import { APPLICATION_LABEL, jobDate, postedAgo } from '@/src/lib/jobs-format';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
 import {
-  ArrowLeftIcon, BriefcaseIcon, CheckIcon, ChevronRightIcon, MapPinIcon,
+  BriefcaseIcon, CheckIcon, ChevronRightIcon, MapPinIcon,
   SendIcon, EllipsisIcon, Share2Icon, UsersIcon, CircleAlertIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { Button, IconButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
 import { DetailFallback } from '@/components/DetailFallback';
-import { PLACEHOLDER_IMAGE } from '@/src/lib/placeholder';
+import { FormCard, FormSection } from '@/components/Form';
+import { jobDay } from '@/components/jobs/JobCard';
+import { PersonFace } from '@/components/PersonFace';
+import { PickRow } from '@/components/PickRow';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { ActionSheet } from '@/components/WorkspaceBits';
 import { ReportSheet } from '@/components/ReportSheet';
 import { firstName, safetyError, usePersonSafety } from '@/components/PersonSafetySheet';
 import { groupError } from '@/components/chat/chat-words';
-import { alertError, toast } from '@/src/lib/toast';
+import { toast, toastError } from '@/src/lib/toast';
 import { openFinishSetup } from '@/src/lib/finish-setup';
-import { PALETTES } from '@/theme';
 
-for (const Icon of [
-  ArrowLeftIcon, BriefcaseIcon, CheckIcon, MapPinIcon,
-  SendIcon, EllipsisIcon, Share2Icon, UsersIcon, CircleAlertIcon, ChevronRightIcon,
-]) {
+for (const Icon of [CheckIcon, MapPinIcon, UsersIcon, CircleAlertIcon, ChevronRightIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
-/** The one card, as on the Schedule. */
-const CARD = 'bg-card rounded-[20px] border border-border/40 overflow-hidden';
-const TITLE = 'text-foreground text-heading leading-6 font-bold tracking-tight';
-
-const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-
-/**
- * "NOV" and 26 from a job's date. Read off the string, not through Date: a
- * date-only value parses as UTC midnight, which is the day before anywhere
- * west of Greenwich.
- */
-function jobDay(eventDate: string): { month: string; day: number } | null {
-  const [, month, day] = eventDate.slice(0, 10).split('-').map(Number);
-  if (!month || !day) return null;
-  return { month: MONTHS[month - 1] ?? '', day };
-}
+/** Where Back goes when the post was opened from a link. */
+const JOBS = '/(app)/(tabs)/jobs';
 
 /** What can be wrong with a post, as opposed to with the person behind it. */
 const POST_REPORT_REASONS: { value: ReportReason; label: string }[] = [
@@ -100,9 +84,7 @@ function postReportFailure(err: unknown): string {
 
 /** One job, and the form to apply to it. */
 export default function JobDetailScreen() {
-  const insets = useSafeAreaInsets();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
   const footerInset = useFooterInset();
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const job = useJob(slug);
@@ -111,6 +93,7 @@ export default function JobDetailScreen() {
   const withdraw = useWithdrawApplication();
   const report = useReportJob();
   const startCrew = useStartCrewChat();
+  const confirm = useConfirm();
   const [role, setRole] = useState<string | null>(null);
   /*
    * What the poster will see of you (board 327). Without a published profile
@@ -135,7 +118,7 @@ export default function JobDetailScreen() {
     name: loaded?.postedBy.displayName ?? '',
     target: loaded && !loaded.isMine ? { jobPostId: loaded.id } : null,
     source: 'job',
-    onBlocked: () => router.back(),
+    onBlocked: () => goBackOr(JOBS),
   });
 
   // "Job not found" answered every failure, a dropped connection included,
@@ -148,6 +131,8 @@ export default function JobDetailScreen() {
         // Filled and closed posts still open, saying so; what does not open
         // is one that has ended or been taken down.
         gone="This post has ended or been taken down."
+        icon={BriefcaseIcon}
+        fallback={JOBS}
         error={job.error}
         failed={job.isError || job.isPaused}
         onRetry={() => void job.refetch()}
@@ -178,7 +163,7 @@ export default function JobDetailScreen() {
       { slug: slug as string, role: choosing ? role : (left[0] ?? null) },
       {
         onSuccess: () => setRole(null),
-        onError: (error: Error) => alertError("Couldn't apply", error),
+        onError: (error: Error) => toastError("Couldn't apply", error, send),
       },
     );
   };
@@ -197,19 +182,14 @@ export default function JobDetailScreen() {
     (a) => a.status === 'new' || a.status === 'shortlisted',
   );
   const withdrawFrom = (id: string, as: string | null) =>
-    Alert.alert(
-      'Withdraw your application?',
-      `${post.postedBy.displayName} will no longer see you${as ? ` as ${as}` : ''}. You can apply again while it is open.`,
-      [
-        { text: 'Keep it', style: 'cancel' },
-        {
-          text: 'Withdraw',
-          style: 'destructive',
-          onPress: () =>
-            withdraw.mutateAsync(id).catch((e: Error) => alertError("Couldn't withdraw it", e)),
-        },
-      ],
-    );
+    confirm.ask({
+      title: 'Withdraw this application?',
+      message: `${post.postedBy.displayName} will no longer see you${as ? ` as ${as}` : ''}. You can apply again while it is open.`,
+      cancelLabel: 'Keep it',
+      confirmLabel: 'Withdraw',
+      busyLabel: 'Withdrawing…',
+      onConfirm: () => withdraw.mutateAsync(id),
+    });
 
   const share = () =>
     void Share.share({ message: `${post.title} — https://virgo.ph/jobs/${post.slug}` }).catch(() => undefined);
@@ -245,7 +225,7 @@ export default function JobDetailScreen() {
     }
     startCrew.mutate(post.id, {
       onSuccess: ({ id }) => router.push(`/chat/${id}`),
-      onError: (err) => Alert.alert("Couldn't start the crew chat", groupError(err)),
+      onError: (err) => toast({ text: `Couldn't start the crew chat. ${groupError(err)}`, icon: 'failed' }),
     });
   };
 
@@ -254,46 +234,34 @@ export default function JobDetailScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-      {/* No title in the bar: the job's own name is the first thing under it,
-          and "Job" above that said nothing. */}
-      <View className="pt-3 pb-2 flex-row items-center px-5">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          onPress={() => goBackOr()}
-          className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:opacity-60"
-        >
-          <ArrowLeftIcon size={18} className="text-foreground" />
-        </Pressable>
-        <View className="flex-1" />
-        <Pressable
-          onPress={share}
-          accessibilityRole="button"
-          accessibilityLabel="Share this job"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <Share2Icon size={20} className="text-foreground" />
-        </Pressable>
-        {!post.isMine && (
-          <Pressable
-            onPress={() => setMenuOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel="More options"
-            className="w-11 h-11 items-center justify-center active:opacity-60"
-          >
-            <EllipsisIcon size={20} className="text-foreground" />
-          </Pressable>
-        )}
-      </View>
+      <ScreenHeader
+        title="Job"
+        onBack={() => goBackOr(JOBS)}
+        right={
+          <>
+            <IconButton icon={Share2Icon} label="Share this job" onPress={share} />
+            {!post.isMine && (
+              <IconButton icon={EllipsisIcon} label="More options" onPress={() => setMenuOpen(true)} />
+            )}
+          </>
+        }
+      />
 
       <KeyboardFrame>
-        <KeyboardScroll keyboardDismissMode="on-drag"
-          contentContainerStyle={{ padding: 20, paddingTop: 8, paddingBottom: insets.bottom + 40, gap: 28 }}
+        <KeyboardScroll
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={{
+            paddingHorizontal: PAGE_MARGIN,
+            paddingTop: 8,
+            // The pinned Apply keeps the phone's own edge clear when it is there.
+            paddingBottom: canApply ? 32 : pageBottom,
+            gap: SECTION_GAP,
+          }}
           keyboardShouldPersistTaps="handled"
         >
           <View className="gap-3">
             {!isOpen && (
-              <View className="rounded-[14px] px-3.5 py-3 bg-warning/10">
+              <View className="rounded-[14px] p-4 bg-warning/10">
                 <Text className="text-warning text-body font-semibold">
                   {post.status === 'filled'
                     ? 'This job has been filled.'
@@ -303,10 +271,10 @@ export default function JobDetailScreen() {
                 </Text>
               </View>
             )}
-            <Text accessibilityRole="header" className="text-foreground text-title leading-[30px] font-bold tracking-tight">
+            <Text accessibilityRole="header" className="text-foreground text-title font-bold tracking-tight">
               {post.title}
             </Text>
-            <Text className="text-muted-foreground text-meta leading-[18px]">
+            <Text className="text-muted-foreground text-meta">
               Posted {postedAgo(post.createdAt)}
               {post.applicantCount > 0 ? ` · ${post.applicantCount} applied` : ''}
             </Text>
@@ -321,21 +289,21 @@ export default function JobDetailScreen() {
           {/* When, what it pays, where: the three things a decision needs,
               in the order they are weighed. They were three 13pt rows with a
               terracotta icon each. */}
-          <View className={CARD}>
-            <View className="flex-row items-center gap-3.5 p-4">
+          <FormCard>
+            <View className="flex-row items-center gap-3 p-4">
               {when ? (
                 <View className="w-14 rounded-[14px] bg-muted items-center py-2">
-                  <Text maxFontSizeMultiplier={1.3} className="text-muted-foreground text-eyebrow font-bold tracking-wider">
+                  <Text maxFontSizeMultiplier={1.3} className="text-muted-foreground text-eyebrow font-bold">
                     {when.month}
                   </Text>
-                  <Text maxFontSizeMultiplier={1.3} className="text-foreground text-title leading-7 font-bold tracking-tight">
+                  <Text maxFontSizeMultiplier={1.3} className="text-foreground text-title font-bold tracking-tight">
                     {when.day}
                   </Text>
                 </View>
               ) : null}
               <View className="flex-1 min-w-0">
                 <Text
-                  className="text-foreground text-title leading-7 font-bold tracking-tight"
+                  className="text-foreground text-title font-bold tracking-tight"
                   style={{ fontVariant: ['tabular-nums'] }}
                   numberOfLines={1}
                   adjustsFontSizeToFit
@@ -343,18 +311,18 @@ export default function JobDetailScreen() {
                 >
                   {budget ?? 'Open to offers'}
                 </Text>
-                <Text className="text-muted-foreground text-meta leading-[18px]">
+                <Text className="text-muted-foreground text-meta">
                   {post.eventDate ? jobDate(post.eventDate) : 'Flexible date'}
                 </Text>
               </View>
             </View>
-            <View className="min-h-[52px] flex-row items-center gap-3 px-4 border-t border-border/30">
-              <MapPinIcon size={18} className="text-secondary-foreground" />
-              <Text className="flex-1 text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
+            <View className="min-h-[52px] flex-row items-center gap-3 px-4 border-t border-border/40">
+              <MapPinIcon size={20} className="text-secondary-foreground" />
+              <Text className="flex-1 text-foreground text-body font-semibold" numberOfLines={2}>
                 {post.location ?? 'Place not specified'}
               </Text>
             </View>
-          </View>
+          </FormCard>
 
           {/*
             Each role with what it pays, rather than bare chips above one
@@ -363,9 +331,8 @@ export default function JobDetailScreen() {
             about what they would be paid.
           */}
           {post.rolesWanted.length > 0 && (
-            <View>
-              <Text accessibilityRole="header" className={`${TITLE} mb-2.5`}>Who they need</Text>
-              <View className={CARD}>
+            <FormSection title="Who they need">
+              <FormCard>
                 {post.rolesWanted.map((r, i) => {
                   // Three things a post with several roles has to answer before
                   // anyone can decide anything: what each pays, which are gone,
@@ -375,11 +342,11 @@ export default function JobDetailScreen() {
                   return (
                     <View
                       key={r}
-                      className={`min-h-[52px] flex-row items-center gap-3 px-4 ${i > 0 ? 'border-t border-border/30' : ''}`}
+                      className={`min-h-[52px] flex-row items-center gap-3 px-4 ${i > 0 ? 'border-t border-border/40' : ''}`}
                     >
                       <Text
-                        className={`flex-1 text-body leading-5 ${
-                          filled ? 'text-muted-foreground font-medium line-through' : 'text-foreground font-semibold'
+                        className={`flex-1 text-body font-semibold ${
+                          filled ? 'text-muted-foreground line-through' : 'text-foreground'
                         }`}
                         numberOfLines={1}
                       >
@@ -393,7 +360,7 @@ export default function JobDetailScreen() {
                         </Text>
                       ) : null}
                       <Text
-                        className={`text-meta ${filled ? 'text-muted-foreground font-semibold' : 'text-foreground font-semibold'}`}
+                        className={`text-meta font-semibold ${filled ? 'text-muted-foreground' : 'text-foreground'}`}
                         style={{ fontVariant: ['tabular-nums'] }}
                       >
                         {filled ? 'Filled' : (roleBudgetLabel(post.roleBudgets, r) ?? 'Rate not stated')}
@@ -401,23 +368,20 @@ export default function JobDetailScreen() {
                     </View>
                   );
                 })}
-              </View>
+              </FormCard>
               {/* Said once, under the rows: "every one of these is gone" is not
                   a thing anybody should work out by reading five badges. */}
               {openRoles.length === 0 && (
-                <Text className="text-muted-foreground text-meta leading-[18px] mt-2 mx-1">
+                <Text className="text-muted-foreground text-meta">
                   All roles on this job are now closed.
                 </Text>
               )}
-            </View>
+            </FormSection>
           )}
 
-          <View>
-            <Text accessibilityRole="header" className={TITLE}>About the job</Text>
-            <Text className="text-foreground text-body leading-[22px] mt-2">
-              {post.description}
-            </Text>
-          </View>
+          <FormSection title="About the job">
+            <Text className="text-foreground text-body">{post.description}</Text>
+          </FormSection>
 
           {offerCrew ? (
             <View className="rounded-[20px] bg-primary/10 p-4 gap-3">
@@ -426,35 +390,25 @@ export default function JobDetailScreen() {
                   <UsersIcon size={20} className="text-primary" />
                 </View>
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-body leading-5 font-bold">
+                  <Text className="text-foreground text-body font-bold">
                     Talk to {allOf(hired)} at once
                   </Text>
-                  <Text className="text-secondary-foreground text-meta leading-[18px] mt-0.5">
+                  <Text className="text-secondary-foreground text-meta mt-0.5">
                     A group with you and everyone you hired. The job card goes first, and anyone you hire
                     later joins it.
                   </Text>
                 </View>
               </View>
-              <Pressable
+              {/* The page's main button while it is here: nowhere else on the
+                  phone starts this chat, and Manage post steps back for it. */}
+              <Button
+                label="Start crew chat"
+                busy={startCrew.isPending && 'Starting…'}
                 onPress={openCrewChat}
-                disabled={startCrew.isPending}
-                accessibilityRole="button"
-                accessibilityState={{ busy: startCrew.isPending }}
-                className="h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-              >
-                {startCrew.isPending ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
-                <Text className="text-action-foreground text-body font-semibold">Start crew chat</Text>
-              </Pressable>
+              />
             </View>
           ) : post.crewChatId ? (
-            <Pressable
-              onPress={openCrewChat}
-              accessibilityRole="button"
-              className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-card border border-border active:opacity-60"
-            >
-              <UsersIcon size={17} className="text-foreground" />
-              <Text className="text-foreground text-body font-semibold">Open crew chat</Text>
-            </Pressable>
+            <Button tone="quiet" icon={UsersIcon} label="Open crew chat" onPress={openCrewChat} />
           ) : null}
 
           {/* Your own post never offers the form. The API refuses a
@@ -462,52 +416,46 @@ export default function JobDetailScreen() {
               out to be told no. */}
           {post.isMine ? (
             <View className="gap-3">
-              <Text className="text-muted-foreground text-meta leading-5">
+              <Text className="text-muted-foreground text-meta">
                 This is your post. Applications arrive under Jobs › Posted.
               </Text>
-              <Pressable
-                className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-foreground active:opacity-60"
-                accessibilityRole="button"
+              <Button
+                tone={offerCrew ? 'quiet' : 'main'}
+                label="Manage post"
                 onPress={() => goToTab(`/(app)/(tabs)/jobs?tab=posted&post=${post.id}`)}
-              >
-                <Text className="text-background text-body font-semibold">Manage post</Text>
-              </Pressable>
-              <Pressable
-                className="rounded-[14px] min-h-[48px] flex-row items-center justify-center gap-2 bg-card border border-border active:opacity-60"
-                accessibilityRole="button"
-                onPress={share}
-              >
-                <Share2Icon size={16} className="text-foreground" />
-                <Text className="text-foreground text-body font-semibold">Share this job</Text>
-              </Pressable>
+              />
+              <Button tone="quiet" icon={Share2Icon} label="Share this job" onPress={share} />
             </View>
           ) : null}
 
           {/* What you applied for and are still waiting on, and the way to
               take it back — the post had neither. */}
           {!post.isMine && pendingMine.length > 0 && (
-            <View className="gap-2">
-              {pendingMine.map((a) => (
-                <View key={a.id} className="min-h-[52px] flex-row items-center gap-3 rounded-[14px] bg-success/10 pl-4">
-                  <CheckIcon size={18} className="text-success" />
-                  <Text className="flex-1 text-foreground text-body font-semibold">
-                    {a.role ? `Applied as ${a.role}` : 'Applied'}
-                    {a.status === 'shortlisted' ? ' · shortlisted' : ''}
-                  </Text>
-                  {isOpen && (
-                    <Pressable
-                      onPress={() => withdrawFrom(a.id, a.role)}
-                      disabled={withdraw.isPending}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Withdraw your application${a.role ? ` as ${a.role}` : ''}`}
-                      className="min-h-[44px] px-4 justify-center active:opacity-60"
-                    >
-                      <Text className="text-foreground text-body font-semibold">Withdraw</Text>
-                    </Pressable>
-                  )}
-                </View>
-              ))}
-              <Text className="text-muted-foreground text-meta leading-[18px]">
+            <View className="gap-2.5">
+              <FormCard>
+                {pendingMine.map((a, i) => (
+                  <View
+                    key={a.id}
+                    className={`min-h-[52px] flex-row items-center gap-3 px-4 py-2 ${i > 0 ? 'border-t border-border/40' : ''}`}
+                  >
+                    <CheckIcon size={20} className="text-success" />
+                    <Text className="flex-1 text-foreground text-body font-semibold">
+                      {a.role ? `Applied as ${a.role}` : 'Applied'}
+                      {a.status === 'shortlisted' ? ' · shortlisted' : ''}
+                    </Text>
+                    {isOpen && (
+                      <Button
+                        tone="quiet"
+                        label="Withdraw"
+                        busy={withdraw.isPending && withdraw.variables === a.id && 'Withdrawing…'}
+                        onPress={() => withdrawFrom(a.id, a.role)}
+                        accessibilityLabel={`Withdraw your application${a.role ? ` as ${a.role}` : ''}`}
+                      />
+                    )}
+                  </View>
+                ))}
+              </FormCard>
+              <Text className="text-muted-foreground text-meta">
                 {unpublished
                   ? `${post.postedBy.displayName} sees your name and photo. Publish your profile so they can see your work.`
                   : `${post.postedBy.displayName} sees your profile, your roles and your portfolio.`}{' '}
@@ -525,33 +473,22 @@ export default function JobDetailScreen() {
             portfolio says more than the paragraph did.
           */}
           {canApply && choosing && (
-            <View>
-              <Text accessibilityRole="header" className={`${TITLE} mb-2.5`}>Apply as</Text>
-              <View className={CARD}>
-                {left.map((r, i) => (
-                  <Pressable
-                    key={r}
-                    onPress={() => setRole(r)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: role === r, checked: role === r }}
-                    accessibilityLabel={`${r}, ${roleBudgetLabel(post.roleBudgets, r) ?? 'rate not stated'}`}
-                    className={`min-h-[52px] flex-row items-center gap-3 px-4 active:opacity-60 ${i > 0 ? 'border-t border-border/30' : ''}`}
-                  >
-                    <View
-                      className={`w-5 h-5 rounded-full items-center justify-center border-2 ${
-                        role === r ? 'border-foreground' : 'border-border'
-                      }`}
-                    >
-                      {role === r && <View className="w-2.5 h-2.5 rounded-full bg-foreground" />}
-                    </View>
-                    <Text className="flex-1 text-foreground text-body font-semibold">{r}</Text>
-                    <Text className="text-muted-foreground text-meta">
-                      {roleBudgetLabel(post.roleBudgets, r) ?? 'Rate not stated'}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
+            <FormSection title="Apply as">
+              <FormCard>
+                <View accessibilityRole="radiogroup">
+                  {left.map((r, i) => (
+                    <PickRow
+                      key={r}
+                      first={i === 0}
+                      title={r}
+                      value={roleBudgetLabel(post.roleBudgets, r) ?? 'Rate not stated'}
+                      on={role === r}
+                      onPress={() => setRole(r)}
+                    />
+                  ))}
+                </View>
+              </FormCard>
+            </FormSection>
           )}
         </KeyboardScroll>
 
@@ -559,53 +496,45 @@ export default function JobDetailScreen() {
             the last thing on the page, under everything there is to read. */}
         {canApply && (
           <View
-            className="bg-background border-t border-border/50 px-5 pt-3"
+            className="px-5 pt-3 bg-background border-t border-border/40 gap-2"
             style={{ paddingBottom: Math.max(footerInset, 12) }}
           >
             {unpublished && (
-              <View className="rounded-2xl bg-warning/10 px-3.5 py-3 mb-2.5 gap-2">
-                <View className="flex-row gap-2.5">
-                  <CircleAlertIcon size={18} className="text-warning" />
-                  <View className="flex-1 min-w-0">
-                    <Text accessibilityRole="header" className="text-foreground text-meta leading-[18px] font-bold">
-                      Your profile isn’t published
-                    </Text>
-                    <Text className="text-muted-foreground text-meta leading-[18px]">
-                      {posterFirst} will see your name and photo, not your work.{missing ? ` ${missing}` : ''}
-                    </Text>
-                  </View>
+              <View className="flex-row items-start gap-3 rounded-[14px] bg-warning/10 p-4">
+                <CircleAlertIcon size={20} className="text-warning" />
+                <View className="flex-1 min-w-0">
+                  <Text accessibilityRole="header" className="text-foreground text-body font-bold">
+                    Your profile isn’t published
+                  </Text>
+                  <Text className="text-secondary-foreground text-meta">
+                    {posterFirst} will see your name and photo, not your work.{missing ? ` ${missing}` : ''}
+                  </Text>
+                  <Button
+                    size="sm"
+                    tone="quiet"
+                    label="Publish your profile"
+                    onPress={() => router.push('/settings/public-profile')}
+                    className="self-start mt-2"
+                  />
                 </View>
-                <Pressable
-                  onPress={() => router.push('/settings/public-profile')}
-                  accessibilityRole="button"
-                  className="self-start ml-7 min-h-[44px] -my-1 px-3 flex-row items-center gap-1 active:opacity-60"
-                >
-                  <Text className="text-primary text-meta font-bold">Publish your profile</Text>
-                  <ChevronRightIcon size={15} className="text-primary" />
-                </Pressable>
               </View>
             )}
-            <Pressable
-              className="rounded-2xl min-h-[50px] flex-row items-center justify-center gap-2 bg-action active:opacity-60"
-              style={{ opacity: !ready || apply.isPending ? 0.45 : 1 }}
-              disabled={!ready || apply.isPending}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !ready || apply.isPending, busy: apply.isPending }}
-              onPress={submit}
-            >
-              {apply.isPending
-                ? <ActivityIndicator size="small" color={palette.actionForeground} />
-                : <SendIcon size={17} className="text-action-foreground" />}
-              <Text className="text-action-foreground text-control font-semibold">
-                {choosing && !role
+            <Button
+              size="lg"
+              icon={SendIcon}
+              label={
+                choosing && !role
                   ? 'Pick a role to apply'
                   : !choosing && left[0] && post.rolesWanted.length > 1
                     ? `Apply as ${left[0]}`
-                    : 'Apply'}
-              </Text>
-            </Pressable>
+                    : 'Apply'
+              }
+              busy={apply.isPending && 'Applying…'}
+              disabled={!ready}
+              onPress={submit}
+            />
             {pendingMine.length === 0 && !unpublished && (
-              <Text className="text-muted-foreground text-meta text-center mt-2">
+              <Text className="text-muted-foreground text-meta text-center">
                 {posterFirst} sees your profile, your roles and your portfolio.
               </Text>
             )}
@@ -646,6 +575,7 @@ export default function JobDetailScreen() {
         }}
       />
       {poster.sheets}
+      {confirm.element}
     </SafeAreaView>
   );
 }
@@ -672,8 +602,6 @@ function PosterCard({
   handle: string | null;
   mine: boolean;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const lookup = handle ?? undefined;
   const { profile } = usePublicProfile(lookup);
   const work = useProfileWork(lookup);
@@ -683,30 +611,29 @@ function PosterCard({
   const open = mine ? () => router.push('/profile') : handle ? () => router.push(`/u/${handle}`) : undefined;
 
   return (
-    <Pressable
-      onPress={open}
-      disabled={!open}
-      accessibilityRole={open ? 'button' : undefined}
-      accessibilityLabel={`Posted by ${mine ? 'you' : name}${line ? `. ${line}` : ''}`}
-      accessibilityHint={open ? 'Opens their profile' : undefined}
-      className="min-h-[68px] flex-row items-center gap-3 px-3.5 py-3 rounded-2xl bg-card border border-border/40 active:opacity-60"
-    >
-      <RemoteImage
-        source={{ uri: avatarUrl ?? PLACEHOLDER_IMAGE }}
-        style={{ width: 44, height: 44, borderRadius: 22 }}
-      />
-      <View className="flex-1 min-w-0">
-        <Text className="text-muted-foreground text-meta leading-[18px]">Posted by</Text>
-        <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
-          {mine ? 'You' : name}
-        </Text>
-        {line ? (
-          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
-            {line}
+    <FormCard>
+      <Pressable
+        onPress={open}
+        disabled={!open}
+        accessibilityRole={open ? 'button' : undefined}
+        accessibilityLabel={`Posted by ${mine ? 'you' : name}${line ? `. ${line}` : ''}`}
+        accessibilityHint={open ? 'Opens their profile' : undefined}
+        className="flex-row items-center gap-3 p-4 active:opacity-60"
+      >
+        <PersonFace name={name} url={avatarUrl} size={44} />
+        <View className="flex-1 min-w-0">
+          <Text className="text-muted-foreground text-meta">Posted by</Text>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
+            {mine ? 'You' : name}
           </Text>
-        ) : null}
-      </View>
-      {open ? <ChevronRightIcon size={18} color={palette.mutedForeground} /> : null}
-    </Pressable>
+          {line ? (
+            <Text className="text-muted-foreground text-meta" numberOfLines={1}>
+              {line}
+            </Text>
+          ) : null}
+        </View>
+        {open ? <ChevronRightIcon size={16} className="text-muted-foreground" /> : null}
+      </Pressable>
+    </FormCard>
   );
 }

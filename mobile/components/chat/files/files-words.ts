@@ -38,7 +38,7 @@ export function alertStorageFull(extra: { text: string; onPress: () => void; des
 }
 
 /** A short notice with only an OK: an Alert, or on the web preview the browser's own. */
-export function tell(title: string, words: string): void {
+function tell(title: string, words: string): void {
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined') window.alert(`${title}\n\n${words}`);
     return;

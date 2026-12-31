@@ -1,12 +1,9 @@
 import { useRef } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { GlobeIcon, LockIcon, PencilIcon, Trash2Icon, type LucideIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { GlobeIcon, LockIcon, PencilIcon, Trash2Icon } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
-
-for (const Icon of [GlobeIcon, LockIcon, PencilIcon, Trash2Icon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+import { Button } from '@/components/Button';
+import { ListRow } from '@/components/ListRow';
+import { SheetHeader } from '@/components/SheetHeader';
 
 /**
  * What can be done to a shelf of your own: rename it, change who sees it,
@@ -53,35 +50,31 @@ export function ShelfMenuSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={runChosen}>
-      <View className="px-5 min-h-8 justify-center mb-1.5">
-        <Text
-          accessibilityRole="header"
-          className="text-foreground text-heading leading-[26px] font-bold"
-          numberOfLines={1}
-        >
-          {name}
-        </Text>
-      </View>
+      <SheetHeader title={name} />
 
-      <MenuRow icon={PencilIcon} label="Rename" onPress={choose(onRename)} />
+      <ListRow sheet icon={PencilIcon} title="Rename" onPress={choose(onRename)} />
       {isPublic ? (
-        <MenuRow
+        <ListRow
+          sheet
           icon={LockIcon}
-          label="Make private"
+          title="Make private"
           note="It leaves your profile. Only you will see it."
           onPress={choose(onTogglePrivacy)}
         />
       ) : (
-        <MenuRow
+        <ListRow
+          sheet
           icon={GlobeIcon}
-          label="Make public"
-          note="It goes on your profile, under Taste."
+          title="Make public"
+          note="It goes on your profile, under Kept."
           onPress={choose(onTogglePrivacy)}
         />
       )}
-      <MenuRow
+      <ListRow
+        sheet
+        danger
         icon={Trash2Icon}
-        label="Delete shelf"
+        title="Delete shelf"
         note={
           count > 1
             ? `The ${count} pieces stay in the feed and on their makers’ profiles.`
@@ -89,64 +82,10 @@ export function ShelfMenuSheet({
               ? 'The piece on it stays in the feed and on its maker’s profile.'
               : undefined
         }
-        destructive
         onPress={choose(onDelete)}
       />
 
-      <View className="px-5 pt-2 pb-3">
-        <Pressable
-          onPress={onClose}
-          accessibilityRole="button"
-          className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
-        >
-          <Text className="text-foreground text-body font-semibold">Cancel</Text>
-        </Pressable>
-      </View>
+      <Button tone="quiet" label="Cancel" onPress={onClose} className="mx-5 mt-2 mb-3" />
     </BottomSheet>
-  );
-}
-
-function MenuRow({
-  icon: Icon,
-  label,
-  note,
-  destructive,
-  onPress,
-}: {
-  icon: LucideIcon;
-  label: string;
-  note?: string;
-  destructive?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={note}
-      className="flex-row items-center gap-3.5 px-5 py-2 active:opacity-60"
-      style={{ minHeight: note ? 64 : 56 }}
-    >
-      <View
-        className={`w-10 h-10 rounded-xl items-center justify-center ${
-          destructive ? 'bg-destructive/10' : 'bg-muted'
-        }`}
-      >
-        <Icon size={19} className={destructive ? 'text-destructive' : 'text-foreground'} />
-      </View>
-      <View className="flex-1">
-        <Text
-          className={`text-body leading-5 font-semibold ${
-            destructive ? 'text-destructive' : 'text-foreground'
-          }`}
-        >
-          {label}
-        </Text>
-        {note ? (
-          <Text className="text-muted-foreground text-meta leading-[18px]">{note}</Text>
-        ) : null}
-      </View>
-    </Pressable>
   );
 }

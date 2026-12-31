@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { AppTopBar } from '@/components/AppTopBar';
 import type { CreateKind } from '@/components/CreateSheet';
+import { OfflineStrip } from '@/components/OfflineStrip';
 import { UpdateBanner } from '@/components/UpdateBanner';
 import { useBarHeight, useChrome } from '@/src/providers/ChromeProvider';
 
@@ -100,6 +101,7 @@ export function TabScreen({
             and this is news. It stays when the bar goes — it slides up into
             the bar's place. Renders nothing the rest of the time. */}
         <UpdateBanner />
+        <OfflineStrip />
         <UnderBarContext.Provider value={under ? underHeight : 0}>
           <View className="flex-1">{children}</View>
         </UnderBarContext.Provider>

@@ -1,49 +1,39 @@
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   CheckIcon,
   CopyIcon,
   DownloadIcon,
   LandmarkIcon,
-  PencilIcon,
   ShareIcon,
   ShieldCheckIcon,
   WalletIcon,
-  XIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { ApiError, formatMoney, payMethodName, todayIso, type MoneyPayMethod } from '@/src/api';
+import { formatMoney, payMethodName, todayIso, type MoneyPayMethod } from '@/src/api';
 import { useMoneyPackage, useMoneyPayMethods, useUpdateMoneyEntry } from '@/src/hooks';
-import { EmptyState } from '@/components';
+import { Button, TextButton } from '@/components/Button';
+import { EmptyState } from '@/components/EmptyState';
+import { ChoiceChip } from '@/components/Form';
+import { FormHeader } from '@/components/FormHeader';
+import { InsetFrame } from '@/components/InsetFrame';
 import { LoadFailed } from '@/components/LoadFailed';
-import { PayQr } from '@/components/money/PayQr';
+import { PayAction, PayQr } from '@/components/money/PayQr';
 import { PaySendSheet } from '@/components/money/PaySendSheet';
+import { goBackOr } from '@/components/ScreenHeader';
+import { Skeleton } from '@/components/Skeleton';
 import {
   CAN_HANDLE_FILES,
   copyPayNumber,
   savePayQr,
   useScreenAwake,
 } from '@/src/lib/pay-method-actions';
-import { toast } from '@/src/lib/toast';
+import { toast, toastError } from '@/src/lib/toast';
 
-for (const Icon of [
-  CheckIcon,
-  CopyIcon,
-  DownloadIcon,
-  LandmarkIcon,
-  PencilIcon,
-  ShareIcon,
-  ShieldCheckIcon,
-  WalletIcon,
-  XIcon,
-]) {
+for (const Icon of [LandmarkIcon, ShieldCheckIcon, WalletIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
-
-function message(err: unknown, fallback: string): string {
-  return err instanceof ApiError && err.status !== 0 ? err.message : fallback;
 }
 
 /**
@@ -52,15 +42,16 @@ function message(err: unknown, fallback: string): string {
  * in one tap. Copy, save and send sit under it.
  *
  * From a package (?package=<id>) it leads with what is due, and once the
- * money is in, "They've paid" marks that payment received.
+ * money is in, "Mark paid" records that payment.
  */
 export default function ShowPayMethodScreen() {
   const params = useLocalSearchParams<{ id?: string; package?: string }>();
   const { payMethods, isLoading, loadFailed, refetch } = useMoneyPayMethods();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [picked, setPicked] = useState<string | undefined>(params.id);
   const [copied, setCopied] = useState(false);
-  const [busy, setBusy] = useState<'save' | null>(null);
+  const [saving, setSaving] = useState(false);
   const [sending, setSending] = useState(false);
   useScreenAwake();
 
@@ -89,7 +80,7 @@ export default function ShowPayMethodScreen() {
         ? 'Due today'
         : 'Next payment';
 
-  const close = () => (router.canGoBack() ? router.back() : router.replace('/money'));
+  const close = () => goBackOr('/money');
 
   const copy = async () => {
     if (!method) return;
@@ -98,18 +89,14 @@ export default function ShowPayMethodScreen() {
     setTimeout(() => setCopied(false), 1600);
   };
   const save = async () => {
-    if (!method || busy) return;
-    setBusy('save');
+    if (!method || saving) return;
+    setSaving(true);
     try {
       if (await savePayQr(method)) toast('QR code saved to Photos');
     } finally {
-      setBusy(null);
+      setSaving(false);
     }
   };
-  const send = () => {
-    if (method) setSending(true);
-  };
-
   const markPaid = () => {
     if (!pkg) return;
     if (!nextDue) {
@@ -121,46 +108,38 @@ export default function ShowPayMethodScreen() {
       {
         onSuccess: () => {
           // A note, not a question: an alert to dismiss for a thing already done.
-          toast(`${formatMoney(dueMinor)} marked received.`);
+          toast(`${formatMoney(dueMinor)} marked paid`);
           close();
         },
-        onError: (err) => Alert.alert("Couldn't mark it paid", message(err, 'Please try again.')),
+        onError: (err) => toastError('Couldn’t mark it paid', err, markPaid),
       },
     );
   };
 
-  const qrSize = Math.min(width - 64, params.package ? 280 : 320);
+  // Never so tall that the number under it is off a small phone's screen: a
+  // client types that when the code will not scan.
+  const qrSize = Math.min(width - 64, params.package ? 280 : 320, Math.max(212, height - insets.top - insets.bottom - 400));
   const fromPackage = !!params.package && !!pkg && dueMinor > 0;
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
-      <View className="flex-row items-center px-2 pt-1">
-        <Pressable
-          onPress={close}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          className="w-11 h-11 items-center justify-center active:opacity-60"
-        >
-          <XIcon size={22} className="text-foreground" />
-        </Pressable>
-        <Text className="flex-1 text-center text-muted-foreground text-body font-semibold" numberOfLines={1}>
-          {params.package && pkg ? pkg.title : 'Show a QR'}
-        </Text>
-        {method ? (
-          <Pressable
-            onPress={() => router.push(`/money/pay-methods/edit?id=${method.id}`)}
-            accessibilityRole="button"
-            accessibilityLabel={`Edit ${payMethodName(method)}`}
-            className="w-11 h-11 items-center justify-center active:opacity-60"
-          >
-            <PencilIcon size={19} className="text-foreground" />
-          </Pressable>
-        ) : (
-          <View className="w-11" />
-        )}
-      </View>
+    <InsetFrame edges={['top', 'bottom']}>
+      <FormHeader
+        title={params.package && pkg ? pkg.title : 'Show a QR'}
+        onClose={close}
+        action={
+          method
+            ? {
+                label: 'Edit',
+                accessibilityLabel: `Edit ${payMethodName(method)}`,
+                onPress: () => router.push(`/money/pay-methods/edit?id=${method.id}`),
+              }
+            : undefined
+        }
+      />
 
-      {isLoading ? null : loadFailed && payMethods.length === 0 ? (
+      {isLoading ? (
+        <QrSkeleton size={qrSize} />
+      ) : loadFailed && payMethods.length === 0 ? (
         <LoadFailed what="your ways to pay" onRetry={() => void refetch()} />
       ) : !method ? (
         <View className="flex-1 justify-center">
@@ -178,33 +157,29 @@ export default function ShowPayMethodScreen() {
               horizontal
               showsHorizontalScrollIndicator={false}
               className="grow-0"
-              contentContainerClassName="px-5 gap-2 pt-2"
+              contentContainerClassName="px-5 gap-2 pt-3 pb-0.5"
               contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
+              accessibilityRole="radiogroup"
             >
-              {payMethods.map((m) => {
-                const on = m.id === method.id;
-                return (
-                  <Pressable
-                    key={m.id}
-                    onPress={() => setPicked(m.id)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    className={`h-10 px-4 rounded-full items-center justify-center ${on ? 'bg-foreground' : 'bg-secondary'}`}
-                  >
-                    <Text className={`text-body font-semibold ${on ? 'text-background' : 'text-foreground'}`}>
-                      {payMethodName(m)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+              {payMethods.map((m) => (
+                <ChoiceChip
+                  key={m.id}
+                  label={payMethodName(m)}
+                  selected={m.id === method.id}
+                  onPress={() => setPicked(m.id)}
+                />
+              ))}
             </ScrollView>
           ) : null}
 
-          <ScrollView className="flex-1" contentContainerClassName="items-center px-6 pt-4 pb-4">
+          <ScrollView className="flex-1" contentContainerClassName="items-center px-5 pt-4 pb-4">
             {fromPackage ? (
               <View className="items-center mb-3">
-                <Text className="text-muted-foreground text-meta font-semibold">{dueLabel}</Text>
-                <Text className="text-foreground text-display font-extrabold" style={{ fontVariant: ['tabular-nums'] }}>
+                <Text className="text-muted-foreground text-meta">{dueLabel}</Text>
+                <Text
+                  className="text-foreground text-display font-bold tracking-tight"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                >
                   {formatMoney(dueMinor)}
                 </Text>
               </View>
@@ -214,7 +189,7 @@ export default function ShowPayMethodScreen() {
             <PayQr
               method={method}
               size={method.qr?.url ? qrSize : Math.min(qrSize, 160)}
-              radius={method.qr?.url ? 26 : 20}
+              radius={20}
               label="No QR saved"
             />
 
@@ -224,7 +199,7 @@ export default function ShowPayMethodScreen() {
               ) : (
                 <WalletIcon size={15} className="text-muted-foreground" />
               )}
-              <Text className="text-muted-foreground text-meta font-bold">{payMethodName(method)}</Text>
+              <Text className="text-muted-foreground text-meta font-semibold">{payMethodName(method)}</Text>
             </View>
             {method.accountName ? (
               <Text className="text-foreground text-title font-bold mt-1 text-center">{method.accountName}</Text>
@@ -233,7 +208,7 @@ export default function ShowPayMethodScreen() {
               <Text
                 selectable
                 className="text-foreground text-title font-semibold mt-0.5 text-center"
-                style={{ fontVariant: ['tabular-nums'], letterSpacing: 0.8 }}
+                style={{ fontVariant: ['tabular-nums'] }}
               >
                 {method.accountNumber}
               </Text>
@@ -241,57 +216,49 @@ export default function ShowPayMethodScreen() {
             {method.accountName ? (
               <View className="flex-row gap-2 mt-3 px-2">
                 <ShieldCheckIcon size={15} className="text-muted-foreground mt-0.5" />
-                <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">
-                  Before they send, ask them to check that their app shows the name {method.accountName}.
+                {/* The name inside the sentence: at its end, "Marco S." made two full stops. */}
+                <Text className="flex-1 text-muted-foreground text-meta">
+                  Before they send, ask them to check that the name {method.accountName} shows in their app.
                 </Text>
               </View>
             ) : null}
           </ScrollView>
 
           <View className="flex-row justify-center gap-3 px-5 pt-2 pb-3">
-            <ActionButton
+            <PayAction
               icon={copied ? CheckIcon : CopyIcon}
               label={copied ? 'Copied' : method.accountNumber ? 'Copy number' : 'Copy details'}
               onPress={() => void copy()}
             />
             {CAN_HANDLE_FILES && method.qr?.url ? (
-              <ActionButton
+              <PayAction
                 icon={DownloadIcon}
-                label={busy === 'save' ? 'Saving…' : 'Save to Photos'}
+                label={saving ? 'Saving…' : 'Save to Photos'}
+                busy={saving}
                 onPress={() => void save()}
               />
             ) : null}
-            <ActionButton icon={ShareIcon} label="Send" onPress={send} />
+            <PayAction icon={ShareIcon} label="Send" onPress={() => setSending(true)} />
           </View>
 
           {fromPackage ? (
-            <View className="px-5 pb-2 gap-2">
-              <Pressable
+            <View className="px-5 pb-3 gap-2">
+              <Button
+                size="lg"
+                icon={CheckIcon}
+                label={nextDue ? 'Mark paid' : 'Record payment'}
+                accessibilityLabel={nextDue ? `Mark ${formatMoney(dueMinor)} paid` : undefined}
                 onPress={markPaid}
-                disabled={update.isPending}
-                accessibilityRole="button"
-                className="h-[52px] rounded-[14px] bg-success flex-row items-center justify-center gap-2 active:opacity-60"
-                style={{ opacity: update.isPending ? 0.6 : 1 }}
-              >
-                <CheckIcon size={18} className="text-background" />
-                <Text className="text-background text-control font-semibold">
-                  {nextDue ? `They've paid: record ${formatMoney(dueMinor)}` : "They've paid: record it"}
-                </Text>
-              </Pressable>
+                busy={update.isPending && 'Saving…'}
+              />
               <Text className="text-muted-foreground text-meta text-center">
                 Check it arrived in your {payMethodName(method)} first.
               </Text>
             </View>
           ) : (
-            <View className="flex-row items-center justify-center gap-1 px-6 pb-1">
+            <View className="flex-row flex-wrap items-center justify-center gap-x-1 px-5">
               <Text className="text-muted-foreground text-meta">The screen stays on while this is open ·</Text>
-              <Pressable
-                onPress={() => router.push('/money/pay-methods')}
-                accessibilityRole="button"
-                className="min-h-9 justify-center active:opacity-60"
-              >
-                <Text className="text-action text-meta font-semibold">All ways to pay</Text>
-              </Pressable>
+              <TextButton small label="All ways to pay" onPress={() => router.push('/money/pay-methods')} />
             </View>
           )}
         </>
@@ -302,30 +269,22 @@ export default function ShowPayMethodScreen() {
         packageId={params.package}
         onClose={() => setSending(false)}
       />
-    </SafeAreaView>
+    </InsetFrame>
   );
 }
 
-function ActionButton({
-  icon: Icon,
-  label,
-  onPress,
-}: {
-  icon: typeof CopyIcon;
-  label: string;
-  onPress: () => void;
-}) {
+/** The code's own square and the name under it, while the ways to pay load. */
+function QrSkeleton({ size }: { size: number }) {
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      className="w-[104px] items-center gap-1.5 active:opacity-60"
+    <View
+      className="flex-1 items-center pt-4"
+      accessible
+      accessibilityLabel="Loading"
+      accessibilityRole="progressbar"
     >
-      <View className="w-14 h-14 rounded-[18px] bg-secondary items-center justify-center">
-        <Icon size={22} className="text-foreground" />
-      </View>
-      <Text className="text-muted-foreground text-meta font-medium text-center">{label}</Text>
-    </Pressable>
+      <Skeleton className="rounded-[20px]" style={{ width: size, height: size }} />
+      <Skeleton style={{ width: 90, height: 14, marginTop: 16 }} />
+      <Skeleton style={{ width: 170, height: 20, marginTop: 10 }} />
+    </View>
   );
 }

@@ -22,13 +22,18 @@ import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloudIcon, CloudOffIcon, 
 import { AppTopBar } from '@/components/AppTopBar';
 import { useTabTop } from '@/src/providers/ChromeProvider';
 import { BottomSheet } from '@/components/BottomSheet';
+import { Button } from '@/components/Button';
+import { SectionHeading } from '@/components/SectionHeading';
+import { SheetHeader } from '@/components/SheetHeader';
 import { useTabBottomInset } from '@/components';
 import { AlbumPickSheet } from '@/components/chat/files/AlbumPickSheet';
+import { dayLabel } from '@/src/lib/dates';
+import { PickRow } from '@/components/PickRow';
 import { ExportSheet } from '@/components/photo-edit/export-sheet';
+import { DarkButton } from '@/components/photo-edit/bits';
 import { EDITOR } from '@/components/photo-edit/theme';
-import { formatBytes, type Album, type StoredFile } from '@/src/api';
-import { useOffline, useTheme } from '@/src/hooks';
-import { PALETTES } from '@/theme';
+import { type Album, type StoredFile } from '@/src/api';
+import { useOffline } from '@/src/hooks';
 import { handToEditor } from '@/src/lib/photo-edit/editor-handoff';
 import { keptThumb, useKeptAlbums } from '@/src/lib/photo-edit/offline/kept-albums';
 import {
@@ -42,6 +47,7 @@ import { handToLoupe } from '@/src/lib/photo-edit/phone/phone-loupe';
 import { isEdited, usePhoneMarks, type PhoneMark } from '@/src/lib/photo-edit/phone/phone-marks';
 import { useEditedPhonePhotos, usePhoneAlbums, usePhonePhotos, type PhoneSource } from '@/src/lib/photo-edit/phone/phone-photos';
 import { useUploadActions } from '@/src/providers/UploadProvider';
+import { sizeText } from '@/src/lib/size-text';
 
 const COLUMNS = 4;
 const GAP = 2;
@@ -72,15 +78,6 @@ function passes(filter: Filter, mark: PhoneMark | undefined): boolean {
   }
 }
 
-function dayLabel(ms: number): string {
-  const date = new Date(ms);
-  const today = new Date();
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return 'Today';
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
-}
-
 type Row = { type: 'day'; key: string; label: string } | { type: 'row'; key: string; items: MediaLibrary.Asset[] };
 
 function rowsOf(assets: MediaLibrary.Asset[]): Row[] {
@@ -94,7 +91,7 @@ function rowsOf(assets: MediaLibrary.Asset[]): Row[] {
     row = [];
   };
   for (const asset of assets) {
-    const label = dayLabel(asset.creationTime);
+    const label = dayLabel(new Date(asset.creationTime));
     if (label !== day) {
       flush();
       if (header) header.label = `${day} · ${count(dayCount)}`;
@@ -172,7 +169,7 @@ function Welcome({ canAsk, onAllow }: { canAsk: boolean; onAllow: () => void }) 
         <View style={{ width: 96, height: 96, borderRadius: 28, backgroundColor: EDITOR.raised, alignItems: 'center', justifyContent: 'center' }}>
           <SlidersHorizontalIcon size={40} color={EDITOR.accent} />
         </View>
-        <Text style={{ color: EDITOR.text, fontSize: 22, lineHeight: 28, fontWeight: '800', textAlign: 'center', paddingTop: 10 }}>Edit the photos on your phone</Text>
+        <Text style={{ color: EDITOR.text, fontSize: 22, lineHeight: 28, fontWeight: '700', textAlign: 'center', paddingTop: 10 }}>Edit the photos on your phone</Text>
         <Text style={{ color: EDITOR.soft, fontSize: 15, lineHeight: 21, textAlign: 'center' }}>
           Presets, light, colour and masks, like on the computer. Everything stays on this phone and works with no internet.
         </Text>
@@ -181,7 +178,7 @@ function Welcome({ canAsk, onAllow }: { canAsk: boolean; onAllow: () => void }) 
             <View key={title} style={{ flexDirection: 'row', gap: 10 }}>
               <CheckIcon size={18} color={EDITOR.accent} strokeWidth={2.6} />
               <View style={{ flex: 1 }}>
-                <Text style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700' }}>{title}</Text>
+                <Text style={{ color: EDITOR.text, fontSize: 15, lineHeight: 21, fontWeight: '600' }}>{title}</Text>
                 <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>{detail}</Text>
               </View>
             </View>
@@ -191,7 +188,7 @@ function Welcome({ canAsk, onAllow }: { canAsk: boolean; onAllow: () => void }) 
       <Pressable
         onPress={onAllow}
         accessibilityRole="button"
-        style={({ pressed }) => ({ marginTop: 32, height: 50, borderRadius: 14, backgroundColor: EDITOR.fill, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}
+        style={({ pressed }) => ({ marginTop: 32, height: 52, borderRadius: 14, backgroundColor: EDITOR.fill, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
       >
         <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>{canAsk ? 'Allow access to Photos' : 'Open Settings to allow Photos'}</Text>
       </Pressable>
@@ -278,14 +275,15 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
           onPress={() => setSourcesOpen(true)}
           accessibilityRole="button"
           accessibilityLabel={`Showing ${title}. Choose where the photos come from`}
-          style={({ pressed }) => ({ height: 34, paddingLeft: 12, paddingRight: 10, borderRadius: 999, backgroundColor: EDITOR.raised, flexDirection: 'row', alignItems: 'center', gap: 6, opacity: pressed ? 0.8 : 1, maxWidth: 220 })}
+          hitSlop={4}
+          style={({ pressed }) => ({ height: 36, paddingLeft: 12, paddingRight: 10, borderRadius: 999, backgroundColor: EDITOR.raised, flexDirection: 'row', alignItems: 'center', gap: 6, opacity: pressed ? 0.6 : 1, maxWidth: 220 })}
         >
-          <Text numberOfLines={1} style={{ color: EDITOR.text, fontSize: 14, fontWeight: '700', flexShrink: 1 }}>
+          <Text numberOfLines={1} style={{ color: EDITOR.text, fontSize: 13, fontWeight: '600', flexShrink: 1 }}>
             {title}
           </Text>
           <ChevronDownIcon size={16} color={EDITOR.text} />
         </Pressable>
-        <Text numberOfLines={1} style={{ flex: 1, color: EDITOR.muted, fontSize: 13 }}>
+        <Text numberOfLines={2} style={{ flex: 1, color: EDITOR.muted, fontSize: 13, lineHeight: 18 }}>
           {selected
             ? `${selected.size} chosen`
             : source.kind === 'kept'
@@ -301,12 +299,12 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
         {isOffline ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: '#8A7F78' }} />
-            <Text style={{ color: EDITOR.soft, fontSize: 12, fontWeight: '600' }}>Offline</Text>
+            <Text style={{ color: EDITOR.soft, fontSize: 13, fontWeight: '600' }}>Offline</Text>
           </View>
         ) : rules.onMobileData && (source.kind === 'computer' || source.kind === 'shoot') ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: EDITOR.accent }} />
-            <Text style={{ color: EDITOR.soft, fontSize: 12, fontWeight: '600' }}>Mobile data</Text>
+            <Text style={{ color: EDITOR.soft, fontSize: 13, fontWeight: '600' }}>Mobile data</Text>
           </View>
         ) : null}
         {selected && (
@@ -321,7 +319,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
         )}
       </View>
       {source.kind !== 'kept' && source.kind !== 'computer' && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 10 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 8 }}>
           {FILTERS.map((item) => {
             const on = item.key === filter;
             return (
@@ -330,7 +328,8 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
                 onPress={() => setFilter(item.key)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                style={{ height: 32, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: on ? '#FFFFFF' : EDITOR.raised }}
+                hitSlop={{ top: 4, bottom: 4 }}
+                style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: on ? '#FFFFFF' : EDITOR.raised }}
               >
                 <Text style={{ color: on ? '#141210' : EDITOR.soft, fontSize: 13, fontWeight: on ? '700' : '600' }}>{item.label}</Text>
               </Pressable>
@@ -339,7 +338,7 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
         </ScrollView>
       )}
       {limited && source.kind === 'all' && (
-        <Pressable className="active:opacity-60" onPress={() => void MediaLibrary.presentPermissionsPickerAsync(['photo']).catch(() => {})} accessibilityRole="button" style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+        <Pressable className="active:opacity-60" onPress={() => void MediaLibrary.presentPermissionsPickerAsync(['photo']).catch(() => {})} accessibilityRole="button" hitSlop={{ top: 8, bottom: 6 }} style={{ paddingHorizontal: 16, paddingBottom: 8, minHeight: 30 }}>
           <Text style={{ color: EDITOR.accent, fontSize: 13, fontWeight: '600' }}>Virgo sees only the photos you chose. Choose more</Text>
         </Pressable>
       )}
@@ -371,9 +370,12 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
             photos.loading ? (
               <ActivityIndicator color="#FFFFFF" style={{ marginTop: 48 }} />
             ) : (
-              <Text style={{ color: EDITOR.muted, fontSize: 15, textAlign: 'center', marginTop: 48, paddingHorizontal: 32 }}>
-                {photos.failed ? 'Couldn’t read the photos on this phone.' : filter === 'all' ? 'No photos here yet.' : 'No photos match this.'}
-              </Text>
+              <View style={{ alignItems: 'center', marginTop: 48, paddingHorizontal: 32, gap: 14 }}>
+                <Text style={{ color: EDITOR.muted, fontSize: 15, textAlign: 'center' }}>
+                  {photos.failed ? 'Couldn’t read the photos on this phone.' : filter === 'all' ? 'No photos here yet.' : 'No photos match this.'}
+                </Text>
+                {photos.failed && <DarkButton label="Try again" onPress={photos.reload} />}
+              </View>
             )
           }
           renderItem={({ item: row }) =>
@@ -459,7 +461,7 @@ function BarButton({ label, onPress }: { label: string; onPress: () => void }) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      style={({ pressed }) => ({ flex: 1, height: 44, borderRadius: 12, backgroundColor: EDITOR.raised, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}
+      style={({ pressed }) => ({ flex: 1, height: 44, borderRadius: 12, backgroundColor: EDITOR.raised, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
     >
       <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '700' }}>{label}</Text>
     </Pressable>
@@ -607,8 +609,6 @@ function SourcesSheet({
   onClose: () => void;
   onChoose: (source: PhoneSource) => void;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const isOn = (next: PhoneSource) =>
     next.kind === source.kind &&
     (next.kind !== 'album' || (source.kind === 'album' && source.id === next.id)) &&
@@ -616,33 +616,25 @@ function SourcesSheet({
     (next.kind !== 'computer' || source.kind === 'computer' || source.kind === 'shoot');
   const item = (icon: LucideIcon, label: string, number: string, next: PhoneSource, detail?: string) => {
     const on = isOn(next);
-    const Icon = icon;
     return (
-      <Pressable
+      <PickRow
         key={`${next.kind}-${'id' in next ? next.id : 'albumId' in next ? next.albumId : ''}`}
+        bare
+        className="px-2"
+        icon={icon}
+        title={label}
+        note={detail}
+        value={number}
+        on={on}
         onPress={() => onChoose(next)}
-        accessibilityRole="radio"
-        accessibilityState={{ checked: on }}
-        className={`flex-row items-center gap-3 px-2 rounded-xl ${on ? 'bg-muted' : ''}`}
-        style={{ minHeight: detail ? 54 : 46 }}
-      >
-        <Icon size={18} color={on ? palette.primary : palette.mutedForeground} />
-        <View className="flex-1">
-          <Text className={`text-foreground text-[15px] leading-5 ${on ? 'font-bold' : 'font-medium'}`}>{label}</Text>
-          {detail && <Text className="text-muted-foreground text-[12px] leading-4">{detail}</Text>}
-        </View>
-        <Text className="text-muted-foreground text-[13px]">{number}</Text>
-        {on && <CheckIcon size={18} color={palette.primary} strokeWidth={2.6} />}
-      </Pressable>
+      />
     );
   };
-  const heading = (text: string) => <Text className="text-muted-foreground text-[12px] font-bold uppercase tracking-wide px-2 pt-3 pb-1">{text}</Text>;
+  const heading = (text: string) => <SectionHeading quiet className="px-2 pt-3 pb-1">{text}</SectionHeading>;
   return (
     <BottomSheet visible={visible} onClose={onClose}>
+      <SheetHeader title="Show photos from" />
       <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 16 }}>
-        <Text accessibilityRole="header" className="text-foreground text-[19px] font-bold px-2 pt-1">
-          Show photos from
-        </Text>
         {heading('On this phone')}
         {item(ImageIcon, 'All photos', total !== null ? count(total) : '', { kind: 'all' })}
         {albums.map((album) => item(album.title === 'Favourites' ? StarIcon : FolderIcon, album.title, count(album.count), { kind: 'album', id: album.id, title: album.title }))}
@@ -707,7 +699,7 @@ function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStat
       contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: bottom + 16, gap: 10 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#FFFFFF" />}
     >
-      <Text style={{ color: EDITOR.soft, fontSize: 14, lineHeight: 20 }}>
+      <Text style={{ color: EDITOR.soft, fontSize: 15, lineHeight: 21 }}>
         Shoots you chose on the computer with <Text style={{ color: EDITOR.text, fontWeight: '700' }}>Edit on my phone</Text>. The RAWs stay on the computer.
       </Text>
       {shoots.length === 0 && (
@@ -723,13 +715,18 @@ function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStat
         const thumbs = status.shoot.items.slice(0, 3).map((item) => shootThumb(item.key) ?? item.thumbnailUrl);
         const going = status.total > 0 && status.done < status.total;
         const left = status.total - status.done;
+        const askForRest = status.state === 'waiting-wifi' && going;
+        const restLabel = `Get the other ${count(left)} now on mobile data, about ${sizeText(status.bytesLeft)}`;
         return (
           <Pressable
             key={share.id}
             onPress={() => onOpen(status)}
             accessibilityRole="button"
             accessibilityLabel={`${share.name}, ${count(status.total)} photos from ${share.computer ?? 'the computer'}. ${shootStateText(status)}`}
-            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: EDITOR.raised, opacity: pressed ? 0.85 : 1 })}
+            // The button inside is out of a screen reader's reach, so the card offers it too.
+            accessibilityActions={askForRest ? [{ name: 'activate' }, { name: 'rest', label: restLabel }] : undefined}
+            onAccessibilityAction={(event) => (event.nativeEvent.actionName === 'rest' ? getShootNow(share.id) : onOpen(status))}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: EDITOR.raised, opacity: pressed ? 0.6 : 1 })}
           >
             <View style={{ width: 64, height: 64, borderRadius: 10, overflow: 'hidden', backgroundColor: EDITOR.sheet, flexDirection: 'row', flexWrap: 'wrap' }}>
               {thumbs[0] ? (
@@ -741,7 +738,7 @@ function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStat
               )}
             </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text numberOfLines={1} style={{ color: EDITOR.text, fontSize: 16, fontWeight: '700' }}>{share.name}</Text>
+              <Text numberOfLines={1} style={{ color: EDITOR.text, fontSize: 15, fontWeight: '600' }}>{share.name}</Text>
               <Text numberOfLines={1} style={{ color: EDITOR.muted, fontSize: 13 }}>
                 {count(status.total)} photo{status.total === 1 ? '' : 's'} · from {share.computer ?? 'the computer'}
               </Text>
@@ -753,23 +750,23 @@ function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStat
                 ) : (
                   <CheckIcon size={13} color={EDITOR.accent} strokeWidth={2.8} />
                 )}
-                <Text numberOfLines={1} style={{ flex: 1, color: going ? EDITOR.accent : EDITOR.soft, fontSize: 12, fontWeight: '600' }}>{shootStateText(status)}</Text>
+                <Text numberOfLines={2} style={{ flex: 1, color: going ? EDITOR.accent : EDITOR.soft, fontSize: 13, fontWeight: '600' }}>{shootStateText(status)}</Text>
               </View>
               {going && (
                 <View style={{ height: 3, borderRadius: 999, backgroundColor: EDITOR.sheet, overflow: 'hidden', marginTop: 4 }}>
                   <View style={{ height: 3, width: `${Math.round((status.done / status.total) * 100)}%`, backgroundColor: EDITOR.accent }} />
                 </View>
               )}
-              {status.state === 'waiting-wifi' && going && (
+              {askForRest && (
                 <Pressable
                   onPress={() => getShootNow(share.id)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Get the other ${count(left)} now on mobile data, about ${formatBytes(status.bytesLeft)}`}
-                  hitSlop={6}
-                  style={({ pressed }) => ({ alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: EDITOR.sheet, opacity: pressed ? 0.8 : 1 })}
+                  accessibilityLabel={restLabel}
+                  hitSlop={4}
+                  style={({ pressed }) => ({ alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 14, height: 36, justifyContent: 'center', borderRadius: 999, backgroundColor: EDITOR.sheet, opacity: pressed ? 0.6 : 1 })}
                 >
-                  <Text style={{ color: EDITOR.text, fontSize: 12, fontWeight: '700' }}>
-                    Get the other {count(left)} now · about {formatBytes(status.bytesLeft)}
+                  <Text style={{ color: EDITOR.text, fontSize: 13, fontWeight: '600' }}>
+                    Get the other {count(left)} now · about {sizeText(status.bytesLeft)}
                   </Text>
                 </Pressable>
               )}
@@ -782,18 +779,18 @@ function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStat
         onPress={() => setRulesOpen(true)}
         accessibilityRole="button"
         accessibilityLabel={`Download copies on: ${rules.mobileData ? 'Wi‑Fi and mobile data' : 'Wi‑Fi only'}`}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: EDITOR.raised, opacity: pressed ? 0.85 : 1 })}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: EDITOR.raised, opacity: pressed ? 0.6 : 1 })}
       >
         <WifiIcon size={20} color={EDITOR.soft} />
         <View style={{ flex: 1 }}>
           <Text style={{ color: EDITOR.text, fontSize: 15, fontWeight: '600' }}>Download copies</Text>
-          <Text style={{ color: EDITOR.muted, fontSize: 12 }}>Edits, picks and stars go on any connection</Text>
+          <Text style={{ color: EDITOR.muted, fontSize: 13 }}>Edits, picks and stars go on any connection</Text>
         </View>
         <Text style={{ color: EDITOR.soft, fontSize: 13 }}>{rules.mobileData ? 'Wi‑Fi and mobile data' : 'Wi‑Fi only'}</Text>
         <ChevronRightIcon size={18} color={EDITOR.muted} />
       </Pressable>
       <View style={{ paddingTop: 14, gap: 8 }}>
-        <Text style={{ color: EDITOR.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6 }}>HOW IT GOES BACK AND FORTH</Text>
+        <Text accessibilityRole="header" style={{ color: EDITOR.muted, fontSize: 13, fontWeight: '600' }}>How it goes back and forth</Text>
         {steps.map((step, i) => (
           <Text key={step} style={{ color: EDITOR.soft, fontSize: 13, lineHeight: 18 }}>
             {i + 1}. {step}
@@ -810,49 +807,33 @@ function ComputerShoots({ shoots, bottom, onOpen }: { shoots: readonly ShootStat
 
 /** Board 231: where copies may come down, and one shoot now on mobile data. */
 function CopiesSheet({ visible, shoots, mobileData, onClose }: { visible: boolean; shoots: readonly ShootStatus[]; mobileData: boolean; onClose: () => void }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const waiting = shoots.filter((status) => status.state === 'waiting-wifi' && status.done < status.total);
   const option = (on: boolean, label: string, detail: string, choose: boolean) => (
-    <Pressable
-      onPress={() => setCopiesOnMobileData(choose)}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: on }}
-      className={`flex-row items-center gap-3 px-3 py-2.5 rounded-xl ${on ? 'bg-muted' : ''}`}
-    >
-      <View className="flex-1">
-        <Text className={`text-foreground text-[15px] leading-5 ${on ? 'font-bold' : 'font-medium'}`}>{label}</Text>
-        <Text className="text-muted-foreground text-[12px] leading-4">{detail}</Text>
-      </View>
-      {on && <CheckIcon size={18} color={palette.primary} strokeWidth={2.6} />}
-    </Pressable>
+    <PickRow bare className="px-2" title={label} note={detail} on={on} onPress={() => setCopiesOnMobileData(choose)} />
   );
   return (
     <BottomSheet visible={visible} onClose={onClose}>
+      <SheetHeader title="Download copies on" />
       <View style={{ paddingHorizontal: 12, paddingBottom: 16, gap: 4 }}>
-        <Text accessibilityRole="header" className="text-foreground text-[19px] font-bold px-2 pt-1 pb-2">
-          Download copies on
-        </Text>
         {option(!mobileData, 'Wi‑Fi only', 'Copies wait until this phone is on Wi‑Fi.', false)}
         {option(mobileData, 'Wi‑Fi and mobile data', 'Copies come down anywhere, about 1 MB each.', true)}
-        <Text className="text-muted-foreground text-[13px] leading-[18px] px-2 pt-2">
+        <Text className="text-muted-foreground text-meta px-2 pt-2">
           Edits, picks and stars always go, on any connection. They’re tiny.
         </Text>
         {waiting.map((status) => (
-          <Pressable
-            key={status.shoot.share.id}
-            onPress={() => {
-              getShootNow(status.shoot.share.id);
-              onClose();
-            }}
-            accessibilityRole="button"
-            className="mt-3 px-4 py-3 rounded-2xl bg-primary active:opacity-60"
-          >
-            <Text className="text-primary-foreground text-[15px] font-bold text-center">Get {status.shoot.share.name} now</Text>
-            <Text className="text-primary-foreground text-[12px] text-center opacity-80">
-              Just this once · {count(status.total - status.done)} copies · about {formatBytes(status.bytesLeft)} of mobile data
+          <View key={status.shoot.share.id} className="px-2 pt-3 gap-1.5">
+            <Button
+              size="lg"
+              label={`Get ${status.shoot.share.name} now`}
+              onPress={() => {
+                getShootNow(status.shoot.share.id);
+                onClose();
+              }}
+            />
+            <Text className="text-muted-foreground text-meta text-center">
+              Just this once · {count(status.total - status.done)} copies · about {sizeText(status.bytesLeft)} of mobile data
             </Text>
-          </Pressable>
+          </View>
         ))}
       </View>
     </BottomSheet>
@@ -880,9 +861,7 @@ function ShootGrid({ status, filter, bottom, onBack }: { status: ShootStatus | n
     return (
       <View style={{ alignItems: 'center', paddingTop: 48, paddingHorizontal: 32, gap: 14 }}>
         <Text style={{ color: EDITOR.muted, fontSize: 15, textAlign: 'center' }}>This shoot isn’t on the phone any more. The computer stopped sending it.</Text>
-        <Pressable className="active:opacity-60" onPress={onBack} accessibilityRole="button">
-          <Text style={{ color: EDITOR.accent, fontSize: 15, fontWeight: '700' }}>See the other shoots</Text>
-        </Pressable>
+        <DarkButton label="See the other shoots" onPress={onBack} />
       </View>
     );
   }
@@ -909,11 +888,11 @@ function ShootGrid({ status, filter, bottom, onBack }: { status: ShootStatus | n
       ListHeaderComponent={
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
           <MonitorIcon size={14} color={EDITOR.muted} />
-          <Text numberOfLines={1} style={{ flex: 1, color: EDITOR.muted, fontSize: 12 }}>
+          <Text numberOfLines={2} style={{ flex: 1, color: EDITOR.muted, fontSize: 13 }}>
             {shootStateText(status)} · from {shoot.share.computer ?? 'the computer'}
           </Text>
-          <Pressable className="active:opacity-60" onPress={onBack} accessibilityRole="button" hitSlop={8}>
-            <Text style={{ color: EDITOR.accent, fontSize: 13, fontWeight: '700' }}>All shoots</Text>
+          <Pressable className="active:opacity-60" onPress={onBack} accessibilityRole="button" hitSlop={14}>
+            <Text style={{ color: EDITOR.accent, fontSize: 13, fontWeight: '600' }}>All shoots</Text>
           </Pressable>
         </View>
       }
@@ -948,7 +927,7 @@ function ShootGrid({ status, filter, bottom, onBack }: { status: ShootStatus | n
                   {edited && <Badge icon={SlidersHorizontalIcon} />}
                 </View>
                 {item.rating > 0 && (
-                  <Text style={{ position: 'absolute', left: 5, bottom: 3, color: '#E8C36A', fontSize: 10, fontWeight: '800', textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 3 }}>
+                  <Text style={{ position: 'absolute', left: 5, bottom: 3, color: '#E8C36A', fontSize: 11, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 3 }}>
                     {'★'.repeat(item.rating)}
                   </Text>
                 )}

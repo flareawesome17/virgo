@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Platform, Pressable, Text, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Platform, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import {
-  CheckIcon,
-  ChevronRightIcon,
   CircleAlertIcon,
   EyeIcon,
   EyeOffIcon,
@@ -19,47 +17,25 @@ import {
   UserIcon,
   UsersIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { Button } from '@/components/Button';
 import { CommentsSheet } from '@/components/CommentsSheet';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { FormNotice } from '@/components/Form';
 import { useKeepFlow } from '@/components/KeepFlow';
+import { ListRow } from '@/components/ListRow';
 import { ShowcaseReportSheet } from '@/components/ShowcaseReportSheet';
 import type { ShowcaseCardActions } from '@/components/ShowcaseCard';
 import {
-  COPIED_MS,
   NOT_SHAREABLE,
-  PostConfirmSheet,
   PostShareSheet,
   PostThumb,
-  QuietButton,
   copyShowcaseLink,
-  type PostConfirm,
 } from '@/components/showcase/PostSheets';
 import { useAuth, useShowcaseActions } from '@/src/hooks';
 import { makerOf, showcaseStatus, type Comment, type FeedItem } from '@/src/api';
-import { profileActionMessage } from '@/src/lib/profile-media';
 import { isShareable, shareShowcase } from '@/src/lib/showcase-share';
-
-for (const Icon of [
-  CheckIcon,
-  ChevronRightIcon,
-  CircleAlertIcon,
-  EyeIcon,
-  EyeOffIcon,
-  FlagIcon,
-  LifeBuoyIcon,
-  LinkIcon,
-  MessageCircleIcon,
-  MessageCircleOffIcon,
-  PencilIcon,
-  Share2Icon,
-  ShareIcon,
-  Trash2Icon,
-  UserIcon,
-  UsersIcon,
-]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+import { toast, toastError } from '@/src/lib/toast';
 
 const ShareGlyph = Platform.OS === 'ios' ? ShareIcon : Share2Icon;
 
@@ -86,6 +62,7 @@ export function useShowcaseCardHost(
   const { user } = useAuth();
   const keepFlow = useKeepFlow();
   const { update, setPublished, remove } = useShowcaseActions();
+  const question = useConfirm();
   const [commentsFor, setCommentsFor] = useState<{
     item: FeedItem;
     replyTo?: Comment;
@@ -93,7 +70,6 @@ export function useShowcaseCardHost(
   } | null>(null);
   const [optionsFor, setOptionsFor] = useState<{ item: FeedItem; mine: boolean } | null>(null);
   const [shareFor, setShareFor] = useState<{ item: FeedItem; mine: boolean } | null>(null);
-  const [confirm, setConfirm] = useState<PostConfirm | null>(null);
   const [reporting, setReporting] = useState<string | null>(null);
 
   const live = useRef({ opts, keepFlow, update, setPublished, remove });
@@ -127,13 +103,20 @@ export function useShowcaseCardHost(
     [share, go],
   );
 
-  const failed = (title: string, action: 'setting' | 'unshowcase') => (error: unknown) =>
-    Alert.alert(title, profileActionMessage(error, action));
-
-  const makePrivate = (item: FeedItem) => {
-    live.current.setPublished
-      .mutateAsync({ id: item.id, published: false })
-      .catch(failed("Couldn't change that", 'setting'));
+  /*
+   * A change to who sees a post, or to its comments, shows nowhere on the card
+   * for most of them, so each says in a toast how the post stands now.
+   *
+   * mutateAsync throughout: a per-call callback is dropped if the host has gone
+   * by the time the answer lands, and a failure would vanish with it.
+   */
+  const settle = (change: () => Promise<unknown>, done: string) => {
+    const run = (): Promise<void> =>
+      change().then(
+        () => toast(done),
+        (error: unknown) => toastError('Couldn’t change that', error, () => void run()),
+      );
+    return run();
   };
 
   /*
@@ -141,39 +124,55 @@ export function useShowcaseCardHost(
    * connections only is widened as well as put back up, because that is what
    * the word on the button says it will do.
    */
-  const makePublic = async (item: FeedItem) => {
-    try {
+  const makePublic = (item: FeedItem) =>
+    settle(async () => {
       if (item.visibility !== 'public') {
         await live.current.update.mutateAsync({ id: item.id, body: { visibility: 'public' } });
       }
       if (showcaseStatus(item) !== 'live') {
         await live.current.setPublished.mutateAsync({ id: item.id, published: true });
       }
-    } catch (error) {
-      failed("Couldn't change that", 'setting')(error);
-    }
-  };
+    }, 'Everyone can see this post now.');
 
   /** The other way from makePublic: still posted, but to connections only. */
-  const showToConnections = (item: FeedItem) => {
-    live.current.update
-      .mutateAsync({ id: item.id, body: { visibility: 'connections' } })
-      .catch(failed("Couldn't change that", 'setting'));
-  };
-
-  const setComments = (item: FeedItem, allowComments: boolean) => {
-    live.current.update
-      .mutateAsync({ id: item.id, body: { allowComments } })
-      .catch(failed("Couldn't change that", 'setting'));
-  };
-
-  const deletePost = (item: FeedItem) => {
-    // mutateAsync: a per-call callback is dropped if the host has gone
-    // by the time the answer lands, and a failure would vanish with it.
-    live.current.remove.mutateAsync(item.id).then(
-      () => live.current.opts.onRemoved?.(item.id),
-      failed("Couldn't delete it", 'unshowcase'),
+  const showToConnections = (item: FeedItem) =>
+    settle(
+      () => live.current.update.mutateAsync({ id: item.id, body: { visibility: 'connections' } }),
+      'Only your connections can see this post now.',
     );
+
+  const setComments = (item: FeedItem, allowComments: boolean) =>
+    settle(
+      () => live.current.update.mutateAsync({ id: item.id, body: { allowComments } }),
+      allowComments ? 'Comments are on for this post.' : 'Comments are off for this post.',
+    );
+
+  const askPrivate = (item: FeedItem) =>
+    question.ask({
+      title: 'Make this private?',
+      message:
+        'Only you will see it. It leaves the feed and your profile until you make it public again.',
+      confirmLabel: 'Make private',
+      busyLabel: 'Saving…',
+      tone: 'main',
+      onConfirm: () => live.current.setPublished.mutateAsync({ id: item.id, published: false }),
+      onDone: () => toast('Only you can see this post now.'),
+    });
+
+  const askDelete = (item: FeedItem) => {
+    const kept = item.keptCount ?? 0;
+    question.ask({
+      title: 'Delete this post?',
+      message:
+        kept > 0
+          ? `It goes from the feed, your profile and the ${
+              kept === 1 ? 'shelf' : `${kept} shelves`
+            } it is kept on. Your album files stay where they are.`
+          : 'It goes from the feed and your profile. Your album files stay where they are.',
+      confirmLabel: 'Delete post',
+      onConfirm: () => live.current.remove.mutateAsync(item.id),
+      onDone: () => live.current.opts.onRemoved?.(item.id),
+    });
   };
 
   // What was chosen runs once the sheet has gone: iOS will not present an
@@ -198,17 +197,18 @@ export function useShowcaseCardHost(
       onEdit={() =>
         pick(() => go({ pathname: '/showcase/new', params: { edit: optionsFor.item.id } }))
       }
-      onPrivate={() => pick(() => setConfirm({ kind: 'private', item: optionsFor.item }))}
+      onPrivate={() => pick(() => askPrivate(optionsFor.item))}
       onPublic={() => pick(() => void makePublic(optionsFor.item))}
-      onConnections={() => pick(() => showToConnections(optionsFor.item))}
-      onComments={(allow) => pick(() => setComments(optionsFor.item, allow))}
-      onDelete={() => pick(() => setConfirm({ kind: 'delete', item: optionsFor.item }))}
+      onConnections={() => pick(() => void showToConnections(optionsFor.item))}
+      onComments={(allow) => pick(() => void setComments(optionsFor.item, allow))}
+      onDelete={() => pick(() => askDelete(optionsFor.item))}
       onSupport={() => pick(() => go('/support'))}
       onProfile={() => {
         const handle = makerOf(optionsFor.item).handle;
         if (handle) pick(() => go(`/u/${handle}`));
       }}
       onReport={() => pick(() => setReporting(optionsFor.item.id))}
+      onCopied={() => pick(() => toast('Link copied'))}
       onCancel={() => setOptionsFor(null)}
     />
   ) : null;
@@ -235,16 +235,7 @@ export function useShowcaseCardHost(
         onClose={() => setShareFor(null)}
         onClosed={runChosen}
       />
-      <PostConfirmSheet
-        confirm={confirm}
-        onConfirm={(asked) => {
-          chosen.current = () =>
-            asked.kind === 'delete' ? deletePost(asked.item) : makePrivate(asked.item);
-          setConfirm(null);
-        }}
-        onClose={() => setConfirm(null)}
-        onClosed={runChosen}
-      />
+      {question.element}
       <CommentsSheet
         showcaseId={commentsFor?.item.id ?? null}
         isOwner={Boolean(commentsFor && user && commentsFor.item.userId === user.id)}
@@ -303,6 +294,7 @@ function OptionRows({
   onSupport,
   onProfile,
   onReport,
+  onCopied,
   onCancel,
 }: {
   item: FeedItem;
@@ -318,6 +310,8 @@ function OptionRows({
   onSupport: () => void;
   onProfile: () => void;
   onReport: () => void;
+  /** The link is on the clipboard: the sheet goes, and a toast says so. */
+  onCopied: () => void;
   onCancel: () => void;
 }) {
   const status = mine ? showcaseStatus(item) : 'live';
@@ -327,44 +321,34 @@ function OptionRows({
   // Live and public: the one state with every choice on offer.
   const out = status === 'live' && item.visibility === 'public';
 
-  // "Link copied" stays up for a moment and then the sheet goes: the row is
-  // the only place to say it worked.
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
   const copy = async () => {
-    if (copied || !(await copyShowcaseLink(item.id))) return;
-    setCopied(true);
-    AccessibilityInfo.announceForAccessibility('Link copied');
-    timer.current = setTimeout(onCancel, COPIED_MS);
+    if (await copyShowcaseLink(item.id)) onCopied();
   };
 
   return (
-    <View className="pt-1.5 pb-3">
+    <View className="pb-3">
       {mine && status === 'removed' ? (
-        <View
-          className="mx-5 mt-1 mb-2 p-3.5 rounded-2xl bg-destructive/10 flex-row gap-2.5"
-          accessibilityRole="alert"
-        >
-          <CircleAlertIcon size={20} className="text-destructive" />
-          <Text className="flex-1 text-foreground text-meta leading-[18px]">
-            <Text className="font-semibold">Virgo took this down.</Text> It was reported and
-            reviewed, and only you can see it now. If you think that was a mistake, tell us.
-          </Text>
+        <View className="px-5 pt-1 pb-3">
+          <FormNotice
+            tone="error"
+            icon={CircleAlertIcon}
+            title="Virgo took this down"
+            body="It was reported and reviewed, and only you can see it now. If you think that was a mistake, tell us."
+          />
         </View>
       ) : (
-        <View className="mx-5 my-1.5 flex-row items-center gap-3">
+        // SheetHeader's place and type, with the post's picture before it.
+        <View className="px-5 pt-1 pb-3 flex-row items-center gap-3">
           <PostThumb item={item} size={48} />
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+            <Text
+              accessibilityRole="header"
+              className="text-foreground text-heading font-bold"
+              numberOfLines={1}
+            >
               {item.title?.trim() || 'Post'}
             </Text>
-            <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
+            <Text className="text-muted-foreground text-meta" numberOfLines={1}>
               {mine ? `Your post · ${audience(item)}` : `by ${maker.displayName}`}
             </Text>
           </View>
@@ -373,146 +357,100 @@ function OptionRows({
 
       {mine && status === 'removed' ? (
         <>
-          <Row icon={LifeBuoyIcon} label="Contact support" chevron onPress={onSupport} />
-          <Row
+          <ListRow sheet icon={LifeBuoyIcon} title="Contact support" arrow onPress={onSupport} />
+          <ListRow
+            sheet
             icon={ShareGlyph}
-            label="Share"
+            title="Share"
             note="A post that was taken down has no link"
             disabled
             onPress={onShare}
           />
-          <Row icon={Trash2Icon} label="Delete" destructive onPress={onDelete} />
+          <ListRow sheet icon={Trash2Icon} title="Delete" danger onPress={onDelete} />
         </>
       ) : mine ? (
         <>
           {shareable ? (
-            <Row icon={ShareGlyph} label="Share" onPress={onShare} />
+            <ListRow sheet icon={ShareGlyph} title="Share" onPress={onShare} />
           ) : (
-            <Row icon={ShareGlyph} label="Share" note={NOT_SHAREABLE} disabled onPress={onShare} />
+            <ListRow sheet icon={ShareGlyph} title="Share" note={NOT_SHAREABLE} disabled onPress={onShare} />
           )}
-          <Row
+          <ListRow
+            sheet
             icon={PencilIcon}
-            label="Edit"
+            title="Edit"
             note={out ? 'The words, the tags and who sees it' : undefined}
             onPress={onEdit}
           />
           {out ? (
-            <Row
+            <ListRow
+              sheet
               icon={UsersIcon}
-              label="Show to connections only"
+              title="Show to connections only"
               note="It leaves the public feed and loses its link"
               onPress={onConnections}
             />
           ) : null}
           {status === 'live' && item.visibility !== 'public' ? (
-            <Row
+            <ListRow
+              sheet
               icon={EyeIcon}
-              label="Make public"
+              title="Make public"
               note="It is shown to your connections only. Public is everyone on Virgo, and anyone with the link."
               onPress={onPublic}
             />
           ) : null}
           {status === 'live' ? (
-            <Row
+            <ListRow
+              sheet
               icon={EyeOffIcon}
-              label="Make private"
+              title="Make private"
               note={out ? 'Only you will see it, until you post it again' : 'Only you will see it.'}
               onPress={onPrivate}
             />
           ) : status === 'draft' || status === 'down' ? (
-            <Row
+            <ListRow
+              sheet
               icon={EyeIcon}
-              label="Make public"
+              title="Make public"
               note="Into the feed and onto your profile."
               onPress={onPublic}
             />
           ) : null}
           {out ? (
-            <Row
+            <ListRow
+              sheet
               icon={item.allowComments ? MessageCircleOffIcon : MessageCircleIcon}
-              label={item.allowComments ? 'Turn off comments' : 'Turn on comments'}
+              title={item.allowComments ? 'Turn off comments' : 'Turn on comments'}
               note="Nothing said is deleted"
               onPress={() => onComments(!item.allowComments)}
             />
           ) : null}
-          <Row icon={Trash2Icon} label="Delete" destructive onPress={onDelete} />
+          <ListRow sheet icon={Trash2Icon} title="Delete" danger onPress={onDelete} />
         </>
       ) : (
         <>
           {shareable ? (
             <>
-              <Row icon={ShareGlyph} label="Share" onPress={onShare} />
-              <Row
-                icon={copied ? CheckIcon : LinkIcon}
-                label={copied ? 'Link copied' : 'Copy the link'}
-                onPress={() => void copy()}
-              />
+              <ListRow sheet icon={ShareGlyph} title="Share" onPress={onShare} />
+              <ListRow sheet icon={LinkIcon} title="Copy the link" onPress={() => void copy()} />
             </>
           ) : null}
           {maker.handle ? (
-            <Row icon={UserIcon} label={`View ${firstName}'s profile`} onPress={onProfile} />
+            <ListRow sheet icon={UserIcon} title={`View ${firstName}'s profile`} onPress={onProfile} />
           ) : null}
-          <Row
+          <ListRow
+            sheet
             icon={FlagIcon}
-            label="Report"
+            title="Report"
             note="Somebody at Virgo reads every report"
-            destructive
+            danger
             onPress={onReport}
           />
         </>
       )}
 
-      <View className="px-5 pt-2">
-        <QuietButton label="Cancel" onPress={onCancel} />
-      </View>
+      <Button tone="quiet" label="Cancel" onPress={onCancel} className="mx-5 mt-2" />
     </View>
-  );
-}
-
-function Row({
-  icon: Icon,
-  label,
-  note,
-  onPress,
-  destructive,
-  disabled,
-  chevron,
-}: {
-  icon: typeof FlagIcon;
-  label: string;
-  note?: string;
-  onPress: () => void;
-  destructive?: boolean;
-  disabled?: boolean;
-  /** For a row that leaves for another screen. */
-  chevron?: boolean;
-}) {
-  const tone = destructive ? 'text-destructive' : 'text-foreground';
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: Boolean(disabled) }}
-      accessibilityHint={note}
-      className={`px-5 py-2 flex-row items-center gap-3.5 active:opacity-60 ${
-        note ? 'min-h-[64px]' : 'min-h-[56px]'
-      } ${disabled ? 'opacity-[0.45]' : ''}`}
-    >
-      <View
-        className={`w-10 h-10 rounded-xl items-center justify-center ${
-          destructive ? 'bg-destructive/10' : 'bg-muted'
-        }`}
-      >
-        <Icon size={20} className={tone} />
-      </View>
-      <View className="flex-1 min-w-0">
-        <Text className={`text-body leading-5 font-semibold ${tone}`}>{label}</Text>
-        {note ? (
-          <Text className="text-muted-foreground text-meta leading-[18px]">{note}</Text>
-        ) : null}
-      </View>
-      {chevron ? <ChevronRightIcon size={18} className="text-muted-foreground" /> : null}
-    </Pressable>
   );
 }

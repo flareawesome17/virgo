@@ -6,20 +6,18 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import * as WebBrowser from 'expo-web-browser';
 import { FileTextIcon, ReceiptIcon, XIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import {
-  ApiError,
   fileSizeLabel,
   moneyApi,
   putFileToBucket,
   receiptFileProblem,
   type MoneyReceipt,
 } from '@/src/api';
+import { useTheme } from '@/src/hooks';
+import { serverWords } from '@/src/lib/say-error';
 import { prepareSupportPhoto } from '@/src/lib/support-files';
-
-for (const Icon of [FileTextIcon, ReceiptIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+import { IconButton } from '@/components/Button';
+import { PALETTES } from '@/theme';
 
 /**
  * The receipt on the form: one already saved on the entry, or one on its way
@@ -81,6 +79,8 @@ export function ReceiptField({
   /** A QR code is a picture; offer no PDF. */
   imagesOnly?: boolean;
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
   // Which pick is current: a second pick, or a removal, while one is still
   // uploading must not be overwritten when the first one finishes.
   const attempt = useRef(0);
@@ -118,12 +118,8 @@ export function ReceiptField({
       await putFileToBucket(file.uri, ticket, (progress) => update({ progress }));
       update({ id: ticket.id, progress: 1 });
     } catch (error) {
-      update({
-        error:
-          error instanceof ApiError && error.status !== 0
-            ? error.message
-            : "The receipt didn't upload. Remove it and try again.",
-      });
+      // What to do about it is said under the field, by the form.
+      update({ error: serverWords(error) ?? 'Upload failed' });
     }
   }
 
@@ -177,9 +173,9 @@ export function ReceiptField({
     imagesOnly
       ? void pickPhoto()
       : Alert.alert('Add a receipt', undefined, [
+          { text: 'Cancel', style: 'cancel' },
           { text: 'Photo', onPress: () => void pickPhoto() },
           { text: 'PDF', onPress: () => void pickPdf() },
-          { text: 'Cancel', style: 'cancel' },
         ]);
 
   const remove = () => {
@@ -194,13 +190,15 @@ export function ReceiptField({
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={`${label}. ${hint}`}
-        style={{ opacity: disabled ? 0.5 : 1 }}
-        className="min-h-14 flex-row items-center gap-3 rounded-2xl border border-dashed border-border px-4 py-3 active:opacity-60"
+        accessibilityState={{ disabled: !!disabled }}
+        className={`min-h-[52px] flex-row items-center gap-3 rounded-[14px] border border-dashed border-input px-4 py-2.5 active:opacity-60 ${
+          disabled ? 'opacity-50' : ''
+        }`}
       >
-        <ReceiptIcon size={18} className="text-muted-foreground" />
+        <ReceiptIcon size={20} color={palette.secondaryForeground} />
         <View className="flex-1">
           <Text className="text-foreground text-body font-semibold">{label}</Text>
-          <Text className="text-muted-foreground text-meta mt-0.5">{hint}</Text>
+          <Text className="text-muted-foreground text-meta">{hint}</Text>
         </View>
       </Pressable>
     );
@@ -216,8 +214,8 @@ export function ReceiptField({
 
   return (
     <View
-      className={`flex-row items-center gap-3 rounded-2xl border bg-card p-2.5 ${
-        value.error ? 'border-destructive' : 'border-border'
+      className={`flex-row items-center gap-1 rounded-[14px] bg-card py-2 pl-2.5 pr-1 ${
+        value.error ? 'border-[1.5px] border-destructive' : 'border border-input'
       }`}
     >
       <Pressable
@@ -235,7 +233,7 @@ export function ReceiptField({
           />
         ) : (
           <View className="h-11 w-11 items-center justify-center rounded-[10px] bg-muted">
-            <FileTextIcon size={18} className="text-muted-foreground" />
+            <FileTextIcon size={20} color={palette.mutedForeground} />
           </View>
         )}
         <View className="flex-1 min-w-0">
@@ -244,7 +242,7 @@ export function ReceiptField({
           </Text>
           <Text
             numberOfLines={2}
-            className={`text-meta mt-0.5 ${value.error ? 'text-destructive' : 'text-muted-foreground'}`}
+            className={`text-meta ${value.error ? 'text-destructive' : 'text-muted-foreground'}`}
           >
             {value.error ??
               (uploading
@@ -255,17 +253,8 @@ export function ReceiptField({
           </Text>
         </View>
       </Pressable>
-      {uploading ? <ActivityIndicator size="small" /> : null}
-      <Pressable
-        onPress={remove}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={`Remove ${value.name}`}
-        hitSlop={8}
-        className="h-9 w-9 items-center justify-center rounded-full active:opacity-60"
-      >
-        <XIcon size={16} className="text-muted-foreground" />
-      </Pressable>
+      {uploading ? <ActivityIndicator size="small" color={palette.mutedForeground} /> : null}
+      <IconButton icon={XIcon} tone="muted" label={`Remove ${value.name}`} onPress={remove} disabled={disabled} />
     </View>
   );
 }

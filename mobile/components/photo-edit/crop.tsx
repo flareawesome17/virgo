@@ -128,8 +128,8 @@ function StraightenRuler({ angle, onDraft, onCommit }: { angle: number; onDraft:
   return (
     <View style={{ paddingTop: 10 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={{ color: EDITOR.soft, fontSize: 14, lineHeight: 18 }}>Straighten</Text>
-        <Text style={{ color: angle === 0 ? EDITOR.muted : EDITOR.text, fontSize: 14, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+        <Text style={{ color: EDITOR.soft, fontSize: 15, lineHeight: 18 }}>Straighten</Text>
+        <Text style={{ color: angle === 0 ? EDITOR.muted : EDITOR.text, fontSize: 15, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
           {formatAngle(angle)}
         </Text>
       </View>

@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {
-  Alert,
-  BackHandler,
-  Pressable,
-  Text,
-  View,
-} from 'react-native';
+import { BackHandler, Text, View } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
@@ -17,8 +11,9 @@ import { InsetFrame } from '@/components/InsetFrame';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useUploadPicker } from '@/components/upload/useUploadPicker';
 import { AlbumUploadToSheet } from '@/components/AlbumUploadToSheet';
-import { MapPinIcon } from 'lucide-react-native';
+import { CircleAlertIcon, MapPinIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { Button, TextButton } from '@/components/Button';
 import { FormHeader } from '@/components/FormHeader';
 import {
   ChoiceChip,
@@ -29,12 +24,15 @@ import {
   FormHint,
   FormInput,
   FormLabel,
+  FormNotice,
+  FormSaveError,
   FormSection,
   FormSwitchRow,
 } from '@/components/Form';
 import { RemoteImage } from '@/components/RemoteImage';
 import { VideoThumbnail } from '@/components/VideoThumbnail';
 import { DetailFallback } from '@/components/DetailFallback';
+import { goBackOr } from '@/components/ScreenHeader';
 import { ArrangeSheet } from '@/components/showcase-form/ArrangeSheet';
 import { AudienceCard, type Audience } from '@/components/showcase-form/AudienceCard';
 import { ChosenStrip } from '@/components/showcase-form/ChosenStrip';
@@ -68,6 +66,7 @@ import {
   storageApi,
   type Showcase,
 } from '@/src/api';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 import { faultyPiece, profileActionMessage } from '@/src/lib/profile-media';
 
 /** The album "From your phone" saved into last, chosen for the next post. */
@@ -120,8 +119,9 @@ export default function NewShowcaseScreen() {
   if (!showcase) {
     return (
       <DetailFallback
-        title="Edit showcase"
-        what="this showcase"
+        form
+        title="Edit post"
+        what="this post"
         gone="It has been deleted."
         error={error}
         failed={loadFailed}
@@ -165,6 +165,8 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
   const [arranging, setArranging] = useState<number | null>(null);
   /** The piece the server turned down, and why, until it is dealt with. */
   const [faulty, setFaulty] = useState<{ key: string; message: string } | null>(null);
+  /** Why the last try was refused, over the button until the next one. */
+  const [problem, setProblem] = useState<unknown>(null);
   /**
    * Whether each chosen piece is a photograph or a film, for the rule that a
    * film goes alone. Kept per key, like the stills, because the grid only
@@ -405,15 +407,33 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
           : [...current, tag],
     );
 
-  const addTypedTag = () => {
+  /** `current` with the tag being typed, unless it is on there or there is no room. */
+  const withTypedTag = (current: string[]) => {
     const tag = tagDraft.trim().slice(0, MAX_TAG_LENGTH);
-    if (!tag) return;
+    return !tag ||
+      current.some((t) => t.toLowerCase() === tag.toLowerCase()) ||
+      current.length >= MAX_CRAFT_TAGS
+      ? current
+      : [...current, tag];
+  };
+
+  const addTypedTag = () => {
+    if (!tagDraft.trim()) return;
     setTagDraft('');
-    setTags((current) =>
-      current.some((t) => t.toLowerCase() === tag.toLowerCase()) || current.length >= MAX_CRAFT_TAGS
-        ? current
-        : [...current, tag],
-    );
+    setTags(withTypedTag);
+  };
+
+  /*
+   * The tags to send. One typed and never added goes too, as if its plus had
+   * been pressed: it was left off the post without a word.
+   */
+  const tagsToSend = () => {
+    const all = withTypedTag(tags);
+    if (all !== tags) {
+      setTags(all);
+      setTagDraft('');
+    }
+    return all;
   };
 
   /*
@@ -424,8 +444,8 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
    * Both of those are said beside the work, which is the first step, so the
    * form goes back there: the button that was refused is on the second.
    */
-  const failed = (error: unknown, action: 'showcase' | 'editShowcase') => {
-    const message = profileActionMessage(error, action);
+  const failed = (error: unknown) => {
+    const message = profileActionMessage(error, editing ? 'editShowcase' : 'showcase');
     // Said beside the work, where it can be fixed, rather than in an alert.
     if (
       error instanceof ApiError &&
@@ -441,13 +461,15 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
       setStep(1);
       return;
     }
-    Alert.alert(action === 'showcase' ? "Couldn't post that" : "Couldn't save that", message);
+    setProblem(error);
   };
 
   const post = () => {
     if (!canPostTogether(pickedKinds)) return;
     setFaulty(null);
     setNotice(null);
+    setProblem(null);
+    const craftTags = tagsToSend();
     create.mutate(
       {
         fileKeys: picked,
@@ -456,7 +478,7 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
         category: category || undefined,
         location: location.trim() || undefined,
         craftNote: craftNote.trim() || undefined,
-        craftTags: tags.length > 0 ? tags : undefined,
+        craftTags: craftTags.length > 0 ? craftTags : undefined,
         allowComments,
         showHire,
         // Everyone is what the server assumes when nothing is said.
@@ -484,7 +506,7 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
           askFeedTop();
           toast({ text: 'Posted', action: view });
         },
-        onError: (error) => failed(error, 'showcase'),
+        onError: failed,
       },
     );
   };
@@ -493,6 +515,8 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
     if (!existing || !canSave) return;
     setFaulty(null);
     setNotice(null);
+    setProblem(null);
+    const craftTags = tagsToSend();
     const wasLive = status === 'live';
     update
       .mutateAsync({
@@ -508,7 +532,7 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
           category,
           location: location.trim(),
           craftNote: craftNote.trim(),
-          craftTags: tags,
+          craftTags,
           allowComments,
           showHire,
           // Only when the audience chosen is not the one the post has: an
@@ -522,6 +546,7 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
       .then(
         async () => {
           allowLeave();
+          let said = 'Saved';
           // Who sees it is its own request, after the words are safe.
           try {
             if (visibility === 'private' && wasLive) {
@@ -533,14 +558,12 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
               await setPublished.mutateAsync({ id: existing.id, published: true });
             }
           } catch (error) {
-            Alert.alert(
-              "Saved, but who sees it didn't change",
-              profileActionMessage(error, 'setting'),
-            );
+            said = `Saved, but who sees it didn’t change. ${profileActionMessage(error, 'setting')}`;
           }
-          router.back();
+          goBackOr();
+          toast({ text: said, icon: said === 'Saved' ? 'done' : 'failed' });
         },
-        (error) => failed(error, 'editShowcase'),
+        failed,
       );
   };
 
@@ -585,16 +608,13 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
         <PickerNotice tone="warning" onDismiss={() => setNotice(null)}>
           <NoticeText>{notice.message}</NoticeText>
           {notice.swap ? (
-            <Pressable
+            <Button
+              size="sm"
+              tone="quiet"
+              label={notice.swap.label}
               onPress={() => notice.swap && swapTo(notice.swap.key)}
-              accessibilityRole="button"
-              hitSlop={{ top: 12, bottom: 12 }}
-              className="self-start mt-1 active:opacity-60"
-            >
-              <Text className="text-foreground text-body leading-5 font-semibold underline">
-                {notice.swap.label}
-              </Text>
-            </Pressable>
+              className="self-start mt-2"
+            />
           ) : null}
         </PickerNotice>
       )}
@@ -612,14 +632,7 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
         <PickerNotice
           tone="wrong"
           trailing={
-            <Pressable
-              onPress={() => toggle(faulty.key)}
-              accessibilityRole="button"
-              hitSlop={4}
-              className="h-9 px-3 rounded-[10px] bg-destructive-solid items-center justify-center active:opacity-60"
-            >
-              <Text className="text-destructive-foreground text-meta font-semibold">Take it out</Text>
-            </Pressable>
+            <Button size="sm" tone="danger" label="Take it out" onPress={() => toggle(faulty.key)} />
           }
         >
           <NoticeText>{faulty.message}</NoticeText>
@@ -637,7 +650,7 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
   return (
     <InsetFrame>
       <FormHeader
-        title={editing ? 'Edit showcase' : 'New showcase'}
+        title={editing ? 'Edit post' : 'New post'}
         subtitle={step === 1 ? 'Step 1 of 2 · the work' : 'Step 2 of 2 · the words'}
         // From the words of a new post the X goes back to the work; from the
         // work it leaves, and the discard guard asks first. An edit opened
@@ -716,10 +729,10 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 24 }}
+              contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
             >
               {/* The work, in one row, and the way back to it. */}
-              <View className="flex-row items-center gap-3 p-2.5 rounded-[20px] border border-border/40 bg-card">
+              <View className="flex-row items-center gap-3 p-4 rounded-[20px] border border-border/40 bg-card">
                 <View className="bg-muted" style={{ width: 56, height: 56, borderRadius: 12, overflow: 'hidden' }}>
                   {cover && stills[cover] ? (
                     <RemoteImage source={{ uri: stills[cover] }} style={{ flex: 1 }} />
@@ -730,7 +743,7 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
                   ) : null}
                 </View>
                 <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-body leading-5 font-semibold">
+                  <Text className="text-foreground text-body font-semibold">
                     {filmAlone
                       ? 'One film'
                       : hasFilm
@@ -740,20 +753,12 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
                           : `${picked.length} photographs`}
                   </Text>
                   {filmAlone ? null : (
-                    <Text className="text-muted-foreground text-meta leading-[18px]">
+                    <Text className="text-muted-foreground text-meta">
                       The cover is number 1
                     </Text>
                   )}
                 </View>
-                <Pressable
-                  onPress={() => setStep(1)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Change the work"
-                  hitSlop={12}
-                  className="px-2 active:opacity-60"
-                >
-                  <Text className="text-primary text-body font-semibold">Change</Text>
-                </Pressable>
+                <TextButton label="Change" accessibilityLabel="Change the work" onPress={() => setStep(1)} />
               </View>
 
               <FormField label="Title">
@@ -762,7 +767,6 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
                   onChangeText={setTitle}
                   placeholder="Ten minutes before the rain"
                   maxLength={120}
-                  accessibilityLabel="Title"
                 />
               </FormField>
 
@@ -803,7 +807,6 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
                   onChangeText={setLocation}
                   placeholder="Sirao Garden, Cebu"
                   maxLength={120}
-                  accessibilityLabel="Where"
                   lead={<MapPinIcon size={18} className="text-muted-foreground" />}
                 />
               </FormField>
@@ -857,6 +860,7 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
               onPress={editing ? save : post}
               disabled={editing ? !canSave : !canPostTogether(pickedKinds)}
               busy={busy}
+              notice={problem ? <PostProblem error={problem} editing={editing} /> : undefined}
               note={
                 !editing && visibility === 'public'
                   ? 'It goes into the feed and onto your profile'
@@ -894,5 +898,24 @@ function ShowcaseForm({ existing, startOn }: { existing?: Showcase; startOn?: Pi
         onClose={() => setArranging(null)}
       />
     </InsetFrame>
+  );
+}
+
+/**
+ * Why the post, or the changes to it, did not go through.
+ *
+ * A refusal the app has words of its own for says those: the most posts there
+ * can be, an email address not confirmed yet. Anything else — no connection, no
+ * answer, a server that broke — is said as every form says it.
+ */
+function PostProblem({ error, editing }: { error: unknown; editing: boolean }) {
+  const title = editing ? 'Couldn’t save that' : 'Couldn’t post that';
+  const action = editing ? 'editShowcase' : 'showcase';
+  const words = profileActionMessage(error, action);
+  const own = error instanceof ApiError && error.status > 0 && words !== profileActionMessage(null, action);
+  return own ? (
+    <FormNotice tone="error" icon={CircleAlertIcon} title={title} body={words} />
+  ) : (
+    <FormSaveError error={error} title={title} thing="post" />
   );
 }

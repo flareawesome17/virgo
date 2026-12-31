@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CheckIcon, PartyPopperIcon } from 'lucide-react-native';
+import { Button, TextButton } from '@/components/Button';
+import { Panel } from '@/components/home/HomePanel';
+import { SectionHeading } from '@/components/SectionHeading';
 import { usageApi } from '@/src/api';
 import { useAuth, usePlanLimits, useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
@@ -53,8 +56,6 @@ const STEPS = [
     action: 'Send the link',
   },
 ] as const;
-
-const PANEL = 'mt-2 bg-card overflow-hidden';
 
 export function FirstSteps() {
   const { user } = useAuth();
@@ -136,27 +137,20 @@ export function FirstSteps() {
 
   if (cheering) {
     return (
-      <View className={`${PANEL} p-4 flex-row items-center gap-3`} accessibilityLiveRegion="polite">
-        <View className="w-11 h-11 rounded-full bg-action items-center justify-center">
-          <PartyPopperIcon size={20} color={palette.actionForeground} />
-        </View>
-        <View className="flex-1">
-          <Text accessibilityRole="header" className="text-foreground text-heading font-bold">
+      <Panel className="px-5 py-4">
+        <View className="flex-row items-center gap-3" accessibilityLiveRegion="polite">
+          <View className="w-11 h-11 rounded-full bg-primary/10 items-center justify-center">
+            <PartyPopperIcon size={20} color={palette.primary} />
+          </View>
+          <SectionHeading
+            className="flex-1"
+            note="Your first client delivery is on its way."
+            right={<TextButton small tone="quiet" label="Close" onPress={() => setCheering(false)} />}
+          >
             You’re set up
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-5 mt-0.5">
-            Your first client delivery is on its way.
-          </Text>
+          </SectionHeading>
         </View>
-        <Pressable
-          onPress={() => setCheering(false)}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          className="h-11 px-2.5 -mr-2 items-center justify-center active:opacity-60"
-        >
-          <Text className="text-muted-foreground text-meta font-semibold">Close</Text>
-        </Pressable>
-      </View>
+      </Panel>
     );
   }
 
@@ -171,29 +165,19 @@ export function FirstSteps() {
   };
 
   return (
-    <View className={`${PANEL} px-4 pt-4 pb-1.5`}>
-      <View className="flex-row items-start gap-2">
-        <View className="flex-1">
-          <Text accessibilityRole="header" className="text-foreground text-heading font-bold tracking-tight">
-            Get started
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-5 mt-0.5">
-            Three steps to your first client delivery · {doneCount} of 3 done
-          </Text>
-        </View>
-        <Pressable
-          onPress={hide}
-          accessibilityRole="button"
-          accessibilityLabel="Hide Get started"
-          className="h-11 px-2.5 -mt-2.5 -mr-2 items-center justify-center active:opacity-60"
-        >
-          <Text className="text-muted-foreground text-meta font-semibold">Hide</Text>
-        </Pressable>
-      </View>
+    <Panel className="px-5 pt-4 pb-1.5">
+      <SectionHeading
+        note={`Three steps to your first client delivery · ${doneCount} of 3 done`}
+        right={
+          <TextButton small tone="quiet" label="Hide" accessibilityLabel="Hide Get started" onPress={hide} className="-my-3" />
+        }
+      >
+        Get started
+      </SectionHeading>
 
       <View className="flex-row gap-1 mt-3 mb-1.5" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         {done.map((d, i) => (
-          <View key={i} className={`flex-1 h-1 rounded-full ${i < doneCount ? 'bg-action' : 'bg-muted'}`} />
+          <View key={i} className={`flex-1 h-1 rounded-full ${i < doneCount ? 'bg-primary' : 'bg-muted'}`} />
         ))}
       </View>
 
@@ -208,45 +192,53 @@ export function FirstSteps() {
             accessibilityLabel={isNext ? undefined : `${step.title}. ${isDone ? `Done, ${names[i] ?? ''}` : 'Not yet'}`}
           >
             {isDone ? (
-              <View className="w-7 h-7 rounded-full bg-action items-center justify-center">
-                <CheckIcon size={16} strokeWidth={3} color={palette.actionForeground} />
+              <View className="w-7 h-7 rounded-full bg-success/10 items-center justify-center">
+                <CheckIcon size={16} color={palette.success} />
               </View>
             ) : (
               <View
                 className={`w-7 h-7 rounded-full border-2 items-center justify-center ${
-                  isNext ? 'border-action' : 'border-border'
+                  isNext ? 'border-primary' : 'border-border/40'
                 }`}
               >
-                <Text className={`text-meta font-bold ${isNext ? 'text-action' : 'text-muted-foreground'}`}>
+                <Text className={`text-meta font-bold ${isNext ? 'text-primary' : 'text-muted-foreground'}`}>
                   {i + 1}
                 </Text>
               </View>
             )}
             <View className="flex-1 gap-0.5">
               <Text
-                className={`text-body leading-5 font-semibold ${
+                className={`text-body font-semibold ${
                   isDone ? 'text-muted-foreground' : isNext ? 'text-foreground' : 'text-secondary-foreground'
                 }`}
               >
                 {step.title}
               </Text>
-              <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={2}>
+              <Text className="text-muted-foreground text-meta" numberOfLines={2}>
                 {isDone ? `Done · ${names[i] ?? ''}` : step.body}
               </Text>
               {isNext ? (
-                <Pressable
+                <Button
+                  label={step.action}
                   onPress={() => go(i)}
-                  accessibilityRole="button"
                   accessibilityHint={step.body}
-                  className="self-start mt-2.5 h-11 px-[18px] rounded-xl bg-action items-center justify-center active:opacity-60"
-                >
-                  <Text className="text-action-foreground text-body font-semibold">{step.action}</Text>
-                </Pressable>
+                  className="self-start mt-2.5"
+                />
               ) : null}
             </View>
           </View>
         );
       })}
-    </View>
+      {/* The steps stop at the client's link. Where the rest is made, for
+          somebody who has not met the + yet; not a step to tick. */}
+      <View className="border-t border-border/40 py-3">
+        <Text
+          accessibilityLabel="The Create button at the top also adds events to your schedule and posts your work to the Feed."
+          className="text-muted-foreground text-meta"
+        >
+          The + at the top also adds events to your schedule and posts your work to the Feed.
+        </Text>
+      </View>
+    </Panel>
   );
 }

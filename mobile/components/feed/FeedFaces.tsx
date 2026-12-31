@@ -1,26 +1,27 @@
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { MessageCircleIcon, PlusIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { IconButton } from '@/components/Button';
 import { firstNameOf } from '@/components/chat/chat-words';
 import { PersonFace } from '@/components/PersonFace';
 import { PresenceDot } from '@/components/Presence';
 import { Skeleton } from '@/components/Skeleton';
-import { useFriendPresence, useOpenDirectChat, useTheme } from '@/src/hooks';
+import { useFriendPresence, useOpenDirectChat } from '@/src/hooks';
 import type { FeedCircle } from '@/src/api';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { usePresence } from '@/src/lib/presence-store';
-import { profileActionMessage } from '@/src/lib/profile-media';
-import { PALETTES } from '@/theme';
+import { toastError } from '@/src/lib/toast';
 import { useMe } from './parts';
 
-for (const Icon of [MessageCircleIcon, PlusIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(PlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 const ITEM = 'w-[74px] items-center gap-[5px] active:opacity-60';
 /** A face with its ring, and the picture inside it. */
 const RING = 66;
 const INSIDE = 55;
+/** A name has 4 more on each side than its ring, and it is the ring that sits on the margin. */
+const EDGE = PAGE_MARGIN - 4;
 
 /**
  * The faces over the feed: your connections who post, those with something
@@ -48,7 +49,7 @@ export function FeedFaces({
       horizontal
       showsHorizontalScrollIndicator={false}
       accessibilityLabel="Connections who post"
-      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 5, paddingBottom: 12, gap: 6 }}
+      contentContainerStyle={{ paddingHorizontal: EDGE, paddingTop: 5, paddingBottom: 12, gap: 7 }}
     >
       <Pressable
         onPress={() => router.push('/showcase/new')}
@@ -62,7 +63,7 @@ export function FeedFaces({
             <PlusIcon size={13} strokeWidth={3} className="text-action-foreground" />
           </View>
         </View>
-        <Text className="text-secondary-foreground text-[12px] leading-4">Post</Text>
+        <Text className="text-secondary-foreground text-meta">Post</Text>
       </Pressable>
       {circles.map((circle) => (
         <Face
@@ -101,7 +102,7 @@ function Face({
       <View>
         <View
           className={`rounded-full border-[2.5px] items-center justify-center ${
-            chosen ? 'border-foreground' : fresh ? 'border-primary' : 'border-border'
+            chosen ? 'border-foreground' : fresh ? 'border-primary' : 'border-border/40'
           }`}
           style={{ width: RING, height: RING }}
         >
@@ -111,7 +112,7 @@ function Face({
       </View>
       <Text
         numberOfLines={1}
-        className={`max-w-full px-0.5 text-[12px] leading-4 ${
+        className={`max-w-full text-meta ${
           fresh || chosen ? 'text-foreground font-semibold' : 'text-secondary-foreground'
         }`}
       >
@@ -125,7 +126,8 @@ function Face({
 export function FacesLoading() {
   return (
     <View
-      className="h-[104px] flex-row gap-1.5 px-4 pt-[5px] overflow-hidden"
+      className="h-[106px] flex-row pt-[5px] overflow-hidden"
+      style={{ paddingHorizontal: EDGE, gap: 7 }}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
@@ -150,30 +152,28 @@ export function OnlyFrom({
   newCount: number;
   onClose: () => void;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const openDirect = useOpenDirectChat();
 
   const message = () => {
     if (openDirect.isPending) return;
     openDirect.mutate(circle.id, {
       onSuccess: ({ id }) => router.push(`/chat/${id}`),
-      onError: (err) => Alert.alert("Couldn't open the chat", profileActionMessage(err, 'message')),
+      onError: (err) => toastError('Couldn’t open the chat', err, message),
     });
   };
 
   return (
-    <View className="min-h-16 mb-2 pl-4 pr-1.5 py-2 bg-card flex-row items-center">
+    <View className="min-h-16 mb-2 pl-5 pr-2 py-2 bg-card flex-row items-center">
       <Pressable
         onPress={circle.handle ? () => router.push(`/u/${circle.handle}`) : undefined}
         disabled={!circle.handle}
         accessibilityRole="button"
         accessibilityHint={circle.handle ? 'Opens their profile' : undefined}
-        className="flex-1 min-w-0 min-h-11 flex-row items-center gap-[11px] active:opacity-60"
+        className="flex-1 min-w-0 min-h-11 flex-row items-center gap-3 active:opacity-60"
       >
         <PersonFace name={circle.displayName} url={circle.avatarUrl} size={40} />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {newCount > 0 ? `New from ${circle.displayName}` : circle.displayName}
           </Text>
           <Text className="text-muted-foreground text-meta" numberOfLines={1}>
@@ -183,29 +183,13 @@ export function OnlyFrom({
           </Text>
         </View>
       </Pressable>
-      <Pressable
+      <IconButton
+        icon={MessageCircleIcon}
+        label={`Message ${circle.displayName}`}
+        busy={openDirect.isPending}
         onPress={message}
-        accessibilityRole="button"
-        accessibilityLabel={`Message ${circle.displayName}`}
-        accessibilityState={{ busy: openDirect.isPending }}
-        className="w-11 h-11 items-center justify-center active:opacity-60"
-      >
-        <View className="w-[38px] h-[38px] rounded-full bg-muted items-center justify-center">
-          {openDirect.isPending ? (
-            <ActivityIndicator size="small" color={palette.primary} />
-          ) : (
-            <MessageCircleIcon size={18} className="text-foreground" />
-          )}
-        </View>
-      </Pressable>
-      <Pressable
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Back to the whole feed"
-        className="w-11 h-11 items-center justify-center active:opacity-60"
-      >
-        <XIcon size={20} className="text-secondary-foreground" />
-      </Pressable>
+      />
+      <IconButton icon={XIcon} label="Back to the whole feed" onPress={onClose} />
     </View>
   );
 }

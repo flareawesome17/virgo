@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canDrawOriginal } from '@/src/lib/draw-original';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   PixelRatio,
   Platform,
@@ -13,7 +12,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { RemoteImage, stableCacheKey } from '@/components/RemoteImage';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -39,11 +38,11 @@ import {
   CheckIcon,
   DownloadIcon,
   HeartIcon,
+  ImageIcon,
   InfoIcon,
   Share2Icon,
   SlidersHorizontalIcon,
   Trash2Icon,
-  XIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -53,19 +52,26 @@ import { copyEdits, pasted, useEditClip } from '@/src/lib/photo-edit/edit-clipbo
 import { isDefaultRecipe, normaliseRecipe } from '@/src/lib/photo-edit/recipe';
 import { keptCopy } from '@/src/lib/photo-edit/offline/kept-albums';
 import { dropAlbumFiles, useAlbum, useAlbumFiles, useAuth, useUpdateAlbum, usageQueryKey } from '@/src/hooks';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { EmptyState } from '@/components/EmptyState';
+import { LightStatusBar } from '@/components/LightStatusBar';
+import { LoadFailed } from '@/components/LoadFailed';
+import { goBackOr } from '@/components/ScreenHeader';
+import { ViewerBar } from '@/components/ViewerBar';
 import { ActionSheet } from '@/components/WorkspaceBits';
 import {
   displaySourceAtLeast,
-  formatBytes,
   originalForDetail,
   queryKeys,
   storageApi,
   type StoredFile,
 } from '@/src/api';
-import { toast } from '@/src/lib/toast';
-import { PALETTES } from '@/theme';
+import { dateAndTime, shortDate } from '@/src/lib/dates';
+import { toast, toastError } from '@/src/lib/toast';
+import { PALETTES, SCRIM } from '@/theme';
+import { sizeText } from '@/src/lib/size-text';
 
-for (const Icon of [CheckIcon, DownloadIcon, HeartIcon, InfoIcon, Share2Icon, SlidersHorizontalIcon, Trash2Icon, XIcon]) {
+for (const Icon of [CheckIcon, DownloadIcon, HeartIcon, InfoIcon, Share2Icon, SlidersHorizontalIcon, Trash2Icon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
@@ -106,6 +112,8 @@ const THUMB = 46;
 const TAP_SLOP = 12;
 /** Upward travel that opens Info. Shorter than closing: it undoes with a flick. */
 const INFO_AT = 56;
+/** What is drawn on the photo and its bars, whatever the theme. */
+const INK = '#FFFFFF';
 /** A client's pick, and Remove, on black: the light theme's are too dark there. */
 const PICK = PALETTES.dark.primary;
 const REMOVE = PALETTES.dark.destructive;
@@ -480,9 +488,12 @@ export default function PhotoViewerScreen() {
   }>();
   const { albumId, index: routeIndex } = params;
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { data: album } = useAlbum(albumId);
+  const confirm = useConfirm();
+  const close = () => goBackOr(`/albums/${albumId}`);
   const updateAlbum = useUpdateAlbum();
   const isOwner = !!album && !!user && album.user_id === user.id;
   // The same filter as the grid that opened this, which is what makes it the
@@ -533,6 +544,8 @@ export default function PhotoViewerScreen() {
     if (justSavedTimer.current) clearTimeout(justSavedTimer.current);
   }, []);
   const [sharing, setSharing] = useState(false);
+  /** One fetch at a time. A ref as well, for a "Try again" pressed after another has begun. */
+  const fetching = useRef(false);
   /** How far the original has come, for Save or Share, while one is fetching. */
   const [fetched, setFetched] = useState<number | null>(null);
   const chrome = useSharedValue(1);
@@ -576,13 +589,13 @@ export default function PhotoViewerScreen() {
     try {
       const recipe = await editOf(photo.key);
       if (isDefaultRecipe(recipe)) {
-        Alert.alert('Nothing to copy', 'This photo has no edits yet.');
+        toast({ text: 'Nothing to copy. This photo has no edits yet.', icon: 'none' });
         return;
       }
       copyEdits(photo.originalName, photo.key, recipe);
       void Haptics.selectionAsync();
-    } catch {
-      Alert.alert('Couldn’t copy the edits', 'Check your connection and try again.');
+    } catch (error) {
+      toastError('Couldn’t copy the edits', error, () => void copyPhotoEdits());
     }
   };
   const pastePhotoEdits = async () => {
@@ -596,8 +609,8 @@ export default function PhotoViewerScreen() {
       queryClient.setQueryData<PhotoEdit>(photoEditKey(key), (saved as PhotoEdit | undefined) ?? { key, recipe: null, updatedAt: null });
       void queryClient.invalidateQueries({ queryKey: ['photo-edits-lookup'] });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch {
-      Alert.alert('Couldn’t paste the edits', 'Check your connection and try again.');
+    } catch (error) {
+      toastError('Couldn’t paste the edits', error, () => void pastePhotoEdits());
     }
   };
 
@@ -654,16 +667,30 @@ export default function PhotoViewerScreen() {
       if (event.translationY > 36) runOnJS(setShowInfo)(false);
     });
 
-  /** Keeps the filmstrip centred on whatever the pager settled on. */
+  /**
+   * Keeps the filmstrip centred on whatever the pager settled on.
+   *
+   * Only once the strip has been laid out: the middle of a strip whose width
+   * is not known yet is its left edge, and the first photo opened half cut off
+   * there. Its own onLayout centres it the first time, and again when it
+   * comes back from under Info, where it remounts at zero.
+   */
+  const stripLaid = useRef(false);
+  const centreStrip = useCallback(
+    (animated: boolean) => {
+      if (!stripLaid.current || !photos.length) return;
+      strip.current?.scrollToIndex({
+        index: Math.min(currentIndex, photos.length - 1),
+        animated,
+        viewPosition: 0.5,
+      });
+    },
+    [currentIndex, photos.length],
+  );
+  useEffect(() => centreStrip(true), [centreStrip]);
   useEffect(() => {
-    if (!photos.length) return;
-    strip.current?.scrollToIndex({
-      index: Math.min(currentIndex, photos.length - 1),
-      animated: true,
-      viewPosition: 0.5,
-    });
-    // And again when the strip returns from under Info: it remounts at zero.
-  }, [currentIndex, photos.length, showInfo]);
+    if (showInfo) stripLaid.current = false;
+  }, [showInfo]);
 
   useEffect(() => {
     if (currentIndex >= photos.length && photos.length) {
@@ -724,7 +751,8 @@ export default function PhotoViewerScreen() {
   const sharePhoto = async () => {
     const source = photo?.downloadUrl ?? photo?.url;
     // One fetch at a time: the two share the progress shown on the bar.
-    if (!source || sharing || saving || !canShare || !photo) return;
+    if (!source || fetching.current || !canShare || !photo) return;
+    fetching.current = true;
     setSharing(true);
     setFetched(0);
     const local = `${FileSystem.cacheDirectory}share-${Date.now()}-${safeFileName(photo.originalName, photo.contentType)}`;
@@ -740,19 +768,25 @@ export default function PhotoViewerScreen() {
       // Cancelling the sheet rejects on some platforms, which is not a failure
       // worth interrupting anybody over. A real one is.
       if (error instanceof Error && !/cancel/i.test(error.message)) {
-        Alert.alert('Couldn’t share', 'Check your connection and try again.');
+        toast({
+          text: 'Couldn’t share it. Check your connection and try again.',
+          icon: 'failed',
+          action: { label: 'Try again', onPress: () => void sharePhoto() },
+        });
       }
     } finally {
       await FileSystem.deleteAsync(local, { idempotent: true }).catch(() => {});
       setFetched(null);
       setSharing(false);
+      fetching.current = false;
     }
   };
 
   const savePhoto = async () => {
     const source = photo?.downloadUrl ?? photo?.url;
-    if (!source || saving || sharing || !photo?.capabilities.download) return;
+    if (!source || fetching.current || !photo?.capabilities.download) return;
     const key = photo.key;
+    fetching.current = true;
     setSaving(true);
     setSavingKey(key);
     // Saved from the press-and-hold sheet with the bars hidden, the progress
@@ -788,29 +822,30 @@ export default function PhotoViewerScreen() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {
       // Not the native message, which names the media library's internals.
-      Alert.alert('Couldn’t save', 'Check your connection and try again.');
+      toast({
+        text: 'Couldn’t save it. Check your connection and try again.',
+        icon: 'failed',
+        action: { label: 'Try again', onPress: () => void savePhoto() },
+      });
     } finally {
       await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
       setFetched(null);
       setSaving(false);
+      fetching.current = false;
       setSavingKey(null);
     }
   };
 
   const deletePhoto = () => {
     if (!photo) return;
-    Alert.alert(
-      'Delete photo?',
-      'This permanently deletes the original and its thumbnail.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => void removeNow(photo),
-        },
-      ],
-    );
+    confirm.ask({
+      title: 'Delete photo?',
+      message: 'This permanently deletes the original and its thumbnail.',
+      // Nothing to wait for on the card: the photo goes at once, and removeNow
+      // says so, or puts it back.
+      onConfirm: () => {},
+      onDone: () => void removeNow(photo),
+    });
   };
 
   /**
@@ -827,7 +862,7 @@ export default function PhotoViewerScreen() {
     }
     const putBack = dropAlbumFiles(queryClient, albumId, new Set([gone.key]));
     if (neighbour) toast('Deleted. This is the next one.');
-    else router.back();
+    else close();
     try {
       await storageApi.remove(gone.key);
       await queryClient.invalidateQueries({
@@ -855,8 +890,11 @@ export default function PhotoViewerScreen() {
     updateAlbum.mutate(
       { id: albumId, cover_key: photo.key },
       {
-        onSuccess: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
-        onError: () => Alert.alert('Couldn’t set the cover', 'Please try again.'),
+        onSuccess: () => {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          toast('Cover changed');
+        },
+        onError: (error) => toastError('Couldn’t set the cover', error, makeCover),
       },
     );
   };
@@ -876,45 +914,25 @@ export default function PhotoViewerScreen() {
     const failed = filesQuery.loadFailed;
     const loading = !failed && (filesQuery.isLoading || filesQuery.isFetching);
     return (
-      <View className="flex-1 bg-black items-center justify-center px-8">
-        {loading ? (
-          <ActivityIndicator color="#FFFFFF" />
-        ) : (
-          <>
-            <Text className="text-white text-heading font-semibold text-center">
-              {failed ? "Couldn't load these photos" : 'No photos yet'}
-            </Text>
-            {failed && (
-              <Text className="text-white/70 text-body text-center mt-2">
-                Check your connection and try again.
-              </Text>
-            )}
-            <View className="flex-row gap-3 mt-6">
-              {failed && (
-                <Pressable
-                  onPress={() => void filesQuery.refetch()}
-                  accessibilityRole="button"
-                  className="bg-white rounded-full px-6 py-3 active:opacity-60"
-                >
-                  <Text className="text-black font-semibold">Try again</Text>
-                </Pressable>
-              )}
-              <Pressable
-                onPress={() => router.back()}
-                accessibilityRole="button"
-                className="bg-white/10 rounded-full px-6 py-3 active:opacity-60"
-              >
-                <Text className="text-white font-semibold">Go back</Text>
-              </Pressable>
-            </View>
-          </>
-        )}
+      <View className="flex-1 bg-black">
+        <LightStatusBar />
+        <ViewerBar solid top={insets.top} onClose={close} />
+        <View className="flex-1 justify-center" style={{ paddingBottom: insets.bottom }}>
+          {loading ? (
+            <ActivityIndicator color={INK} accessibilityLabel="Loading the photo" />
+          ) : failed ? (
+            <LoadFailed onDark what="these photos" onRetry={() => void filesQuery.refetch()} />
+          ) : (
+            <EmptyState onDark icon={ImageIcon} title="No photos yet" />
+          )}
+        </View>
       </View>
     );
   }
 
   return (
     <View className="flex-1 bg-black">
+      <LightStatusBar />
       <FlatList
         ref={pager}
         data={photos}
@@ -956,7 +974,7 @@ export default function PhotoViewerScreen() {
             active={index === currentIndex}
             onZoomChange={setZoomed}
             onTap={toggleChrome}
-            onDismiss={() => router.back()}
+            onDismiss={close}
             onInfo={openInfo}
             onHold={openHold}
           />
@@ -973,14 +991,9 @@ export default function PhotoViewerScreen() {
         // touch between the bars to the photo, which is what pans it.
         pointerEvents={chromeShown ? 'box-none' : 'none'}
       >
-        <LinearGradient
-          colors={['rgba(0,0,0,0.72)', 'rgba(0,0,0,0)']}
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 160 }}
-          pointerEvents="none"
-        />
         {!showInfo && (
           <LinearGradient
-            colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.85)']}
+            colors={[`${SCRIM}00`, `${SCRIM}D9`]}
             style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 260 }}
             pointerEvents="none"
           />
@@ -988,62 +1001,44 @@ export default function PhotoViewerScreen() {
 
         {/* When it was taken, not what the camera called it. "DSC_0421.JPG"
             led the screen; the name is in Info for whoever needs it. */}
-        <SafeAreaView
-          edges={['top']}
-          className="absolute top-0 left-0 right-0"
-          onTouchStart={markBarTouch}
-        >
-          <View className="px-2 pt-1 flex-row items-center">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              onPress={() => router.back()}
-              hitSlop={6}
-              className="w-11 h-11 items-center justify-center active:opacity-60"
-            >
-              <XIcon size={24} color="#fff" />
-            </Pressable>
-            <View className="flex-1 min-w-0 items-center">
-              <Text className="text-white text-body leading-5 font-semibold" numberOfLines={1}>
-                {whenLabel(photo)}
-              </Text>
-              <Text className="text-white/60 text-meta leading-4">
-                {currentIndex + 1} of {filesQuery.counts.image}
-                {photoEdited ? ' · Edited' : ''}
-              </Text>
-            </View>
-            {/* The client's pick, which this screen never showed. */}
-            <View
-              className="w-11 h-11 items-center justify-center"
-              accessible={!!photo.picked}
-              accessibilityLabel={photo.picked ? 'Picked by your client' : undefined}
-            >
-              {photo.picked ? <HeartIcon size={22} color={PICK} fill={PICK} /> : null}
-            </View>
-          </View>
-        </SafeAreaView>
+        <View className="absolute top-0 left-0 right-0" onTouchStart={markBarTouch}>
+          <ViewerBar
+            top={insets.top}
+            title={whenLabel(photo)}
+            detail={`${currentIndex + 1} of ${filesQuery.counts.image}${photoEdited ? ' · Edited' : ''}`}
+            onClose={close}
+            right={
+              // The client's pick, which this screen never showed.
+              photo.picked ? (
+                <View
+                  className="w-[44px] h-[44px] items-center justify-center"
+                  accessible
+                  accessibilityLabel="Picked by your client"
+                >
+                  <HeartIcon size={20} color={PICK} fill={PICK} />
+                </View>
+              ) : undefined
+            }
+          />
+        </View>
 
         <SafeAreaView
           edges={['bottom']}
-          className="absolute bottom-0 left-0 right-0"
+          className={`absolute bottom-0 left-0 right-0 ${showInfo ? 'rounded-t-3xl' : ''}`}
           onTouchStart={markBarTouch}
-          style={
-            showInfo
-              ? { backgroundColor: SHEET, borderTopLeftRadius: 24, borderTopRightRadius: 24 }
-              : undefined
-          }
+          style={showInfo ? { backgroundColor: SHEET } : undefined}
         >
           {showInfo ? (
             <GestureDetector gesture={closeInfo}>
               <View className="px-5 pt-2.5" accessibilityViewIsModal>
                 <View className="self-center w-9 h-1 rounded-full bg-white/25 mb-3.5" />
-                <Text className="text-white text-heading leading-6 font-bold" numberOfLines={2}>
+                <Text accessibilityRole="header" className="text-white text-heading font-bold" numberOfLines={2}>
                   {photo.originalName}
                 </Text>
                 {photo.picked ? (
                   <View className="flex-row items-center gap-1.5 mt-0.5">
                     <HeartIcon size={12} color={PICK} fill={PICK} />
-                    <Text style={{ color: PICK }} className="text-meta leading-[18px]">
+                    <Text style={{ color: PICK }} className="text-meta">
                       Picked by your client
                     </Text>
                   </View>
@@ -1051,16 +1046,9 @@ export default function PhotoViewerScreen() {
                 <View className="mt-3">
                   {/* When it was taken, from the camera. It showed the upload
                       date under that label. */}
-                  {photo.takenAt ? <InfoRow label="Taken" value={takenLabel(photo.takenAt)} /> : null}
-                  <InfoRow
-                    label="Uploaded"
-                    value={new Date(photo.createdAt).toLocaleDateString('en-GB', {
-                      day: 'numeric',
-                      month: 'long',
-                      year: 'numeric',
-                    })}
-                  />
-                  <InfoRow label="Size" value={formatBytes(photo.sizeBytes)} />
+                  {photo.takenAt ? <InfoRow label="Taken" value={dateAndTime(photo.takenAt)} /> : null}
+                  <InfoRow label="Uploaded" value={shortDate(photo.createdAt)} />
+                  <InfoRow label="Size" value={sizeText(photo.sizeBytes)} />
                   <InfoRow
                     label="Dimensions"
                     value={
@@ -1088,11 +1076,16 @@ export default function PhotoViewerScreen() {
                 index,
               })}
               onScrollToIndexFailed={() => {}}
+              onLayout={() => {
+                stripLaid.current = true;
+                centreStrip(false);
+              }}
               renderItem={({ item, index }) => (
                 <Pressable
                   onPress={() => goTo(index)}
                   accessibilityRole="button"
                   accessibilityLabel={`Photo ${index + 1}`}
+                  accessibilityState={{ selected: index === currentIndex }}
                   style={{ width: THUMB, height: THUMB }}
                   className={
                     index === currentIndex
@@ -1126,7 +1119,7 @@ export default function PhotoViewerScreen() {
                 label={sharing && fetched !== null ? `${fetched}%` : 'Share'}
                 disabled={sharing || saving}
               >
-                {sharing ? <ActivityIndicator size="small" color="#fff" /> : <Share2Icon size={22} color="#fff" />}
+                {sharing ? <ActivityIndicator size="small" color={INK} /> : <Share2Icon size={22} color={INK} />}
               </Action>
             )}
             {photo.capabilities.download && (
@@ -1146,23 +1139,23 @@ export default function PhotoViewerScreen() {
                 disabled={saving || sharing}
               >
                 {savingKey === photo.key ? (
-                  <ActivityIndicator size="small" color="#fff" />
+                  <ActivityIndicator size="small" color={INK} />
                 ) : photoSaved ? (
                   <Animated.View key={photo.key} entering={justSavedKey === photo.key ? ZoomIn.springify() : undefined}>
                     <CheckIcon size={22} color={SAVED} />
                   </Animated.View>
                 ) : (
-                  <DownloadIcon size={22} color="#fff" />
+                  <DownloadIcon size={22} color={INK} />
                 )}
               </Action>
             )}
             {canEdit && (
               <Action onPress={openEditor} label="Edit">
-                <SlidersHorizontalIcon size={22} color="#fff" />
+                <SlidersHorizontalIcon size={22} color={INK} />
               </Action>
             )}
             <Action onPress={() => setShowInfo((value) => !value)} label="Info" active={showInfo}>
-              <InfoIcon size={22} color="#fff" />
+              <InfoIcon size={22} color={INK} />
             </Action>
             {photo.capabilities.delete && (
               <Action onPress={deletePhoto} label="Delete">
@@ -1183,6 +1176,7 @@ export default function PhotoViewerScreen() {
         actions={holdActions}
         onClose={() => setHolding(false)}
       />
+      {confirm.element}
     </View>
   );
 }
@@ -1210,54 +1204,26 @@ function Action({
       className="flex-1 h-14 items-center justify-center gap-1 active:opacity-60"
     >
       {children}
-      <Text className={`text-meta leading-4 font-medium ${active ? 'text-white' : 'text-white/75'}`}>
+      <Text className={`text-meta font-semibold ${active ? 'text-white' : 'text-white/75'}`}>
         {label}
       </Text>
     </Pressable>
   );
 }
 
-/** "21 December, 4:12 PM" from the camera; the upload day when it wrote none. */
-function whenLabel(photo: StoredFile): string {
-  if (!photo.takenAt) {
-    return new Date(photo.createdAt).toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-  }
-  // From its parts, as takenLabel does and for the same reason.
-  const [date, time = '00:00:00'] = photo.takenAt.split('T');
-  const [y, m, d] = date.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  const at = new Date(y, m - 1, d, hh, mm);
-  const day = at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
-  const clockTime = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  return `${day}, ${clockTime}`;
-}
-
 /**
- * "14 March 2026, 4:12 pm", as the camera wrote it.
- *
- * Built from its parts rather than parsed: it carries no zone, and parsing
- * would move a frame shot late at night onto another day for anyone outside
- * the zone it was taken in.
+ * "Mon, Dec 21, 4:12 PM" from the camera; the upload day when it wrote none.
+ * The camera's clock carries no zone, and dates.ts reads it as written.
  */
-function takenLabel(takenAt: string): string {
-  const [date, time = '00:00:00'] = takenAt.split('T');
-  const [y, m, d] = date.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  const at = new Date(y, m - 1, d, hh, mm);
-  const day = at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-  // The clock the rest of the app shows: it read "at 15:35" here alone.
-  return `${day}, ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+function whenLabel(photo: StoredFile): string {
+  return photo.takenAt ? dateAndTime(photo.takenAt) : shortDate(photo.createdAt);
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <View className="min-h-[44px] flex-row items-center justify-between gap-4 border-t border-white/10">
-      <Text className="text-white/60 text-body">{label}</Text>
-      <Text className="text-white text-body font-medium flex-shrink text-right">{value}</Text>
+      <Text className="text-white/65 text-body">{label}</Text>
+      <Text className="text-white text-body font-semibold flex-shrink text-right">{value}</Text>
     </View>
   );
 }

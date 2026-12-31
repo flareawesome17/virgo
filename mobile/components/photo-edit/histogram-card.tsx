@@ -61,7 +61,7 @@ export function HistogramCard({
         accessibilityRole="switch"
         accessibilityLabel={which === 'shadows' ? 'Show pure black shadows in blue' : 'Show pure white highlights in red'}
         accessibilityState={{ checked: on }}
-        hitSlop={10}
+        hitSlop={13}
         style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 2, borderColor: colour, backgroundColor: on ? colour : 'transparent' }}
       />
     );

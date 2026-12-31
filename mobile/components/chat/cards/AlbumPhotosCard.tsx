@@ -4,9 +4,8 @@ import { ChevronRightIcon, ImageIcon, ImagesIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { albumCardCount, type AlbumCardContext } from '@/src/api';
 import { RemoteImage } from '@/components/RemoteImage';
-import { PALETTES } from '@/theme';
 import { openChatLink } from '../links';
-import { CardFrame, CardGone, holdActions } from './CardFrame';
+import { CardFrame, CardGone, CardKindLabel, holdActions } from './CardFrame';
 import type { CardProps } from './types';
 
 for (const Icon of [ChevronRightIcon, ImageIcon, ImagesIcon]) {
@@ -16,13 +15,6 @@ for (const Icon of [ChevronRightIcon, ImageIcon, ImagesIcon]) {
 const WIDTH = 272;
 const TILE = 110;
 const GAP = 2;
-
-/**
- * Over a photograph the shade is dark in either theme, as the photo viewer's
- * is: the theme's text colour would turn it pale in dark mode.
- */
-const SCRIM = `${PALETTES.light.foreground}73`;
-const PILL = `${PALETTES.light.foreground}B3`;
 
 /**
  * Album photos shared in the chat: four small thumbnails, how many and from
@@ -72,10 +64,7 @@ export function AlbumPhotosCard({
         pills={pills}
       >
         <View accessible accessibilityLabel={`Album photos. ${words} ${meta}`} {...holdActions(onHold)} className="gap-1.5">
-          <View className="flex-row items-center gap-1.5">
-            <ImagesIcon size={14} className="text-muted-foreground" />
-            <Text className="text-muted-foreground text-meta font-bold">Album photos</Text>
-          </View>
+          <CardKindLabel icon={ImagesIcon} label="Album photos" />
           <CardGone words={words} />
         </View>
       </CardFrame>
@@ -120,9 +109,9 @@ export function AlbumPhotosCard({
               pointerEvents="none"
               className="absolute inset-0 items-center justify-center"
             >
-              <View className="flex-row items-center gap-1.5 rounded-full px-3 py-1.5" style={{ backgroundColor: PILL }}>
-                <ImageIcon size={14} className="text-action-foreground" />
-                <Text className="text-action-foreground text-meta font-semibold">Tap to load</Text>
+              <View className="flex-row items-center gap-1.5 rounded-full bg-scrim/70 px-3 py-1.5">
+                <ImageIcon size={14} className="text-white" />
+                <Text className="text-white text-meta font-semibold">Tap to load</Text>
               </View>
             </View>
           ) : null}
@@ -132,16 +121,16 @@ export function AlbumPhotosCard({
           <ImagesIcon size={24} className="text-muted-foreground" />
         </View>
       )}
-      <View className="flex-row items-center gap-2.5 px-3 pt-2.5 pb-3">
+      <View className="flex-row items-center gap-3 p-4">
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
+          <Text className="text-foreground text-body font-bold" numberOfLines={2}>
             {count} · {album.name}
           </Text>
-          <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta" numberOfLines={1}>
             {second}
           </Text>
         </View>
-        <ChevronRightIcon size={18} className="text-muted-foreground" />
+        <ChevronRightIcon size={16} className="text-muted-foreground" />
       </View>
     </CardFrame>
   );
@@ -190,8 +179,8 @@ function Tiles({
                     />
                   ) : null}
                   {i === thumbs.length - 1 && more > 0 ? (
-                    <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: SCRIM }}>
-                      <Text className="text-action-foreground text-title font-bold">+{more}</Text>
+                    <View className="absolute inset-0 items-center justify-center bg-scrim/55">
+                      <Text className="text-white text-title font-bold">+{more}</Text>
                     </View>
                   ) : null}
                 </View>

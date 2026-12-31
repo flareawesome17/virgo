@@ -1,22 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ChevronRightIcon, FolderIcon, ImageIcon, MusicIcon, type LucideIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import { formatBytes } from '@/src/api';
 import { useAlbum, useAlbums, useAuth, useTheme, useUsage } from '@/src/hooks';
 import { FormCard, FormHint, FormNotice, FormRow, FormSection } from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InsetFrame } from '@/components/InsetFrame';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
 import { AlbumUploadToSheet } from '@/components/AlbumUploadToSheet';
+import { RowsSkeleton } from '@/components/Skeleton';
 import { useUploadPicker, type UploadSource } from '@/components/upload/useUploadPicker';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
-
-for (const Icon of [ChevronRightIcon, FolderIcon, ImageIcon, MusicIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+import { sizeText } from '@/src/lib/size-text';
 
 /** What the API lets add files: the owner, and upload or manage access. */
 function canUploadTo(access: string | null | undefined): boolean {
@@ -41,9 +38,7 @@ function canUploadTo(access: string | null | undefined): boolean {
  * a second time, worse.
  */
 export default function UploadScreen() {
-  const { isDark } = useTheme();
-  const insets = useSafeAreaInsets();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
   // `kind` carries the intent of whatever opened this screen. Tapping "Upload
   // audio" inside an album's Audio list used to land here with "Photos &
   // videos" as the primary button, which opens the gallery — and the gallery
@@ -119,7 +114,7 @@ export default function UploadScreen() {
   return (
     <InsetFrame edges={['top']}>
       <FormHeader title="Upload" subtitle={album ? `To ${album.name}` : undefined} />
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: Math.max(40, insets.bottom + 32), gap: 24 }}>
+      <ScrollView contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: pageBottom, gap: SECTION_GAP }}>
         {refused && (
           <FormNotice
             title={`You can’t add to ${album?.name ?? 'this album'}.`}
@@ -134,7 +129,9 @@ export default function UploadScreen() {
               // them, because the list failed, is how duplicates happen.
               <LoadFailed what="your albums" onRetry={() => void refetchAlbums()} compact />
             ) : albumsLoading && albums.length === 0 ? (
-              <ActivityIndicator color={palette.primary} style={{ paddingVertical: 12 }} />
+              <FormCard>
+                <RowsSkeleton count={2} label="Loading your albums" className="px-4" />
+              </FormCard>
             ) : albums.length === 0 ? (
               <FormCard>
                 <FormRow
@@ -162,8 +159,7 @@ export default function UploadScreen() {
 
         <FormSection title="What to add">
           {kind !== 'audio' && (
-            <Source
-              main
+            <MainSource
               icon={ImageIcon}
               name="Photos and videos"
               detail="From this phone’s library"
@@ -171,16 +167,26 @@ export default function UploadScreen() {
               onPress={() => void add('media')}
             />
           )}
-          {kind !== 'media' && (
-            <Source
-              main={kind === 'audio'}
+          {kind === 'audio' ? (
+            <MainSource
               icon={MusicIcon}
               name="Audio files"
               detail="Vows, speeches, a finished track"
               disabled={refused || picker.busy}
               onPress={() => void add('audio')}
             />
-          )}
+          ) : kind !== 'media' ? (
+            <FormCard>
+              <ListRow
+                first
+                icon={MusicIcon}
+                title="Audio files"
+                note="Vows, speeches, a finished track"
+                disabled={refused || picker.busy}
+                onPress={() => void add('audio')}
+              />
+            </FormCard>
+          ) : null}
           {picker.busy ? <FormHint>Checking what the album already has…</FormHint> : null}
         </FormSection>
 
@@ -192,9 +198,9 @@ export default function UploadScreen() {
                 style={{ width: `${Math.round(Math.min(storageUsedBytes / storageLimitBytes, 1) * 100)}%` }}
               />
             </View>
-            <Text className="text-muted-foreground text-meta leading-[18px]">
-              <Text className="text-foreground font-semibold">{formatBytes(free)} free</Text> of{' '}
-              {formatBytes(storageLimitBytes)}
+            <Text className="text-muted-foreground text-meta">
+              <Text className="text-foreground font-semibold">{sizeText(free)} free</Text> of{' '}
+              {sizeText(storageLimitBytes)}
             </Text>
           </View>
         ) : null}
@@ -203,6 +209,9 @@ export default function UploadScreen() {
       <AlbumUploadToSheet
         visible={choosingAlbum}
         albums={albums}
+        loading={albumsLoading}
+        failed={albumsFailed}
+        onRetry={() => void refetchAlbums()}
         onChoose={(chosen) => {
           chosenInSheet.current = chosen.id;
           setPickedAlbumId(chosen.id);
@@ -223,45 +232,44 @@ export default function UploadScreen() {
   );
 }
 
-/** One place files come from, as a large row: the filled one is what this screen is for. */
-function Source({
+/**
+ * What this screen is for: its main button, with a line under its name saying
+ * where the files come from, which a Button has no room for.
+ */
+function MainSource({
   icon: Icon,
   name,
   detail,
-  main,
   disabled,
   onPress,
 }: {
   icon: LucideIcon;
   name: string;
   detail: string;
-  main?: boolean;
-  disabled?: boolean;
+  disabled: boolean;
   onPress: () => void;
 }) {
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const ink = disabled ? palette.mutedForeground : palette.actionForeground;
+  const words = disabled ? 'text-muted-foreground' : 'text-action-foreground';
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityState={{ disabled }}
       accessibilityLabel={`${name}. ${detail}`}
-      className={`min-h-[76px] rounded-[20px] flex-row items-center gap-3.5 px-[18px] ${
-        main ? 'bg-action' : 'bg-card border border-border/40'
-      } ${disabled ? 'opacity-50' : 'active:opacity-60'}`}
+      className={`min-h-[64px] rounded-[20px] flex-row items-center gap-3 px-4 py-2.5 active:opacity-60 ${
+        disabled ? 'bg-muted' : 'bg-action'
+      }`}
     >
-      <View className={`w-11 h-11 rounded-[14px] items-center justify-center ${main ? 'bg-white/20' : 'bg-muted'}`}>
-        <Icon size={21} className={main ? 'text-action-foreground' : 'text-foreground'} />
-      </View>
+      <Icon size={20} color={ink} />
       <View className="flex-1 min-w-0">
-        <Text className={`text-control leading-[22px] font-semibold ${main ? 'text-action-foreground' : 'text-foreground'}`}>
-          {name}
-        </Text>
-        <Text className={`text-meta leading-[18px] ${main ? 'text-action-foreground/80' : 'text-muted-foreground'}`}>
-          {detail}
-        </Text>
+        <Text className={`text-control font-semibold ${words}`}>{name}</Text>
+        <Text className={`text-meta ${words}`}>{detail}</Text>
       </View>
-      <ChevronRightIcon size={18} className={main ? 'text-action-foreground' : 'text-muted-foreground/60'} />
+      <ChevronRightIcon size={16} color={ink} />
     </Pressable>
   );
 }

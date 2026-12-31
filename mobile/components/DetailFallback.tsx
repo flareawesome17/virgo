@@ -1,8 +1,12 @@
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import type { Href } from 'expo-router';
+import { FileXIcon, type LucideIcon } from 'lucide-react-native';
 import { InsetFrame } from '@/components/InsetFrame';
 import { ApiError } from '@/src/api';
+import { EmptyState } from '@/components/EmptyState';
+import { FormHeader } from '@/components/FormHeader';
 import { LoadFailed } from '@/components/LoadFailed';
-import { ScreenHeader } from '@/components/ScreenHeader';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 
@@ -22,6 +26,9 @@ export function DetailFallback({
   error,
   failed,
   onRetry,
+  form = false,
+  icon = FileXIcon,
+  fallback,
 }: {
   /** The header title, as the loaded screen would name it. */
   title: string;
@@ -33,6 +40,12 @@ export function DetailFallback({
   /** True when the query failed or is paused offline. */
   failed: boolean;
   onRetry: () => void;
+  /** The loaded screen is a form: its X and centred title from the start. */
+  form?: boolean;
+  /** For the 404 state. */
+  icon?: LucideIcon;
+  /** Where Back goes when this was opened from outside the app. Home, without it. */
+  fallback?: Href;
 }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -43,15 +56,19 @@ export function DetailFallback({
 
   return (
     <InsetFrame>
-      <ScreenHeader title={title} />
+      {form ? (
+        <FormHeader title={title} onClose={() => goBackOr(fallback)} />
+      ) : (
+        <ScreenHeader title={title} onBack={() => goBackOr(fallback)} />
+      )}
       {missing ? (
-        <View className="flex-1 items-center justify-center px-10">
-          <Text className="text-foreground text-body font-bold text-center">
-            This is no longer available
-          </Text>
-          <Text className="text-muted-foreground text-meta text-center mt-1.5 leading-5">
-            {gone}
-          </Text>
+        <View className="flex-1 justify-center pb-12">
+          <EmptyState
+            icon={icon}
+            title="This is no longer available"
+            body={gone}
+            action={{ label: 'Go back', onPress: () => goBackOr(fallback) }}
+          />
         </View>
       ) : failed ? (
         <LoadFailed what={what} onRetry={onRetry} />

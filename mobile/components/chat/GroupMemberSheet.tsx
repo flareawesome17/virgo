@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { Text, View } from 'react-native';
 import {
   FlagIcon,
   MessageCircleIcon,
@@ -7,29 +7,24 @@ import {
   ShieldOffIcon,
   UserIcon,
   UserMinusIcon,
-  type LucideIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { Button } from '@/components/Button';
+import { ListRow } from '@/components/ListRow';
+import { PersonFace } from '@/components/PersonFace';
 import { titleFromRoles, type Participant } from '@/src/api';
-import { ChatAvatar } from './ChatAvatar';
+import { shortDate } from '@/src/lib/dates';
 import { firstNameOf } from './chat-words';
-
-for (const Icon of [FlagIcon, MessageCircleIcon, ShieldIcon, ShieldOffIcon, UserIcon, UserMinusIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
 
 /** "Videographer", "Photographer & Editor", from what they put on their profile. */
 export function memberRoles(p: Participant): string {
   return titleFromRoles([...(p.roles ?? []), ...(p.custom_roles ?? [])]);
 }
 
-/** "Videographer · in this group since Nov 12". */
+/** "Videographer · in this group since Thu, Nov 12". */
 function memberLine(p: Participant): string {
   const roles = memberRoles(p);
-  const since = p.joined_at
-    ? new Date(p.joined_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-    : null;
+  const since = p.joined_at ? shortDate(p.joined_at) : null;
   if (roles && since) return `${roles} · in this group since ${since}`;
   if (since) return `In this group since ${since}`;
   return roles;
@@ -37,53 +32,14 @@ function memberLine(p: Participant): string {
 
 export type MemberAction = 'message' | 'profile' | 'admin' | 'remove' | 'report';
 
-function Row({
-  Icon,
-  label,
-  caption,
-  destructive = false,
-  onPress,
-}: {
-  Icon: LucideIcon;
-  label: string;
-  caption?: string;
-  destructive?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={caption ? `${label}. ${caption}` : label}
-      className={`${caption ? 'min-h-[64px]' : 'min-h-[56px]'} px-5 py-2 flex-row items-center gap-3.5 active:opacity-60`}
-    >
-      <View
-        className={`w-10 h-10 rounded-xl items-center justify-center ${destructive ? 'bg-destructive/10' : 'bg-muted'}`}
-      >
-        <Icon size={19} className={destructive ? 'text-destructive' : 'text-foreground'} />
-      </View>
-      <View className="flex-1 min-w-0">
-        <Text
-          className={`text-body leading-5 font-semibold ${destructive ? 'text-destructive' : 'text-foreground'}`}
-        >
-          {label}
-        </Text>
-        {caption ? (
-          <Text className="text-muted-foreground text-meta leading-[18px]">{caption}</Text>
-        ) : null}
-      </View>
-    </Pressable>
-  );
-}
-
 /**
  * Tapping somebody in a group's info: message them, their profile, and for
  * an admin, making them one and taking them out of the group. Report or
  * block is for everyone.
  *
  * The choice runs once the sheet has gone: what follows is often an alert or
- * another sheet, which iOS will not show over one still leaving. Removing
- * somebody asks first, on the sheet itself.
+ * another sheet, which iOS will not show over one still leaving. The page
+ * asks before it removes anybody.
  */
 export function GroupMemberSheet({
   member,
@@ -97,9 +53,6 @@ export function GroupMemberSheet({
   onAction: (action: MemberAction, member: Participant) => void;
 }) {
   const chosen = useRef<{ action: MemberAction; member: Participant } | null>(null);
-  /** Whose removal is being asked about. A new member starts on the menu. */
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const asking = !!member && confirming === member.id;
   const pick = (action: MemberAction) => {
     if (!member) return;
     chosen.current = { action, member };
@@ -108,7 +61,6 @@ export function GroupMemberSheet({
   const runChosen = () => {
     const next = chosen.current;
     chosen.current = null;
-    setConfirming(null);
     if (next) onAction(next.action, next.member);
   };
 
@@ -118,39 +70,17 @@ export function GroupMemberSheet({
 
   return (
     <BottomSheet visible={!!member} onClose={onClose} onClosed={runChosen}>
-      {p && asking ? (
-        <View className="px-5 pt-1 pb-2">
-          <Text className="text-foreground text-heading leading-[26px] font-bold" accessibilityRole="header">
-            Remove {first} from the group?
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-5 mt-1">
-            {`${first} won't see new messages. The chat says ${first} was removed.`}
-          </Text>
-          <Pressable
-            onPress={() => pick('remove')}
-            accessibilityRole="button"
-            className="mt-4 h-11 rounded-[14px] bg-destructive-solid items-center justify-center active:opacity-60"
-          >
-            <Text className="text-destructive-foreground text-body font-semibold">Remove {first}</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setConfirming(null)}
-            accessibilityRole="button"
-            className="mt-2 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
-          >
-            <Text className="text-foreground text-body font-semibold">Cancel</Text>
-          </Pressable>
-        </View>
-      ) : p ? (
-        <View className="pb-2">
-          <View className="mx-5 mt-1.5 mb-2.5 flex-row items-center gap-3">
-            <ChatAvatar name={p.name} url={p.avatar_url} size={48} />
+      {p ? (
+        <>
+          {/* Who it is about, in place of a title. */}
+          <View className="px-5 pt-1 pb-3 flex-row items-center gap-3">
+            <PersonFace name={p.name} url={p.avatar_url} size={48} />
             <View className="flex-1 min-w-0">
-              <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
+              <Text accessibilityRole="header" className="text-foreground text-heading font-bold" numberOfLines={1}>
                 {p.name}
               </Text>
               {line ? (
-                <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={2}>
+                <Text className="text-muted-foreground text-meta" numberOfLines={2}>
                   {line}
                 </Text>
               ) : null}
@@ -158,47 +88,44 @@ export function GroupMemberSheet({
           </View>
 
           {!p.blocked_by_me ? (
-            <Row Icon={MessageCircleIcon} label={`Message ${first}`} onPress={() => pick('message')} />
+            <ListRow sheet icon={MessageCircleIcon} title={`Message ${first}`} onPress={() => pick('message')} />
           ) : null}
-          {p.handle ? <Row Icon={UserIcon} label="View profile" onPress={() => pick('profile')} /> : null}
+          {p.handle ? (
+            <ListRow sheet icon={UserIcon} title="View profile" onPress={() => pick('profile')} />
+          ) : null}
           {iAmAdmin ? (
             p.is_admin ? (
-              <Row
-                Icon={ShieldOffIcon}
-                label="Remove admin"
-                caption={`${first} stays in the group, without an admin's controls`}
+              <ListRow
+                sheet
+                icon={ShieldOffIcon}
+                title="Remove admin"
+                note={`${first} stays in the group, without an admin's controls`}
                 onPress={() => pick('admin')}
               />
             ) : (
-              <Row
-                Icon={ShieldIcon}
-                label="Make admin"
-                caption="Can add and remove people, and change the photo"
+              <ListRow
+                sheet
+                icon={ShieldIcon}
+                title="Make admin"
+                note="Can add and remove people, and change the photo"
                 onPress={() => pick('admin')}
               />
             )
           ) : null}
           {iAmAdmin ? (
-            <Row
-              Icon={UserMinusIcon}
-              label="Remove from group"
-              caption={`${first} won't see new messages. The chat says ${first} was removed.`}
-              destructive
-              onPress={() => setConfirming(p.id)}
+            <ListRow
+              sheet
+              icon={UserMinusIcon}
+              title="Remove from group"
+              note={`${first} won't see new messages. The chat says ${first} was removed.`}
+              danger
+              onPress={() => pick('remove')}
             />
           ) : null}
-          <Row Icon={FlagIcon} label="Report or block" onPress={() => pick('report')} />
+          <ListRow sheet icon={FlagIcon} title="Report or block" onPress={() => pick('report')} />
 
-          <View className="px-5 pt-2">
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              className="h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
-            >
-              <Text className="text-foreground text-body font-semibold">Cancel</Text>
-            </Pressable>
-          </View>
-        </View>
+          <Button size="lg" tone="quiet" label="Cancel" onPress={onClose} className="mx-5 mt-3 mb-5" />
+        </>
       ) : null}
     </BottomSheet>
   );

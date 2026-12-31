@@ -1,18 +1,14 @@
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useRef, type ReactNode } from 'react';
-import { CheckIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import type { LucideIcon } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
-import { RemoteImage } from '@/components/RemoteImage';
+import { Button } from '@/components/Button';
+import { ListRow } from '@/components/ListRow';
+import { PersonFace } from '@/components/PersonFace';
+import { PickRow } from '@/components/PickRow';
+import { SheetHeader } from '@/components/SheetHeader';
+import { INK_ROOM } from '@/src/lib/ink-room';
 
-cssInterop(CheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-
-/** Two letters from a name, for an avatar with no photograph. */
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2);
-  return letters.toUpperCase();
-}
 
 /**
  * A workspace's letter on its colour: the mark that stands for it on cards,
@@ -39,13 +35,14 @@ export function WorkspaceTile({
         justifyContent: 'center',
       }}
     >
-      <Text style={{ color: '#FFFFFF', fontSize: Math.round(size * 0.42), fontWeight: '700' }}>
+      <Text className="text-white font-bold" style={{ fontSize: Math.round(size * 0.42) }}>
         {name.trim().charAt(0).toUpperCase() || '·'}
       </Text>
     </View>
   );
 }
 
+/** PersonFace, with a ring around it for the faces that overlap. */
 export function PersonAvatar({
   name,
   url,
@@ -58,18 +55,13 @@ export function PersonAvatar({
   /** A border in this colour, for faces that overlap. */
   ring?: string;
 }) {
-  const frame = {
-    width: size,
-    height: size,
-    borderRadius: size / 2,
-    ...(ring ? { borderWidth: 2, borderColor: ring } : {}),
-  };
-  if (url) return <RemoteImage source={{ uri: url }} style={frame} />;
+  if (!ring) return <PersonFace name={name} url={url} size={size} />;
   return (
-    <View className="bg-primary/15 items-center justify-center" style={frame}>
-      <Text className="text-primary font-bold" style={{ fontSize: Math.max(9, Math.round(size * 0.34)) }}>
-        {initials(name)}
-      </Text>
+    <View
+      className="rounded-full items-center justify-center"
+      style={{ width: size, height: size, backgroundColor: ring }}
+    >
+      <PersonFace name={name} url={url} size={size - 4} />
     </View>
   );
 }
@@ -106,24 +98,32 @@ export function PeopleStack({
   );
 }
 
-/** A small rounded label: "Waiting", "Declined", "You can upload". */
+/** A small rounded label: "Waiting", "Hired", "You can upload". */
 export function Pill({
   children,
   tone = 'primary',
+  icon: Icon,
 }: {
   children: ReactNode;
-  tone?: 'primary' | 'warning' | 'muted' | 'info';
+  icon?: LucideIcon;
+  tone?: 'primary' | 'success' | 'warning' | 'danger' | 'muted' | 'info';
 }) {
   const tones = {
-    primary: ['bg-primary/15', 'text-primary'],
-    warning: ['bg-warning/15', 'text-warning'],
+    primary: ['bg-primary/10', 'text-primary'],
+    success: ['bg-success/10', 'text-success'],
+    warning: ['bg-warning/10', 'text-warning'],
+    danger: ['bg-destructive/10', 'text-destructive'],
     muted: ['bg-muted', 'text-muted-foreground'],
-    info: ['bg-info/15', 'text-info'],
+    info: ['bg-info/10', 'text-info'],
   } as const;
   const [bg, fg] = tones[tone];
   return (
-    <View className={`rounded-full px-2 py-0.5 ${bg}`}>
-      <Text className={`text-eyebrow font-bold ${fg}`}>{children}</Text>
+    <View className={`flex-row items-center gap-1 rounded-full px-2 py-0.5 ${bg}`}>
+      {Icon ? <Icon size={11} strokeWidth={2.6} className={fg} /> : null}
+      <Text className={`text-eyebrow font-bold ${fg}`}>
+        {children}
+        {INK_ROOM}
+      </Text>
     </View>
   );
 }
@@ -156,31 +156,20 @@ export function ActionSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={runChosen}>
-      <View className="px-5 pt-2 pb-3">
-        <Text className="text-muted-foreground text-meta font-semibold mb-1" numberOfLines={1}>
-          {title}
-        </Text>
-        {actions.map((action) => (
-          <Pressable
-            key={action.label}
-            accessibilityRole="button"
-            onPress={() => {
-              chosen.current = action.onPress;
-              onClose();
-            }}
-            className="py-3.5 active:opacity-60"
-          >
-            <Text
-              className={`text-control font-semibold ${action.destructive ? 'text-destructive' : 'text-foreground'}`}
-            >
-              {action.label}
-            </Text>
-          </Pressable>
-        ))}
-        <Pressable accessibilityRole="button" onPress={onClose} className="py-3.5 active:opacity-60">
-          <Text className="text-muted-foreground text-control">Cancel</Text>
-        </Pressable>
-      </View>
+      <SheetHeader title={title} />
+      {actions.map((action) => (
+        <ListRow
+          key={action.label}
+          sheet
+          title={action.label}
+          danger={action.destructive}
+          onPress={() => {
+            chosen.current = action.onPress;
+            onClose();
+          }}
+        />
+      ))}
+      <Button size="lg" tone="quiet" label="Cancel" onPress={onClose} className="mx-5 mt-3 mb-3" />
     </BottomSheet>
   );
 }
@@ -206,23 +195,14 @@ export function ChoiceRows<T extends string>({
       {options.map((option) => {
         const on = option.value === value;
         return (
-          <Pressable
+          <PickRow
             key={option.value}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
+            bare
+            title={option.label}
+            note={option.description}
+            on={on}
             onPress={() => onChoose(option.value)}
-            className="flex-row items-center gap-3 py-3 active:opacity-60"
-          >
-            <View className="flex-1">
-              <Text className={`text-control ${on ? 'text-foreground font-bold' : 'text-foreground'}`}>
-                {option.label}
-              </Text>
-              {option.description ? (
-                <Text className="text-muted-foreground text-meta mt-0.5">{option.description}</Text>
-              ) : null}
-            </View>
-            {on && <CheckIcon size={18} className="text-primary" />}
-          </Pressable>
+          />
         );
       })}
     </>
@@ -255,15 +235,9 @@ export function ChoiceSheet<T extends string>({
       {/* The title stays; the choices scroll once there are more than the
           screen holds. They ran off the bottom of a small phone, out of
           reach, because nothing here could scroll. */}
-      <View className="pt-2 pb-3" style={{ flexShrink: 1 }}>
-        <View className="px-5">
-          <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
-            {title}
-          </Text>
-          {hint ? <Text className="text-muted-foreground text-meta mt-1">{hint}</Text> : null}
-        </View>
+      <View className="pb-3" style={{ flexShrink: 1 }}>
+        <SheetHeader title={title} note={hint} />
         <ScrollView
-          className="mt-3"
           style={{ flexShrink: 1 }}
           contentContainerClassName="px-5"
           bounces={false}

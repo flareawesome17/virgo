@@ -2,28 +2,24 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { PlayIcon, RotateCwIcon, Volume2Icon, VolumeXIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { RemoteImage } from '@/components/RemoteImage';
+import type { ShowcasePiece } from '@/src/api';
 import { clock } from '@/src/lib/media-grid';
 import { pauseAlbumAudio } from '@/src/providers/AlbumAudioProvider';
 import { pauseDockedFilm } from '@/src/providers/VideoPlayerProvider';
+import { SCRIM } from '@/theme';
 
 /**
  * The backing for controls drawn on a film: dark in both themes. It was the
  * theme's foreground at 55%, which in dark mode is a light disc under a white
  * icon, about 1.1:1.
  */
-const BACKING = 'rgba(0,0,0,0.55)';
+const BACKING = `${SCRIM}8C`;
 
 /** Everything else that might be talking stops when a film starts. */
 function quietOthers(): void {
   pauseAlbumAudio();
   pauseDockedFilm();
-}
-import type { ShowcasePiece } from '@/src/api';
-
-for (const Icon of [PlayIcon, Volume2Icon, VolumeXIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
 /**
@@ -161,18 +157,15 @@ function Poster({
           onPress={onPress}
           accessibilityRole="button"
           accessibilityLabel="Couldn't play this film. Try again"
-          className="absolute inset-0 items-center justify-center gap-3"
+          className="absolute inset-0 items-center justify-center gap-3 active:opacity-60"
           style={{ backgroundColor: BACKING }}
         >
-          <Text accessibilityLiveRegion="polite" className="text-control font-semibold" style={{ color: '#FFFFFF' }}>
+          <Text accessibilityLiveRegion="polite" className="text-white text-control font-semibold">
             Couldn’t play this film
           </Text>
-          <View
-            className="min-h-[44px] px-4 rounded-xl flex-row items-center gap-2 border"
-            style={{ borderColor: 'rgba(255,255,255,0.5)', backgroundColor: 'rgba(255,255,255,0.18)' }}
-          >
-            <RotateCwIcon size={16} color="#FFFFFF" />
-            <Text className="text-body font-semibold" style={{ color: '#FFFFFF' }}>Try again</Text>
+          <View className="min-h-[44px] px-5 rounded-[14px] flex-row items-center gap-2 bg-white/20">
+            <RotateCwIcon size={17} color="#FFFFFF" />
+            <Text className="text-white text-body font-semibold">Try again</Text>
           </View>
         </Pressable>
       </View>
@@ -187,7 +180,7 @@ function Poster({
         accessibilityRole="button"
         accessibilityLabel={playable ? 'Play this film' : 'This film cannot be played yet'}
         accessibilityState={{ disabled: !playable }}
-        className="absolute inset-0 items-center justify-center"
+        className="absolute inset-0 items-center justify-center active:opacity-60"
       >
         <View
           className="w-16 h-16 rounded-full items-center justify-center"
@@ -203,7 +196,7 @@ function Poster({
             className="absolute left-3 rounded-full px-2 py-0.5"
             style={{ bottom: 12 + controlsInset, backgroundColor: BACKING }}
           >
-            <Text className="text-eyebrow font-bold" style={{ color: '#FFFFFF' }}>
+            <Text className="text-white text-eyebrow font-bold">
               {clock(piece.durationMs / 1000)}
             </Text>
           </View>
@@ -321,7 +314,7 @@ function Film({
         }}
         accessibilityRole="button"
         accessibilityLabel={playing ? 'Pause this film' : 'Resume this film'}
-        className="absolute inset-0 items-center justify-center"
+        className="absolute inset-0 items-center justify-center active:opacity-60"
       >
         {!playing && (
           <View

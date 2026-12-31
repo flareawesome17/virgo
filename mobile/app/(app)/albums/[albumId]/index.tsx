@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
-  Modal,
   PixelRatio,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -15,7 +14,6 @@ import {
   SectionList,
   Share,
   Text,
-  TextInput,
   View,
   useWindowDimensions,
 } from 'react-native';
@@ -23,12 +21,13 @@ import {
 // versions where the RN one silently renders nothing.
 import { RemoteImage, stableCacheKey } from '@/components/RemoteImage';
 import { VideoThumbnail } from '@/components/VideoThumbnail';
-import { BottomSheet, useShade } from '@/components/BottomSheet';
+import { BottomSheet } from '@/components/BottomSheet';
+import { Button, IconButton, TextButton } from '@/components/Button';
 import { NameSheet } from '@/components/NameSheet';
-import { ConfirmSheet } from '@/components/ConfirmSheet';
+import { ConfirmSheet, useConfirm } from '@/components/ConfirmSheet';
+import { AlbumDetailsSheet } from '@/components/album/AlbumDetailsSheet';
 import { PlayAllBar, RecordingRow } from '@/components/Recordings';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useWindowInsets } from '@/src/lib/window-insets';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useIsFocused, usePreventRemove } from '@react-navigation/native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -43,9 +42,10 @@ import { safeFileName } from '@/src/lib/safe-file-name';
 import { markSavedToDevice } from '@/src/lib/saved-to-device';
 import * as WebBrowser from 'expo-web-browser';
 import {
-  ArrowLeftIcon,
   CheckIcon,
+  ChevronRightIcon,
   CircleCheckIcon,
+  CloudOffIcon,
   CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
@@ -66,6 +66,7 @@ import {
   UploadIcon,
   VideoIcon,
   XIcon,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
@@ -88,7 +89,6 @@ import {
 } from '@/src/hooks';
 import {
   albumShareApi,
-  ApiError,
   displaySourceAtLeast,
   longEdgeToCover,
   retentionBadge,
@@ -102,8 +102,15 @@ import {
 } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
 import { EmptyState } from '@/components/EmptyState';
-import { usePlaceholderColor } from '@/components/Form';
-import { goBackOr } from '@/components/ScreenHeader';
+import { FilterChip } from '@/components/FilterChip';
+import { FormCard, FormHint, FormNotice } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
+import { OfflineStrip } from '@/components/OfflineStrip';
+import { PickRow } from '@/components/PickRow';
+import { BackButton, goBackOr } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { SheetHeader } from '@/components/SheetHeader';
+import { CardListSkeleton, Skeleton } from '@/components/Skeleton';
 import { DetailFallback } from '@/components/DetailFallback';
 import { ActionSheet, ChoiceSheet } from '@/components/WorkspaceBits';
 import {
@@ -125,30 +132,16 @@ import { UploadSourceSheet } from '@/components/upload/UploadSourceSheet';
 import { useUploadPicker } from '@/components/upload/useUploadPicker';
 import { KeepOfflineSheet } from '@/components/photo-edit/offline-sheet';
 import { keepAlbum, keptCopy, keptThumb, releaseAlbum, setKeptWifiOnly, useKeptAlbum } from '@/src/lib/photo-edit/offline/kept-albums';
-import { errorLine } from '@/src/lib/say-error';
+import { clockTime } from '@/src/lib/dates';
+import { CARD_PADDING, PAGE_MARGIN } from '@/src/lib/layout';
 import { toast, toastError } from '@/src/lib/toast';
 import { AlbumReorderSheet } from '@/components/AlbumReorderSheet';
 import { fetchedShare, inBatches, newKeys, selectAllCount, stillToFetch } from '@/src/lib/album-selection';
 
 const interop = { className: { target: 'style', nativeStyleToProp: { color: true } } } as const;
-cssInterop(ArrowLeftIcon, interop);
 cssInterop(CheckIcon, interop);
-cssInterop(CircleCheckIcon, interop);
-cssInterop(ListFilterIcon, interop);
-cssInterop(DownloadIcon, interop);
 cssInterop(FileIcon, interop);
-cssInterop(FolderInputIcon, interop);
-cssInterop(HeartIcon, interop);
-cssInterop(ImageIcon, interop);
-cssInterop(LinkIcon, interop);
-cssInterop(MoreHorizontalIcon, interop);
 cssInterop(MusicIcon, interop);
-cssInterop(PlayIcon, interop);
-cssInterop(PlusIcon, interop);
-cssInterop(Trash2Icon, interop);
-cssInterop(UploadIcon, interop);
-cssInterop(VideoIcon, interop);
-cssInterop(XIcon, interop);
 
 /** What the chip row can narrow to: everything, one section, unsorted, or the picks. */
 type SectionFilter = 'all' | 'none' | 'picked' | string;
@@ -160,6 +153,13 @@ const KINDS: { key: KindFilter; label: string }[] = [
   { key: 'video', label: 'Films' },
   { key: 'audio', label: 'Audio' },
 ];
+
+const KIND_ICONS: Record<KindFilter, LucideIcon> = {
+  all: ImageIcon,
+  image: ImageIcon,
+  video: VideoIcon,
+  audio: MusicIcon,
+};
 
 /**
  * A dot and a word. Tokens rather than hex, so both themes and every contrast
@@ -192,17 +192,12 @@ const LINK_SCOPE_ROWS: {
   label: string;
   singular: string;
   plural: string;
-  icon: typeof ImageIcon;
+  icon: LucideIcon;
 }[] = [
   { kind: 'image', label: 'Photos', singular: 'photo', plural: 'photos', icon: ImageIcon },
   { kind: 'video', label: 'Films', singular: 'film', plural: 'films', icon: VideoIcon },
   { kind: 'audio', label: 'Audio', singular: 'file', plural: 'files', icon: MusicIcon },
 ];
-
-/** A server sentence when there is one; never a stack trace or a status code. */
-function problem(error: unknown): string {
-  return errorLine(error);
-}
 
 function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
@@ -223,7 +218,7 @@ export default function AlbumScreen() {
   // link sheet straight away.
   const params = useLocalSearchParams<{ albumId: string; picked?: string; link?: string }>();
   const { albumId } = params;
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { user } = useAuth();
@@ -358,6 +353,7 @@ export default function AlbumScreen() {
   // How far a delete of many has got, for the bar that stands in for the
   // actions while it runs: 500 used to dim the bar and say nothing.
   const [deleteProgress, setDeleteProgress] = useState<{ done: number; total: number } | null>(null);
+  const confirm = useConfirm();
   const deleteFiles = useDeleteFiles(albumId, {
     onProgress: (done, total) => setDeleteProgress({ done, total }),
   });
@@ -376,6 +372,14 @@ export default function AlbumScreen() {
   const [deletingAlbum, setDeletingAlbum] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
+  // A fresh sheet per opening, so its fields start from the album as it is now.
+  const [detailsRound, setDetailsRound] = useState(0);
+  const [detailsError, setDetailsError] = useState<unknown>(null);
+  const openDetails = () => {
+    setDetailsRound((n) => n + 1);
+    setDetailsError(null);
+    setEditingDetails(true);
+  };
   // Album ⋯ → Edit offline (phone editor round 2, board 220).
   const [offlineOpen, setOfflineOpen] = useState(false);
   const kept = useKeptAlbum(albumId);
@@ -432,7 +436,7 @@ export default function AlbumScreen() {
   // Films go two across in their own shape and recordings one to a row; only
   // the mixed grid and the photographs answer to the pinch.
   const layoutColumns = kind === 'video' ? 2 : kind === 'audio' ? 1 : columns;
-  const filmWidth = Math.floor((width - 40 - FILM_GAP) / 2);
+  const filmWidth = Math.floor((width - PAGE_MARGIN * 2 - FILM_GAP) / 2);
   const sections = useMemo(() => toSections(files, layoutColumns), [files, layoutColumns]);
 
   const refresh = useCallback(async () => {
@@ -493,21 +497,16 @@ export default function AlbumScreen() {
    */
   const navigation = useNavigation();
   usePreventRemove(saving !== null, ({ data }) => {
-    Alert.alert(
-      'Stop saving to Photos?',
-      'The files saved so far stay in Photos. The rest won’t be saved.',
-      [
-        { text: 'Keep saving', style: 'cancel' },
-        {
-          text: 'Stop and leave',
-          style: 'destructive',
-          onPress: () => {
-            stopSaving.current = true;
-            navigation.dispatch(data.action);
-          },
-        },
-      ],
-    );
+    confirm.ask({
+      title: 'Stop saving to Photos?',
+      message: 'The files saved so far stay in Photos. The rest won’t be saved.',
+      cancelLabel: 'Keep saving',
+      confirmLabel: 'Stop and leave',
+      onConfirm: () => {
+        stopSaving.current = true;
+      },
+      onDone: () => navigation.dispatch(data.action),
+    });
   });
 
   const { open: openFilm } = useVideoPlayback();
@@ -656,36 +655,34 @@ export default function AlbumScreen() {
 
   // ── Bulk actions ─────────────────────────────────────────────────────────
 
+  const deleteKeys = (keys: string[]) => {
+    setDeleteProgress({ done: 0, total: keys.length });
+    deleteFiles.mutate(keys, {
+      onSettled: () => setDeleteProgress(null),
+      onSuccess: (result) => {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        leaveSelection();
+        if (result.failed > 0) {
+          toast({
+            text: `${plural(result.deleted, 'file was', 'files were')} deleted. ${plural(result.failed, 'is', 'are')} still there — try those again.`,
+            icon: 'failed',
+          });
+        }
+      },
+      // No Try again on it: the files are still selected, with Delete below them.
+      onError: (error) => toastError('Couldn’t delete', error),
+    });
+  };
+
   const confirmDeleteSelection = () => {
-    const count = selection.count;
-    Alert.alert(
-      `Delete ${plural(count, 'file', 'files')}?`,
-      'They are removed from storage for good, along with their previews. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            setDeleteProgress({ done: 0, total: count });
-            deleteFiles.mutate(selection.keys(), {
-              onSettled: () => setDeleteProgress(null),
-              onSuccess: (result) => {
-                void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                leaveSelection();
-                if (result.failed > 0) {
-                  Alert.alert(
-                    'Some files were not deleted',
-                    `${plural(result.deleted, 'file was', 'files were')} deleted. ${plural(result.failed, 'is', 'are')} still there — try those again.`,
-                  );
-                }
-              },
-              onError: (error) => Alert.alert('Couldn’t delete', problem(error)),
-            });
-          },
-        },
-      ],
-    );
+    const keys = selection.keys();
+    confirm.ask({
+      title: `Delete ${plural(keys.length, 'file', 'files')}?`,
+      message: 'They are removed from storage for good, along with their previews. This cannot be undone.',
+      // Started, not waited for: the card closes, and the bar under the
+      // photographs says how far a delete of hundreds has got.
+      onConfirm: () => deleteKeys(keys),
+    });
   };
 
   const moveSelection = async (sectionId: string | null) => {
@@ -699,7 +696,7 @@ export default function AlbumScreen() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       leaveSelection();
     } catch (error) {
-      Alert.alert('Couldn’t move', problem(error));
+      toastError('Couldn’t move', error, () => void moveSelection(sectionId));
     }
   };
 
@@ -719,10 +716,10 @@ export default function AlbumScreen() {
       return;
     }
     if (selection.count > MAX_LINK_FILES) {
-      Alert.alert(
-        'Too many for one link',
-        `A link to chosen files holds up to ${MAX_LINK_FILES.toLocaleString()}. To send the whole album, use Client link.`,
-      );
+      toast({
+        text: `A link to chosen files holds up to ${MAX_LINK_FILES.toLocaleString()}. To send the whole album, use Client link.`,
+        icon: 'failed',
+      });
       return;
     }
     void sharePart({ keys: selection.keys() });
@@ -747,10 +744,10 @@ export default function AlbumScreen() {
     const skipped = downloadable.length - targets.length;
     if (targets.length === 0) {
       if (skipped > 0) {
-        Alert.alert(
-          'Nothing to save to Photos',
-          'Photos only holds photos and videos. Audio and documents can be downloaded from Virgo on the web.',
-        );
+        toast({
+          text: 'Photos only holds photos and videos. Audio and documents can be downloaded from Virgo on the web.',
+          icon: 'failed',
+        });
       }
       return;
     }
@@ -790,27 +787,22 @@ export default function AlbumScreen() {
     setSaving(null);
     leaveSelection();
     if (stopped) {
-      Alert.alert(
-        'Stopped',
-        `${plural(saved, 'file was', 'files were')} saved before you stopped. The rest were left alone.`,
-      );
+      toast({
+        text: `${plural(saved, 'file was', 'files were')} saved before you stopped. The rest were left alone.`,
+        icon: 'none',
+      });
       return;
     }
     const skippedNote =
-      skipped > 0
-        ? ` ${plural(skipped, 'file was', 'files were')} left out — Photos only holds photos and videos.`
-        : '';
-    if (saved === targets.length && skipped === 0) {
-      toast(`${plural(saved, 'file', 'files')} saved to Photos`);
+      skipped > 0 ? `. ${plural(skipped, 'file', 'files')} left out: Photos only holds photos and videos.` : '';
+    if (saved === targets.length) {
+      toast(`${plural(saved, 'file', 'files')} saved to Photos${skippedNote}`);
       return;
     }
-    Alert.alert(
-      saved === targets.length ? 'Saved' : 'Saved some',
-      (saved === targets.length
-        ? `${plural(saved, 'file is', 'files are')} in your library.`
-        : `${saved} of ${targets.length} saved. The rest couldn’t be downloaded — try them again on a steadier connection.`) +
-        skippedNote,
-    );
+    toast({
+      text: `${saved} of ${targets.length} saved. Try the rest again on a steadier connection${skippedNote || '.'}`,
+      icon: 'failed',
+    });
   };
 
   const setCover = () => {
@@ -822,6 +814,7 @@ export default function AlbumScreen() {
         onSuccess: () => {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           leaveSelection();
+          toast('Cover changed');
         },
         // One tap, nothing to fill in: say it in a toast, with the same tap again.
         onError: (error) => toastError('Couldn’t set the cover', error, setCover),
@@ -831,25 +824,30 @@ export default function AlbumScreen() {
 
   // ── Sections ─────────────────────────────────────────────────────────────
 
+  // Each says a failure with the same name to try again: the card it was typed
+  // in has closed.
+  const rename = (id: string, name: string) =>
+    renameSection.mutate(
+      { id, name },
+      { onError: (error) => toastError('Couldn’t rename', error, () => rename(id, name)) },
+    );
+
+  const addSection = (name: string) =>
+    createSection.mutate(name, {
+      onSuccess: (created) => {
+        // Created from the move sheet: file the selection there straight away.
+        if (selecting && selection.count > 0) void moveSelection(created.id);
+        else setSection(created.id);
+      },
+      onError: (error) => toastError('Couldn’t add the section', error, () => addSection(name)),
+    });
+
   const saveName = (name: string) => {
     const target = naming;
     setNaming(null);
     if (!target || !name.trim()) return;
-    if (target.id) {
-      renameSection.mutate(
-        { id: target.id, name },
-        { onError: (error) => Alert.alert('Couldn’t rename', problem(error)) },
-      );
-    } else {
-      createSection.mutate(name, {
-        onSuccess: (created) => {
-          // Created from the move sheet: file the selection there straight away.
-          if (selecting && selection.count > 0) void moveSelection(created.id);
-          else setSection(created.id);
-        },
-        onError: (error) => Alert.alert('Couldn’t add the section', problem(error)),
-      });
-    }
+    if (target.id) rename(target.id, name);
+    else addSection(name);
   };
 
   /*
@@ -888,21 +886,11 @@ export default function AlbumScreen() {
           label: 'Delete section',
           destructive: true,
           onPress: () =>
-            Alert.alert(
-              `Delete “${menuSection.name}”?`,
-              'Only the section goes. Its files stay in the album, unsorted.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Delete',
-                  style: 'destructive',
-                  onPress: () =>
-                    deleteSection.mutate(menuSection.id, {
-                      onError: (error) => Alert.alert('Couldn’t delete', problem(error)),
-                    }),
-                },
-              ],
-            ),
+            confirm.ask({
+              title: `Delete “${menuSection.name}”?`,
+              message: 'Only the section goes. Its files stay in the album, unsorted.',
+              onConfirm: () => deleteSection.mutateAsync(menuSection.id),
+            }),
         },
       ]
     : [];
@@ -916,7 +904,24 @@ export default function AlbumScreen() {
   const [existingLink, setExistingLink] = useState<ShareLink | null>(null);
   // Links to a section or a selection, listed in the sheet to copy or turn off.
   const [parts, setParts] = useState<PartShareLink[]>([]);
+  const [partsFailed, setPartsFailed] = useState(false);
   const [partLinking, setPartLinking] = useState(false);
+  // A link just made to part of the album, to copy or share.
+  const [madeLink, setMadeLink] = useState<PartShareLink | null>(null);
+  // Whether the sheet knows if there is a link. A failed look is not "no link":
+  // the sheet offered to make one, over the one a client already had.
+  const [linkLookup, setLinkLookup] = useState<'done' | 'checking' | 'failed'>('done');
+
+  /*
+   * What was tapped in a sheet that has to go first: a question, the phone's
+   * own share sheet. iOS will not put one up over a sheet still on its way down.
+   */
+  const afterSheet = useRef<(() => void) | null>(null);
+  const runAfterSheet = () => {
+    const run = afterSheet.current;
+    afterSheet.current = null;
+    run?.();
+  };
 
   // Whether a link is on, for the dot on the button. It was only known once
   // the sheet had been opened.
@@ -934,18 +939,33 @@ export default function AlbumScreen() {
     };
   }, [albumId, canShare]);
 
-  const openLinkSheet = async () => {
+  const loadParts = () =>
+    albumShareApi.parts(albumId).then(
+      (links) => {
+        setParts(links);
+        setPartsFailed(false);
+      },
+      () => setPartsFailed(true),
+    );
+
+  const checkLink = async () => {
     // On its own: a failure here must not keep the album's own link from showing.
-    void albumShareApi.parts(albumId).then(setParts, () => setParts([]));
+    void loadParts();
+    setLinkLookup('checking');
     try {
       const existing = await albumShareApi.get(albumId);
-      if (existing) {
-        setExistingLink(existing);
-        if (existing.kinds?.length) setLinkKinds(existing.kinds);
-      }
+      setExistingLink(existing ?? null);
+      if (existing?.kinds?.length) setLinkKinds(existing.kinds);
+      setLinkLookup('done');
     } catch {
-      // No link yet, or the lookup failed: everything ticked is the right start.
+      // One already known from opening the album can still be copied.
+      if (existingLink?.kinds?.length) setLinkKinds(existingLink.kinds);
+      setLinkLookup(existingLink ? 'done' : 'failed');
     }
+  };
+
+  const openLinkSheet = async () => {
+    await checkLink();
     setLinkOpen(true);
   };
 
@@ -957,7 +977,7 @@ export default function AlbumScreen() {
     if (!linkAsked || linkShown || !canShare) return;
     setLinkShown(true);
     void openLinkSheet();
-    // openLinkSheet is re-made each render and reads only albumId.
+    // openLinkSheet is re-made each render, and this runs it once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkAsked, linkShown, canShare]);
 
@@ -1007,33 +1027,27 @@ export default function AlbumScreen() {
         toast('Client link ready');
       }
     } catch (error) {
-      Alert.alert('Couldn’t create the link', problem(error));
+      toastError('Couldn’t create the link', error, () => void createLink());
     } finally {
       setLinking(false);
     }
   };
 
-  const revokeLink = () =>
-    Alert.alert(
-      'Turn off the client link?',
-      'Anyone holding it loses access straight away. You can make a new one after.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Turn off',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              const { revoked } = await albumShareApi.revoke(albumId);
-              setExistingLink(null);
-              toast(revoked ? 'Client link turned off' : 'There was no link to turn off');
-            } catch (error) {
-              Alert.alert('Couldn’t turn it off', problem(error));
-            }
-          },
-        },
-      ],
-    );
+  const revokeLink = () => {
+    let wasOn = true;
+    confirm.ask({
+      title: 'Turn off the client link?',
+      message: 'Anyone holding it loses access straight away. You can make a new one after.',
+      confirmLabel: 'Turn off',
+      busyLabel: 'Turning off…',
+      onConfirm: async () => {
+        const { revoked } = await albumShareApi.revoke(albumId);
+        wasOn = revoked;
+        setExistingLink(null);
+      },
+      onDone: () => toast(wasOn ? 'Client link turned off' : 'There was no link to turn off'),
+    });
+  };
 
   /** "Ceremony · 42 files", or "3 files selected". */
   const partLabel = (part: PartShareLink) =>
@@ -1050,51 +1064,33 @@ export default function AlbumScreen() {
     if (partLinking) return;
     setPartLinking(true);
     try {
-      const link = await albumShareApi.createPart(albumId, part);
-      Alert.alert(
-        link.scope === 'section' ? `Link to ${link.sectionName ?? 'the section'}` : `Link to ${plural(link.fileCount, 'file', 'files')}`,
-        `${link.url}\n\nOnly these, nothing else in the album. Turn it off any time from Client link.`,
-        [
-          { text: 'Copy link', onPress: () => void copyLink(link.url) },
-          { text: 'Share…', onPress: () => shareLinkUrl(link.url) },
-          { text: 'Done', style: 'cancel' },
-        ],
-      );
+      setMadeLink(await albumShareApi.createPart(albumId, part));
     } catch (error) {
-      Alert.alert('Couldn’t make the link', problem(error));
+      toastError('Couldn’t make the link', error, () => void sharePart(part));
     } finally {
       setPartLinking(false);
     }
   };
 
   const revokePart = (part: PartShareLink) =>
-    Alert.alert(
-      'Turn off this link?',
-      `Anyone opening the link to ${partLabel(part)} loses access straight away. The album’s other links keep working.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Turn off',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await albumShareApi.revokePart(albumId, part.id);
-              setParts((current) => current.filter((p) => p.id !== part.id));
-            } catch (error) {
-              Alert.alert('Couldn’t turn it off', problem(error));
-            }
-          },
-        },
-      ],
-    );
+    confirm.ask({
+      title: 'Turn off this link?',
+      message: `Anyone opening the link to ${partLabel(part)} loses access straight away. The album’s other links keep working.`,
+      confirmLabel: 'Turn off',
+      busyLabel: 'Turning off…',
+      onConfirm: async () => {
+        await albumShareApi.revokePart(albumId, part.id);
+        setParts((current) => current.filter((p) => p.id !== part.id));
+      },
+      onDone: () => toast('Client link turned off'),
+    });
 
   const setStatus = (status: 'draft' | 'review' | 'delivered') =>
     updateAlbum.mutate(
       { id: albumId, status },
-      { onError: (error) => Alert.alert('Couldn’t update the album', problem(error)) },
+      { onError: (error) => toastError('Couldn’t update the album', error, () => setStatus(status)) },
     );
 
-  // Asks for the password (and the emailed code with two-factor on) first.
   const confirmDeleteAlbum = () => setDeletingAlbum(true);
 
   const albumMenu = () => setMenuOpen(true);
@@ -1102,7 +1098,7 @@ export default function AlbumScreen() {
   // Owner-only, like the server: a collaborator was offered all of these and
   // every one came back "Album not found".
   const albumActions = [
-    { label: 'Edit name and description', onPress: () => setEditingDetails(true) },
+    { label: 'Edit name and description', onPress: openDetails },
     { label: 'Client link…', onPress: () => void openLinkSheet() },
     // Only when there is one to turn off (board 293).
     ...(existingLink ? [{ label: 'Turn off client link', onPress: revokeLink }] : []),
@@ -1111,7 +1107,7 @@ export default function AlbumScreen() {
       label: 'Choose cover',
       onPress: () => {
         setSelecting(true);
-        Alert.alert('Choose a cover', 'Select one photograph, then tap Cover.');
+        toast({ text: 'Select one photograph, then tap Cover.', icon: 'none' });
       },
     },
     { label: 'Set status', onPress: () => setStatusOpen(true) },
@@ -1121,14 +1117,20 @@ export default function AlbumScreen() {
     { label: 'Delete album', destructive: true, onPress: confirmDeleteAlbum },
   ];
 
-  const saveDetails = (name: string, description: string) =>
+  const saveDetails = (name: string, description: string) => {
+    setDetailsError(null);
     updateAlbum.mutate(
       { id: albumId, name, description },
       {
-        onSuccess: () => setEditingDetails(false),
-        onError: (error) => Alert.alert('Couldn’t save the album', problem(error)),
+        onSuccess: () => {
+          setEditingDetails(false);
+          toast('Saved');
+        },
+        // Said in the sheet, with what was typed still in it.
+        onError: (error) => setDetailsError(error),
       },
     );
+  };
 
   // ── Rendering ────────────────────────────────────────────────────────────
 
@@ -1161,7 +1163,7 @@ export default function AlbumScreen() {
       // Films: two across, in their own shape, each with its name and length.
       if (kind === 'video') {
         return (
-          <View className="flex-row px-5" style={{ gap: FILM_GAP, marginBottom: 16 }}>
+          <View className="flex-row" style={{ gap: FILM_GAP, marginBottom: 16, paddingHorizontal: PAGE_MARGIN }}>
             {row.items.map((file, column) => (
               <View key={file.key} style={deletingNow && selection.has(file.key) ? FADED : undefined}>
                 <FilmCard
@@ -1221,25 +1223,21 @@ export default function AlbumScreen() {
               : plural(dayFiles.length, 'item', 'items');
       return (
         <View className="bg-background px-5 pt-4 pb-2.5 flex-row items-baseline gap-2">
-          <Text className="text-foreground text-body leading-5 font-bold" accessibilityRole="header">
+          <Text className="text-foreground text-body font-bold" accessibilityRole="header">
             {day.title}
           </Text>
-          <Text className="text-muted-foreground text-meta leading-[18px] flex-1" numberOfLines={1}>
+          <Text className="text-muted-foreground text-meta flex-1" numberOfLines={1}>
             {count}
             {span && !selecting ? ` · ${span}` : ''}
           </Text>
           {selecting && (
-            <Pressable
+            // 44 to the finger, and no taller a heading for it.
+            <TextButton
+              label={allChosen ? 'Clear day' : 'Select day'}
+              accessibilityLabel={`${allChosen ? 'Clear day' : 'Select day'}, ${day.title}`}
               onPress={() => selection.setMany(dayFiles.map((file) => file.key), !allChosen)}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel={`${allChosen ? 'Deselect' : 'Select'} everything from ${day.title}`}
-              className="active:opacity-60"
-            >
-              <Text className="text-primary text-body font-semibold">
-                {allChosen ? 'Clear day' : 'Select day'}
-              </Text>
-            </Pressable>
+              className="-my-3"
+            />
           )}
         </View>
       );
@@ -1338,31 +1336,44 @@ export default function AlbumScreen() {
       : []),
   ];
 
-  const emptyMessage =
+  // Nothing under what the grid is narrowed to, in an album that has files.
+  const kindName = KINDS.find((k) => k.key === kind)?.label.toLowerCase() ?? 'files';
+  const sectionHasFiles = (chips.find((chip) => chip.key === section)?.count ?? 0) > 0;
+  const nothingShown: { icon: LucideIcon; title: string; body?: string } | null =
     sectionsQuery.total === 0
       ? null
-      : section === 'picked'
-        ? 'Nothing picked yet. When your client chooses from the delivery link, their picks appear here.'
-        : section !== 'all'
-          ? 'Nothing in this section yet. Select files under All and choose Move to file them here.'
-          : `No ${KINDS.find((k) => k.key === kind)?.label.toLowerCase() ?? 'files'} here.`;
+      : kind !== 'all' && (section === 'all' || sectionHasFiles)
+        ? { icon: KIND_ICONS[kind], title: `No ${kindName} here` }
+        : section === 'picked'
+          ? {
+              icon: HeartIcon,
+              title: 'Nothing picked yet',
+              body: 'When your client chooses from the delivery link, their picks appear here.',
+            }
+          : section !== 'all'
+            ? {
+                icon: FolderInputIcon,
+                title: 'Nothing in this section yet',
+                body: 'Select files under All and choose Move to file them here.',
+              }
+            : { icon: ImageIcon, title: 'No files here' };
+  const showEverything = () => {
+    setSection('all');
+    setKind('all');
+  };
+
+  // Icons on the two buttons only where their words still fit beside them.
+  const roomy = width / fontScale >= 375;
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
       {/* ── The bar: the selection when there is one, else the album ── */}
       {selecting ? (
         <View>
-          <View className="px-2 pt-1 pb-1 flex-row items-center gap-1">
-            <Pressable
-              onPress={leaveSelection}
-              accessibilityRole="button"
-              accessibilityLabel="Stop selecting"
-              className="w-11 h-11 items-center justify-center active:opacity-60"
-            >
-              <XIcon size={22} className="text-foreground" />
-            </Pressable>
+          <View className="pl-2 pr-5 pt-3 pb-1 flex-row items-center gap-1">
+            <IconButton icon={XIcon} label="Stop selecting" onPress={leaveSelection} />
             <Text
-              className="flex-1 text-foreground text-heading leading-6 font-bold"
+              className="flex-1 text-foreground text-heading font-bold"
               numberOfLines={1}
               accessibilityLiveRegion="polite"
             >
@@ -1372,10 +1383,10 @@ export default function AlbumScreen() {
                   ? `All ${shownCount.toLocaleString()} in ${openSectionName}`
                   : `${shownCount.toLocaleString()} selected`}
             </Text>
-            <Pressable
+            <TextButton
+              label={everything ? 'Clear' : 'Select all'}
               onPress={everything ? clearAll : selectAll}
               disabled={listTotal === 0 && files.length === 0}
-              accessibilityRole="button"
               accessibilityLabel={
                 everything
                   ? 'Clear the selection'
@@ -1383,15 +1394,13 @@ export default function AlbumScreen() {
                     ? `Select all ${listTotal.toLocaleString()} in ${openSectionName}`
                     : `Select all ${listTotal.toLocaleString()}`
               }
-              className="h-11 px-3 justify-center active:opacity-60"
-            >
-              <Text className="text-primary text-body font-semibold">{everything ? 'Clear' : 'Select all'}</Text>
-            </Pressable>
+              className="pl-3"
+            />
           </View>
           {/* The rest of the list on its way, so that all means all. */}
           {gettingRest ? (
             <View
-              className="mx-4 mb-2 rounded-2xl border border-border bg-card px-3.5 py-2.5"
+              className="mx-5 mb-2 rounded-[20px] border border-border/40 bg-card px-4 py-2.5"
               accessibilityLiveRegion="polite"
             >
               {isFetchNextPageError ? (
@@ -1400,13 +1409,7 @@ export default function AlbumScreen() {
                     Couldn’t get the other {stillToFetch(listTotal, files.length).toLocaleString()}. Save, Link, Move
                     and Delete wait until every one is in.
                   </Text>
-                  <Pressable
-                    onPress={() => void fetchNextPage()}
-                    accessibilityRole="button"
-                    className="min-h-[44px] px-2 justify-center active:opacity-60"
-                  >
-                    <Text className="text-primary text-body font-semibold">Try again</Text>
-                  </Pressable>
+                  <TextButton label="Try again" onPress={() => void fetchNextPage()} />
                 </View>
               ) : (
                 <>
@@ -1427,26 +1430,17 @@ export default function AlbumScreen() {
         </View>
       ) : (
         <>
-          <View className="pl-5 pr-2 pt-2 pb-1 flex-row items-center gap-1">
-            {/* The back button every pushed screen has (ScreenHeader's), lined
-                up with the album's name below it. */}
-            <Pressable
-              onPress={() => goBackOr('/albums')}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-              className="w-11 h-11 rounded-xl bg-secondary items-center justify-center active:scale-[0.97]"
-            >
-              <ArrowLeftIcon size={18} className="text-foreground" />
-            </Pressable>
+          <View className="px-5 pt-3 pb-1 flex-row items-center gap-3">
+            <BackButton onPress={() => goBackOr('/albums')} />
             {/* Once the title below has folded away, the album is named here,
                 and what was under it moves up beside it. */}
-            <View className="flex-1 min-w-0 ml-2">
+            <View className="flex-1 min-w-0">
               {folded ? (
                 <>
-                  <Text className="text-foreground text-control leading-5 font-bold" numberOfLines={1}>
+                  <Text className="text-foreground text-control font-bold" numberOfLines={1}>
                     {album.name}
                   </Text>
-                  <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
+                  <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                     {countsLine}
                   </Text>
                 </>
@@ -1454,55 +1448,34 @@ export default function AlbumScreen() {
             </View>
             {/* The client link too: it is how the album is sent, and it went
                 with the title as soon as the photographs were scrolled. */}
-            {folded && canShare && (
-              <Pressable
-                onPress={openLinkSheet}
-                accessibilityRole="button"
-                accessibilityLabel={existingLink ? 'Client link, on' : 'Client link'}
-                className="w-11 h-11 items-center justify-center active:opacity-60"
-              >
-                <LinkIcon size={21} className="text-foreground" />
-                {existingLink ? <View className="absolute right-2 top-2.5 w-[7px] h-[7px] rounded-full bg-success" /> : null}
-              </Pressable>
-            )}
-            {folded && canUpload && (
-              <Pressable
-                onPress={() => setUploadOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Upload"
-                className="w-11 h-11 items-center justify-center active:opacity-60"
-              >
-                <UploadIcon size={21} className="text-foreground" />
-              </Pressable>
-            )}
-            {folded && files.length > 0 && canSelect && (
-              <Pressable
-                onPress={() => setSelecting(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Select files"
-                className="w-11 h-11 items-center justify-center active:opacity-60"
-              >
-                <CircleCheckIcon size={21} className="text-foreground" />
-              </Pressable>
-            )}
-            {isOwner && (
-              <Pressable
-                onPress={albumMenu}
-                accessibilityRole="button"
-                accessibilityLabel="Album options"
-                className="w-11 h-11 items-center justify-center active:opacity-60"
-              >
-                <MoreHorizontalIcon size={22} className="text-foreground" />
-              </Pressable>
-            )}
+            <View className="flex-row items-center -mr-2">
+              {folded && canShare && (
+                <View>
+                  <IconButton
+                    icon={LinkIcon}
+                    label={existingLink ? 'Client link, on' : 'Client link'}
+                    onPress={() => void openLinkSheet()}
+                  />
+                  {existingLink ? <LinkOnDot /> : null}
+                </View>
+              )}
+              {folded && canUpload && (
+                <IconButton icon={UploadIcon} label="Upload" onPress={() => setUploadOpen(true)} />
+              )}
+              {folded && files.length > 0 && canSelect && (
+                <IconButton icon={CircleCheckIcon} label="Select files" onPress={() => setSelecting(true)} />
+              )}
+              {isOwner && <IconButton icon={MoreHorizontalIcon} label="Album options" onPress={albumMenu} />}
+            </View>
           </View>
+          <OfflineStrip />
 
           {/* The album, said once and large. It folds away as the photographs
               are scrolled: it was a card of four rows that never moved, and a
               third of the screen stood between you and the first frame. */}
           <Animated.View style={[{ overflow: 'hidden' }, foldStyle]} pointerEvents={folded ? 'none' : 'auto'}>
             <View
-              className="px-5 pb-1.5"
+              className="px-5 pt-2 pb-1.5"
               onLayout={(event) => setHeadHeight(Math.round(event.nativeEvent.layout.height))}
             >
               {workspace ? (
@@ -1510,16 +1483,17 @@ export default function AlbumScreen() {
                   onPress={() => router.push(`/workspaces/${workspace.id}`)}
                   accessibilityRole="link"
                   accessibilityLabel={`${workspace.name}, workspace`}
-                  hitSlop={6}
+                  // Mostly downwards: this part of the page ends just above it.
+                  hitSlop={{ top: 7, bottom: 19, left: 12, right: 12 }}
                   className="self-start active:opacity-60"
                 >
-                  <Text className="text-muted-foreground text-meta leading-[18px] font-medium" numberOfLines={1}>
+                  <Text className="text-muted-foreground text-meta font-semibold" numberOfLines={1}>
                     {workspace.name}
                   </Text>
                 </Pressable>
               ) : null}
               <Text
-                className="text-foreground text-display font-bold tracking-[-0.6px]"
+                className="text-foreground text-display font-bold tracking-tight"
                 numberOfLines={2}
                 accessibilityRole="header"
               >
@@ -1529,7 +1503,7 @@ export default function AlbumScreen() {
                   on the screen, for the thing least often changed. */}
               <View className="flex-row items-center gap-1.5 mt-1">
                 <View className={`w-2 h-2 rounded-full ${status.dot}`} />
-                <Text className="text-secondary-foreground text-body leading-5 flex-1" numberOfLines={1}>
+                <Text className="text-secondary-foreground text-body flex-1" numberOfLines={1}>
                   <Text className="text-foreground font-semibold">{status.label}</Text>
                   {` · ${countsLine}`}
                 </Text>
@@ -1541,10 +1515,11 @@ export default function AlbumScreen() {
                   disabled={!isOwner}
                   accessibilityRole={isOwner ? 'button' : 'text'}
                   accessibilityHint={isOwner ? 'Change how long the files are kept' : undefined}
-                  hitSlop={6}
-                  className="self-start active:opacity-60"
+                  hitSlop={13}
+                  className="self-start flex-row items-center gap-1 active:opacity-60"
                 >
-                  <Text className="text-muted-foreground text-meta leading-[18px]">{retention}</Text>
+                  <Text className="text-muted-foreground text-meta">{retention}</Text>
+                  {isOwner ? <ChevronRightIcon size={14} color={palette.mutedForeground} /> : null}
                 </Pressable>
               ) : null}
 
@@ -1552,36 +1527,28 @@ export default function AlbumScreen() {
               {(canUpload || canShare || canSelect) && (
                 <View className="flex-row gap-2 mt-4">
                   {canUpload && (
-                    <Pressable
+                    <Button
+                      label="Upload"
+                      icon={roomy ? UploadIcon : undefined}
                       onPress={() => setUploadOpen(true)}
-                      accessibilityRole="button"
-                      className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-                    >
-                      <UploadIcon size={17} className="text-action-foreground" />
-                      <Text className="text-action-foreground text-body font-semibold">Upload</Text>
-                    </Pressable>
+                      className="flex-1"
+                    />
                   )}
                   {canShare && (
-                    <Pressable
-                      onPress={openLinkSheet}
-                      accessibilityRole="button"
-                      accessibilityLabel={existingLink ? 'Client link, on' : 'Client link'}
-                      className="flex-1 h-11 rounded-[14px] bg-muted flex-row items-center justify-center gap-2 active:opacity-60"
-                    >
-                      <LinkIcon size={17} className="text-foreground" />
-                      <Text className="text-foreground text-body font-semibold">Client link</Text>
-                      {existingLink ? <View className="w-[7px] h-[7px] rounded-full bg-success" /> : null}
-                    </Pressable>
+                    // A little wider than Upload, for its longer words.
+                    <View className="flex-[1.2]">
+                      <Button
+                        tone="quiet"
+                        label="Client link"
+                        icon={roomy ? LinkIcon : undefined}
+                        accessibilityLabel={existingLink ? 'Client link, on' : 'Client link'}
+                        onPress={() => void openLinkSheet()}
+                      />
+                      {existingLink ? <LinkOnDot /> : null}
+                    </View>
                   )}
                   {files.length > 0 && canSelect && (
-                    <Pressable
-                      onPress={() => setSelecting(true)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Select files"
-                      className="w-11 h-11 rounded-[14px] bg-muted items-center justify-center active:opacity-60"
-                    >
-                      <CircleCheckIcon size={19} className="text-foreground" />
-                    </Pressable>
+                    <IconButton filled icon={CircleCheckIcon} label="Select files" onPress={() => setSelecting(true)} />
                   )}
                 </View>
               )}
@@ -1592,71 +1559,60 @@ export default function AlbumScreen() {
 
       <Animated.View style={[{ flex: 1, backgroundColor: palette.background }, liftStyle]}>
       {/* ── Sections, and one button for everything else that narrows ── */}
-      <View className="flex-row items-center border-b border-border/50">
+      <View className="flex-row items-center border-b border-border/40">
         <ScrollView
           horizontal
           className="flex-1"
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8, paddingLeft: 20, paddingRight: 12, paddingVertical: 10 }}
+          contentContainerStyle={{ gap: 8, paddingLeft: PAGE_MARGIN, paddingRight: 12, paddingVertical: 10 }}
         >
           {chips.map((chip) => {
-            const active = section === chip.key;
             const named = chip.key !== 'all' && chip.key !== 'none' && chip.key !== 'picked';
             return (
-              <Pressable
+              <FilterChip
                 key={chip.key}
+                label={chip.label}
+                total={chip.count}
+                on={section === chip.key}
+                // Before the client's picks.
+                icon={chip.icon === 'heart' ? HeartIcon : undefined}
+                iconFilled
+                accessibilityLabel={`${chip.label}, ${plural(chip.count, 'file', 'files')}`}
                 onPress={() => setSection(chip.key)}
                 onLongPress={named ? () => sectionMenu(chip.key) : undefined}
-                hitSlop={4}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`${chip.label}, ${plural(chip.count, 'file', 'files')}`}
                 accessibilityHint={named && canManage ? 'Hold to rename, reorder or delete' : undefined}
-                className={`h-9 flex-row items-center gap-1.5 rounded-full px-3.5 active:opacity-60 ${
-                  active ? 'bg-foreground' : 'bg-muted'
-                }`}
-              >
-                {chip.icon === 'heart' && (
-                  <HeartIcon size={12} className={active ? 'text-background' : 'text-primary'} fill={active ? palette.background : palette.primary} />
-                )}
-                <Text className={`text-body font-semibold ${active ? 'text-background' : 'text-foreground'}`}>
-                  {chip.label}
-                </Text>
-                <Text className={`text-meta ${active ? 'text-background/70' : 'text-muted-foreground'}`}>
-                  {chip.count.toLocaleString()}
-                </Text>
-              </Pressable>
+              />
             );
           })}
           {canManage && (
-            <Pressable
-              onPress={() => setNaming({ initial: '' })}
-              hitSlop={4}
-              accessibilityRole="button"
+            <FilterChip
+              icon={PlusIcon}
+              label="Section"
               accessibilityLabel="Add a section"
-              className="h-9 flex-row items-center gap-1 rounded-full px-3.5 border border-dashed border-border active:opacity-60"
-            >
-              <PlusIcon size={14} className="text-muted-foreground" />
-              <Text className="text-muted-foreground text-meta font-semibold">Section</Text>
-            </Pressable>
+              onPress={() => setNaming({ initial: '' })}
+            />
           )}
         </ScrollView>
         {/* Kind and order, behind one button that says when it is narrowing.
             They were a second row of their own: four tabs, a Newest box and a
             tick, all the width of the screen, above every album. */}
-        {!selecting && (
-          <Pressable
+        {selecting ? null : narrowed ? (
+          <View className="ml-2 mr-5">
+            <FilterChip
+              on
+              icon={ListFilterIcon}
+              label={narrowed}
+              accessibilityLabel={`${narrowed}, show and sort`}
+              onPress={() => setFilterOpen(true)}
+            />
+          </View>
+        ) : (
+          <IconButton
+            icon={ListFilterIcon}
+            label="Show and sort"
             onPress={() => setFilterOpen(true)}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel={narrowed ? `Show and sort. Showing ${narrowed.toLowerCase()}` : 'Show and sort'}
-            className={`h-9 ml-1 mr-4 rounded-full flex-row items-center justify-center gap-1.5 active:opacity-60 ${
-              narrowed ? 'px-3 bg-primary/15' : 'w-9 bg-muted'
-            }`}
-          >
-            <ListFilterIcon size={17} className={narrowed ? 'text-primary' : 'text-foreground'} />
-            {narrowed ? <Text className="text-primary text-body font-semibold">{narrowed}</Text> : null}
-          </Pressable>
+            className="ml-1 mr-2"
+          />
         )}
       </View>
 
@@ -1721,16 +1677,14 @@ export default function AlbumScreen() {
             }
             ListEmptyComponent={
               filesQuery.isLoading ? (
-                <View className="py-16">
-                  <ActivityIndicator color={palette.primary} />
-                </View>
+                <GridSkeleton kind={kind} columns={columns} tile={tile} filmWidth={filmWidth} />
               ) : filesQuery.loadFailed ? (
-                <View className="pt-16">
-                  <LoadFailed what="this album" onRetry={() => void filesQuery.refetch()} />
+                <View className="pt-8">
+                  <LoadFailed compact what="this album" onRetry={() => void filesQuery.refetch()} />
                 </View>
-              ) : emptyMessage ? (
-                <View className="items-center px-10 pt-16">
-                  <Text className="text-muted-foreground text-meta text-center leading-5">{emptyMessage}</Text>
+              ) : nothingShown ? (
+                <View className="pt-8">
+                  <EmptyState {...nothingShown} action={{ label: 'Show all', onPress: showEverything }} />
                 </View>
               ) : (
                 <View className="pt-8">
@@ -1754,10 +1708,16 @@ export default function AlbumScreen() {
 
       {/* ── What to do with the selection ── */}
       {selecting && selection.count > 0 && (
-        <SafeAreaView edges={['bottom']} className="absolute left-0 right-0 bottom-0 bg-card border-t border-border/50">
+        <SafeAreaView edges={['bottom']} className="absolute left-0 right-0 bottom-0 bg-card border-t border-border/40">
           {deletingNow && deleteProgress ? (
-            <View className="px-5 pt-3.5 pb-2" accessibilityRole="progressbar" accessibilityLiveRegion="polite"
-              accessibilityLabel={`Deleting ${deleteProgress.total}, ${deleteProgress.done} done`}>
+            <View
+              className="px-5 pt-3.5 pb-2"
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLiveRegion="polite"
+              accessibilityLabel={`Deleting ${deleteProgress.total}, ${deleteProgress.done} done`}
+              accessibilityValue={{ min: 0, max: deleteProgress.total, now: deleteProgress.done }}
+            >
               <View className="flex-row items-center gap-2.5">
                 <ActivityIndicator size="small" color={palette.destructive} />
                 <Text className="flex-1 text-foreground text-body font-bold">Deleting {deleteProgress.total}…</Text>
@@ -1791,7 +1751,7 @@ export default function AlbumScreen() {
               <BulkButton icon={ImageIcon} label="Cover" disabled={busy} onPress={setCover} />
             )}
             {canManage && (
-              <BulkButton icon={Trash2Icon} label="Delete" tone="destructive" disabled={busy} onPress={confirmDeleteSelection} />
+              <BulkButton icon={Trash2Icon} label="Delete" danger disabled={busy} onPress={confirmDeleteSelection} />
             )}
           </View>
           )}
@@ -1803,7 +1763,7 @@ export default function AlbumScreen() {
       {saving && (
         <View
           pointerEvents="box-none"
-          className="absolute left-0 right-0 px-4"
+          className="absolute left-0 right-0 px-5"
           style={{ bottom: insets.bottom + 92 }}
         >
           <View
@@ -1824,16 +1784,13 @@ export default function AlbumScreen() {
                 />
               </View>
             </View>
-            <Pressable
+            <TextButton
+              label="Cancel"
+              accessibilityLabel="Cancel saving"
               onPress={() => {
                 stopSaving.current = true;
               }}
-              accessibilityRole="button"
-              accessibilityLabel="Stop saving"
-              className="min-h-[44px] px-3 justify-center active:opacity-60"
-            >
-              <Text className="text-primary text-body font-bold">Cancel</Text>
-            </Pressable>
+            />
           </View>
         </View>
       )}
@@ -1849,56 +1806,46 @@ export default function AlbumScreen() {
 
       {/* ── Show and sort ── */}
       <Sheet visible={filterOpen} onClose={() => setFilterOpen(false)} title="Show and sort">
-        <Text className="text-foreground text-body font-semibold mb-2">Show</Text>
-        <View className="rounded-[20px] border border-border/40 bg-card overflow-hidden mb-5" accessibilityRole="radiogroup">
-          {KINDS.map((option, at) => {
-            const on = kind === option.key;
-            const n =
-              option.key === 'all'
-                ? counts.image + counts.video + counts.audio + counts.other
-                : counts[option.key];
-            return (
-              <Pressable
-                key={option.key}
-                // One choice, and you are back at the photographs to see it.
-                onPress={() => {
-                  setKind(option.key);
-                  setFilterOpen(false);
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
-                className={`min-h-[52px] flex-row items-center gap-3 px-4 active:opacity-60 ${at > 0 ? 'border-t border-border/40' : ''}`}
-              >
-                <Text className="flex-1 text-foreground text-body font-medium">
-                  {option.key === 'all' ? 'Everything' : option.label}
-                </Text>
-                <Text className="text-muted-foreground text-meta">{n.toLocaleString()}</Text>
-                <View className="w-5 items-end">{on ? <CheckIcon size={18} className="text-primary" /> : null}</View>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Text className="text-foreground text-body font-semibold mb-2">Order</Text>
-        <View className="rounded-[20px] border border-border/40 bg-card overflow-hidden" accessibilityRole="radiogroup">
-          {(['newest', 'oldest'] as const).map((value, at) => (
-            <Pressable
-              key={value}
-              onPress={() => {
-                setOrder(value);
-                setFilterOpen(false);
-              }}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: order === value }}
-              className={`min-h-[52px] flex-row items-center gap-3 px-4 active:opacity-60 ${at > 0 ? 'border-t border-border/40' : ''}`}
-            >
-              <Text className="flex-1 text-foreground text-body font-medium">
-                {value === 'newest' ? 'Newest first' : 'Oldest first'}
-              </Text>
-              <View className="w-5 items-end">
-                {order === value ? <CheckIcon size={18} className="text-primary" /> : null}
-              </View>
-            </Pressable>
-          ))}
+        <View className="gap-5">
+          <View className="gap-2" accessibilityRole="radiogroup">
+            <SectionHeading quiet>Show</SectionHeading>
+            <FormCard>
+              {KINDS.map((option, at) => (
+                <PickRow
+                  key={option.key}
+                  first={at === 0}
+                  title={option.key === 'all' ? 'Everything' : option.label}
+                  value={(option.key === 'all'
+                    ? counts.image + counts.video + counts.audio + counts.other
+                    : counts[option.key]
+                  ).toLocaleString()}
+                  on={kind === option.key}
+                  // One choice, and you are back at the photographs to see it.
+                  onPress={() => {
+                    setKind(option.key);
+                    setFilterOpen(false);
+                  }}
+                />
+              ))}
+            </FormCard>
+          </View>
+          <View className="gap-2" accessibilityRole="radiogroup">
+            <SectionHeading quiet>Order</SectionHeading>
+            <FormCard>
+              {(['newest', 'oldest'] as const).map((value, at) => (
+                <PickRow
+                  key={value}
+                  first={at === 0}
+                  title={value === 'newest' ? 'Newest first' : 'Oldest first'}
+                  on={order === value}
+                  onPress={() => {
+                    setOrder(value);
+                    setFilterOpen(false);
+                  }}
+                />
+              ))}
+            </FormCard>
+          </View>
         </View>
       </Sheet>
 
@@ -1913,28 +1860,25 @@ export default function AlbumScreen() {
         }}
         title={`Move ${plural(selection.count, 'file', 'files')} to`}
       >
-        <View className="gap-2">
-          {sectionsQuery.sections.map((s) => (
-            <Pressable
+        <FormCard>
+          {sectionsQuery.sections.map((s, at) => (
+            <ListRow
               key={s.id}
-              onPress={() => moveSelection(s.id)}
-              accessibilityRole="button"
-              className="flex-row items-center justify-between rounded-2xl border border-border px-4 py-3.5 active:opacity-60"
-            >
-              <Text className="text-foreground text-body font-semibold">{s.name}</Text>
-              <Text className="text-muted-foreground text-meta">{s.count.toLocaleString()}</Text>
-            </Pressable>
+              first={at === 0}
+              title={s.name}
+              value={s.count.toLocaleString()}
+              arrow={false}
+              onPress={() => void moveSelection(s.id)}
+            />
           ))}
           {sectionsQuery.sections.length > 0 && (
-            <Pressable
-              onPress={() => moveSelection(null)}
-              accessibilityRole="button"
-              className="rounded-2xl border border-border px-4 py-3.5 active:opacity-60"
-            >
-              <Text className="text-muted-foreground text-body font-semibold">No section</Text>
-            </Pressable>
+            <ListRow title="No section" arrow={false} onPress={() => void moveSelection(null)} />
           )}
-          <Pressable
+          <ListRow
+            first={sectionsQuery.sections.length === 0}
+            icon={PlusIcon}
+            title="New section…"
+            arrow={false}
             onPress={() => {
               setMoving(false);
               // The name sheet waits for this one to be gone: iOS presents a
@@ -1942,13 +1886,8 @@ export default function AlbumScreen() {
               // refuses to while it is still on its way down.
               setNameAfterMove(true);
             }}
-            accessibilityRole="button"
-            className="flex-row items-center gap-2 rounded-2xl border border-dashed border-border px-4 py-3.5 active:opacity-60"
-          >
-            <PlusIcon size={16} className="text-primary" />
-            <Text className="text-primary text-body font-semibold">New section…</Text>
-          </Pressable>
-        </View>
+          />
+        </FormCard>
       </Sheet>
 
       {/* ── Album menu, status, details, section menu ── */}
@@ -1965,6 +1904,8 @@ export default function AlbumScreen() {
         status={kept}
         onKeep={(wifiOnly) => keepAlbum(albumId, album?.name ?? 'Album', wifiOnly)}
         onWifiOnly={(wifiOnly) => setKeptWifiOnly(albumId, wifiOnly)}
+        // An alert, not the app's own card: this sheet is still open, and iOS
+        // puts no second one up beside it.
         onRelease={() =>
           Alert.alert('Stop keeping it offline?', 'The editing copies leave this phone. The photos and their edits stay in Virgo.', [
             { text: 'Cancel', style: 'cancel' },
@@ -1995,8 +1936,7 @@ export default function AlbumScreen() {
           setDeletingAlbum(false);
           // Back where it was opened from — a workspace, usually. It always
           // landed on the list of every album.
-          if (router.canGoBack()) router.back();
-          else router.dismissTo('/albums');
+          goBackOr('/albums');
         }}
       />
       <ChoiceSheet
@@ -2013,14 +1953,13 @@ export default function AlbumScreen() {
         onClose={() => setStatusOpen(false)}
       />
       <AlbumDetailsSheet
-        // Its own word for closed: NameSheet below is 'closed' too, and two
-        // siblings with one key is a warning on every render.
-        key={editingDetails ? 'details-open' : 'details-closed'}
+        key={`details-${detailsRound}`}
         visible={editingDetails}
         initialName={album?.name ?? ''}
         initialDescription={album?.description ?? ''}
         saving={updateAlbum.isPending}
-        onCancel={() => setEditingDetails(false)}
+        error={detailsError}
+        onClose={() => setEditingDetails(false)}
         onSave={saveDetails}
       />
       <ActionSheet
@@ -2059,145 +1998,192 @@ export default function AlbumScreen() {
       />
 
       {/* ── Client link scope ── */}
-      <Sheet visible={linkOpen} onClose={() => setLinkOpen(false)} title="Client link">
-        {/* What the link gives, in four lines (board 293). Each is what the
-            API does: only the ticked kinds are served, picks are on for a
-            client link, downloads are the originals, and a link has no end
-            date until it is turned off. */}
-        <View className="rounded-2xl border border-border bg-card px-4 py-3 mb-3 -mt-1">
-          <Text className="text-muted-foreground text-eyebrow font-bold tracking-wider mb-1.5">
-            WHAT YOUR CLIENT GETS
-          </Text>
-          <ClientGets icon={EyeIcon} color={palette.mutedForeground} text="The kinds you tick below, nothing else in the album" />
-          <ClientGets icon={HeartIcon} color={palette.mutedForeground} text="Hearts to pick favourites; their picks show up here" />
-          <ClientGets icon={DownloadIcon} color={palette.mutedForeground} text="Full-size downloads, one at a time or all at once" />
-          <ClientGets icon={LockIcon} color={palette.mutedForeground} text="A link that works until you turn it off" />
-        </View>
-        <View className="gap-2">
-          {LINK_SCOPE_ROWS.map((row) => {
-            const Icon = row.icon;
-            const checked = linkKinds.includes(row.kind);
-            const n = albumCounts[row.kind];
-            return (
-              <Pressable
-                key={row.kind}
-                onPress={() =>
-                  setLinkKinds((current) =>
-                    current.includes(row.kind)
-                      ? current.filter((k) => k !== row.kind)
-                      : [...current, row.kind],
-                  )
-                }
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked }}
-                className={`flex-row items-center gap-3 rounded-2xl px-4 py-3.5 border active:opacity-60 ${
-                  checked ? 'bg-primary/10 border-primary/30' : 'border-border'
-                }`}
-              >
-                <View
-                  className={`w-[22px] h-[22px] rounded-md items-center justify-center ${
-                    checked ? 'bg-action' : 'border-2 border-border'
-                  }`}
-                >
-                  {checked && <CheckIcon size={14} className="text-action-foreground" />}
-                </View>
-                <Icon size={17} className={checked ? 'text-primary' : 'text-muted-foreground'} />
-                <View className="flex-1">
-                  <Text className="text-foreground text-body font-semibold">{row.label}</Text>
-                  <Text className="text-muted-foreground text-meta mt-0.5">
-                    {plural(n, row.singular, row.plural)}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-        {existingLink && (
-          <View className="mt-4 rounded-2xl border border-border bg-card px-4 py-3">
-            <Text className="text-muted-foreground text-meta mb-1">Current link</Text>
-            <Text selectable className="text-foreground text-body" numberOfLines={2}>
-              {existingLink.url}
-            </Text>
-            <LinkActions
-              url={existingLink.url}
-              copied={copiedUrl === existingLink.url}
-              palette={palette}
-              onCopy={copyLink}
-              onShare={shareLinkUrl}
-              onOpen={openLinkUrl}
+      <Sheet
+        visible={linkOpen}
+        onClose={() => setLinkOpen(false)}
+        onClosed={runAfterSheet}
+        title="Client link"
+      >
+        <View className="gap-5">
+          {linkLookup === 'checking' ? (
+            <View
+              className="py-10 items-center"
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel="Checking the client link"
+            >
+              <ActivityIndicator color={palette.primary} />
+            </View>
+          ) : linkLookup === 'failed' ? (
+            <FormNotice
+              tone="error"
+              icon={CloudOffIcon}
+              title="Couldn’t check the client link"
+              body="This album may already have one. Check your connection and try again."
+              action={{ label: 'Try again', onPress: () => void checkLink() }}
             />
-          </View>
-        )}
-        {linkKinds.length === 0 && (
-          <Text className="text-destructive text-meta mt-3 ml-1">Pick at least one kind of media.</Text>
-        )}
-        <Pressable
-          onPress={() => void createLink()}
-          disabled={linkKinds.length === 0 || linking}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: linkKinds.length === 0 || linking }}
-          className={`mt-5 rounded-2xl py-3.5 items-center flex-row justify-center gap-2 ${
-            linkKinds.length === 0 ? 'bg-muted' : 'bg-action'
-          }`}
-        >
-          {linking && <ActivityIndicator size="small" color={palette.actionForeground} />}
-          <Text className={`text-control font-bold ${linkKinds.length === 0 ? 'text-muted-foreground' : 'text-action-foreground'}`}>
-            {linking ? 'Saving…' : existingLink ? 'Update what is shared' : 'Make link'}
-          </Text>
-        </Pressable>
-        {/* On its own line under the main button, away from Copy. */}
-        {existingLink ? (
-          <Pressable
-            onPress={() => {
-              setLinkOpen(false);
-              revokeLink();
-            }}
-            accessibilityRole="button"
-            className="mt-2 min-h-[44px] items-center justify-center active:opacity-60"
-          >
-            <Text className="text-destructive text-body font-semibold">Turn off this link</Text>
-          </Pressable>
-        ) : null}
-
-        {/* Links to a section or a selection: each copied or turned off on its own. */}
-        <View className="mt-6">
-          <Text className="text-muted-foreground text-meta mb-2 ml-1">Links to part of the album</Text>
-          {parts.length === 0 ? (
-            <Text className="text-muted-foreground text-meta ml-1 leading-relaxed">
-              To send only part of the album, select files and tap Link, or hold a section and choose Client link.
-            </Text>
           ) : (
-            <View className="gap-2">
-              {parts.map((part) => (
-                <View key={part.id} className="rounded-2xl border border-border bg-card px-4 pt-3 pb-1">
-                  <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-                    {partLabel(part)}
-                  </Text>
-                  <LinkActions
-                    url={part.url}
-                    copied={copiedUrl === part.url}
-                    palette={palette}
-                    onCopy={copyLink}
-                    onShare={shareLinkUrl}
-                    onOpen={openLinkUrl}
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Turn off the link to ${partLabel(part)}`}
-                    className="min-h-[44px] items-center justify-center active:opacity-60"
-                    onPress={() => {
-                      setLinkOpen(false);
-                      revokePart(part);
-                    }}
-                  >
-                    <Text className="text-destructive text-body font-semibold">Turn off this link</Text>
-                  </Pressable>
+            <View className="gap-4">
+              {/* What the link gives, in four lines (board 293). Each is what
+                  the API does: only the ticked kinds are served, picks are on
+                  for a client link, downloads are the originals, and a link
+                  has no end date until it is turned off. */}
+              <FormCard>
+                <View className="p-4 gap-2">
+                  <SectionHeading quiet>What your client gets</SectionHeading>
+                  <ClientGets icon={EyeIcon} color={palette.mutedForeground} text="The kinds you tick below, nothing else in the album" />
+                  <ClientGets icon={HeartIcon} color={palette.mutedForeground} text="Hearts to pick favourites; their picks show up here" />
+                  <ClientGets icon={DownloadIcon} color={palette.mutedForeground} text="Full-size downloads, one at a time or all at once" />
+                  <ClientGets icon={LockIcon} color={palette.mutedForeground} text="A link that works until you turn it off" />
                 </View>
-              ))}
+              </FormCard>
+              <FormCard>
+                {LINK_SCOPE_ROWS.map((row, at) => (
+                  <PickRow
+                    key={row.kind}
+                    many
+                    first={at === 0}
+                    icon={row.icon}
+                    title={row.label}
+                    note={plural(albumCounts[row.kind], row.singular, row.plural)}
+                    on={linkKinds.includes(row.kind)}
+                    onPress={() =>
+                      setLinkKinds((current) =>
+                        current.includes(row.kind)
+                          ? current.filter((k) => k !== row.kind)
+                          : [...current, row.kind],
+                      )
+                    }
+                  />
+                ))}
+              </FormCard>
+              {existingLink && (
+                <FormCard>
+                  <View className="p-4 gap-2">
+                    <SectionHeading quiet>Current link</SectionHeading>
+                    <Text selectable className="text-foreground text-body" numberOfLines={2}>
+                      {existingLink.url}
+                    </Text>
+                    <LinkActions
+                      url={existingLink.url}
+                      copied={copiedUrl === existingLink.url}
+                      onCopy={copyLink}
+                      onShare={shareLinkUrl}
+                      onOpen={openLinkUrl}
+                    />
+                  </View>
+                </FormCard>
+              )}
+              {linkKinds.length === 0 && <FormHint wrong>Pick at least one kind of media.</FormHint>}
+              <View className="gap-1">
+                <Button
+                  size="lg"
+                  label={existingLink ? 'Update what is shared' : 'Make link'}
+                  busy={linking && 'Saving…'}
+                  disabled={linkKinds.length === 0}
+                  onPress={() => void createLink()}
+                />
+                {/* On its own line under the main button, away from Copy. */}
+                {existingLink ? (
+                  <TextButton
+                    tone="danger"
+                    icon={null}
+                    label="Turn off this link"
+                    onPress={() => {
+                      afterSheet.current = revokeLink;
+                      setLinkOpen(false);
+                    }}
+                  />
+                ) : null}
+              </View>
             </View>
           )}
+
+          {/* Links to a section or a selection: each copied or turned off on its own. */}
+          {linkLookup === 'done' || parts.length > 0 ? (
+            <View className="gap-2">
+              <SectionHeading quiet>Links to part of the album</SectionHeading>
+              {parts.length > 0 ? (
+                <View className="gap-4">
+                  {parts.map((part) => (
+                    <FormCard key={part.id}>
+                      <View className="px-4 pt-4 pb-1 gap-2">
+                        <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
+                          {partLabel(part)}
+                        </Text>
+                        <LinkActions
+                          url={part.url}
+                          copied={copiedUrl === part.url}
+                          onCopy={copyLink}
+                          onShare={shareLinkUrl}
+                          onOpen={openLinkUrl}
+                        />
+                        <TextButton
+                          tone="danger"
+                          icon={null}
+                          label="Turn off this link"
+                          accessibilityLabel={`Turn off this link, to ${partLabel(part)}`}
+                          onPress={() => {
+                            afterSheet.current = () => revokePart(part);
+                            setLinkOpen(false);
+                          }}
+                        />
+                      </View>
+                    </FormCard>
+                  ))}
+                </View>
+              ) : partsFailed ? (
+                <FormCard>
+                  <LoadFailed inline what="these links" onRetry={() => void loadParts()} />
+                </FormCard>
+              ) : (
+                <Text className="text-muted-foreground text-meta">
+                  To send only part of the album, select files and tap Link, or hold a section and choose Client link.
+                </Text>
+              )}
+            </View>
+          ) : null}
         </View>
       </Sheet>
+
+      {/* ── A link just made to part of the album ── */}
+      <BottomSheet visible={!!madeLink} onClose={() => setMadeLink(null)} onClosed={runAfterSheet}>
+        {madeLink ? (
+          <>
+            <SheetHeader
+              title={
+                madeLink.scope === 'section'
+                  ? `Link to ${madeLink.sectionName ?? 'the section'}`
+                  : `Link to ${plural(madeLink.fileCount, 'file', 'files')}`
+              }
+              note="Only these, nothing else in the album. Turn it off any time from Client link."
+            />
+            <Text selectable className="text-foreground text-body px-5 pb-1" numberOfLines={2}>
+              {madeLink.url}
+            </Text>
+            <ListRow
+              sheet
+              icon={CopyIcon}
+              title="Copy link"
+              onPress={() => {
+                setMadeLink(null);
+                void copyLink(madeLink.url).then(() => toast('Link copied'));
+              }}
+            />
+            <ListRow
+              sheet
+              icon={ShareIcon}
+              title="Share…"
+              onPress={() => {
+                afterSheet.current = () => shareLinkUrl(madeLink.url);
+                setMadeLink(null);
+              }}
+            />
+            <TextButton tone="quiet" label="Done" onPress={() => setMadeLink(null)} className="mx-5" />
+          </>
+        ) : null}
+      </BottomSheet>
+      {confirm.element}
     </SafeAreaView>
   );
 }
@@ -2293,7 +2279,7 @@ function MediaTileBase({
             <FileIcon size={22} className="text-muted-foreground" />
           )}
           {size > 90 && (
-            <Text className="text-muted-foreground text-eyebrow mt-1.5 text-center" numberOfLines={2}>
+            <Text className="text-muted-foreground text-meta mt-1.5 text-center" numberOfLines={2}>
               {file.mediaTitle || file.originalName}
             </Text>
           )}
@@ -2301,11 +2287,11 @@ function MediaTileBase({
       )}
 
       {kind === 'video' && (
-        <View className="absolute right-1 bottom-1 flex-row items-center gap-1 rounded-md bg-foreground/70 px-1.5 py-0.5">
+        <View className="absolute right-1 bottom-1 flex-row items-center gap-1 rounded-md bg-scrim/70 px-1.5 py-0.5">
           {/* The colour itself: fill="currentColor" draws hollow on a phone. */}
           <PlayIcon size={10} color={PALETTES.light.actionForeground} fill={PALETTES.light.actionForeground} />
           {file.durationMs ? (
-            <Text className="text-background text-[12px] leading-4 font-semibold">{clock(file.durationMs / 1000)}</Text>
+            <Text className="text-white text-eyebrow font-semibold">{clock(file.durationMs / 1000)}</Text>
           ) : null}
         </View>
       )}
@@ -2317,8 +2303,8 @@ function MediaTileBase({
       )}
 
       {file.processingStatus === 'pending' && (
-        <View className="absolute inset-0 items-center justify-center bg-foreground/30">
-          {/* White in both themes, over a scrim that darkens either. */}
+        <View className="absolute inset-0 items-center justify-center bg-scrim/55">
+          {/* White in both themes, over a shade that is dark in both. */}
           <ActivityIndicator size="small" color={PALETTES.light.actionForeground} />
         </View>
       )}
@@ -2388,13 +2374,13 @@ function FilmCardBase({
           )}
         </View>
         {file.posterUrl && !selecting ? (
-          <View className="w-9 h-9 rounded-full bg-foreground/55 items-center justify-center">
+          <View className="w-9 h-9 rounded-full bg-scrim/55 items-center justify-center">
             <PlayIcon size={14} color={PALETTES.light.actionForeground} fill={PALETTES.light.actionForeground} />
           </View>
         ) : null}
         {length ? (
-          <View className="absolute right-1.5 bottom-1.5 rounded-md bg-foreground/70 px-1.5 py-0.5">
-            <Text className="text-background text-[12px] leading-4 font-semibold">{length}</Text>
+          <View className="absolute right-1.5 bottom-1.5 rounded-md bg-scrim/70 px-1.5 py-0.5">
+            <Text className="text-white text-eyebrow font-semibold">{length}</Text>
           </View>
         ) : null}
         {file.picked && !selecting ? (
@@ -2403,18 +2389,18 @@ function FilmCardBase({
           </View>
         ) : null}
         {file.processingStatus === 'pending' ? (
-          <View className="absolute inset-0 items-center justify-center bg-foreground/30">
+          <View className="absolute inset-0 items-center justify-center bg-scrim/55">
             <ActivityIndicator size="small" color={PALETTES.light.actionForeground} />
           </View>
         ) : null}
         {selecting ? <SelectMark selected={selected} /> : null}
       </View>
-      <Text className="text-foreground text-body leading-5 font-semibold mt-2" numberOfLines={1}>
+      <Text className="text-foreground text-body font-semibold mt-2" numberOfLines={1}>
         {name}
       </Text>
       {/* The time it was shot. Its length is on the picture already, and was
           here a second time. */}
-      <Text className="text-muted-foreground text-meta leading-4">
+      <Text className="text-muted-foreground text-meta">
         {file.processingStatus === 'pending' ? 'Getting ready' : shotAt(file)}
       </Text>
     </Pressable>
@@ -2452,15 +2438,15 @@ function shotAt(file: StoredFile): string {
   const time = file.takenAt?.split('T')[1];
   if (!time) return '';
   const [hh, mm] = time.split(':').map(Number);
-  return new Date(2000, 0, 1, hh, mm).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return clockTime(new Date(2000, 0, 1, hh, mm));
 }
 
 /** The tick on a tile while selecting: filled when chosen, an empty ring when not. */
 function SelectMark({ selected }: { selected: boolean }) {
   return (
     <View
-      className={`absolute right-1.5 top-1.5 w-6 h-6 rounded-full items-center justify-center border-2 border-background ${
-        selected ? 'bg-action' : 'bg-foreground/25'
+      className={`absolute right-1.5 top-1.5 w-6 h-6 rounded-full items-center justify-center border-2 border-white ${
+        selected ? 'bg-action' : 'bg-scrim/25'
       }`}
       pointerEvents="none"
     >
@@ -2480,94 +2466,143 @@ function BulkButton({
   label,
   onPress,
   disabled,
-  tone,
+  danger,
 }: {
-  icon: typeof CheckIcon;
+  icon: LucideIcon;
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  tone?: 'destructive';
+  danger?: boolean;
 }) {
-  const color = tone === 'destructive' ? 'text-destructive' : 'text-foreground';
+  const { isDark } = useTheme();
+  const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const [words, ink] = disabled
+    ? ['text-muted-foreground', palette.mutedForeground]
+    : danger
+      ? ['text-destructive', palette.destructive]
+      : ['text-foreground', palette.foreground];
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
-      className={`flex-1 h-14 items-center justify-center gap-1 ${disabled ? 'opacity-40' : 'active:opacity-60'}`}
+      className="flex-1 h-14 items-center justify-center gap-1 active:opacity-60"
     >
-      <Icon size={21} className={color} />
-      <Text className={`text-meta leading-4 font-semibold ${color}`}>{label}</Text>
+      <Icon size={20} color={ink} />
+      <Text className={`text-meta font-semibold ${words}`}>{label}</Text>
     </Pressable>
   );
 }
 
+/** On a button for the client link: there is one, and it works. The button's own name says so too. */
+function LinkOnDot() {
+  return <View pointerEvents="none" className="absolute top-2 right-2 w-2 h-2 rounded-full bg-success" />;
+}
+
 /** One line of "What your client gets": a glyph and a sentence. */
-function ClientGets({ icon: Icon, color, text }: { icon: typeof CheckIcon; color: string; text: string }) {
+function ClientGets({ icon: Icon, color, text }: { icon: LucideIcon; color: string; text: string }) {
   return (
-    <View className="flex-row items-start gap-2.5 py-1">
-      <View className="pt-0.5">
+    <View className="flex-row items-start gap-3">
+      <View className="pt-px">
         <Icon size={16} color={color} />
       </View>
-      <Text className="flex-1 text-foreground text-meta leading-[18px]">{text}</Text>
+      <Text className="flex-1 text-foreground text-meta">{text}</Text>
     </View>
   );
 }
 
 /**
- * Copy, Share… and Open under a link, as three 44pt buttons (board 293).
- * They were three words 20pt tall; Copy now says Copied for two seconds.
+ * Copy, Share… and Open under a link (board 293). They were three words 20pt
+ * tall; Copy now says Copied for two seconds.
  */
 function LinkActions({
   url,
   copied,
-  palette,
   onCopy,
   onShare,
   onOpen,
 }: {
   url: string;
   copied: boolean;
-  palette: (typeof PALETTES)['light'];
   onCopy: (url: string) => void;
   onShare: (url: string) => void;
   onOpen: (url: string) => void;
 }) {
-  const button = 'flex-1 h-11 rounded-xl border border-border bg-background flex-row items-center justify-center gap-1.5 active:opacity-60';
   return (
-    <View className="flex-row gap-2 mt-3 mb-2">
-      <Pressable
-        onPress={() => onCopy(url)}
-        accessibilityRole="button"
+    <View className="flex-row flex-wrap gap-2">
+      <Button
+        size="sm"
+        tone="quiet"
+        icon={copied ? CheckIcon : CopyIcon}
+        label={copied ? 'Copied' : 'Copy'}
         accessibilityLabel={copied ? 'Copied' : 'Copy link'}
-        className={button}
-      >
-        {copied ? <CheckIcon size={16} color={palette.success} /> : <CopyIcon size={16} color={palette.foreground} />}
-        <Text className={`text-body font-semibold ${copied ? 'text-success' : 'text-foreground'}`}>
-          {copied ? 'Copied' : 'Copy'}
-        </Text>
-      </Pressable>
-      <Pressable onPress={() => onShare(url)} accessibilityRole="button" accessibilityLabel="Share link" className={button}>
-        <ShareIcon size={16} color={palette.foreground} />
-        <Text className="text-foreground text-body font-semibold">Share…</Text>
-      </Pressable>
-      <Pressable
-        onPress={() => onOpen(url)}
-        accessibilityRole="link"
+        onPress={() => onCopy(url)}
+      />
+      <Button
+        size="sm"
+        tone="quiet"
+        icon={ShareIcon}
+        label="Share…"
+        accessibilityLabel="Share link"
+        onPress={() => onShare(url)}
+      />
+      <Button
+        size="sm"
+        tone="quiet"
+        icon={ExternalLinkIcon}
+        label="Open"
         accessibilityLabel="Open the link as your client sees it"
-        className={button}
-      >
-        <ExternalLinkIcon size={16} color={palette.foreground} />
-        <Text className="text-foreground text-body font-semibold">Open</Text>
-      </Pressable>
+        onPress={() => onOpen(url)}
+      />
+    </View>
+  );
+}
+
+/** The grid in outline, in whichever shape it is about to take, while its first page loads. */
+function GridSkeleton({
+  kind,
+  columns,
+  tile,
+  filmWidth,
+}: {
+  kind: KindFilter;
+  columns: number;
+  tile: number;
+  filmWidth: number;
+}) {
+  if (kind === 'audio') return <CardListSkeleton />;
+  const films = kind === 'video';
+  const shape = films
+    ? { width: filmWidth, height: Math.round((filmWidth * 9) / 16) }
+    : { width: tile, height: tile };
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
+      <View className="px-5 pt-4 pb-2.5">
+        <Skeleton style={{ width: 120, height: 21 }} />
+      </View>
+      {Array.from({ length: 5 }, (_, row) => (
+        <View
+          key={row}
+          className="flex-row"
+          style={
+            films
+              ? { gap: FILM_GAP, marginBottom: 16, paddingHorizontal: PAGE_MARGIN }
+              : { gap: HAIRLINE, marginBottom: HAIRLINE }
+          }
+        >
+          {Array.from({ length: films ? 2 : columns }, (_, column) => (
+            <Skeleton key={column} className={films ? 'rounded-[14px]' : 'rounded-none'} style={shape} />
+          ))}
+        </View>
+      ))}
     </View>
   );
 }
 
 /**
- * A bottom sheet with a title. It scrolls, for an album with more sections
- * than a phone is tall.
+ * A bottom sheet whose rows scroll under its title, for an album with more
+ * sections than a phone is tall.
  */
 function Sheet({
   visible,
@@ -2585,116 +2620,14 @@ function Sheet({
 }) {
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
+      <SheetHeader title={title} />
       <ScrollView
         alwaysBounceVertical={false}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16 }}
+        contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingBottom: CARD_PADDING }}
       >
-        <Text className="text-foreground text-heading font-bold mb-4" accessibilityRole="header">
-          {title}
-        </Text>
         {children}
       </ScrollView>
     </BottomSheet>
-  );
-}
-
-/**
- * The album's name and description. A card at the top of the screen, like
- * NameSheet and for the same reason: the fields focus, and the keyboard would
- * cover a bottom sheet whole.
- *
- * Renaming used to be impossible on the phone: the API took a new name all
- * along, and nothing sent one.
- */
-function AlbumDetailsSheet({
-  visible,
-  initialName,
-  initialDescription,
-  saving,
-  onCancel,
-  onSave,
-}: {
-  visible: boolean;
-  initialName: string;
-  initialDescription: string;
-  saving: boolean;
-  onCancel: () => void;
-  onSave: (name: string, description: string) => void;
-}) {
-  const [name, setName] = useState(initialName);
-  const [description, setDescription] = useState(initialDescription);
-  // The window's: this <Modal> covers the upload strip, which zeroes the top.
-  const insets = useWindowInsets();
-  const shade = useShade();
-  const placeholder = usePlaceholderColor();
-  const changed = name.trim() !== initialName || description.trim() !== initialDescription;
-  const ready = name.trim().length > 0 && changed && !saving;
-
-  return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onCancel}>
-      <View className="flex-1">
-        <Pressable
-          className="absolute inset-0"
-          style={{ backgroundColor: shade }}
-          onPress={onCancel}
-          accessibilityRole="button"
-          accessibilityLabel="Cancel"
-        />
-        <View pointerEvents="box-none" className="px-4" style={{ paddingTop: insets.top + 24 }}>
-          <View className="bg-card rounded-3xl px-5 pt-5 pb-4">
-            <Text className="text-foreground text-heading font-bold mb-4" accessibilityRole="header">
-              Edit album
-            </Text>
-            <Text className="text-muted-foreground text-meta font-semibold mb-1.5 ml-1">Name</Text>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              autoFocus
-              maxLength={200}
-              placeholder="Santos wedding"
-              placeholderTextColor={placeholder}
-              returnKeyType="next"
-              accessibilityLabel="Album name"
-              className="rounded-2xl border border-input bg-background px-4 py-3.5 text-foreground text-control"
-            />
-            <Text className="text-muted-foreground text-meta font-semibold mb-1.5 ml-1 mt-4">
-              Description
-            </Text>
-            <TextInput
-              value={description}
-              onChangeText={setDescription}
-              maxLength={2000}
-              multiline
-              placeholder="Optional — the venue, the date, anything worth remembering."
-              placeholderTextColor={placeholder}
-              accessibilityLabel="Album description"
-              className="rounded-2xl border border-input bg-background px-4 py-3 text-foreground text-control min-h-24 max-h-40"
-              style={{ textAlignVertical: 'top' }}
-            />
-            <View className="flex-row gap-3 mt-5">
-              <Pressable
-                onPress={onCancel}
-                accessibilityRole="button"
-                className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-60"
-              >
-                <Text className="text-foreground text-control font-semibold">Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => ready && onSave(name.trim(), description.trim())}
-                disabled={!ready}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !ready }}
-                className={`flex-[2] rounded-2xl py-3.5 items-center ${ready ? 'bg-action active:opacity-60' : 'bg-muted'}`}
-              >
-                <Text className={`text-control font-bold ${ready ? 'text-action-foreground' : 'text-muted-foreground'}`}>
-                  {saving ? 'Saving…' : 'Save'}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </View>
-    </Modal>
   );
 }
 

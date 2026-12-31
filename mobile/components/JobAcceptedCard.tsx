@@ -1,15 +1,19 @@
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { BriefcaseIcon } from 'lucide-react-native';
+import { BriefcaseIcon, ChevronRightIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useBooking, useConfirmBooking, useTheme } from '@/src/hooks';
+import { Button } from '@/components/Button';
+import { CardKindLabel } from '@/components/chat/cards/CardFrame';
+import { LoadFailed } from '@/components/LoadFailed';
+import { Skeleton } from '@/components/Skeleton';
+import { useBooking, useConfirmBooking } from '@/src/hooks';
 import { rateLabel, type Booking, type JobAcceptedContext } from '@/src/api';
-import { alertError } from '@/src/lib/toast';
-import { PALETTES } from '@/theme';
+import { shortDate } from '@/src/lib/dates';
+import { toastError } from '@/src/lib/toast';
 
-cssInterop(BriefcaseIcon, {
-  className: { target: 'style', nativeStyleToProp: { color: true } },
-});
+for (const Icon of [BriefcaseIcon, ChevronRightIcon]) {
+  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+}
 
 /** Matches web's bookingState so both clients say the same words. */
 function stateOf(booking: Booking): string {
@@ -39,101 +43,69 @@ function stateOf(booking: Booking): string {
  * would put two different agreements on one screen.
  */
 export function JobAcceptedCard({ context }: { context: JobAcceptedContext }) {
-  const { booking, isLoading, loadFailed } = useBooking(context.bookingId);
+  const { booking, isLoading, loadFailed, refetch } = useBooking(context.bookingId);
   const confirm = useConfirmBooking(context.bookingId);
   const rate = booking ? rateLabel(booking.rateMinor, booking.currency) : null;
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
+
+  const agree = () =>
+    confirm.mutate(undefined, {
+      onError: (e: Error) => toastError('Couldn’t confirm', e, agree),
+    });
 
   return (
-    <View className="border-border bg-card my-1.5 gap-2 rounded-2xl border p-4">
-      <View className="flex-row items-center gap-1.5">
-        <BriefcaseIcon size={12} className="text-muted-foreground" />
-        <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px]">
-          {context.role ? `Hired as ${context.role}` : 'Hired'}
-        </Text>
-      </View>
+    <View className="my-1.5 gap-2 rounded-[20px] border border-border/40 bg-card p-4">
+      <CardKindLabel icon={BriefcaseIcon} label={context.role ? `Hired as ${context.role}` : 'Hired'} />
 
       <Pressable
         onPress={() => router.push(`/jobs/${context.postSlug}`)}
         accessibilityRole="button"
-        className="active:opacity-60"
+        accessibilityHint="Opens the job"
+        className="-my-1 min-h-[44px] flex-row items-center gap-2 active:opacity-60"
       >
-        <Text className="text-foreground text-body font-bold leading-snug">
-          {context.postTitle}
-        </Text>
+        <Text className="flex-1 text-foreground text-body font-bold">{context.postTitle}</Text>
+        <ChevronRightIcon size={18} className="text-muted-foreground" />
       </Pressable>
 
       {isLoading ? (
-        <ActivityIndicator color={palette.primary} className="my-2" />
+        <View className="gap-2 pt-1" accessible accessibilityLabel="Loading the terms" accessibilityRole="progressbar">
+          <Skeleton style={{ width: '100%', height: 13 }} />
+          <Skeleton style={{ width: '80%', height: 13 }} />
+          <Skeleton style={{ width: '60%', height: 13 }} />
+        </View>
       ) : loadFailed || !booking ? (
         // The card is the only path to the booking from here, so a failed load
         // has to say so rather than quietly show a title and nothing.
-        <Pressable
-          onPress={() => router.push('/bookings')}
-          accessibilityRole="button"
-          className="active:opacity-60"
-        >
-          <Text className="text-muted-foreground text-meta leading-5">
-            Couldn’t load the terms.{' '}
-            <Text className="text-primary font-semibold">Open bookings</Text>
-          </Text>
-        </Pressable>
+        <View className="-mx-4 -mb-2 border-t border-border/40">
+          <LoadFailed inline what="the terms" onRetry={() => void refetch()} />
+        </View>
       ) : (
         <>
-          <View className="border-border gap-1.5 border-t pt-2.5">
-            <Row
-              label="Date"
-              value={
-                booking.eventDate
-                  ? new Date(`${booking.eventDate}T12:00:00`).toLocaleDateString()
-                  : null
-              }
-            />
+          <View className="border-border/40 gap-1.5 border-t pt-2.5">
+            <Row label="Date" value={booking.eventDate ? shortDate(booking.eventDate) : null} />
             <Row label="Location" value={booking.location} />
             <Row label="Rate" value={rate} strong />
           </View>
 
-          <Text className="text-muted-foreground text-meta leading-5">
+          <Text className="text-muted-foreground text-meta">
             {stateOf(booking)}
           </Text>
 
           {/* Only the person hired. The poster wrote the offer; agreeing
               with your own offer is a step with no decision in it. */}
           {!booking.cancelledAt && !booking.confirmed && booking.yourSide === 'creative' && (
-            <Pressable
-              className="items-center rounded-xl py-3 bg-action active:opacity-60"
-              style={{ opacity: confirm.isPending ? 0.5 : 1 }}
-              disabled={confirm.isPending}
-              accessibilityRole="button"
-              onPress={() =>
-                confirm.mutate(undefined, {
-                  onError: (e: Error) => alertError('Couldn’t confirm', e),
-                })
-              }
-            >
-              <Text className="text-meta font-bold text-action-foreground">
-                Confirm these terms
-              </Text>
-            </Pressable>
+            <Button label="Confirm these terms" busy={confirm.isPending && 'Confirming…'} onPress={agree} className="mt-1" />
           )}
 
-          <Pressable
-            className="border-border items-center rounded-xl border py-3 active:opacity-60"
-            accessibilityRole="button"
+          <Button
+            tone="quiet"
+            // Only the poster gets an offer to change them. The creative is
+            // looking at somebody else's terms, and this chat is where they
+            // say what they think of them.
+            label={booking.yourSide === 'poster' && !booking.cancelledAt ? 'Change the terms' : 'View booking'}
             onPress={() => router.push(`/bookings/${booking.id}`)}
-          >
-            <Text className="text-foreground text-meta font-bold">
-              {/* Only the poster gets an offer to change them. The creative is
-                  looking at somebody else's terms, and this chat is where they
-                  say what they think of them. */}
-              {booking.yourSide === 'poster' && !booking.cancelledAt
-                ? 'Change the terms'
-                : 'View booking'}
-            </Text>
-          </Pressable>
+          />
 
-          <Text className="text-muted-foreground text-meta leading-5">
+          <Text className="text-muted-foreground text-meta">
             A record of what you agreed, not a legal contract.{' '}
             {booking.yourSide === 'poster'
               ? 'Changing anything clears their confirmation, so you cannot alter agreed terms on your own.'

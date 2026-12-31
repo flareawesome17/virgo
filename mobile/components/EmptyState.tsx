@@ -1,21 +1,9 @@
-import { Pressable, Text, View } from 'react-native';
-import { cssInterop } from 'nativewind';
+import { Text, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { PressableScale } from '@/components/PressableScale';
+import { Button, TextButton } from '@/components/Button';
+import { useTheme } from '@/src/hooks';
 import { useRevealOnMount } from '@/src/providers/ChromeProvider';
-
-/**
- * The icons arrive from the caller, so they are registered here — once each,
- * as the app's rule asks, and not again on every render.
- */
-const registered = new WeakSet<LucideIcon>();
-function withColour(Icon: LucideIcon): LucideIcon {
-  if (!registered.has(Icon)) {
-    cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-    registered.add(Icon);
-  }
-  return Icon;
-}
+import { PALETTES, softFill } from '@/theme';
 
 /**
  * What a screen says when there is nothing in it yet.
@@ -35,6 +23,9 @@ export function EmptyState({
   body,
   action,
   secondary,
+  compact,
+  fill,
+  onDark,
 }: {
   icon: LucideIcon;
   title: string;
@@ -43,44 +34,34 @@ export function EmptyState({
   action?: { label: string; onPress: () => void; icon?: LucideIcon };
   /** A quieter second way, as a text link. */
   secondary?: { label: string; onPress: () => void };
+  /** In a sheet or a card, where a page's worth of room would be too much. */
+  compact?: boolean;
+  /** Alone on its page: in the middle of it. Under a search or other content it stays just below that. In a list, the content needs flexGrow 1. */
+  fill?: boolean;
+  /** On a screen that is dark in both themes (the films, the viewer): the same, in light ink. Not with `secondary`. */
+  onDark?: boolean;
 }) {
   // Nothing here scrolls, so it is the one place hidden bars can come back.
   useRevealOnMount();
-  withColour(Icon);
-  const ActionIcon = action?.icon ? withColour(action.icon) : undefined;
+  const { isDark } = useTheme();
+  const ink = (isDark || onDark ? PALETTES.dark : PALETTES.light).primary;
 
   return (
-    <View className="items-center px-10 py-12">
-      <View className="w-16 h-16 rounded-full bg-primary/10 items-center justify-center">
-        <Icon size={26} className="text-primary" />
+    <View className={`items-center px-10 ${compact ? 'py-8' : 'py-12'} ${fill ? 'grow justify-center' : ''}`}>
+      <View
+        className={`rounded-full items-center justify-center ${compact ? 'w-12 h-12' : 'w-16 h-16'}`}
+        style={{ backgroundColor: softFill(ink) }}
+      >
+        <Icon size={compact ? 22 : 26} color={ink} />
       </View>
-      <Text accessibilityRole="header" className="text-foreground text-heading font-bold text-center mt-4">
+      <Text accessibilityRole="header" className={`${onDark ? 'text-white' : 'text-foreground'} text-heading font-bold text-center mt-4`}>
         {title}
       </Text>
       {body ? (
-        <Text className="text-muted-foreground text-meta leading-5 text-center mt-1.5">{body}</Text>
+        <Text className={`${onDark ? 'text-white/65' : 'text-muted-foreground'} text-meta text-center mt-1.5`}>{body}</Text>
       ) : null}
-      {action ? (
-        <PressableScale
-          onPress={action.onPress}
-          accessibilityRole="button"
-          style={{ marginTop: 24 }}
-          className="min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-action px-6"
-        >
-          {ActionIcon ? <ActionIcon size={16} className="text-action-foreground" /> : null}
-          <Text className="text-action-foreground text-body font-bold">{action.label}</Text>
-        </PressableScale>
-      ) : null}
-      {secondary ? (
-        <Pressable
-          onPress={secondary.onPress}
-          accessibilityRole="button"
-          hitSlop={8}
-          className="mt-3 min-h-11 justify-center active:opacity-60"
-        >
-          <Text className="text-primary text-body font-semibold">{secondary.label}</Text>
-        </Pressable>
-      ) : null}
+      {action ? <Button label={action.label} icon={action.icon} onPress={action.onPress} className="mt-5" /> : null}
+      {secondary ? <TextButton label={secondary.label} onPress={secondary.onPress} className="mt-2 px-3" /> : null}
     </View>
   );
 }

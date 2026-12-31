@@ -1,16 +1,11 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, Text, TextInput, View } from 'react-native';
-import { EyeIcon, EyeOffIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { useEffect } from 'react';
+import { Text, View } from 'react-native';
 import type { DeleteProof } from '@/src/api';
 import { useDeleteProof } from '@/src/hooks/useDeleteProof';
-import { useWindowInsets } from '@/src/lib/window-insets';
-import { useShade } from '@/components/BottomSheet';
-import { usePlaceholderColor } from '@/components/Form';
-
-for (const Icon of [EyeIcon, EyeOffIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+import { PasswordInput } from '@/components/auth/AuthFields';
+import { Button, TextButton } from '@/components/Button';
+import { DialogCard, DialogError } from '@/components/DialogCard';
+import { FormInput } from '@/components/Form';
 
 /**
  * "Delete X?", with the password — and, with two-factor on, the code emailed
@@ -30,6 +25,7 @@ export function DeleteConfirmSheet({
   title,
   message,
   confirmLabel = 'Delete',
+  busyLabel = 'Deleting…',
   purpose = 'delete',
   tone = 'destructive',
   onCancel,
@@ -41,6 +37,8 @@ export function DeleteConfirmSheet({
   /** What deleting it does, in a sentence or two. */
   message: string;
   confirmLabel?: string;
+  /** What the button says while it works. Give it with `confirmLabel`. */
+  busyLabel?: string;
   /**
    * 'pay_details': the same two steps before a way clients pay is added,
    * changed or removed. The emailed code is asked for that.
@@ -54,10 +52,6 @@ export function DeleteConfirmSheet({
   onDone: () => void;
 }) {
   const form = useDeleteProof(purpose);
-  const [showPassword, setShowPassword] = useState(false);
-  const insets = useWindowInsets();
-  const shade = useShade();
-  const placeholder = usePlaceholderColor();
 
   // A fresh, empty field each time it opens: a password must not wait in
   // memory for the next delete.
@@ -65,7 +59,6 @@ export function DeleteConfirmSheet({
   useEffect(() => {
     if (visible) {
       reset();
-      setShowPassword(false);
     }
   }, [visible, reset]);
 
@@ -84,133 +77,63 @@ export function DeleteConfirmSheet({
     onCancel();
   };
 
+  const note = form.notice ?? (form.step === 'password' && form.twoFactor ? 'Two-factor is on, so we will email you a code next.' : null);
+
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={cancel}>
-      <View className="flex-1">
-        <Pressable
-          className="absolute inset-0"
-          style={{ backgroundColor: shade }}
-          onPress={cancel}
-          accessibilityRole="button"
-          accessibilityLabel="Cancel"
-        />
-        {/* box-none: a tap beside the card falls through to the scrim and closes it. */}
-        <View pointerEvents="box-none" className="px-4" style={{ paddingTop: insets.top + 24 }}>
-          <View className="bg-card rounded-3xl px-5 pt-5 pb-4">
-            <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
-              {title}
-            </Text>
-            <Text className="text-muted-foreground text-meta mt-1.5 mb-4">{message}</Text>
-
-            {form.step === 'password' ? (
-              <View className="rounded-2xl border border-input bg-background flex-row items-center px-4">
-                <TextInput
-                  value={form.password}
-                  onChangeText={form.setPassword}
-                  autoFocus
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="current-password"
-                  textContentType="password"
-                  placeholder="Your Virgo password"
-                  placeholderTextColor={placeholder}
-                  returnKeyType="go"
-                  onSubmitEditing={() => void submit()}
-                  accessibilityLabel="Your password"
-                  className="flex-1 py-3.5 text-foreground text-control"
-                />
-                <Pressable
-                  onPress={() => setShowPassword((shown) => !shown)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-                  className="pl-3 active:opacity-60"
-                >
-                  {showPassword ? (
-                    <EyeOffIcon size={17} className="text-muted-foreground" />
-                  ) : (
-                    <EyeIcon size={17} className="text-muted-foreground" />
-                  )}
-                </Pressable>
-              </View>
-            ) : (
-              <TextInput
-                value={form.code}
-                onChangeText={form.setCode}
-                autoFocus
-                autoCapitalize="characters"
-                autoCorrect={false}
-                textContentType="oneTimeCode"
-                autoComplete="one-time-code"
-                placeholder="Email or recovery code"
-                placeholderTextColor={placeholder}
-                returnKeyType="go"
-                onSubmitEditing={() => void submit()}
-                accessibilityLabel="The code from the email"
-                className="rounded-2xl border border-input bg-background px-4 py-3.5 text-foreground text-control"
-              />
-            )}
-
-            {form.notice ? (
-              <Text className="text-muted-foreground text-meta mt-2 ml-1">{form.notice}</Text>
-            ) : form.step === 'password' && form.twoFactor ? (
-              <Text className="text-muted-foreground text-meta mt-2 ml-1">
-                Two-factor is on, so we will email you a code next.
-              </Text>
-            ) : null}
-            {form.step === 'code' ? (
-              <Pressable
-                onPress={() => void form.resend()}
-                disabled={form.busy}
-                accessibilityRole="button"
-                hitSlop={12}
-                className="self-start mt-2 ml-1 active:opacity-60"
-              >
-                <Text className="text-action text-meta font-semibold">Send a new code</Text>
-              </Pressable>
-            ) : null}
-            {form.error ? (
-              <View className="bg-destructive/10 rounded-xl px-3 py-2.5 mt-3">
-                <Text className="text-destructive text-body" accessibilityLiveRegion="polite">
-                  {form.error}
-                </Text>
-              </View>
-            ) : null}
-
-            <View className="flex-row gap-3 mt-5">
-              <Pressable
-                onPress={cancel}
-                disabled={form.busy}
-                accessibilityRole="button"
-                className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-60"
-              >
-                <Text className="text-foreground text-control font-semibold">Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => void submit()}
-                disabled={!ready}
-                accessibilityRole="button"
-                className={`flex-[2] rounded-2xl py-3.5 items-center justify-center ${
-                  ready ? `${tone === 'action' ? 'bg-action' : 'bg-destructive-solid'} active:opacity-60` : 'bg-muted'
-                }`}
-              >
-                {form.busy ? (
-                  <ActivityIndicator color="white" />
-                ) : (
-                  <Text
-                    className={`text-control font-bold ${
-                      ready ? (tone === 'action' ? 'text-action-foreground' : 'text-white') : 'text-muted-foreground'
-                    }`}
-                  >
-                    {label}
-                  </Text>
-                )}
-              </Pressable>
-            </View>
-          </View>
-        </View>
+    <DialogCard
+      visible={visible}
+      title={title}
+      message={message}
+      onClose={cancel}
+      buttons={
+        <>
+          <Button tone="quiet" label="Cancel" onPress={cancel} disabled={form.busy} className="flex-1" />
+          <Button
+            tone={tone === 'action' ? 'main' : 'danger'}
+            label={label}
+            busy={form.busy && (label === confirmLabel ? busyLabel : 'Checking…')}
+            disabled={!ready}
+            onPress={() => void submit()}
+            className="flex-1"
+          />
+        </>
+      }
+    >
+      <View className="gap-2">
+        {form.step === 'password' ? (
+          <PasswordInput
+            value={form.password}
+            onChangeText={form.setPassword}
+            autoFocus
+            autoCorrect={false}
+            autoComplete="current-password"
+            textContentType="password"
+            placeholder="Your Virgo password"
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+            accessibilityLabel="Your password"
+          />
+        ) : (
+          <FormInput
+            value={form.code}
+            onChangeText={form.setCode}
+            autoFocus
+            autoCapitalize="characters"
+            autoCorrect={false}
+            textContentType="oneTimeCode"
+            autoComplete="one-time-code"
+            placeholder="Email or recovery code"
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+            accessibilityLabel="The code from the email"
+          />
+        )}
+        {note ? <Text className="text-muted-foreground text-meta">{note}</Text> : null}
+        {form.step === 'code' ? (
+          <TextButton small label="Send a new code" onPress={() => void form.resend()} disabled={form.busy} className="self-start" />
+        ) : null}
+        {form.error ? <DialogError>{form.error}</DialogError> : null}
       </View>
-    </Modal>
+    </DialogCard>
   );
 }

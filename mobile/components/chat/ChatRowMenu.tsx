@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -12,7 +12,7 @@ import {
   Trash2Icon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { BottomSheet } from '@/components/BottomSheet';
+import { useConfirm } from '@/components/ConfirmSheet';
 import { MAX_PINNED_CHATS, type Conversation, type ListStatePatch } from '@/src/api';
 import {
   useDeleteConversation,
@@ -20,7 +20,8 @@ import {
   useMuteChat,
   useSetListState,
 } from '@/src/hooks/useChat';
-import { chatError, MUTE_OPTIONS } from './chat-words';
+import { toast, toastError } from '@/src/lib/toast';
+import { chatError } from './chat-words';
 import { looksUnread, previewLine, RowAvatar } from './ConversationRow';
 import {
   HOLD_GAP,
@@ -32,6 +33,7 @@ import {
   type HeldRect,
   type HoldMenuEntry,
 } from './HoldOverlay';
+import { MuteSheet } from './MuteSheet';
 
 for (const Icon of [
   ArchiveIcon, ArchiveRestoreIcon, BellIcon, BellOffIcon, MailOpenIcon, MessageSquareDotIcon,
@@ -53,28 +55,27 @@ function isMuted(c: Conversation): boolean {
  * unread, Mute, Archive and Delete chat — each the other way round when it
  * already is.
  *
- * Returns what the list renders (the overlay, the mute sheet) and `hold`, for
- * the rows. `pinnedCount` is how many are pinned already, so a sixth is
+ * Returns what the list renders (the overlay, the mute sheet, the question
+ * before a delete) and `hold`, for the rows. `pinnedCount` is how many are pinned already, so a sixth is
  * answered here before the server has to. In Archived the menu offers
  * Unarchive and no Pin, which would quietly take it out of Archived.
  */
 export function useChatRowMenu({
   archivedList = false,
   pinnedCount,
-  onNotice,
 }: {
   archivedList?: boolean;
   pinnedCount: number;
-  onNotice: (text: string) => void;
 }) {
   const setListState = useSetListState();
   const markRead = useMarkThreadRead();
   const mute = useMuteChat();
   const remove = useDeleteConversation();
+  const confirm = useConfirm();
 
   const [held, setHeld] = useState<{ item: Conversation; rect: HeldRect } | null>(null);
   const [muteFor, setMuteFor] = useState<Conversation | null>(null);
-  /** What to do once the overlay has gone: an alert or a sheet cannot open over it. */
+  /** What to do once the overlay has gone: a question or a sheet cannot open over it. */
   const afterClose = useRef<(() => void) | null>(null);
 
   const hold = useCallback((item: Conversation, rect: HeldRect) => setHeld({ item, rect }), []);
@@ -98,30 +99,32 @@ export function useChatRowMenu({
     setListState.mutate(
       { conversationId: item.id, patch: change },
       {
-        onSuccess: () => done && onNotice(done),
-        onError: (err) => Alert.alert(failed, chatError(err)),
+        onSuccess: () => done && toast(done),
+        onError: (err) => toastError(failed, err, () => patch(item, change, failed, done)),
       },
     );
 
-  const confirmDelete = (item: Conversation) => {
-    Alert.alert(
-      'Delete conversation',
-      item.isGroup
+  const markItRead = (item: Conversation) =>
+    markRead.mutate(item.id, {
+      onError: (err) => toastError("Couldn't mark it read", err, () => markItRead(item)),
+    });
+
+  /** 0 turns its notifications back on. */
+  const setMute = (item: Conversation, minutes: number) =>
+    mute.mutate(
+      { conversationId: item.id, minutes },
+      { onError: (err) => toastError('Couldn’t change notifications', err, () => setMute(item, minutes)) },
+    );
+
+  const confirmDelete = (item: Conversation) =>
+    confirm.ask({
+      title: 'Delete chat?',
+      message: item.isGroup
         ? 'This removes the conversation and its history from your app, and leaves the group.'
         : 'This clears the conversation from your app. The other person keeps their copy, and a new message from them will start the thread again.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () =>
-            remove.mutate(item.id, {
-              onError: (err) => Alert.alert('Couldn’t delete', chatError(err)),
-            }),
-        },
-      ],
-    );
-  };
+      onConfirm: () => remove.mutateAsync(item.id),
+      explain: chatError,
+    });
 
   const entries = (item: Conversation): HoldMenuEntry[] => {
     const list: HoldMenuEntry[] = [];
@@ -141,10 +144,10 @@ export function useChatRowMenu({
               onPress: () =>
                 closeThen(() => {
                   if (pinnedCount >= MAX_PINNED_CHATS) {
-                    Alert.alert(
-                      `You can pin up to ${MAX_PINNED_CHATS} chats`,
-                      'Unpin one to make room for this one.',
-                    );
+                    toast({
+                      text: `You can pin up to ${MAX_PINNED_CHATS} chats. Unpin one to make room for this one.`,
+                      icon: 'none',
+                    });
                     return;
                   }
                   patch(item, { pinned: true }, "Couldn't pin it");
@@ -158,12 +161,7 @@ export function useChatRowMenu({
             key: 'read',
             label: 'Mark as read',
             Icon: MailOpenIcon,
-            onPress: () =>
-              closeThen(() =>
-                markRead.mutate(item.id, {
-                  onError: (err) => Alert.alert("Couldn't mark it read", chatError(err)),
-                }),
-              ),
+            onPress: () => closeThen(() => markItRead(item)),
           }
         : {
             key: 'unread',
@@ -176,13 +174,7 @@ export function useChatRowMenu({
             key: 'unmute',
             label: 'Unmute',
             Icon: BellIcon,
-            onPress: () =>
-              closeThen(() =>
-                mute.mutate(
-                  { conversationId: item.id, minutes: 0 },
-                  { onError: (err) => Alert.alert('Couldn’t change notifications', chatError(err)) },
-                ),
-              ),
+            onPress: () => closeThen(() => setMute(item, 0)),
           }
         : {
             key: 'mute',
@@ -232,11 +224,7 @@ export function useChatRowMenu({
   const applyMute = (minutes: number) => {
     const item = muteFor;
     setMuteFor(null);
-    if (!item) return;
-    mute.mutate(
-      { conversationId: item.id, minutes },
-      { onError: (err) => Alert.alert('Couldn’t change notifications', chatError(err)) },
-    );
+    if (item) setMute(item, minutes);
   };
 
   const element = (
@@ -257,14 +245,14 @@ export function useChatRowMenu({
               <RowAvatar item={held.item} />
               <View className="flex-1 min-w-0 py-2.5">
                 <Text
-                  className={`text-foreground text-control leading-[22px] ${
-                    looksUnread(held.item) ? 'font-bold' : 'font-medium'
+                  className={`text-foreground text-body ${
+                    looksUnread(held.item) ? 'font-bold' : 'font-semibold'
                   }`}
                   numberOfLines={1}
                 >
                   {held.item.title}
                 </Text>
-                <Text className="text-muted-foreground text-meta leading-5" numberOfLines={1}>
+                <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                   {previewLine(held.item)}
                 </Text>
               </View>
@@ -274,38 +262,9 @@ export function useChatRowMenu({
         ) : null}
       </HoldOverlay>
 
-      <BottomSheet visible={!!muteFor} onClose={() => setMuteFor(null)}>
-        <View className="px-5 pt-2 pb-5">
-          <Text className="text-foreground text-heading leading-6 font-bold" accessibilityRole="header">
-            Mute for how long?
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-[18px] mt-1">
-            Messages keep arriving and wait in the chat. They just will not
-            sound, show a banner or add to the badge.
-          </Text>
-          <View className="mt-4">
-            {MUTE_OPTIONS.map((option, i) => (
-              <Pressable
-                key={option.minutes}
-                onPress={() => applyMute(option.minutes)}
-                accessibilityRole="button"
-                className={`py-3.5 min-h-[48px] justify-center active:opacity-60 ${
-                  i < MUTE_OPTIONS.length - 1 ? 'border-b border-border/40' : ''
-                }`}
-              >
-                <Text className="text-foreground text-control">{option.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Pressable
-            onPress={() => setMuteFor(null)}
-            accessibilityRole="button"
-            className="mt-4 bg-muted rounded-[14px] h-11 items-center justify-center active:scale-[0.97]"
-          >
-            <Text className="text-foreground text-body font-semibold">Cancel</Text>
-          </Pressable>
-        </View>
-      </BottomSheet>
+      <MuteSheet visible={!!muteFor} onClose={() => setMuteFor(null)} onPick={applyMute} />
+
+      {confirm.element}
     </>
   );
 

@@ -7,27 +7,25 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { RemoteImage } from '@/components/RemoteImage';
 import { VideoThumbnail } from '@/components/VideoThumbnail';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import {
-  runOnJS,
-} from 'react-native-reanimated';
+import { runOnJS } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import {
-  ArrowLeftIcon,
-  FilmIcon,
-  UploadIcon,
-} from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { FilmIcon, UploadIcon } from 'lucide-react-native';
 import { useAlbum, useAlbumFiles } from '@/src/hooks';
+import { EmptyState } from '@/components/EmptyState';
+import { LightStatusBar } from '@/components/LightStatusBar';
 import { LoadFailed } from '@/components/LoadFailed';
+import { goBackOr } from '@/components/ScreenHeader';
+import { CardListSkeleton } from '@/components/Skeleton';
+import { ViewerBar } from '@/components/ViewerBar';
+import { INK_ROOM } from '@/src/lib/ink-room';
+import { usePageBottom } from '@/src/lib/layout';
 import { useVideoPlayback } from '@/src/providers/VideoPlayerProvider';
 import {
-  CHROME_HEIGHT,
   DEFAULT_DENSITY,
   densitiesFor,
   HAIRLINE,
@@ -37,12 +35,13 @@ import {
 } from '@/src/lib/media-grid';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [ArrowLeftIcon, FilmIcon, UploadIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+/** Narrower than this, a tile has no room for "Getting ready". */
+const ROOM_FOR_WORDS = 96;
 
-/** How far the skip buttons jump. Ten is the iOS figure and the muscle memory. */
-
+/**
+ * An album's films, on their own, in a room that is dark in both themes: its
+ * bar, its headings and its empty and failed states are in light ink.
+ */
 export default function VideosScreen() {
   const params = useLocalSearchParams<{
     albumId: string;
@@ -55,6 +54,7 @@ export default function VideosScreen() {
   const { albumId } = params;
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   // Which film is playing belongs to the app now, not to this screen — that
   // is what lets it keep playing after you go back to the album.
   const { open: openFilm } = useVideoPlayback();
@@ -118,51 +118,53 @@ export default function VideosScreen() {
         className="flex-row"
         style={{ gap: HAIRLINE, marginBottom: HAIRLINE }}
       >
-        {row.items.map((file) => (
-          <Pressable
-            key={file.key}
-            onPress={() => openFilm(file, files)}
-            style={{ width: tile, height: tile }}
-            className="bg-white/[0.04] active:opacity-60"
-            accessibilityRole="button"
-            accessibilityLabel={`Play ${file.originalName}`}
-          >
-            {file.posterUrl ? (
-              <RemoteImage
-                source={{ uri: file.posterUrl }}
-                style={{ width: '100%', height: '100%' }}
-                contentFit="cover"
-                transition={140}
-                recyclingKey={file.key}
-              />
-            ) : (
-              <View className="flex-1 items-center justify-center">
-                <VideoThumbnail size={Math.min(72, Math.round(tile * 0.46))} />
-              </View>
-            )}
-            {/* Duration bottom-right over a scrim, which is where every video
-                grid worth copying puts it, and the only metadata a thumbnail
-                actually needs. */}
-            <LinearGradient
-              colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)']}
-              style={{
-                position: 'absolute',
-                bottom: 0,
-                left: 0,
-                right: 0,
-                height: 34,
-              }}
-              pointerEvents="none"
-            />
-            <Text className="absolute bottom-1 right-1.5 text-white text-meta font-medium">
-              {file.durationMs
-                ? clock(file.durationMs / 1000)
-                : file.processingStatus === 'pending'
-                  ? '...'
-                  : ''}
-            </Text>
-          </Pressable>
-        ))}
+        {row.items.map((file) => {
+          const waiting = tile < ROOM_FOR_WORDS ? '…' : 'Getting ready';
+          const length = file.durationMs
+            ? clock(file.durationMs / 1000)
+            : file.processingStatus === 'pending'
+              ? waiting
+              : null;
+          return (
+            <Pressable
+              key={file.key}
+              onPress={() => openFilm(file, files)}
+              style={{ width: tile, height: tile }}
+              className="bg-white/[0.04] active:opacity-60"
+              accessibilityRole="button"
+              accessibilityLabel={`Play ${file.originalName}${
+                file.durationMs
+                  ? `, ${clock(file.durationMs / 1000)}`
+                  : file.processingStatus === 'pending'
+                    ? ', getting ready'
+                    : ''
+              }`}
+            >
+              {file.posterUrl ? (
+                <RemoteImage
+                  source={{ uri: file.posterUrl }}
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="cover"
+                  transition={140}
+                  recyclingKey={file.key}
+                />
+              ) : (
+                <View className="flex-1 items-center justify-center">
+                  <VideoThumbnail size={Math.min(72, Math.round(tile * 0.46))} />
+                </View>
+              )}
+              {/* Its length, bottom right, as on a film in the album's own grid. */}
+              {length ? (
+                <View className="absolute right-1 bottom-1 max-w-[92%] rounded-md bg-scrim/70 px-1.5 py-0.5">
+                  <Text numberOfLines={1} className="text-white text-eyebrow font-semibold">
+                    {length}
+                    {INK_ROOM}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
+          );
+        })}
         {row.items.length < columns &&
           Array.from({ length: columns - row.items.length }).map((_, index) => (
             <View key={`gap-${index}`} style={{ width: tile, height: tile }} />
@@ -174,6 +176,19 @@ export default function VideosScreen() {
 
   return (
     <View className="flex-1" style={{ backgroundColor: PALETTES.dark.background }}>
+      <LightStatusBar />
+      <ViewerBar
+        solid
+        top={insets.top}
+        title={album?.name || 'Films'}
+        // Not "0 films" while they are on their way.
+        detail={
+          filesQuery.data
+            ? `${filesQuery.counts.video.toLocaleString()} ${filesQuery.counts.video === 1 ? 'film' : 'films'}`
+            : undefined
+        }
+        onClose={() => goBackOr(`/albums/${albumId}`)}
+      />
       <GestureDetector gesture={pinch}>
         <View className="flex-1">
           <SectionList
@@ -181,17 +196,14 @@ export default function VideosScreen() {
             keyExtractor={(row) => `${columns}-${row.firstIndex}`}
             renderItem={renderRow}
             renderSectionHeader={({ section }) => (
-              <View className="px-4 pt-5 pb-2" style={{ backgroundColor: PALETTES.dark.background }}>
-                <Text className="text-white text-body font-semibold tracking-[-0.2px]">
+              <View className="px-5 pt-4 pb-2.5" style={{ backgroundColor: PALETTES.dark.background }}>
+                <Text accessibilityRole="header" className="text-white text-body font-bold">
                   {section.title}
                 </Text>
               </View>
             )}
             stickySectionHeadersEnabled
-            contentContainerStyle={{
-              paddingTop: CHROME_HEIGHT,
-              paddingBottom: Math.max(40, insets.bottom + 32),
-            }}
+            contentContainerStyle={{ flexGrow: 1, paddingBottom: pageBottom }}
             onEndReachedThreshold={0.6}
             onEndReached={() => {
               if (filesQuery.hasNextPage && !filesQuery.isFetchingNextPage) {
@@ -204,83 +216,31 @@ export default function VideosScreen() {
                 onRefresh={refresh}
                 // The room is dark whatever the phone's theme, so the dark one's colour.
                 tintColor={PALETTES.dark.primary}
-                progressViewOffset={CHROME_HEIGHT}
               />
             }
             ListEmptyComponent={
-              filesQuery.isLoading ? null : filesQuery.loadFailed ? (
-                <View className="px-6 pt-20">
-                  <LoadFailed
-                    what="these films"
-                    onRetry={() => filesQuery.refetch()}
-                  />
-                </View>
+              filesQuery.isLoading ? (
+                <CardListSkeleton onDark />
+              ) : filesQuery.loadFailed ? (
+                <LoadFailed onDark what="these films" onRetry={() => void filesQuery.refetch()} />
               ) : (
-                <Empty albumId={albumId} />
+                <EmptyState
+                  fill
+                  onDark
+                  icon={FilmIcon}
+                  title="No films yet"
+                  body="Upload a video and Virgo will prepare it for playback."
+                  action={{
+                    label: 'Upload video',
+                    onPress: () => router.push(`/albums/upload?albumId=${albumId}&kind=media`),
+                    icon: UploadIcon,
+                  }}
+                />
               )
             }
           />
         </View>
       </GestureDetector>
-
-      <SafeAreaView edges={['top']} className="absolute top-0 left-0 right-0">
-        <LinearGradient
-          colors={['rgba(14,12,11,0.94)', 'rgba(14,12,11,0)']}
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 130,
-          }}
-          pointerEvents="none"
-        />
-        <View className="px-4 pt-2 pb-3 flex-row items-center gap-3">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back"
-            onPress={() => router.back()}
-            hitSlop={8}
-            className="w-11 h-11 rounded-full bg-black/40 items-center justify-center active:opacity-60"
-          >
-            <ArrowLeftIcon size={19} color="#fff" />
-          </Pressable>
-          <View className="flex-1 min-w-0">
-            <Text
-              className="text-white text-heading font-semibold tracking-[-0.3px]"
-              numberOfLines={1}
-            >
-              {album?.name || 'Films'}
-            </Text>
-            <Text className="text-white/45 text-meta mt-0.5">
-              {filesQuery.counts.video}{' '}
-              {filesQuery.counts.video === 1 ? 'film' : 'films'}
-            </Text>
-          </View>
-        </View>
-      </SafeAreaView>
-    </View>
-  );
-}
-
-function Empty({ albumId }: { albumId: string }) {
-  return (
-    <View className="items-center px-8 pt-24">
-      <FilmIcon size={40} color="rgba(255,255,255,.22)" strokeWidth={1.5} />
-      <Text className="text-white text-heading font-semibold mt-5">
-        No films yet
-      </Text>
-      <Text className="text-white/40 text-body text-center mt-2 leading-5">
-        Upload a video and Virgo will prepare it for playback.
-      </Text>
-      <Pressable
-        onPress={() =>
-          router.push(`/albums/upload?albumId=${albumId}&kind=media`)
-        }
-        accessibilityRole="button"
-        className="mt-7 min-h-11 bg-action rounded-full px-6 py-3 flex-row items-center gap-2 active:opacity-60"
-      >
-        <UploadIcon size={17} color={PALETTES.dark.actionForeground} />
-        <Text className="text-action-foreground text-body font-semibold">Upload video</Text>
-      </Pressable>
     </View>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { View, Text, Pressable, ActivityIndicator } from 'react-native';
+import { View, Text, ActivityIndicator } from 'react-native';
 import { Redirect, Stack, router, type ErrorBoundaryProps } from 'expo-router';
+import { CloudOffIcon, RotateCwIcon } from 'lucide-react-native';
 import {
   useAuth,
   useMessageAlerts,
@@ -13,7 +14,9 @@ import {
 } from '@/src/hooks';
 import { PALETTES } from '@/theme';
 import {
+  Button,
   FinishSetupSheets,
+  TextButton,
   UploadRing,
   VerifyEmailBanner,
   VideoSurface,
@@ -40,8 +43,8 @@ export const unstable_settings = {
 };
 
 /**
- * The forms that make something — everything the Create sheet opens. They
- * rise from the bottom as modals and close with an X (FormHeader): making a
+ * The forms that make or change something — everything the Create sheet opens,
+ * and the settings of what it made. They rise from the bottom as modals and close with an X (FormHeader): making a
  * thing is a task you finish or abandon, not a place you go further into.
  *
  * Full-screen rather than the card-style sheet iOS swipes away. These forms
@@ -53,7 +56,11 @@ const CREATE_FORMS = [
   'showcase/new',
   'jobs/new',
   'workspaces/create',
+  'workspaces/[id]/edit',
+  'workspaces/[id]/invite',
+  'workspaces/[id]/member/[memberId]',
   'albums/create',
+  'albums/upload',
   'schedule/create',
   'schedule/reminders/create',
   'money/new',
@@ -65,6 +72,8 @@ const CREATE_FORMS = [
   'chat/[id]/plan-date',
   // Photos or a file from this phone, checked before they go.
   'chat/[id]/send-files',
+  'chat/[id]/share-album',
+  'chat/new',
   // Not a form, but held up to a client the same way: it rises over
   // whatever you were doing and closes with an X, back to it.
   'money/pay-methods/show',
@@ -142,37 +151,35 @@ export default function AppLayout() {
     // way off this screen at all — someone who wanted a different account, or
     // whose server really was gone for good, could only uninstall.
     const busy = isCheckingSession || signOut.isPending;
+    //
+    // It looks as LoadFailed does, by hand: that one has no way to say it is
+    // trying, nor a second way out.
     return (
       <View className="flex-1 items-center justify-center bg-background px-10">
-        <Text className="text-foreground text-heading font-bold">Can’t reach the server</Text>
-        <Text className="text-muted-foreground text-meta text-center mt-2">
+        <CloudOffIcon size={30} color={palette.mutedForeground} />
+        <Text accessibilityRole="header" className="text-foreground text-heading font-bold mt-3 text-center">
+          Can’t reach the server
+        </Text>
+        <Text className="text-muted-foreground text-meta text-center mt-1.5">
           Check your connection and try again. You are still signed in.
         </Text>
-        <Pressable
+        <Button
+          tone="quiet"
+          icon={RotateCwIcon}
+          label="Try again"
           onPress={() => retrySession()}
+          busy={isCheckingSession && 'Trying again…'}
           disabled={busy}
-          accessibilityRole="button"
-          accessibilityState={{ busy: isCheckingSession, disabled: busy }}
-          className="mt-6 min-w-[140px] items-center bg-action rounded-2xl px-8 py-3.5 active:scale-[0.97]"
-          style={{ opacity: signOut.isPending ? 0.5 : 1 }}
-        >
-          {isCheckingSession ? (
-            <ActivityIndicator color={palette.actionForeground} />
-          ) : (
-            <Text className="text-action-foreground text-control font-bold">Retry</Text>
-          )}
-        </Pressable>
-        <Pressable
+          className="mt-5"
+        />
+        <TextButton
+          tone="quiet"
+          label="Sign out"
           onPress={() => signOut.mutate()}
+          busy={signOut.isPending && 'Signing out…'}
           disabled={busy}
-          accessibilityRole="button"
-          hitSlop={8}
-          className="mt-4 px-4 py-2 active:opacity-60"
-        >
-          <Text className="text-muted-foreground text-meta font-semibold">
-            {signOut.isPending ? 'Signing out…' : 'Sign out'}
-          </Text>
-        </Pressable>
+          className="mt-2 px-3"
+        />
       </View>
     );
   }

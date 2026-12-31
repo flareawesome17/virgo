@@ -1,14 +1,13 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { PlusIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { IconButton } from '@/components/Button';
 import { ChoiceChip, ChoiceChips, FormInput, FormLabel } from '@/components/Form';
-
-cssInterop(PlusIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+import { SectionHeading } from '@/components/SectionHeading';
 
 /** How much of a field's room is used, beside its label or under it. */
 export function Count({ used, of }: { used: number; of: string }) {
   return (
-    <Text className="text-muted-foreground text-meta leading-4">
+    <Text className="text-muted-foreground text-meta">
       {used.toLocaleString('en-US')} of {of}
     </Text>
   );
@@ -50,18 +49,9 @@ export function CraftSection({
   return (
     <>
       <View className="gap-2.5">
-        <View className="gap-0.5">
-          <Text
-            accessibilityRole="header"
-            className="text-foreground text-heading leading-6 font-bold tracking-[-0.2px]"
-          >
-            How it was made
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-[18px]">
-            One thing another photographer could use. This is what turns a scroll into
-            something worth keeping.
-          </Text>
-        </View>
+        <SectionHeading note="One thing another photographer could use. This is what turns a scroll into something worth keeping.">
+          How it was made
+        </SectionHeading>
         <FormInput
           value={note}
           onChangeText={onNote}
@@ -109,20 +99,15 @@ export function CraftSection({
             // Room for the plus, which sits inside the field's right end.
             style={{ paddingRight: 36 }}
           />
-          <Pressable
+          <IconButton
+            icon={PlusIcon}
+            label="Add this tag"
             onPress={onAddDraft}
             disabled={cannotAdd}
-            accessibilityRole="button"
-            accessibilityLabel="Add this tag"
-            accessibilityState={{ disabled: cannotAdd }}
-            hitSlop={8}
-            className="absolute right-2 top-2 w-9 h-9 rounded-[10px] bg-muted items-center justify-center active:opacity-60"
-            style={{ opacity: cannotAdd ? 0.45 : 1 }}
-          >
-            <PlusIcon size={18} className="text-foreground" />
-          </Pressable>
+            className="absolute right-[4px] top-[4px]"
+          />
         </View>
-        <Text className="text-muted-foreground text-meta leading-4">
+        <Text className="text-muted-foreground text-meta">
           Typed by you, never read off the file. What your camera recorded about where you
           were stays private.
         </Text>

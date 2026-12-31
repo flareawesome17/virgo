@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
-import * as Linking from 'expo-linking';
 import {
   AtSignIcon,
   Building2Icon,
   CalendarCheckIcon,
   CalendarIcon,
+  CheckIcon,
   CopyIcon,
   GlobeIcon,
   MapPinIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { ProfileDetails, type ProfileDetailRow } from '@/components/ProfileParts';
+import { Button, TextButton } from '@/components/Button';
+import { ProfileDetails, openWebsite, type ProfileDetailRow } from '@/components/ProfileParts';
+import { SectionHeading } from '@/components/SectionHeading';
 import { useAuth, useProfileSettings } from '@/src/hooks';
 import { profileUrl } from '@/src/api';
 import { SITE, SITE_HOST } from '@/src/lib/profile-media';
@@ -21,13 +23,10 @@ import { SITE, SITE_HOST } from '@/src/lib/profile-media';
 // Every icon drawn here, including the ones handed to ProfileDetails: it draws
 // them by class, which only works once registered.
 for (const Icon of [
-  AtSignIcon, Building2Icon, CalendarCheckIcon, CalendarIcon, CopyIcon,
-  GlobeIcon, MapPinIcon,
+  AtSignIcon, Building2Icon, CalendarCheckIcon, CalendarIcon, GlobeIcon, MapPinIcon,
 ]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
-
-const TITLE = 'text-foreground text-heading leading-6 font-bold tracking-tight';
 
 /**
  * The About tab of your own page: publishing it, your bio and the details.
@@ -87,28 +86,20 @@ export function ProfileAbout() {
       text: `${SITE_HOST}/@${handle}`,
       sub: published ? undefined : 'Not published yet',
       trailing: published ? (
-        <Pressable
-          onPress={copyLink}
-          accessibilityRole="button"
+        <TextButton
+          icon={copied ? CheckIcon : CopyIcon}
+          label={copied ? 'Copied' : 'Copy'}
           accessibilityLabel={copied ? 'Link copied' : 'Copy link to your profile'}
-          hitSlop={8}
-          className="flex-row items-center gap-1.5 min-h-11 pl-2 active:opacity-60"
-        >
-          <CopyIcon size={14} className="text-primary" />
-          <Text className="text-primary text-body font-semibold">
-            {copied ? 'Copied' : 'Copy'}
-          </Text>
-        </Pressable>
+          onPress={() => void copyLink()}
+          className="pl-2"
+        />
       ) : (
-        <Pressable
-          onPress={() => router.push('/settings/public-profile')}
-          accessibilityRole="button"
+        <TextButton
+          label="Publish"
           accessibilityLabel="Publish your profile"
-          hitSlop={8}
-          className="min-h-11 justify-center pl-2 active:opacity-60"
-        >
-          <Text className="text-primary text-body font-semibold">Publish</Text>
-        </Pressable>
+          onPress={() => router.push('/settings/public-profile')}
+          className="pl-2"
+        />
       ),
     });
   }
@@ -117,8 +108,7 @@ export function ProfileAbout() {
       icon: GlobeIcon,
       text: website.replace(/^https?:\/\//i, ''),
       tone: 'link',
-      onPress: () =>
-        Linking.openURL(/^https?:\/\//i.test(website) ? website : `https://${website}`),
+      onPress: () => openWebsite(website),
     });
   }
   rows.push({ icon: CalendarIcon, text: `On Virgo since ${new Date(profile.createdAt).getFullYear()}` });
@@ -126,14 +116,14 @@ export function ProfileAbout() {
   const bio = profile.bio?.trim() || null;
 
   return (
-    <View className="px-5 pt-5 gap-7">
+    <View className="px-5 pt-5 gap-5">
       {settings && !published && (
         <View className="bg-card rounded-[20px] border border-border/40 p-4">
           <View className="flex-row items-center gap-2">
             <GlobeIcon size={18} className="text-primary" />
             <Text className="text-foreground text-body font-semibold">Publish your profile</Text>
           </View>
-          <Text className="text-muted-foreground text-meta leading-5 mt-2">
+          <Text className="text-muted-foreground text-meta mt-2">
             {settings.handle
               ? `Only you can see this page. Publish it so people looking to hire can find you at ${SITE_HOST}/@${settings.handle}.`
               : 'Only you can see this page. Choose a handle and publish it so people looking to hire can find you.'}
@@ -142,49 +132,37 @@ export function ProfileAbout() {
             <View className="mt-2">
               <Text className="text-foreground text-meta font-semibold">Still to do</Text>
               {settings.blockers.map((blocker) => (
-                <Text key={blocker} className="text-muted-foreground text-meta leading-5 mt-0.5">
+                <Text key={blocker} className="text-muted-foreground text-meta mt-0.5">
                   · {blocker}
                 </Text>
               ))}
             </View>
           )}
-          <Pressable
+          <Button
+            label="Set up public profile"
             onPress={() => router.push('/settings/public-profile')}
-            accessibilityRole="button"
-            className="bg-action rounded-[14px] min-h-11 mt-3 items-center justify-center active:opacity-60"
-          >
-            <Text className="text-action-foreground text-body font-semibold">Set up public profile</Text>
-          </Pressable>
+            className="mt-3"
+          />
         </View>
       )}
 
-      <View>
-        <Text accessibilityRole="header" className={TITLE}>
-          Bio
-        </Text>
+      <View className="gap-2">
+        <SectionHeading>Bio</SectionHeading>
         {bio ? (
-          <Text className="text-foreground text-body leading-[22px] mt-2">{bio}</Text>
+          <Text className="text-foreground text-body">{bio}</Text>
         ) : (
-          <View className="mt-2">
-            <Text className="text-muted-foreground text-body leading-[22px]">
+          <View>
+            <Text className="text-muted-foreground text-body">
               Add a short bio so people know what you do.
             </Text>
-            <Pressable
-              onPress={() => router.push('/settings/profile')}
-              accessibilityRole="button"
-              hitSlop={10}
-              className="mt-1.5 self-start active:opacity-60"
-            >
-              <Text className="text-primary text-body font-semibold">Add bio</Text>
-            </Pressable>
+            {/* 44 to the finger, without that much room round the words. */}
+            <TextButton label="Add bio" onPress={() => router.push('/settings/profile')} className="self-start -mb-3" />
           </View>
         )}
       </View>
 
-      <View>
-        <Text accessibilityRole="header" className={`${TITLE} mb-2.5`}>
-          Details
-        </Text>
+      <View className="gap-2">
+        <SectionHeading>Details</SectionHeading>
         <ProfileDetails rows={rows} />
       </View>
     </View>

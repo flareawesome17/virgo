@@ -157,25 +157,25 @@ export function HoldMenu({ entries, width = 244 }: { entries: readonly HoldMenuE
           accessibilityRole="menuitem"
           accessibilityLabel={entry.hint ? `${entry.label}, ${entry.hint}` : entry.label}
           className={`px-4 flex-row items-center justify-between gap-3 active:opacity-60 ${
-            i === 0 ? '' : entry.destructive ? 'border-t-[6px] border-muted' : 'border-t border-muted'
+            i === 0 ? '' : entry.destructive ? 'border-t-[6px] border-muted' : 'border-t border-border/40'
           }`}
           style={{ minHeight: entry.hint ? MENU_ROW_TALL : MENU_ROW }}
         >
           <View className="flex-1 min-w-0">
             <Text
-              className={`text-control leading-[21px] ${entry.destructive ? 'text-destructive' : 'text-foreground'}`}
+              className={`text-body font-semibold ${entry.destructive ? 'text-destructive' : 'text-foreground'}`}
               numberOfLines={1}
             >
               {entry.label}
             </Text>
             {entry.hint ? (
-              <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
+              <Text className="text-muted-foreground text-meta" numberOfLines={1}>
                 {entry.hint}
               </Text>
             ) : null}
           </View>
           <entry.Icon
-            size={19}
+            size={20}
             className={entry.destructive ? 'text-destructive' : 'text-foreground'}
           />
         </Pressable>

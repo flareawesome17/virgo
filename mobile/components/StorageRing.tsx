@@ -68,10 +68,10 @@ export function StorageRing({
         )}
       </Svg>
       <View className="absolute inset-0 items-center justify-center">
-        <Text className="text-foreground text-heading font-bold tracking-tight">
+        <Text className="text-foreground text-heading font-bold">
           {label}
         </Text>
-        <Text className="text-muted-foreground text-eyebrow font-semibold uppercase tracking-wider">
+        <Text className="text-muted-foreground text-eyebrow font-semibold">
           used
         </Text>
       </View>

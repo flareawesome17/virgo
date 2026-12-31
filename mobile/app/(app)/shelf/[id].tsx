@@ -1,25 +1,22 @@
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import { useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
-import { BookmarkIcon, EllipsisIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { useLocalSearchParams } from 'expo-router';
+import { BookmarkIcon, EllipsisIcon, FileXIcon } from 'lucide-react-native';
+import { IconButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
 import { EmptyState } from '@/components/EmptyState';
-import { KeptGrid } from '@/components/KeptGrid';
+import { KeptGrid, KeptGridSkeleton } from '@/components/KeptGrid';
 import { LoadFailed } from '@/components/LoadFailed';
 import { NameSheet } from '@/components/NameSheet';
-import { ShelfBar, ShelfHeading } from '@/components/shelves/ShelfHeading';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { ShelfMenuSheet } from '@/components/shelves/ShelfMenuSheet';
-import { useShelfActions, useShelfEntries, useShelves, useTheme } from '@/src/hooks';
+import { useShelfActions, useShelfEntries, useShelves } from '@/src/hooks';
 import { ApiError } from '@/src/api';
-import { profileActionMessage } from '@/src/lib/profile-media';
-import { PALETTES } from '@/theme';
+import { toastError } from '@/src/lib/toast';
 
 /** The API answers "not yours" and "not there" alike, so ids cannot be probed. */
 const isGone = (error: unknown) =>
   error instanceof ApiError && (error.status === 404 || error.status === 403);
-
-cssInterop(EllipsisIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * One shelf, as a grid of what is on it (see KeptGrid).
@@ -32,9 +29,8 @@ cssInterop(EllipsisIcon, { className: { target: 'style', nativeStyleToProp: { co
  * and anything on it removed from its post. The API had all of that from the
  * start; the phone could only ever add.
  *
- * The bar says only "Shelf". The shelf's name is the heading under it, with
- * how much is kept, who sees it and whose it is; on the grid it scrolls away
- * with the first row.
+ * The header carries its name, and under it how much is kept, who sees it and
+ * whose it is.
  */
 export default function ShelfScreen() {
   const { id, own, name, by } = useLocalSearchParams<{
@@ -45,8 +41,6 @@ export default function ShelfScreen() {
     by?: string;
   }>();
   const mine = own !== '0';
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   // Somebody else's shelf reads through the public route, which returns the
   // public ones only. Defaults to your own, which is where most of these open
   // from.
@@ -61,44 +55,37 @@ export default function ShelfScreen() {
   const { updateShelf, removeShelf, unkeep } = useShelfActions();
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const confirm = useConfirm();
 
   // mutateAsync throughout: per-call callbacks are dropped if the screen has
   // gone by the time the answer lands, and a failure would vanish with them.
   const rename = (next: string) => {
     setRenaming(false);
     if (!id || next.trim() === shelf?.name) return;
-    // In words for the person holding the phone, not the server's.
-    updateShelf.mutateAsync({ id, name: next.trim() }).catch((e: unknown) =>
-      Alert.alert("Couldn't rename it", profileActionMessage(e, 'shelf')),
-    );
+    updateShelf.mutateAsync({ id, name: next.trim() }).catch((e: unknown) => {
+      // A name already taken is refused the same however often it is sent.
+      const taken = e instanceof ApiError && e.status === 409;
+      toastError('Couldn’t rename it', e, taken ? undefined : () => rename(next));
+    });
   };
 
-  const togglePrivacy = () => {
-    if (!id || !shelf) return;
-    updateShelf.mutateAsync({ id, isPublic: !shelf.isPublic }).catch((e: unknown) =>
-      Alert.alert("Couldn't change who sees it", profileActionMessage(e, 'setting')),
-    );
+  const setPublic = (isPublic: boolean) => {
+    if (!id) return;
+    updateShelf
+      .mutateAsync({ id, isPublic })
+      .catch((e: unknown) =>
+        toastError('Couldn’t change who sees it', e, () => setPublic(isPublic)),
+      );
   };
 
   const confirmDelete = () => {
     if (!id) return;
-    Alert.alert(
-      `Delete “${title}”?`,
-      'The shelf goes, and so does everything you kept on it. Nobody’s work is touched.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            removeShelf.mutateAsync(id).then(
-              () => router.back(),
-              (e: unknown) => Alert.alert("Couldn't delete it", profileActionMessage(e, 'shelf')),
-            );
-          },
-        },
-      ],
-    );
+    confirm.ask({
+      title: `Delete “${title}”?`,
+      message: 'The shelf goes, and so does everything you kept on it. Nobody’s work is touched.',
+      onConfirm: () => removeShelf.mutateAsync(id),
+      onDone: () => goBackOr(),
+    });
   };
 
   // Asked about, and its failure said, by the post sheet it is offered from.
@@ -112,59 +99,43 @@ export default function ShelfScreen() {
   // Somebody else's shelf is public or it would not have loaded; until it
   // has, nothing is claimed about it.
   const isPublic = mine ? shelf?.isPublic : loaded ? true : undefined;
-  const heading = (
-    <ShelfHeading
-      name={title}
-      isPublic={isPublic}
-      meta={[
-        count > 0 ? `${count} kept` : null,
-        isPublic === undefined ? null : isPublic ? 'Public' : 'Private',
-        mine ? (shelf ? 'by you' : null) : by ? `by ${by}` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')}
-    />
-  );
+  const meta = [
+    count > 0 ? `${count} kept` : null,
+    isPublic === undefined ? null : isPublic ? 'Public' : 'Private',
+    mine ? (shelf ? 'by you' : null) : by ? `by ${by}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <ShelfBar
-        title="Shelf"
+      <ScreenHeader
+        title={title}
+        subtitle={meta}
         right={
           shelf ? (
-            <Pressable
-              onPress={() => setMenuOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Shelf options"
-              className="w-11 h-11 items-center justify-center active:opacity-60"
-            >
-              <EllipsisIcon size={22} className="text-foreground" />
-            </Pressable>
+            <IconButton icon={EllipsisIcon} label="Shelf options" onPress={() => setMenuOpen(true)} />
           ) : null
         }
       />
-      {/* On the grid it is the list's header, and scrolls with it. */}
-      {entries.length === 0 ? heading : null}
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={palette.primary} />
-        </View>
+        <KeptGridSkeleton />
       ) : loadFailed && entries.length === 0 && isGone(error) ? (
         // Deleted, or made private since the link was shared. Not a
-        // connection problem, and a Retry could only fail again.
-        <View className="items-center px-10 mt-12">
-          <Text className="text-foreground text-body font-bold text-center">
-            This shelf is no longer available
-          </Text>
-          <Text className="text-muted-foreground text-meta text-center mt-2 leading-5">
-            Whoever made it deleted it or made it private.
-          </Text>
-        </View>
+        // connection problem, and trying again could only fail again.
+        <EmptyState
+          fill
+          icon={FileXIcon}
+          title="This shelf is no longer available"
+          body="Whoever made it deleted it or made it private."
+          action={{ label: 'Go back', onPress: () => goBackOr() }}
+        />
       ) : loadFailed && entries.length === 0 ? (
         <LoadFailed what="this shelf" onRetry={() => refetch()} />
       ) : entries.length === 0 ? (
         <EmptyState
+          fill
           icon={BookmarkIcon}
           title="Nothing on this shelf"
           body="Work kept here shows up with whoever made it. If they take a piece down, it leaves the shelf."
@@ -172,7 +143,6 @@ export default function ShelfScreen() {
       ) : (
         <KeptGrid
           entries={entries}
-          header={heading}
           onRemove={shelf ? remove : undefined}
           onRefresh={() => refetch()}
           // Yours says so, and calls the note yours; anybody else's keeps the
@@ -189,7 +159,7 @@ export default function ShelfScreen() {
         count={shelf?.count ?? entries.length}
         onClose={() => setMenuOpen(false)}
         onRename={() => setRenaming(true)}
-        onTogglePrivacy={togglePrivacy}
+        onTogglePrivacy={() => shelf && setPublic(!shelf.isPublic)}
         onDelete={confirmDelete}
       />
 
@@ -203,6 +173,7 @@ export default function ShelfScreen() {
         onCancel={() => setRenaming(false)}
         onSave={rename}
       />
+      {confirm.element}
     </SafeAreaView>
   );
 }

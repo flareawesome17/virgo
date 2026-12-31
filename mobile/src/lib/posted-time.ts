@@ -6,7 +6,7 @@ const MONTHS_LONG = [
 
 /**
  * When a post went out, the way a feed says it: "Just now", "5m", "2h", "3d",
- * and past a week the date — "12 Oct", with the year once it is not this one.
+ * and past a week the date — "Oct 12", with the year once it is not this one.
  *
  * `label` is the same moment in words, for a screen reader, which reads "2h"
  * as "two aitch".
@@ -34,9 +34,9 @@ export function postedAgo(
   }
 
   const date = new Date(at);
-  const year = date.getFullYear() === new Date(now).getFullYear() ? '' : ` ${date.getFullYear()}`;
+  const year = date.getFullYear() === new Date(now).getFullYear() ? '' : `, ${date.getFullYear()}`;
   return {
-    short: `${date.getDate()} ${MONTHS[date.getMonth()]}${year}`,
-    label: `Posted ${date.getDate()} ${MONTHS_LONG[date.getMonth()]}${year}`,
+    short: `${MONTHS[date.getMonth()]} ${date.getDate()}${year}`,
+    label: `Posted ${MONTHS_LONG[date.getMonth()]} ${date.getDate()}${year}`,
   };
 }

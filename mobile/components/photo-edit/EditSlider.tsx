@@ -290,13 +290,13 @@ const SliderBody = memo(function SliderBody({ label, value, min, max, step, star
             hitSlop={{ top: 8, bottom: 8, left: 4, right: 12 }}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
           >
-            <Text style={{ color: showTip ? EDITOR.text : EDITOR.soft, fontSize: 14, lineHeight: 18, fontWeight: showTip ? '600' : '400' }}>{label}</Text>
+            <Text style={{ color: showTip ? EDITOR.text : EDITOR.soft, fontSize: 15, lineHeight: 18, fontWeight: showTip ? '600' : '400' }}>{label}</Text>
             {showTip && <ChevronDownIcon size={14} color={EDITOR.accent} />}
           </Pressable>
         ) : (
-          <Text style={{ color: EDITOR.soft, fontSize: 14, lineHeight: 18 }}>{label}</Text>
+          <Text style={{ color: EDITOR.soft, fontSize: 15, lineHeight: 18 }}>{label}</Text>
         )}
-        <Text style={{ color: resting ? EDITOR.muted : EDITOR.text, fontSize: 14, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+        <Text style={{ color: resting ? EDITOR.muted : EDITOR.text, fontSize: 15, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
           {shown}
         </Text>
       </View>

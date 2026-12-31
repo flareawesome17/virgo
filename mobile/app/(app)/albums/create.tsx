@@ -1,4 +1,4 @@
-import { View, Text, Pressable, type TextInput } from 'react-native';
+import { View, type TextInput } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { InsetFrame } from '@/components/InsetFrame';
 import { RetentionPicker, retentionReady } from '@/components/RetentionPicker';
@@ -6,13 +6,15 @@ import { useAuth, useCreateAlbum, useWorkspaces, usePlanLimits } from '@/src/hoo
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { retentionInput, type Retention } from '@/src/api';
+import { EmptyState } from '@/components/EmptyState';
 import { LoadFailed } from '@/components/LoadFailed';
 import { FormHeader } from '@/components/FormHeader';
 import { useEffect, useRef, useState } from 'react';
-import { FolderIcon } from 'lucide-react-native';
+import { FolderIcon, FolderPlusIcon } from 'lucide-react-native';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
 import { FormCard, FormField, FormFooter, FormInput, FormNotice, FormRow, FormSection, FormSaveError } from '@/components/Form';
 import { ChoiceSheet } from '@/components/WorkspaceBits';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 
 export default function CreateAlbumScreen() {
   // Plans only where one can be bought: see useShowsPlans.
@@ -26,7 +28,6 @@ export default function CreateAlbumScreen() {
   const [saveError, setSaveError] = useState<unknown>(null);
   const [description, setDescription] = useState('');
   const [retention, setRetention] = useState<Retention>({ mode: 'forever' });
-  const { allowLeave } = useDiscardGuard({ name, description, retention });
 
   // Only your own: an album can only be made in a workspace you own, and
   // offering one shared with you ended in "Unknown workspace" at the end of
@@ -43,6 +44,14 @@ export default function CreateAlbumScreen() {
   const workspaces = listed.filter((w) => w.user_id === user?.id);
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaceId || '');
+  // The one it started on: only another, chosen by hand, is a change to lose.
+  const [startingWorkspaceId, setStartingWorkspaceId] = useState(workspaceId || '');
+  const { allowLeave } = useDiscardGuard({
+    name,
+    description,
+    retention,
+    workspace: selectedWorkspaceId === startingWorkspaceId ? null : selectedWorkspaceId,
+  });
   const [showWorkspacePicker, setShowWorkspacePicker] = useState(false);
 
   // Back from making a workspace for this album (board 272): that one is
@@ -54,6 +63,7 @@ export default function CreateAlbumScreen() {
   useEffect(() => {
     if (!workspaceId || workspaceId === firstWorkspaceId.current) return;
     setSelectedWorkspaceId(workspaceId);
+    setStartingWorkspaceId(workspaceId);
     // And the name next, which is what is left to do.
     const t = setTimeout(() => nameRef.current?.focus(), 450);
     return () => clearTimeout(t);
@@ -62,6 +72,7 @@ export default function CreateAlbumScreen() {
   // Auto-select first workspace if none provided
   if (!selectedWorkspaceId && workspaces.length > 0 && !showWorkspacePicker) {
     setSelectedWorkspaceId(workspaces[0].id);
+    setStartingWorkspaceId(workspaces[0].id);
   }
 
   const selectedWs = workspaces.find((w) => w.id === selectedWorkspaceId);
@@ -121,21 +132,16 @@ export default function CreateAlbumScreen() {
     return (
       <InsetFrame>
         <FormHeader title="New album" />
-        <View className="flex-1 items-center justify-center px-8">
-          <Text className="text-foreground text-heading font-bold text-center">
-            Make a workspace first
-          </Text>
-          <Text className="text-muted-foreground text-meta leading-[21px] text-center mt-2">
-            Albums live in workspaces — one for a client, a brand, or a season of work. Albums
-            shared with you stay in the workspace of whoever shared them.
-          </Text>
-          <Pressable
-            onPress={() => router.push({ pathname: '/workspaces/create', params: { then: 'album' } })}
-            accessibilityRole="button"
-            className="mt-6 min-h-12 px-6 rounded-xl bg-action items-center justify-center active:opacity-60"
-          >
-            <Text className="text-action-foreground text-body font-bold">Create a workspace</Text>
-          </Pressable>
+        <View className="flex-1 justify-center pb-12">
+          <EmptyState
+            icon={FolderPlusIcon}
+            title="Make a workspace first"
+            body="Albums live in workspaces — one for a client, a brand, or a season of work. Albums shared with you stay in the workspace of whoever shared them."
+            action={{
+              label: 'Create a workspace',
+              onPress: () => router.push({ pathname: '/workspaces/create', params: { then: 'album' } }),
+            }}
+          />
         </View>
       </InsetFrame>
     );
@@ -151,7 +157,7 @@ export default function CreateAlbumScreen() {
           keyboardDismissMode="on-drag"
           className="flex-1"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 24 }}
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
           keyboardShouldPersistTaps="handled"
         >
           {/* Explains the disabled Create button. */}
@@ -207,12 +213,12 @@ export default function CreateAlbumScreen() {
         {/* One button. There was a Cancel beside it, and an X above that
             already did the same thing. */}
         <FormFooter
-          label="Create album"
+          label={createAlbum.isPending ? 'Creating…' : 'Create album'}
           onPress={() => {
             setSaveError(null);
             handleCreate();
           }}
-          notice={saveError ? <FormSaveError error={saveError} title={'Couldn’t create the album'} /> : undefined}
+          notice={saveError ? <FormSaveError error={saveError} title="Couldn’t create the album" /> : undefined}
           disabled={!canCreate}
           busy={createAlbum.isPending}
         />

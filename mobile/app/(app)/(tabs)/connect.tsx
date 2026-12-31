@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { goBackOr } from '@/components/ScreenHeader';
 import { useIsFocused, type NavigationState } from '@react-navigation/native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
@@ -73,7 +74,7 @@ export default function ConnectScreen() {
   // no tab lit, and nothing to say where you were. Back goes to the tab you
   // came from, and so, on iPhone, does a swipe in from the left edge.
   const cameFrom = useCameFrom(focused);
-  const goBack = () => router.back();
+  const goBack = () => goBackOr();
   const edgeSwipe = Gesture.Pan()
     .activeOffsetX(24)
     .failOffsetY([-16, 16])

@@ -12,6 +12,12 @@ import { CHART_TAIL, PALETTES, RADIUS, type Palette } from "./theme.tokens";
 export { PALETTES, type Palette };
 
 /**
+ * What dims a photo, or floats over one: dark in both themes. `bg-scrim/55` in
+ * classes; this for a style, with two hex digits after it for its strength.
+ */
+export const SCRIM = '#14100D';
+
+/**
  * The same series, named, for screens that draw outside NativeWind's reach —
  * an SVG stroke or a tile's accent takes a colour, not a class.
  */
@@ -64,6 +70,12 @@ function cssVars(palette: Palette) {
     ),
   };
 }
+
+/**
+ * A colour as the soft fill behind its own icon or words: a tenth of it, the
+ * same as `bg-primary/10`. For fills whose colour is only known at run time.
+ */
+export const softFill = (hex: string) => `${hex}1A`;
 
 export const lightTheme = vars(cssVars(PALETTES.light));
 export const darkTheme = vars(cssVars(PALETTES.dark));

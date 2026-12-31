@@ -1,15 +1,13 @@
-import {
-  View, Text, Alert, Share,
-  ActivityIndicator, } from 'react-native';
+import { View, Text, Alert, Share } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
-import { PALETTES } from '@/theme';
 import { InsetFrame } from '@/components/InsetFrame';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { useEffect, useRef, useState } from 'react';
-import { useAuth, useCreateJob, useJob, useRoles, useTheme, useUpdateJob } from '@/src/hooks';
+import { useAuth, useCreateJob, useJob, useUpdateJob } from '@/src/hooks';
 import { openFinishSetup } from '@/src/lib/finish-setup';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 import { DetailFallback } from '@/components/DetailFallback';
 import { FormHeader } from '@/components/FormHeader';
 import {
@@ -19,11 +17,16 @@ import {
   joinBlockers,
 } from '@/src/lib/job-form';
 import { DateTimeField } from '@/components/DateTimeField';
-import { LoadFailed } from '@/components/LoadFailed';
 import { LocationField } from '@/components/LocationField';
+import { RolePicker } from '@/components/RolePicker';
+import { goBackOr } from '@/components/ScreenHeader';
 import {
-  ChoiceChip, ChoiceChips, FormCard, FormField, FormFooter, FormHint, FormInput, FormLabel, FormSection, FormSaveError } from '@/components/Form';
+  FormCard, FormField, FormFooter, FormHint, FormInput, FormLabel, FormSection, FormSaveError,
+} from '@/components/Form';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
+
+/** Where closing it goes when it was opened from a link. */
+const JOBS = '/(app)/(tabs)/jobs';
 
 /** Local parts — toISOString would shift the day west of Greenwich. */
 function toIsoDay(d: Date): string {
@@ -55,15 +58,7 @@ export default function NewJobScreen() {
   const editing = useJob(editSlug);
   const update = useUpdateJob();
   const isEdit = Boolean(editSlug);
-  const {
-    roles: allRoles,
-    isLoading: rolesLoading,
-    loadFailed: rolesFailed,
-    refetch: refetchRoles,
-  } = useRoles();
 
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [title, setTitle] = useState('');
   // Why the last save failed, said above the button rather than in an alert.
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -171,7 +166,7 @@ export default function NewJobScreen() {
         {
           onSuccess: () => {
             allowLeave();
-            router.back();
+            goBackOr(JOBS);
           },
           onError: (error: Error) => setSaveError(error),
         },
@@ -212,6 +207,8 @@ export default function NewJobScreen() {
   if (isEdit && !editing.data) {
     return (
       <DetailFallback
+        form
+        fallback={JOBS}
         title="Edit job"
         what="this post"
         gone="It was deleted, or it has ended."
@@ -224,12 +221,12 @@ export default function NewJobScreen() {
 
   return (
     <InsetFrame edges={['top']}>
-      <FormHeader title={isEdit ? 'Edit job' : 'Post a job'} />
+      <FormHeader title={isEdit ? 'Edit job' : 'Post a job'} onClose={() => goBackOr(JOBS)} />
 
       <KeyboardFrame>
         <KeyboardScroll
           keyboardDismissMode="on-drag"
-          contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 24 }}
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
           keyboardShouldPersistTaps="handled"
         >
           <FormField
@@ -256,29 +253,7 @@ export default function NewJobScreen() {
             label="Who are you hiring?"
             hint="Pick more than one if the event needs a team. It shows up in each of their searches."
           >
-            {/* Without the list there is nothing to pick, and a post needs a
-                role — the form was a dead end with no way to try again. */}
-            {rolesFailed && allRoles.length === 0 ? (
-              <LoadFailed what="the list of roles" onRetry={() => void refetchRoles()} compact />
-            ) : rolesLoading && allRoles.length === 0 ? (
-              <ActivityIndicator color={palette.primary} style={{ paddingVertical: 12 }} />
-            ) : null}
-            <ChoiceChips>
-              {allRoles.map((role) => {
-                const on = rolesWanted.includes(role);
-                return (
-                  <ChoiceChip
-                    key={role}
-                    multiple
-                    label={role}
-                    selected={on}
-                    onPress={() =>
-                      setRolesWanted((current) => (on ? current.filter((r) => r !== role) : [...current, role]))
-                    }
-                  />
-                );
-              })}
-            </ChoiceChips>
+            <RolePicker selected={rolesWanted} onChange={setRolesWanted} />
           </FormField>
 
           {/* The native picker, not a typed string. The date is optional —
@@ -297,7 +272,7 @@ export default function NewJobScreen() {
                 onChange={(next) => setEventDate(next ? toIsoDay(next) : '')}
               />
             </FormCard>
-            <LocationField form value={location} onChange={setLocation} placeholder="Where: Cebu City, or the venue" />
+            <LocationField form label="Where" value={location} onChange={setLocation} placeholder="Where: Cebu City, or the venue" />
           </FormSection>
 
           {/*
@@ -324,7 +299,7 @@ export default function NewJobScreen() {
                         inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                         accessibilityLabel={`${role}, from, in pesos`}
                         wrong={budgetBackwards || budgetTooHigh}
-                        lead={<Text className="text-muted-foreground text-control">₱</Text>}
+                        lead={<Text className="text-muted-foreground text-control font-semibold">₱</Text>}
                       />
                     </View>
                     <Text className="text-muted-foreground text-meta">to</Text>
@@ -337,7 +312,7 @@ export default function NewJobScreen() {
                         inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                         accessibilityLabel={`${role}, up to, in pesos`}
                         wrong={budgetBackwards || budgetTooHigh}
-                        lead={<Text className="text-muted-foreground text-control">₱</Text>}
+                        lead={<Text className="text-muted-foreground text-control font-semibold">₱</Text>}
                       />
                     </View>
                   </View>
@@ -381,7 +356,7 @@ export default function NewJobScreen() {
         </KeyboardScroll>
 
         <FormFooter
-          label={isEdit ? 'Save changes' : 'Post the job'}
+          label={saving ? (isEdit ? 'Saving…' : 'Posting…') : isEdit ? 'Save changes' : 'Post the job'}
           onPress={() => {
             setSaveError(null);
             // A first post from an account with no roles says what it does

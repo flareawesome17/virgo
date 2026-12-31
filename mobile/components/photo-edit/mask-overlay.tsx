@@ -451,7 +451,10 @@ export function MaskOverlay({
       </Fragment>
     );
     lines.push(across(a, 'a', false), across([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 'mid', true), across(b, 'b', false));
-    lines.push(<Line key="axis" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="white" strokeOpacity={0.6} strokeWidth={1} />);
+    lines.push(
+      <Line key="axis-shadow" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="black" strokeOpacity={0.5} strokeWidth={3} />,
+      <Line key="axis" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="white" strokeOpacity={0.6} strokeWidth={1} />,
+    );
     lines.push(<Knob key="start" at={a} />, <Knob key="end" at={b} sizing />);
   }
   if (part?.kind === 'radial' && radialAt) {
@@ -467,6 +470,7 @@ export function MaskOverlay({
     lines.push(
       <Polyline key="ring-shadow" points={ring(1)} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />,
       <Polyline key="ring" points={ring(1)} fill="none" stroke="white" strokeWidth={1.5} />,
+      <Polyline key="inner-shadow" points={ring(inner)} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />,
       <Polyline key="inner" points={ring(inner)} fill="none" stroke="white" strokeOpacity={0.7} strokeWidth={1} strokeDasharray="4 4" />,
     );
     if (radialAt.centre) lines.push(<Knob key="centre" at={radialAt.centre} />);
@@ -502,10 +506,11 @@ export function MaskOverlay({
       <Path key="box-dim" d={`${all} ${outline}`} fill="black" fillOpacity={0.35} fillRule="evenodd" />,
       <Path key="box-shadow" d={outline} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />,
       <Path key="box" d={outline} fill="none" stroke="white" strokeWidth={2} strokeDasharray="6 4" />,
-      ...[lt, rt, lb, rb].map((at, i) => <Knob key={`corner-${i}`} at={at} />),
+      ...[lt, rt, lb, rb].map((at, i) => <Knob key={`corner-${i}`} at={at} sizing />),
     );
   }
   const brushRadius = Math.max(4, brush.size * long * scale);
+  const brushInner = brushRadius * Math.max(0.05, 1 - brush.feather / 100);
   const active = painting || picking || making || lines.length > 0;
 
   return (
@@ -520,10 +525,11 @@ export function MaskOverlay({
             <>
               <Circle cx={finger[0]} cy={finger[1]} r={brushRadius} fill="none" stroke="black" strokeOpacity={0.55} strokeWidth={3} />
               <Circle cx={finger[0]} cy={finger[1]} r={brushRadius} fill="none" stroke="white" strokeWidth={1.5} />
+              <Circle cx={finger[0]} cy={finger[1]} r={brushInner} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={3} />
               <Circle
                 cx={finger[0]}
                 cy={finger[1]}
-                r={brushRadius * Math.max(0.05, 1 - brush.feather / 100)}
+                r={brushInner}
                 fill="none"
                 stroke="white"
                 strokeOpacity={0.6}

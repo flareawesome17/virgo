@@ -1,13 +1,14 @@
 import { useCallback } from 'react';
-import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { CheckIcon, HandCoinsIcon, ImagePlusIcon, LinkIcon, type LucideIcon } from 'lucide-react-native';
+import { Button } from '@/components/Button';
 import { useAddPhotos } from '@/components/home/Cover';
-import { HomeRow, LeadTile, Panel, PanelTitle, RowButton } from '@/components/home/HomePanel';
+import { HomeRow, LeadTile, Panel } from '@/components/home/HomePanel';
 import { firstName, useEventWorkspace } from '@/components/home/useHomeDay';
 import { recordBooking, recordTitle } from '@/components/home/WaitingOnYou';
+import { SectionHeading } from '@/components/SectionHeading';
 import { useAlbum, useAuth, useMoneySuggestions, useWorkspaceActivity } from '@/src/hooks';
 import { albumShareApi, queryKeys, type MoneySuggestion, type ScheduleEvent } from '@/src/api';
 import { startOf } from '@/src/lib/home-day';
@@ -88,8 +89,7 @@ export function AfterTheShoot({ event, booking }: { event: ScheduleEvent; bookin
           : unsure(albumFailed || albumPaused || share.isError || share.isPaused);
   return (
     <Panel>
-      <PanelTitle title="What’s left on this one" />
-      <View className="h-1" />
+      <SectionHeading className="px-5">What’s left on this one</SectionHeading>
       <Step
         icon={ImagePlusIcon}
         done={added > 0}
@@ -153,7 +153,7 @@ function Step({
       sub={sub}
       onPress={onPress}
       accessibilityLabel={`${done ? 'Done. ' : ''}${title}. ${sub}`}
-      end={button && onPress ? <RowButton label={button} accessibilityLabel={title} onPress={onPress} /> : undefined}
+      end={button && onPress ? <Button size="sm" label={button} accessibilityLabel={title} onPress={onPress} /> : undefined}
     />
   );
 }

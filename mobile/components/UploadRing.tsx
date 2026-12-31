@@ -25,7 +25,7 @@ import { AlertCircleIcon, CheckIcon, CloudOffIcon } from 'lucide-react-native';
 import { isWaitingForConnection, useUploadQueue } from '@/src/providers/UploadProvider';
 import { useVideoPlayback } from '@/src/providers/VideoPlayerProvider';
 import { useTheme } from '@/src/providers/ThemeProvider';
-import { PALETTES, type Palette } from '@/theme';
+import { PALETTES, SCRIM } from '@/theme';
 import { UploadsSheet } from '@/components/upload/UploadsSheet';
 import { uploadsSheet, useUploadBarShowing } from '@/src/lib/uploads-sheet';
 
@@ -49,6 +49,18 @@ const EDGE = 12;
 const START_ABOVE_BOTTOM = 96;
 /** How long a finished batch shows its tick before the ring goes. */
 const DONE_HOLD_MS = 1200;
+
+/**
+ * Dark in both themes, like the bar an album shows (UploadBar): it floats over
+ * whatever is there. White on it, and the dark theme's own colours, which are
+ * the ones made to be read on a dark ground.
+ */
+const INK = PALETTES.dark.actionForeground;
+const ACCENT = PALETTES.dark.primary;
+const RED = PALETTES.dark.destructive;
+/** What is left of the ring to fill, and the disc's edge on a dark page. */
+const TRACK = `${INK}33`;
+const RIM = `${INK}26`;
 
 /** Settling against a side: eased, no overshoot. A spring reads as a wobble. */
 const SETTLE = { duration: 220, easing: Easing.out(Easing.cubic) };
@@ -96,7 +108,6 @@ export function UploadRing({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
 
   const failed = tasks.filter((task) => task.status === 'failed').length;
   // Everything still to go is waiting for the network: nothing is moving.
@@ -264,7 +275,6 @@ export function UploadRing({ children }: { children: ReactNode }) {
                     overall={overall}
                     percent={percent}
                     count={state === 'failed' ? failed : state === 'uploading' ? remaining : 0}
-                    palette={palette}
                     isDark={isDark}
                   />
                 </Animated.View>
@@ -285,7 +295,6 @@ function RingFace({
   overall,
   percent,
   count,
-  palette,
   isDark,
 }: {
   state: RingState;
@@ -294,7 +303,6 @@ function RingFace({
   overall: number;
   percent: number;
   count: number;
-  palette: Palette;
   isDark: boolean;
 }) {
   // Eased between reports, so the arc runs rather than ticking. Starts where
@@ -313,16 +321,17 @@ function RingFace({
       CIRCUMFERENCE * (1 - Math.min(Math.max(progress.value, 0), 1)),
   }));
 
-  const color = state === 'failed' ? palette.destructive : palette.primary;
+  const color = state === 'failed' ? RED : ACCENT;
 
   return (
     <View
-      className="bg-card border-border items-center justify-center rounded-full"
+      className="bg-scrim items-center justify-center rounded-full"
       style={{
         width: SIZE,
         height: SIZE,
         borderWidth: StyleSheet.hairlineWidth,
-        shadowColor: '#000',
+        borderColor: RIM,
+        shadowColor: SCRIM,
         shadowOpacity: isDark ? 0.4 : 0.16,
         shadowRadius: 10,
         shadowOffset: { width: 0, height: 4 },
@@ -334,7 +343,7 @@ function RingFace({
           cx={SIZE / 2}
           cy={SIZE / 2}
           r={RADIUS}
-          stroke={palette.muted}
+          stroke={TRACK}
           strokeWidth={STROKE}
           fill="none"
         />
@@ -354,30 +363,33 @@ function RingFace({
       </Svg>
 
       {state === 'uploading' && waiting ? (
-        <CloudOffIcon size={20} color={palette.mutedForeground} />
+        <CloudOffIcon size={20} color={INK} />
       ) : state === 'uploading' ? (
-        <Text className="text-foreground text-meta font-bold tabular-nums">
+        <Text className="text-white text-meta font-bold tabular-nums">
           {percent}%
         </Text>
       ) : state === 'failed' ? (
-        <AlertCircleIcon size={20} color={palette.destructive} />
+        <AlertCircleIcon size={20} color={RED} />
       ) : (
-        <CheckIcon size={20} color={palette.primary} strokeWidth={2.5} />
+        <CheckIcon size={20} color={ACCENT} strokeWidth={2.5} />
       )}
 
       {count > 0 && (
         // Files left, or files that failed: the number the percentage hides.
         <View
-          className="border-background absolute items-center justify-center rounded-full border-2 px-1"
+          // The fills made for white words: the ring's own terracotta and red
+          // are lighter, and white on them could hardly be read.
+          className={`border-background absolute items-center justify-center rounded-full border-2 px-1 ${
+            state === 'failed' ? 'bg-destructive-solid' : 'bg-action'
+          }`}
           style={{
             top: -4,
             right: -4,
             minWidth: 20,
             height: 20,
-            backgroundColor: color,
           }}
         >
-          <Text className="text-eyebrow font-bold text-white tabular-nums">
+          <Text className="text-eyebrow font-bold text-action-foreground tabular-nums">
             {count > 99 ? '99+' : count}
           </Text>
         </View>

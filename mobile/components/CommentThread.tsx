@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   ArrowUpIcon,
@@ -15,9 +8,13 @@ import {
   XIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { IconButton, TextButton } from '@/components/Button';
+import { useCaret } from '@/components/caret';
 import { EmptyState } from '@/components/EmptyState';
-import { usePlaceholderColor } from '@/components/Form';
+import { FormHint, FormNotice, usePlaceholderColor } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
+import { SectionHeading } from '@/components/SectionHeading';
+import { Skeleton } from '@/components/Skeleton';
 import { CommentMenuSheet } from '@/components/comments/CommentMenuSheet';
 import {
   ANSWER_INDENT,
@@ -37,11 +34,11 @@ import {
 } from '@/src/hooks';
 import { commentsWithAnswers, type Comment } from '@/src/api';
 import { profileActionMessage } from '@/src/lib/profile-media';
+import { sayErrorLine } from '@/src/lib/say-error';
+import { toast } from '@/src/lib/toast';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [ArrowUpIcon, MessageCircleIcon, MessageCircleOffIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(ArrowUpIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /** The most a comment can be, and where the box starts counting towards it. */
 const LIMIT = 1000;
@@ -100,15 +97,12 @@ export function CommentThread({
   const [replying, setReplying] = useState<Replying | null>(null);
 
   return (
-    <View className="px-5 pt-6">
-      <Text
-        accessibilityRole="header"
-        accessibilityLabel={count === 1 ? '1 comment' : count > 0 ? `${count} comments` : 'Comments'}
-        className="text-foreground text-heading leading-6 font-bold"
+    <View className="px-5 pt-5">
+      <SectionHeading
+        accessibilityLabel={count === 1 ? '1 comment' : count > 0 ? `${count} comments` : undefined}
       >
-        Comments
-        {count > 0 ? <Text className="text-muted-foreground font-medium">{` ${count}`}</Text> : null}
-      </Text>
+        {count > 0 ? `Comments ${count}` : 'Comments'}
+      </SectionHeading>
       <CommentList
         showcaseId={showcaseId}
         isOwner={isOwner}
@@ -144,8 +138,6 @@ export function CommentsOffNotice({
   isOwner: boolean;
   className?: string;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { comments, allowed, isLoading, loadFailed } = useComments(showcaseId);
   const { update } = useShowcaseActions();
 
@@ -154,39 +146,21 @@ export function CommentsOffNotice({
   // The same change the edit form's switch makes. Every showcase query is
   // refreshed by it, this thread's among them, which is what brings the box
   // back.
-  const turnOn = () =>
-    update.mutate(
-      { id: showcaseId, body: { allowComments: true } },
-      {
-        onError: (error) =>
-          Alert.alert("Couldn't change that", profileActionMessage(error, 'setting')),
-      },
-    );
+  const turnOn = () => {
+    if (!update.isPending) update.mutate({ id: showcaseId, body: { allowComments: true } });
+  };
 
   return (
-    <View className={`rounded-2xl bg-muted p-3.5 gap-2.5 ${className}`}>
-      <View className="flex-row gap-2.5">
-        <MessageCircleOffIcon size={18} className="text-secondary-foreground mt-0.5" />
-        <Text className="flex-1 text-secondary-foreground text-body leading-[22px]">
-          <Text className="text-foreground font-semibold">Comments are off.</Text> Nobody else
-          sees the thread, and nothing new can be added. Nothing said was deleted.
-        </Text>
-      </View>
-      <Pressable
-        onPress={turnOn}
-        disabled={update.isPending}
-        accessibilityRole="button"
-        accessibilityState={{ busy: update.isPending, disabled: update.isPending }}
-        className="h-11 rounded-[14px] bg-card items-center justify-center active:opacity-60"
-      >
-        {update.isPending ? (
-          <ActivityIndicator size="small" color={palette.primary} />
-        ) : (
-          <Text className="text-foreground text-body leading-5 font-semibold">
-            Turn comments on
-          </Text>
-        )}
-      </Pressable>
+    <View className={`gap-2 ${className}`}>
+      <FormNotice
+        icon={MessageCircleOffIcon}
+        title="Comments are off"
+        body="Nobody else sees the thread, and nothing new can be added. Nothing said was deleted."
+        action={{ label: update.isPending ? 'Turning on…' : 'Turn on', onPress: turnOn }}
+      />
+      {update.isError ? (
+        <FormHint wrong>{sayErrorLine(update.error, 'Couldn’t turn comments on')}</FormHint>
+      ) : null}
     </View>
   );
 }
@@ -226,8 +200,6 @@ export function CommentList({
   /** For a parent that draws CommentsOffNotice itself, outside what scrolls. */
   hideOffNotice?: boolean;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { user } = useAuth();
   const {
     comments,
@@ -243,6 +215,9 @@ export function CommentList({
   const like = useCommentLike(showcaseId);
   const threads = useMemo(() => commentsWithAnswers(comments), [comments]);
   const [menuFor, setMenuFor] = useState<{ comment: Comment; answers: number } | null>(null);
+  // Said under the comment it is about, not in a toast: on Android a toast is
+  // drawn behind the sheet this list is usually in.
+  const [failed, setFailed] = useState<{ id: string; line: string } | null>(null);
   // What to do once the menu has gone: a profile opened while it was still
   // leaving would have the sheet behind it closing with a sheet still on it.
   const afterMenu = useRef<(() => void) | null>(null);
@@ -255,10 +230,24 @@ export function CommentList({
     if (replying && (replying.threadId === comment.id || replying.commentId === comment.id)) {
       onReplying(null);
     }
-    remove.mutate(comment.id, {
-      onError: (error) =>
-        Alert.alert("Couldn't remove it", profileActionMessage(error, 'unshowcase')),
-    });
+    setFailed(null);
+    remove
+      .mutateAsync(comment.id)
+      .catch((error: unknown) =>
+        setFailed({ id: comment.id, line: sayErrorLine(error, 'Couldn’t remove it') }),
+      );
+  };
+
+  const likeComment = (comment: Comment, liked: boolean) => {
+    setFailed(null);
+    like
+      .mutateAsync({ commentId: comment.id, liked })
+      .catch((error: unknown) =>
+        setFailed({
+          id: comment.id,
+          line: sayErrorLine(error, liked ? 'Couldn’t like it' : 'Couldn’t unlike it'),
+        }),
+      );
   };
 
   const openProfile = (handle: string) => {
@@ -267,15 +256,22 @@ export function CommentList({
   };
 
   const row = (comment: Comment, answers: number) => (
-    <CommentRow
-      comment={comment}
-      byMaker={Boolean(maker) && comment.author.id === maker}
-      answering={replying?.commentId === comment.id}
-      onOpenProfile={openProfile}
-      onLike={(liked) => like.mutate({ commentId: comment.id, liked })}
-      onReply={allowed ? () => onReplying(replyingTo(comment, user?.id)) : undefined}
-      onMenu={() => setMenuFor({ comment, answers })}
-    />
+    <View>
+      <CommentRow
+        comment={comment}
+        byMaker={Boolean(maker) && comment.author.id === maker}
+        answering={replying?.commentId === comment.id}
+        onOpenProfile={openProfile}
+        onLike={(liked) => likeComment(comment, liked)}
+        onReply={allowed ? () => onReplying(replyingTo(comment, user?.id)) : undefined}
+        onMenu={() => setMenuFor({ comment, answers })}
+      />
+      {failed?.id === comment.id ? (
+        <View className="pt-2" style={{ paddingLeft: ANSWER_INDENT }}>
+          <FormHint wrong>{failed.line}</FormHint>
+        </View>
+      ) : null}
+    </View>
   );
 
   // The owner still sees the thread with comments off — the server sends it
@@ -283,29 +279,14 @@ export function CommentList({
   // hidden from them along with everyone else.
   if (!allowed && !isOwner) {
     return (
-      <View className="grow items-center justify-center px-5 py-10 gap-1.5">
-        <View className="w-12 h-12 rounded-2xl bg-muted items-center justify-center mb-1.5">
-          <MessageCircleOffIcon size={22} className="text-secondary-foreground" />
-        </View>
-        <Text className="text-muted-foreground text-body leading-[22px] text-center">
-          Comments are off for this post.
-        </Text>
+      <View className="grow justify-center">
+        <EmptyState icon={MessageCircleOffIcon} title="Comments are off for this post" compact />
       </View>
     );
   }
-  if (isLoading) {
-    return (
-      <View className="py-6 items-center">
-        <ActivityIndicator color={palette.primary} />
-      </View>
-    );
-  }
+  if (isLoading) return <CommentsLoading />;
   if (loadFailed && comments.length === 0) {
-    return (
-      <View className="mt-3">
-        <LoadFailed what="the comments" onRetry={() => refetch()} compact />
-      </View>
-    );
+    return <LoadFailed what="the comments" onRetry={() => refetch()} compact />;
   }
 
   return (
@@ -314,23 +295,15 @@ export function CommentList({
         <CommentsOffNotice showcaseId={showcaseId} isOwner={isOwner} className="mt-3" />
       )}
       {hasEarlier && (
-        <Pressable
+        <TextButton
+          label="View earlier comments"
+          busy={loadingEarlier && 'Loading…'}
           onPress={() => {
             onEarlier?.();
             void loadEarlier();
           }}
-          disabled={loadingEarlier}
-          accessibilityRole="button"
-          className="mt-1 min-h-[44px] self-start justify-center active:opacity-60"
-        >
-          {loadingEarlier ? (
-            <ActivityIndicator size="small" color={palette.primary} />
-          ) : (
-            <Text className="text-primary text-body leading-5 font-semibold">
-              View earlier comments
-            </Text>
-          )}
-        </Pressable>
+          className="mt-1 self-start"
+        />
       )}
       {comments.length === 0 ? (
         allowed ? (
@@ -339,10 +312,11 @@ export function CommentList({
               icon={MessageCircleIcon}
               title="Nothing said yet"
               body="If the note taught you something, that is worth saying."
+              compact
             />
           </View>
         ) : (
-          <Text className="text-muted-foreground text-body leading-[22px] mt-3">
+          <Text className="text-muted-foreground text-body mt-3">
             Nothing was said before you turned them off.
           </Text>
         )
@@ -385,19 +359,38 @@ function Answers({ answers, draw }: { answers: Comment[]; draw: (answer: Comment
   return (
     <View className="gap-3.5" style={{ paddingLeft: ANSWER_INDENT }}>
       {folded > 0 ? (
-        <Pressable
+        // 44 to the finger, without the room it takes showing in the thread.
+        <TextButton
+          small
+          tone="quiet"
+          label={`View ${folded} earlier ${folded === 1 ? 'reply' : 'replies'}`}
           onPress={() => setAll(true)}
-          accessibilityRole="button"
-          hitSlop={{ top: 12, bottom: 12 }}
-          className="self-start active:opacity-60"
-        >
-          <Text className="text-muted-foreground text-meta font-semibold">
-            View {folded} earlier {folded === 1 ? 'reply' : 'replies'}
-          </Text>
-        </Pressable>
+          className="-my-3 self-start"
+        />
       ) : null}
       {answers.slice(folded).map((answer) => (
         <View key={answer.id}>{draw(answer)}</View>
+      ))}
+    </View>
+  );
+}
+
+/** A thread in outline: a face and a bubble, three times. */
+function CommentsLoading() {
+  return (
+    <View
+      className="mt-3 gap-3.5"
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading the comments"
+    >
+      {(['72%', '54%', '64%'] as const).map((width) => (
+        <View key={width} className="flex-row gap-[9px]">
+          <Skeleton className="rounded-full" style={{ width: 32, height: 32 }} />
+          <View className="flex-1">
+            <Skeleton className="rounded-[17px]" style={{ width, height: 52 }} />
+          </View>
+        </View>
       ))}
     </View>
   );
@@ -433,6 +426,7 @@ export function CommentComposer({
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const placeholder = usePlaceholderColor();
+  const caret = useCaret();
   const me = useMe();
   const { allowed, isLoading, loadFailed, comments } = useComments(showcaseId);
   const { add } = useCommentActions(showcaseId);
@@ -441,6 +435,15 @@ export function CommentComposer({
   const [focused, setFocused] = useState(false);
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
+  /** Why the last one was not posted, over the box until it is typed in or sent again. */
+  const [problem, setProblem] = useState<string | null>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   // Hidden until the thread has said whether it takes comments, so a box is
   // not offered and then taken away; and on a thread that failed to load,
@@ -471,6 +474,7 @@ export function CommentComposer({
     // new has been typed there since: a failed send that also lost what
     // somebody wrote is the version of this people rewrite from memory.
     setDraft('');
+    setProblem(null);
     onReplying(null);
     onSent?.(answering !== null);
     // mutateAsync: a per-call callback is dropped once the sheet has closed,
@@ -480,7 +484,10 @@ export function CommentComposer({
         setDraft(body);
         onReplying(answering);
       }
-      Alert.alert("Couldn't post that", profileActionMessage(error, 'comment'));
+      const line = profileActionMessage(error, 'comment');
+      // The sheet may have been closed by now, with nowhere left to say it.
+      if (here.current) setProblem(line);
+      else toast({ text: line, icon: 'failed' });
     });
   };
 
@@ -491,30 +498,37 @@ export function CommentComposer({
   return (
     <View className={className}>
       {replying ? (
-        <View className="min-h-[38px] -mt-2.5 flex-row items-center">
-          <Text className="flex-1 pl-1 text-secondary-foreground text-[14px] leading-5" numberOfLines={1}>
+        <View className="-mt-2.5 flex-row items-center">
+          <Text className="flex-1 text-secondary-foreground text-body" numberOfLines={1}>
             Answering <Text className="text-foreground font-semibold">{replying.to}</Text>
           </Text>
-          <Pressable
+          <IconButton
+            icon={XIcon}
+            tone="muted"
+            label="Stop answering"
             onPress={() => onReplying(null)}
-            accessibilityRole="button"
-            accessibilityLabel="Stop answering"
-            hitSlop={4}
-            className="w-9 h-9 items-center justify-center active:opacity-60"
-          >
-            <XIcon size={16} className="text-secondary-foreground" />
-          </Pressable>
+            className="-mr-2"
+          />
+        </View>
+      ) : null}
+      {problem ? (
+        <View className="pb-2">
+          <FormHint wrong>{problem}</FormHint>
         </View>
       ) : null}
       <View className="flex-row items-end gap-[9px]">
         {/* Lined up with a one-line box, and staying at the foot of a tall one. */}
-        <View className="mb-1">
+        <View className="mb-1.5">
           <PersonFace name={me.name} url={me.avatarUrl} size={32} />
         </View>
         <TextInput
+          {...caret}
           ref={input}
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={(next) => {
+            setDraft(next);
+            setProblem(null);
+          }}
           placeholder={replying ? 'Write a reply…' : 'Write a comment…'}
           placeholderTextColor={placeholder}
           onFocus={() => {
@@ -525,7 +539,7 @@ export function CommentComposer({
           multiline
           maxLength={LIMIT}
           accessibilityLabel={replying ? `Reply to ${replying.to}` : 'Write a comment'}
-          className="flex-1 bg-muted rounded-[20px] px-[15px] py-2.5 min-h-10 max-h-32 text-foreground text-body leading-5"
+          className="flex-1 bg-muted rounded-[22px] px-4 py-[11px] min-h-11 max-h-32 text-foreground text-body"
           style={{ textAlignVertical: 'top' }}
         />
         {focused || ready || add.isPending ? (
@@ -535,8 +549,7 @@ export function CommentComposer({
             accessibilityRole="button"
             accessibilityLabel={replying ? 'Post this reply' : 'Post this comment'}
             accessibilityState={{ busy: add.isPending, disabled: !ready }}
-            hitSlop={2}
-            className={`w-10 h-10 rounded-full items-center justify-center active:opacity-60 ${ready ? 'bg-action' : 'bg-muted'}`}
+            className={`w-11 h-11 rounded-full items-center justify-center active:opacity-60 ${ready ? 'bg-action' : 'bg-muted'}`}
           >
             {add.isPending ? (
               <ActivityIndicator
@@ -555,7 +568,7 @@ export function CommentComposer({
       </View>
       {draft.length > COUNT_FROM ? (
         // Under the box's right edge, clear of the button beside it.
-        <Text className="mt-2 self-end pr-[49px] text-muted-foreground text-meta leading-4">
+        <Text className="mt-2 self-end pr-[53px] text-muted-foreground text-meta">
           {draft.length >= LIMIT ? '1,000' : draft.length} of 1,000
         </Text>
       ) : null}

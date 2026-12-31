@@ -2,6 +2,8 @@ import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { CameraIcon, type LucideIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { SectionHeading } from '@/components/SectionHeading';
+import { SheetHeader } from '@/components/SheetHeader';
 import { NATIVE_FEATURES } from '@/src/lib/native-features';
 import { CARD_ICON, SAVED_REPLIES_ICON } from './cards/card-icons';
 
@@ -93,8 +95,8 @@ export function SharePlusSheet({
         accessibilityLabel={offline ? `${label}, needs a connection` : label}
         accessibilityHint={offline ? undefined : hint}
         accessibilityState={{ disabled: offline }}
-        className="items-center rounded-2xl pt-2.5 pb-2 gap-2 active:opacity-60"
-        style={{ width: tile, opacity: offline ? 0.4 : 1 }}
+        className={`items-center rounded-2xl pt-2.5 pb-2 gap-2 active:opacity-60 ${offline ? 'opacity-50' : ''}`}
+        style={{ width: tile }}
       >
         <View
           className={`w-12 h-12 rounded-[14px] items-center justify-center ${accent ? 'bg-primary/10' : 'bg-muted'}`}
@@ -102,9 +104,10 @@ export function SharePlusSheet({
           <Icon size={22} className={accent ? 'text-primary' : 'text-foreground'} />
         </View>
         <Text
-          className="text-foreground text-meta leading-4 font-semibold text-center"
+          className="text-foreground text-meta font-semibold text-center"
           numberOfLines={2}
-          style={{ minHeight: 32 }}
+          // Room for two lines on every tile, so the icons stay level.
+          style={{ minHeight: 36 }}
         >
           {label}
         </Text>
@@ -122,10 +125,10 @@ export function SharePlusSheet({
       className="items-center rounded-2xl pt-2 pb-1.5 gap-2 active:opacity-60"
       style={{ width: bigTile }}
     >
-      <View className="w-16 h-16 rounded-[18px] items-center justify-center bg-action">
+      <View className="w-16 h-16 rounded-[20px] items-center justify-center bg-action">
         <Icon size={26} className="text-action-foreground" />
       </View>
-      <Text className="text-foreground text-meta leading-4 font-semibold text-center" numberOfLines={1}>
+      <Text className="text-foreground text-meta font-semibold text-center" numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -135,10 +138,8 @@ export function SharePlusSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
-      <Text className="text-foreground text-heading leading-[26px] font-bold px-5" accessibilityRole="header">
-        Share in this chat
-      </Text>
-      <View className="flex-row pt-3 pb-1" style={{ paddingHorizontal: SIDE, columnGap: GAP }}>
+      <SheetHeader title="Share in this chat" />
+      <View className="flex-row pb-1" style={{ paddingHorizontal: SIDE, columnGap: GAP }}>
         {bigFor(photos)}
         {/* The camera needs a store build: the installed apps say it's coming. */}
         {NATIVE_FEATURES.camera ? (
@@ -149,17 +150,17 @@ export function SharePlusSheet({
             accessibilityRole="button"
             accessibilityLabel="Camera, coming in the next app update"
             accessibilityState={{ disabled: true }}
-            className="items-center rounded-2xl pt-2 pb-1.5 gap-1.5"
+            className="items-center rounded-2xl pt-2 pb-1.5 gap-2"
             style={{ width: bigTile }}
           >
-            <View className="w-16 h-16 rounded-[18px] items-center justify-center bg-muted opacity-60">
+            <View className="w-16 h-16 rounded-[20px] items-center justify-center bg-muted opacity-50">
               <CameraIcon size={26} className="text-foreground" />
             </View>
-            <Text className="text-muted-foreground text-meta leading-4 font-semibold text-center" numberOfLines={1}>
-              Camera
-            </Text>
-            <View className="rounded-full bg-primary/10 px-1.5">
-              <Text className="text-primary text-eyebrow leading-[14px] font-bold" numberOfLines={1}>
+            <View>
+              <Text className="text-muted-foreground text-meta font-semibold text-center" numberOfLines={1}>
+                Camera
+              </Text>
+              <Text className="text-muted-foreground text-meta text-center" numberOfLines={2}>
                 Next app update
               </Text>
             </View>
@@ -167,15 +168,16 @@ export function SharePlusSheet({
         )}
         {bigFor(file)}
       </View>
-      <Text className="text-muted-foreground text-meta leading-[18px] px-5 pb-1 text-center">
+      <Text className="text-muted-foreground text-meta px-5 pb-1 text-center">
         {offline ? 'These wait and send when you’re back online.' : 'These use your storage.'}
       </Text>
-      <View className="flex-row items-baseline justify-between px-5 pt-3 pb-2">
-        <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[0.9px]">
-          From Virgo{offline ? '' : ' · uses none of your storage'}
-        </Text>
-        {offline ? <Text className="text-warning text-meta font-semibold">Needs a connection</Text> : null}
-      </View>
+      <SectionHeading
+        quiet
+        className="px-5 pt-3 pb-2"
+        right={offline ? <Text className="text-warning text-meta font-semibold">Needs a connection</Text> : undefined}
+      >
+        {offline ? 'From Virgo' : 'From Virgo · uses none of your storage'}
+      </SectionHeading>
       <View className="flex-row flex-wrap pb-2" style={{ paddingHorizontal: SIDE, columnGap: GAP, rowGap: 4 }}>
         {TILES.map(tileFor)}
       </View>

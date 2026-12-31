@@ -158,7 +158,7 @@ export function dayWords(date: string, now: Date): string {
   if (days === -1) return 'yesterday';
   const [y, m, d] = partsOf(date);
   if (days > 1 && days < 7) return `on ${WEEKDAYS[new Date(y, m, d).getDay()]}`;
-  return `on ${d} ${MONTH_NAMES[m]}`;
+  return `on ${MONTH_NAMES[m]} ${d}`;
 }
 
 /**
@@ -228,7 +228,7 @@ export function weekOf<E extends DayEvent>(events: readonly E[], now: Date): Wee
     return {
       key,
       label: i === 0 ? 'Today' : weekday.slice(0, 3),
-      spoken: `${i === 0 ? 'Today, ' : ''}${weekday} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`,
+      spoken: `${i === 0 ? 'Today, ' : ''}${weekday}, ${MONTH_NAMES[date.getMonth()]} ${date.getDate()}`,
       day: date.getDate(),
       events: sorted.filter((event) => event.event_date.slice(0, 10) === key),
     };

@@ -1,42 +1,32 @@
-import {
-  View, Text, ScrollView, Pressable, RefreshControl, Alert, ActivityIndicator,
-} from 'react-native';
-import { RemoteImage } from '@/components/RemoteImage';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View, Text, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useAnswerEnquiry, useHireEnquiries, useTheme } from '@/src/hooks';
 import type { HireEnquiry } from '@/src/api';
 import {
-  BriefcaseIcon, CalendarIcon, CheckIcon,
-  EllipsisIcon, MessageCircleIcon, BanknoteIcon, XIcon, ChevronRightIcon,
+  BriefcaseIcon, CalendarIcon, EllipsisIcon, MessageCircleIcon, BanknoteIcon, ChevronRightIcon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { PLACEHOLDER_IMAGE } from '@/src/lib/placeholder';
+import { IconButton, TextButton } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { FormCard } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
+import { PersonFace } from '@/components/PersonFace';
 import { PersonSafetySheet } from '@/components/PersonSafetySheet';
-import { profileActionMessage } from '@/src/lib/profile-media';
 import { ScreenHeader } from '@/components/ScreenHeader';
-import { PALETTES } from '@/theme';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CardListSkeleton } from '@/components/Skeleton';
+import { Pill } from '@/components/WorkspaceBits';
+import { AnswerButtons } from '@/components/connect/AnswerButtons';
 import { DeclinedUndo, useDelayedDecline } from '@/components/connect/PeopleView';
+import { shortDate } from '@/src/lib/dates';
+import { CARD_GAP, PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { toastError } from '@/src/lib/toast';
+import { PALETTES } from '@/theme';
 
-for (const Icon of [
-  BriefcaseIcon, CalendarIcon, CheckIcon,
-  EllipsisIcon, MessageCircleIcon, BanknoteIcon, XIcon, ChevronRightIcon,
-]) {
+for (const Icon of [BriefcaseIcon, CalendarIcon, BanknoteIcon, ChevronRightIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
-
-/** "Sat 14 Nov" — a job date is a day, and the year is usually noise. */
-function readableDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return value;
-  const thisYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString(undefined, {
-    weekday: 'short', day: 'numeric', month: 'short',
-    ...(thisYear ? {} : { year: 'numeric' }),
-  });
 }
 
 /**
@@ -46,7 +36,7 @@ function readableDate(value: string): string {
  * and drops you into the chat rather than leaving you to find it.
  */
 export default function EnquiriesScreen() {
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { received, sent, isLoading, loadFailed, refetch } = useHireEnquiries();
@@ -65,9 +55,7 @@ export default function EnquiriesScreen() {
       <ScreenHeader title="Hire enquiries" />
 
       {isLoading && received.length === 0 && sent.length === 0 ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={palette.primary} />
-        </View>
+        <CardListSkeleton count={3} />
       ) : loadFailed && received.length === 0 && sent.length === 0 ? (
         <LoadFailed what="your enquiries" onRetry={() => refetch()} />
       ) : received.length === 0 && sent.length === 0 ? (
@@ -84,34 +72,39 @@ export default function EnquiriesScreen() {
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 40, gap: 20 }}
+          contentContainerStyle={{
+            paddingHorizontal: PAGE_MARGIN,
+            paddingTop: CARD_GAP,
+            paddingBottom: pageBottom,
+            gap: SECTION_GAP,
+          }}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
           }
         >
           {received.length > 0 && (
             <View className="gap-2.5">
-              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px]">
-                Sent to you
-              </Text>
-              {received.map((enquiry) => (
-                <EnquiryCard
-                  key={enquiry.id}
-                  enquiry={enquiry}
-                  onMore={() => setSafetyFor(enquiry)}
-                />
-              ))}
+              <SectionHeading>Sent to you</SectionHeading>
+              <View className="gap-4">
+                {received.map((enquiry) => (
+                  <EnquiryCard
+                    key={enquiry.id}
+                    enquiry={enquiry}
+                    onMore={() => setSafetyFor(enquiry)}
+                  />
+                ))}
+              </View>
             </View>
           )}
 
           {sent.length > 0 && (
             <View className="gap-2.5">
-              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px]">
-                You sent
-              </Text>
-              {sent.map((enquiry) => (
-                <EnquiryCard key={enquiry.id} enquiry={enquiry} />
-              ))}
+              <SectionHeading>You sent</SectionHeading>
+              <View className="gap-4">
+                {sent.map((enquiry) => (
+                  <EnquiryCard key={enquiry.id} enquiry={enquiry} />
+                ))}
+              </View>
             </View>
           )}
         </ScrollView>
@@ -139,8 +132,6 @@ function EnquiryCard({
   onMore?: () => void;
 }) {
   const answer = useAnswerEnquiry();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [acting, setActing] = useState<'accept' | 'decline' | null>(null);
 
   const isIncoming = enquiry.direction === 'received';
@@ -156,12 +147,11 @@ function EnquiryCard({
             router.push(`/chat/${result.conversationId}`);
           }
         },
-        // The server's own text is written for the API; this says what
-        // happened in words for the person holding the phone.
         onError: (error) =>
-          Alert.alert(
+          toastError(
             accept ? "Couldn't accept the enquiry" : "Couldn't decline the enquiry",
-            profileActionMessage(error, 'enquiry'),
+            error,
+            () => respond(accept),
           ),
         onSettled: () => {
           setActing(null);
@@ -175,139 +165,113 @@ function EnquiryCard({
   // Their name opens their profile, where there is one to open.
   const openSender = enquiry.personHandle ? () => router.push(`/u/${enquiry.personHandle}`) : undefined;
 
-  const statusColor =
-    enquiry.status === 'accepted' ? palette.success
-      : enquiry.status === 'declined' ? palette.mutedForeground
-        : palette.primary;
+  const details = [
+    enquiry.roleWanted ? { icon: BriefcaseIcon, text: enquiry.roleWanted } : null,
+    enquiry.eventDate ? { icon: CalendarIcon, text: shortDate(enquiry.eventDate) } : null,
+    enquiry.budget ? { icon: BanknoteIcon, text: enquiry.budget } : null,
+  ].filter(Boolean) as { icon: typeof BriefcaseIcon; text: string }[];
 
   return (
-    <View className="bg-card rounded-2xl p-4 gap-3">
-      <View className="flex-row items-start gap-3">
-        <Pressable
-          onPress={openSender}
-          disabled={!openSender}
-          accessibilityRole={openSender ? 'button' : undefined}
-          accessibilityLabel={openSender ? `See ${enquiry.personName}'s profile` : undefined}
-          className="flex-1 min-w-0 flex-row items-start gap-3 active:opacity-60"
-        >
-        <RemoteImage
-          source={{ uri: enquiry.personAvatarUrl ?? PLACEHOLDER_IMAGE }}
-          style={{ width: 40, height: 40, borderRadius: 20 }}
-        />
-        <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-            {enquiry.personName}
-            <Text className="text-muted-foreground font-normal">
-              {isIncoming ? ' wants to hire you' : ' · your enquiry'}
-            </Text>
-          </Text>
-          {openSender ? (
-            <View className="flex-row items-center gap-0.5 mt-0.5">
-              <Text className="text-primary text-meta font-semibold">See profile</Text>
-              <ChevronRightIcon size={14} className="text-primary" />
+    <FormCard>
+      <View className="p-4 gap-3">
+        <View className="flex-row items-start gap-3">
+          <Pressable
+            onPress={openSender}
+            disabled={!openSender}
+            accessibilityRole={openSender ? 'button' : undefined}
+            accessibilityLabel={openSender ? `See ${enquiry.personName}'s profile` : undefined}
+            className="flex-1 min-w-0 min-h-[44px] flex-row items-start gap-3 active:opacity-60"
+          >
+            <PersonFace url={enquiry.personAvatarUrl} name={enquiry.personName} size={44} />
+            <View className="flex-1 min-w-0">
+              <Text className="text-foreground text-body font-semibold" numberOfLines={2}>
+                {enquiry.personName}
+              </Text>
+              <Text className="text-muted-foreground text-meta">
+                {isIncoming ? 'Wants to hire you' : 'Your enquiry'}
+              </Text>
+              {openSender ? (
+                <View className="flex-row items-center gap-0.5">
+                  <Text className="text-primary text-meta font-semibold">See profile</Text>
+                  <ChevronRightIcon size={14} className="text-primary" />
+                </View>
+              ) : null}
             </View>
-          ) : null}
-          <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1 mt-1">
-            {enquiry.roleWanted && (
-              <View className="flex-row items-center gap-1">
-                <BriefcaseIcon size={11} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-meta">{enquiry.roleWanted}</Text>
-              </View>
-            )}
-            {enquiry.eventDate && (
-              <View className="flex-row items-center gap-1">
-                <CalendarIcon size={11} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-meta">
-                  {readableDate(enquiry.eventDate)}
-                </Text>
-              </View>
-            )}
-            {enquiry.budget && (
-              <View className="flex-row items-center gap-1">
-                <BanknoteIcon size={11} className="text-muted-foreground" />
-                <Text className="text-muted-foreground text-meta">{enquiry.budget}</Text>
-              </View>
+          </Pressable>
+          <View className="flex-row items-start">
+            <View className="pt-0.5">
+              {/* Waiting on you, or on them: as a booking's label has it. */}
+              <Pill
+                tone={
+                  enquiry.status === 'accepted' ? 'success'
+                    : waiting && isIncoming ? 'warning' : 'muted'
+                }
+              >
+                {enquiry.status === 'new' ? 'Waiting'
+                  : enquiry.status === 'accepted' ? 'Accepted' : 'Declined'}
+              </Pill>
+            </View>
+            {/* Only on what you received: an enquiry is a stranger's message in
+                your inbox, and this is the way to say so or shut it out. */}
+            {isIncoming && onMore && (
+              <IconButton
+                icon={EllipsisIcon}
+                tone="muted"
+                label={`More options for ${enquiry.personName}`}
+                accessibilityHint="Opens report and block options"
+                onPress={onMore}
+                className="-mt-3 -mr-3"
+              />
             )}
           </View>
         </View>
-        </Pressable>
-        <View className="rounded-full px-2.5 py-1" style={{ backgroundColor: `${statusColor}20` }}>
-          <Text className="text-meta font-semibold" style={{ color: statusColor }}>
-            {enquiry.status === 'new' ? 'Waiting'
-              : enquiry.status === 'accepted' ? 'Accepted' : 'Declined'}
-          </Text>
+
+        {details.length > 0 && (
+          <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
+            {details.map(({ icon: Icon, text }) => (
+              <View key={text} className="flex-row items-center gap-1">
+                <Icon size={14} className="text-muted-foreground" />
+                <Text className="text-muted-foreground text-meta">{text}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        <View className="bg-background rounded-[14px] px-3.5 py-3">
+          <Text className="text-foreground text-meta">{enquiry.message}</Text>
         </View>
-        {/* Only on what you received: an enquiry is a stranger's message in
-            your inbox, and this is the way to say so or shut it out. */}
-        {isIncoming && onMore && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`More options for ${enquiry.personName}`}
-            onPress={onMore}
-            className="w-11 h-11 -mt-2 -mr-2 items-center justify-center active:opacity-60"
-          >
-            <EllipsisIcon size={16} className="text-muted-foreground" />
-          </Pressable>
+
+        {isIncoming && waiting && declining.waiting && (
+          <DeclinedUndo name={enquiry.personName} onUndo={declining.undo} />
+        )}
+        {isIncoming && waiting && !declining.waiting && (
+          <AnswerButtons
+            what={`${enquiry.personName}'s enquiry`}
+            answering={acting}
+            onDecline={declining.start}
+            onAccept={() => respond(true)}
+          />
+        )}
+
+        {enquiry.status === 'accepted' && enquiry.conversationId && (
+          <TextButton
+            small
+            icon={MessageCircleIcon}
+            label="Open chat"
+            accessibilityLabel={`Open the chat with ${enquiry.personName}`}
+            onPress={() => router.push(`/chat/${enquiry.conversationId}`)}
+            className="self-start -my-2"
+          />
+        )}
+
+        {/* Declining is silent to the sender, so their own list is the only place
+            it is ever reported. */}
+        {!isIncoming && waiting && (
+          <Text className="text-muted-foreground text-meta">
+            Waiting for {enquiry.personName.split(' ')[0]} to answer.
+          </Text>
         )}
       </View>
-
-      <View className="bg-background rounded-xl p-3">
-        <Text className="text-foreground text-meta leading-5">{enquiry.message}</Text>
-      </View>
-
-      {isIncoming && waiting && declining.waiting && (
-        <DeclinedUndo name={enquiry.personName} onUndo={declining.undo} />
-      )}
-      {/* Decline on the left and Accept on the right, as on the People tab. */}
-      {isIncoming && waiting && !declining.waiting && (
-        <View className="flex-row items-center gap-2">
-          <Pressable
-            className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-muted active:opacity-60"
-            disabled={answer.isPending}
-            onPress={declining.start}
-            accessibilityRole="button"
-            accessibilityLabel={`Decline ${enquiry.personName}'s enquiry`}
-          >
-            {acting === 'decline'
-              ? <ActivityIndicator size="small" color={palette.mutedForeground} />
-              : <XIcon size={14} className="text-muted-foreground" />}
-            <Text className="text-foreground text-body font-bold">Decline</Text>
-          </Pressable>
-          <Pressable
-            className="flex-1 rounded-xl min-h-[44px] flex-row items-center justify-center gap-1.5 bg-action active:opacity-60"
-            style={{ opacity: answer.isPending ? 0.6 : 1 }}
-            disabled={answer.isPending}
-            onPress={() => respond(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`Accept ${enquiry.personName}'s enquiry`}
-          >
-            {acting === 'accept'
-              ? <ActivityIndicator size="small" color={palette.actionForeground} />
-              : <CheckIcon size={14} color={palette.actionForeground} />}
-            <Text className="text-action-foreground text-body font-bold">Accept</Text>
-          </Pressable>
-        </View>
-      )}
-
-      {enquiry.status === 'accepted' && enquiry.conversationId && (
-        <Pressable
-          className="self-start min-h-[44px] -my-1.5 px-1 flex-row items-center gap-1.5 active:opacity-60"
-          onPress={() => router.push(`/chat/${enquiry.conversationId}`)}
-          accessibilityRole="button"
-          accessibilityLabel={`Open the chat with ${enquiry.personName}`}
-        >
-          <MessageCircleIcon size={15} className="text-primary" />
-          <Text className="text-primary text-meta font-bold">Open chat</Text>
-        </Pressable>
-      )}
-
-      {/* Declining is silent to the sender, so their own list is the only place
-          it is ever reported. */}
-      {!isIncoming && waiting && (
-        <Text className="text-muted-foreground text-meta">
-          Waiting for {enquiry.personName.split(' ')[0]} to answer.
-        </Text>
-      )}
-    </View>
+    </FormCard>
   );
 }

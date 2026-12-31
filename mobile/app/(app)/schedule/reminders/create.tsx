@@ -1,20 +1,32 @@
-import { View, Text, Pressable, TextInput, Alert, Platform, Linking } from 'react-native';
-import { KeyboardFrame, KeyboardScroll, useFooterInset } from '@/components/KeyboardForm';
+import { Alert, Platform, Linking } from 'react-native';
+import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
 import { InsetFrame } from '@/components/InsetFrame';
 import { DetailFallback } from '@/components/DetailFallback';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCreateReminder, useReminder, useScheduleEvent, useUpdateReminder } from '@/src/hooks';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { FormHeader } from '@/components/FormHeader';
-import { FormCard, FormSwitchRow, usePlaceholderColor } from '@/components/Form';
+import { goBackOr } from '@/components/ScreenHeader';
+import {
+  FormCard,
+  FormField,
+  FormFooter,
+  FormInput,
+  FormNotice,
+  FormSaveError,
+  FormSection,
+  FormSwitchRow,
+} from '@/components/Form';
 import { useEffect, useRef, useState } from 'react';
 import { ensurePermissions } from '@/src/lib/notifications';
 import { combineDateAndTime } from '@/src/lib/calendar';
-import { AlarmClockIcon, BellIcon } from 'lucide-react-native';
+import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { AlarmClockIcon, BellIcon, ClockAlertIcon } from 'lucide-react-native';
 import { DateTimeField } from '@/components';
-import { alertError } from '@/src/lib/toast';
 
+/** Where closing goes with nothing behind the form. */
+const SCHEDULE = '/(app)/(tabs)/schedule';
 
 /**
  * New reminder, optionally attached to a schedule event.
@@ -72,8 +84,6 @@ async function explainExactAlarms(): Promise<void> {
 }
 
 export default function CreateReminderScreen() {
-  const footerInset = useFooterInset();
-  const placeholder = usePlaceholderColor();
   /*
    * New, for an event (?eventId=) or on its own; or editing one (?edit=).
    *
@@ -98,6 +108,9 @@ export default function CreateReminderScreen() {
   const [when, setWhen] = useState(() => defaultWhen());
   const [alarmEnabled, setAlarmEnabled] = useState(true);
   const [pushEnabled, setPushEnabled] = useState(true);
+  // Why it was not saved, said above the button rather than in an alert.
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const [timePassed, setTimePassed] = useState(false);
 
   // Shown for context when arriving from an event; the link itself is carried
   // by the eventId query parameter.
@@ -136,6 +149,12 @@ export default function CreateReminderScreen() {
 
   const canSave = title.trim().length > 0;
 
+  const changeWhen = (next: Date | null) => {
+    if (!next) return;
+    setWhen(next);
+    setTimePassed(false);
+  };
+
   const save = () => {
     const fields = {
       title: title.trim(),
@@ -149,10 +168,9 @@ export default function CreateReminderScreen() {
     const done = {
       onSuccess: () => {
         allowLeave();
-        router.back();
+        goBackOr(SCHEDULE);
       },
-      onError: (err: any) =>
-        alertError(isEdit ? 'Couldn’t save the reminder' : 'Couldn’t create reminder', err),
+      onError: (err: unknown) => setSaveError(err),
     };
     if (isEdit && editId) {
       updateReminder.mutate({ id: editId, ...fields }, done);
@@ -172,10 +190,12 @@ export default function CreateReminderScreen() {
 
   const handleCreate = async () => {
     if (!canSave || saving) return;
+    setSaveError(null);
+    setTimePassed(false);
 
     // A reminder for a moment already gone never alerts anybody.
     if (when.getTime() <= Date.now()) {
-      Alert.alert('That time has passed', 'Pick a time that is still ahead.');
+      setTimePassed(true);
       return;
     }
 
@@ -208,9 +228,12 @@ export default function CreateReminderScreen() {
   if (isEdit && !existing) {
     return (
       <DetailFallback
+        form
         title="Edit reminder"
         what="this reminder"
         gone="It was deleted."
+        icon={BellIcon}
+        fallback={SCHEDULE}
         error={existingError}
         failed={existingFailed || existingPaused}
         onRetry={() => void refetchExisting()}
@@ -223,106 +246,93 @@ export default function CreateReminderScreen() {
       <FormHeader
         title={isEdit ? 'Edit reminder' : 'New reminder'}
         subtitle={event ? `for ${event.title}` : undefined}
+        onClose={() => goBackOr(SCHEDULE)}
       />
       {/* Lifts the form above the keyboard. Without this the fields nearest
           the bottom sat underneath it on iOS with no way to scroll to them. */}
       <KeyboardFrame>
+        <KeyboardScroll
+          keyboardDismissMode="on-drag"
+          className="flex-1"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ padding: PAGE_MARGIN, paddingBottom: 32, gap: SECTION_GAP }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <FormField label="Title">
+            <FormInput
+              value={title}
+              onChangeText={setTitle}
+              placeholder="Pack the lighting kit"
+              autoFocus={!isEdit}
+            />
+          </FormField>
 
-      <KeyboardScroll keyboardDismissMode="on-drag"
-        className="flex-1"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 24 }}
-        keyboardShouldPersistTaps="handled"
-      >
+          <FormField label="Notes" optional>
+            <FormInput
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Anything worth remembering…"
+              multiline
+            />
+          </FormField>
 
-        {/* Title */}
-        <View className="px-5 mt-5">
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">Title</Text>
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="e.g. Pack lighting kit"
-            placeholderTextColor={placeholder}
-            className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
-            style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-            autoFocus={!isEdit}
-          />
-        </View>
-
-        {/* Description */}
-        <View className="px-5 mt-4">
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
-            Notes <Text className="font-medium normal-case tracking-normal">(optional)</Text>
-          </Text>
-          <TextInput
-            value={description}
-            onChangeText={setDescription}
-            placeholder="Anything worth remembering..."
-            placeholderTextColor={placeholder}
-            multiline
-            numberOfLines={3}
-            textAlignVertical="top"
-            className="bg-card rounded-2xl px-4 py-3.5 text-foreground text-control"
-            style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2, minHeight: 72 }}
-          />
-        </View>
-
-        {/* Date & time — native pickers, so the value is always a real date. */}
-        <View className="px-5 mt-5 flex-row gap-3">
-          <DateTimeField label="Date" mode="date" value={when} onChange={setWhen} />
-          <DateTimeField label="Time" mode="time" value={when} onChange={setWhen} />
-        </View>
-
-        {/* Toggles */}
-        <View className="px-5 mt-5">
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-3 ml-1">Alerts</Text>
+          {/* Native pickers, so the value is always a real date. */}
+          <FormSection title="When">
+            <FormCard>
+              <DateTimeField row first label="Date" mode="date" value={when} onChange={changeWhen} />
+              <DateTimeField row label="Time" mode="time" value={when} onChange={changeWhen} />
+            </FormCard>
+          </FormSection>
 
           {/* Real switches, as everywhere else: the drawn toggle icons were the
               one place a switch looked like a picture of one (board 334). */}
-          <FormCard>
-            <FormSwitchRow
-              first
-              icon={AlarmClockIcon}
-              label="Alarm"
-              hint="Plays a sound at the reminder time"
-              value={alarmEnabled}
-              onValueChange={setAlarmEnabled}
-            />
-            <FormSwitchRow
-              icon={BellIcon}
-              label="Notification"
-              hint="Shows on this phone at that time"
-              value={pushEnabled}
-              onValueChange={setPushEnabled}
-            />
-          </FormCard>
-        </View>
-      </KeyboardScroll>
+          <FormSection title="Alerts">
+            <FormCard>
+              <FormSwitchRow
+                first
+                icon={AlarmClockIcon}
+                label="Alarm"
+                hint="Plays a sound at the reminder time"
+                value={alarmEnabled}
+                onValueChange={setAlarmEnabled}
+              />
+              <FormSwitchRow
+                icon={BellIcon}
+                label="Push notification"
+                hint="Shows on this phone at that time"
+                value={pushEnabled}
+                onValueChange={setPushEnabled}
+              />
+            </FormCard>
+          </FormSection>
+        </KeyboardScroll>
 
-      {/* Actions, under the form rather than over it, so the field being
-          typed in scrolls clear of them as well as the keyboard. */}
-      <View className="px-5 pt-3 bg-background flex-row gap-3" style={{ paddingBottom: footerInset + 16 }}>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          className="flex-1 rounded-2xl py-3.5 items-center bg-card active:scale-[0.97]"
-          style={{ shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-        >
-          <Text className="text-foreground text-control font-bold">Cancel</Text>
-        </Pressable>
-        <Pressable
+        {/* One button: there was a Cancel beside it, and the X above already
+            does the same thing. */}
+        <FormFooter
+          label={saving ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save changes' : 'Create reminder'}
           onPress={() => void handleCreate()}
-          disabled={!canSave || saving}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !canSave || saving, busy: saving }}
-          className={`flex-[2] rounded-2xl py-3.5 items-center active:scale-[0.97] ${canSave ? 'bg-action' : 'bg-muted'}`}
-        >
-          <Text className={`text-control font-bold ${canSave ? 'text-action-foreground' : 'text-muted-foreground'}`}>
-            {saving ? 'Saving…' : isEdit ? 'Save reminder' : 'Create reminder'}
-          </Text>
-        </Pressable>
-      </View>
-          </KeyboardFrame>
+          disabled={!canSave}
+          // A greyed button gave no reason.
+          note={canSave ? undefined : `Give the reminder a title to ${isEdit ? 'save' : 'create'} it.`}
+          busy={saving}
+          notice={
+            timePassed ? (
+              <FormNotice
+                tone="error"
+                icon={ClockAlertIcon}
+                title="That time has passed"
+                body="Pick a time that is still ahead."
+              />
+            ) : saveError ? (
+              <FormSaveError
+                error={saveError}
+                title={isEdit ? 'Couldn’t save the reminder' : 'Couldn’t create the reminder'}
+              />
+            ) : undefined
+          }
+        />
+      </KeyboardFrame>
     </InsetFrame>
   );
 }

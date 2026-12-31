@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
-import { ChevronRightIcon, FolderPlusIcon } from 'lucide-react-native';
+import { FolderPlusIcon } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
+import { ListRow } from '@/components/ListRow';
+import { LoadFailed } from '@/components/LoadFailed';
 import { RemoteImage } from '@/components/RemoteImage';
+import { SheetHeader } from '@/components/SheetHeader';
+import { RowsSkeleton } from '@/components/Skeleton';
 import { useUploadPicker } from '@/components/upload/useUploadPicker';
 import { useTheme } from '@/src/hooks';
 import { albumContents } from '@/src/lib/workspaces';
@@ -22,6 +26,9 @@ export function AlbumUploadToSheet({
   visible,
   workspaceName,
   albums,
+  loading,
+  failed,
+  onRetry,
   onChoose,
   onNewAlbum,
   onClose,
@@ -31,6 +38,10 @@ export function AlbumUploadToSheet({
   /** The workspace the list is narrowed to; left out on the Upload screen, which lists all yours. */
   workspaceName?: string;
   albums: Album[];
+  /** The list is on its way, or could not load: said here while there are none to show. */
+  loading?: boolean;
+  failed?: boolean;
+  onRetry?: () => void;
   onChoose: (album: Album) => void;
   /** Leave out where a new album can't be made here. */
   onNewAlbum?: () => void;
@@ -41,58 +52,49 @@ export function AlbumUploadToSheet({
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
-      <ScrollView
-        alwaysBounceVertical={false}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 }}
-      >
-        <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
-          Upload to which album?
-        </Text>
-        <Text className="text-muted-foreground text-meta mt-1 mb-2" numberOfLines={1}>
-          {workspaceName ? `Only albums in ${workspaceName}` : 'Albums you can add to'}
-        </Text>
-        {albums.map((album, index) => (
-          <Pressable
-            key={album.id}
-            onPress={() => onChoose(album)}
-            accessibilityRole="button"
-            accessibilityLabel={`${album.name}, ${albumContents(album)}`}
-            accessibilityHint="Opens your photos to choose from"
-            className={`min-h-[60px] flex-row items-center gap-3 py-2 active:opacity-60 ${
-              index > 0 ? 'border-t border-border' : ''
-            }`}
-          >
-            <View className="w-11 h-11 rounded-xl overflow-hidden bg-muted">
-              {album.cover_url ? (
-                <RemoteImage source={{ uri: album.cover_url }} style={{ width: 44, height: 44 }} contentFit="cover" />
-              ) : null}
-            </View>
-            <View className="flex-1 min-w-0">
-              <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-                {album.name}
-              </Text>
-              <Text className="text-muted-foreground text-meta" numberOfLines={1}>
-                {albumContents(album)}
-              </Text>
-            </View>
-            <ChevronRightIcon size={18} color={palette.mutedForeground} />
-          </Pressable>
-        ))}
-        {onNewAlbum ? (
-          <Pressable
-            onPress={onNewAlbum}
-            accessibilityRole="button"
-            className={`min-h-[52px] flex-row items-center gap-2.5 active:opacity-60 ${
-              albums.length > 0 ? 'border-t border-border mt-1' : ''
-            }`}
-          >
-            <FolderPlusIcon size={18} color={palette.primary} />
-            <Text className="text-primary text-body font-semibold flex-1" numberOfLines={1}>
-              {workspaceName ? `A new album in ${workspaceName}` : 'A new album'}
-            </Text>
-          </Pressable>
-        ) : null}
-      </ScrollView>
+      {/* The title stays; the albums scroll once there are more than fit. */}
+      <View className="pb-3" style={{ flexShrink: 1 }}>
+        <SheetHeader
+          title="Upload to which album?"
+          note={workspaceName ? `Only albums in ${workspaceName}` : 'Albums you can add to'}
+        />
+        <ScrollView style={{ flexShrink: 1 }} alwaysBounceVertical={false}>
+          {albums.length > 0 ? null : failed && onRetry ? (
+            <LoadFailed what="your albums" onRetry={onRetry} compact />
+          ) : loading ? (
+            <RowsSkeleton label="Loading your albums" />
+          ) : null}
+          {albums.map((album) => (
+            <ListRow
+              key={album.id}
+              sheet
+              lead={
+                <View className="w-11 h-11 rounded-xl overflow-hidden bg-muted">
+                  {album.cover_url ? (
+                    <RemoteImage source={{ uri: album.cover_url }} style={{ width: 44, height: 44 }} contentFit="cover" />
+                  ) : null}
+                </View>
+              }
+              title={album.name}
+              note={albumContents(album)}
+              onPress={() => onChoose(album)}
+              accessibilityHint="Opens your photos to choose from"
+            />
+          ))}
+          {onNewAlbum ? (
+            <ListRow
+              sheet
+              lead={
+                <View className="w-11 h-11 rounded-xl bg-muted items-center justify-center">
+                  <FolderPlusIcon size={20} color={palette.primary} />
+                </View>
+              }
+              title={workspaceName ? `A new album in ${workspaceName}` : 'A new album'}
+              onPress={onNewAlbum}
+            />
+          ) : null}
+        </ScrollView>
+      </View>
     </BottomSheet>
   );
 }

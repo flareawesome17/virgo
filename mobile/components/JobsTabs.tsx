@@ -1,8 +1,4 @@
-import {
-  View, Text, Pressable, Alert,
-  ActivityIndicator, RefreshControl,
-} from 'react-native';
-import { RemoteImage } from '@/components/RemoteImage';
+import { View, Text, Pressable, Alert, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -20,37 +16,34 @@ import {
 import Animated from 'react-native-reanimated';
 import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import {
-  ApiError,
   budgetLabel,
   isRoleFilled,
   roleBudgetLabel,
   type JobApplication,
   type JobPost,
 } from '@/src/api';
-import { APPLICATION_LABEL } from '@/src/lib/jobs-format';
+import { APPLICATION_LABEL, jobDate } from '@/src/lib/jobs-format';
+import { CARD_GAP, PAGE_MARGIN } from '@/src/lib/layout';
+import { toastError } from '@/src/lib/toast';
 import { JobsFeed } from '@/components/JobsFeed';
 import { PageTabs } from '@/components/PageTabs';
+import { Button, IconButton, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
 import { EmptyState } from '@/components/EmptyState';
-import { CardListSkeleton } from '@/components/Skeleton';
+import { FormCard } from '@/components/Form';
+import { PersonFace } from '@/components/PersonFace';
+import { CardListSkeleton, RowsSkeleton } from '@/components/Skeleton';
 import { useTabObstruction } from '@/components/TabScreen';
-import { BookingsList } from '@/components/BookingsList';
+import { BookingsList, bookingStanding } from '@/components/BookingsList';
 import { PersonSafetySheet } from '@/components/PersonSafetySheet';
-import { ActionSheet } from '@/components/WorkspaceBits';
-import {
-  BriefcaseIcon, CheckIcon, ChevronDownIcon, EllipsisIcon,
-  MessageCircleIcon, StarIcon, XIcon,
-} from 'lucide-react-native';
+import { ActionSheet, Pill } from '@/components/WorkspaceBits';
+import { BriefcaseIcon, ChevronDownIcon, ChevronUpIcon, EllipsisIcon, MessageCircleIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { PLACEHOLDER_IMAGE } from '@/src/lib/placeholder';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [
-  BriefcaseIcon, CheckIcon, ChevronDownIcon, EllipsisIcon,
-  MessageCircleIcon, StarIcon, XIcon,
-]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(ChevronDownIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+cssInterop(ChevronUpIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 const STATUS_LABEL: Record<JobPost['status'], string> = {
   open: 'Open', filled: 'Filled', closed: 'Closed', expired: 'Ended',
@@ -60,18 +53,6 @@ const STATUS_LABEL: Record<JobPost['status'], string> = {
 const DECLINE_UNDO_MS = 5000;
 
 export type JobsTab = 'browse' | 'posted' | 'applied' | 'bookings';
-
-/**
- * What a failed jobs action says: the server's own sentence where it wrote one
- * for people ("This post has expired — create a new one."), and plain words
- * when there was no answer at all.
- */
-function jobError(err: unknown): string {
-  if (err instanceof ApiError && err.status === 0) {
-    return 'Check your connection and try again.';
-  }
-  return (err instanceof Error && err.message) || 'Please try again.';
-}
 
 /**
  * Browse, Posted, Applied and Bookings.
@@ -180,7 +161,7 @@ function Posted({ bottom, focusPostId }: { bottom: number; focusPostId?: string 
       ref={topRef}
       onScroll={onScroll}
       scrollEventThrottle={16}
-      contentContainerStyle={{ padding: 20, paddingBottom: bottom, gap: 10 }}
+      contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: CARD_GAP, paddingBottom: bottom, gap: CARD_GAP }}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
       }
@@ -204,31 +185,21 @@ function BookingLink({ applicationId }: { applicationId: string }) {
   if (!booking) return null;
 
   return (
-    <Pressable
-      className="rounded-xl px-3.5 min-h-[44px] justify-center border border-primary active:opacity-60"
+    <Button
+      tone="quiet"
+      label={`Booking · ${bookingStanding(booking).label.toLowerCase()}`}
       onPress={() => router.push(`/bookings/${booking.id}`)}
-      accessibilityRole="button"
-    >
-      <Text className="text-primary text-meta font-bold">
-        Booking · {booking.cancelledAt
-          ? 'cancelled'
-          : booking.confirmed
-            ? 'agreed'
-            : booking.yourSide === 'poster'
-              ? 'waiting on them'
-              : 'needs you'}
-      </Text>
-    </Pressable>
+      className="self-start"
+    />
   );
 }
 
 function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [open, setOpen] = useState(startOpen && job.applicantCount > 0);
   const [menuOpen, setMenuOpen] = useState(false);
   /** Asking the server how many people an action would answer, before asking you. */
   const [checking, setChecking] = useState(false);
+  const confirm = useConfirm();
   const setStatus = useSetJobStatus();
   const remove = useDeleteJob();
   const pending = usePendingApplicants();
@@ -243,7 +214,7 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
    * The confirmation names how many, fetched at the moment of asking — "are
    * you sure" does not tell somebody they are about to decline four people.
    * The tap used to wait on that count with nothing showing, and a second tap
-   * stacked a second alert.
+   * asked it twice.
    */
   const end = async (status: 'filled' | 'closed') => {
     if (checking) return;
@@ -256,22 +227,16 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
     } finally {
       setChecking(false);
     }
-    Alert.alert(
-      status === 'filled' ? 'Mark this filled?' : 'Close this post?',
-      waiting
+    confirm.ask({
+      title: status === 'filled' ? 'Mark this filled?' : 'Close this post?',
+      message: waiting
         ? `${waiting} ${waiting === 1 ? 'person is' : 'people are'} still waiting to hear back. They will be told the role is taken.`
         : 'It will stop taking applications.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: status === 'filled' ? 'Mark filled' : 'Close',
-          onPress: () =>
-            setStatus.mutate({ id: job.id, status }, {
-              onError: (e) => Alert.alert("Couldn't update it", jobError(e)),
-            }),
-        },
-      ],
-    );
+      confirmLabel: status === 'filled' ? 'Mark filled' : 'Close post',
+      busyLabel: status === 'filled' ? 'Marking…' : 'Closing…',
+      tone: 'main',
+      onConfirm: () => setStatus.mutateAsync({ id: job.id, status }),
+    });
   };
 
   /**
@@ -294,7 +259,8 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
 
     // A post somebody is booked on is not deleted (the server refuses: it
     // would erase the booking without telling them). Say so, and offer the
-    // thing that keeps their booking.
+    // thing that keeps their booking. An Alert, because closing asks its own
+    // question next, and iOS drops a sheet opened while the last is leaving.
     if (cost.bookings > 0) {
       Alert.alert(
         `Close “${job.title}” instead?`,
@@ -309,28 +275,18 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
       return;
     }
 
-    Alert.alert(
-      `Delete “${job.title}”?`,
-      cost.applications
+    confirm.ask({
+      title: `Delete “${job.title}”?`,
+      message: cost.applications
         ? `This also deletes ${cost.applications} application${cost.applications === 1 ? '' : 's'}, for good. The people who applied lose their copy as well.`
         : 'This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () =>
-            remove.mutate(job.id, {
-              onError: (e) => Alert.alert("Couldn't delete it", jobError(e)),
-            }),
-        },
-      ],
-    );
+      onConfirm: () => remove.mutateAsync(job.id),
+    });
   };
 
   const reopen = () =>
     setStatus.mutate({ id: job.id, status: 'open' }, {
-      onError: (e) => Alert.alert("Couldn't reopen it", jobError(e)),
+      onError: (e) => toastError("Couldn't reopen it", e, reopen),
     });
 
   /*
@@ -353,117 +309,103 @@ function JobRow({ job, startOpen }: { job: JobPost; startOpen: boolean }) {
 
   const budget = budgetLabel(job.budgetMin, job.budgetMax);
   const live = job.status === 'open';
+  const facts = [job.location, budget, `${job.applicantCount} applied`].filter(Boolean);
 
   return (
-    <View className="bg-card rounded-2xl p-4 gap-2.5">
-      <View className="flex-row items-start gap-3">
-        {/* Your own post opens, like anybody else's: it was the one card on
-            the board that did nothing when tapped. */}
-        <Pressable
-          onPress={() => router.push(`/jobs/${job.slug}`)}
-          accessibilityRole="button"
-          accessibilityLabel={`${job.title}. Open the post.`}
-          className="flex-1 min-w-0 active:opacity-60"
-        >
-          <Text className="text-foreground text-body font-bold leading-snug">{job.title}</Text>
-          <Text className="text-muted-foreground text-meta mt-0.5">
-            {[job.location, budget, `${job.applicantCount} applied`].filter(Boolean).join(' · ')}
-          </Text>
-        </Pressable>
-        <View className={`rounded-full px-2.5 py-1 ${live ? 'bg-primary/10' : 'bg-muted'}`}>
-          <Text className={`text-eyebrow font-bold ${live ? 'text-primary' : 'text-muted-foreground'}`}>
-            {STATUS_LABEL[job.status]}
-          </Text>
+    <FormCard>
+      <View className="p-4 gap-3">
+        <View className="flex-row items-start gap-3">
+          {/* Your own post opens, like anybody else's: it was the one card on
+              the board that did nothing when tapped. */}
+          <Pressable
+            onPress={() => router.push(`/jobs/${job.slug}`)}
+            accessibilityRole="button"
+            accessibilityLabel={`${[job.title, ...facts].join(', ')}. Open the post.`}
+            className="flex-1 min-w-0 min-h-[44px] active:opacity-60"
+          >
+            <Text className="text-foreground text-control font-semibold">{job.title}</Text>
+            <Text className="text-muted-foreground text-meta mt-0.5">{facts.join(' · ')}</Text>
+          </Pressable>
+          <View className="pt-0.5">
+            <Pill tone={live ? 'primary' : 'muted'}>{STATUS_LABEL[job.status]}</Pill>
+          </View>
         </View>
-      </View>
 
-      {/* Which roles are still going, on the poster's own row. */}
-      {job.rolesWanted.length > 0 && (
-        <View className="flex-row flex-wrap gap-1.5">
-          {job.rolesWanted.map((r) => {
-            const filled = isRoleFilled(job, r);
-            return (
-              <View
-                key={r}
-                className={`rounded-full px-2.5 py-0.5 border ${filled ? 'border-border' : 'border-primary/40'}`}
-              >
-                <Text className={`text-eyebrow font-bold ${filled ? 'text-muted-foreground' : 'text-primary'}`}>
-                  {r} · {filled ? 'filled' : 'open'}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
-      )}
+        {/* Which roles are still going, on the poster's own row. Only the names
+            once the post is over: "Editor · open" sat beside "Ended". */}
+        {job.rolesWanted.length > 0 && (
+          <View className="flex-row flex-wrap gap-2">
+            {job.rolesWanted.map((r) => {
+              const filled = isRoleFilled(job, r);
+              return (
+                <Pill key={r} tone={live && !filled ? 'primary' : 'muted'}>
+                  {live ? `${r} · ${filled ? 'filled' : 'open'}` : r}
+                </Pill>
+              );
+            })}
+          </View>
+        )}
 
-      <View className="flex-row items-center gap-2">
-        <Pressable
-          className="min-h-[44px] flex-row items-center gap-1.5 pr-2 active:opacity-60"
-          disabled={job.applicantCount === 0}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open, disabled: job.applicantCount === 0 }}
-          accessibilityLabel={
-            job.applicantCount === 0
-              ? 'No applicants yet'
-              : `${job.applicantCount} applicants${job.newApplicantCount > 0 ? `, ${job.newApplicantCount} new` : ''}. ${open ? 'Hide' : 'Show'} them.`
-          }
-          style={{ opacity: job.applicantCount === 0 ? 0.5 : 1 }}
-          onPress={() => setOpen((v) => !v)}
-        >
-          <ChevronDownIcon
-            size={16}
-            className="text-primary"
-            style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}
-          />
-          <Text className="text-primary text-meta font-semibold">
-            {job.applicantCount === 0
-              ? 'No applicants yet'
-              : `${job.applicantCount} applicant${job.applicantCount === 1 ? '' : 's'}`}
-          </Text>
-          {/* Only on a post still open: an ended one has nobody left to answer. */}
-          {live && job.newApplicantCount > 0 && (
-            <View className="rounded-full px-2 py-0.5 bg-action">
-              <Text className="text-action-foreground text-eyebrow font-bold">
-                {job.newApplicantCount} new
-              </Text>
-            </View>
-          )}
-        </Pressable>
-
-        <Pressable
-          onPress={() => setMenuOpen(true)}
-          disabled={checking}
-          accessibilityRole="button"
-          accessibilityLabel={`Actions for ${job.title}`}
-          accessibilityState={{ busy: checking }}
-          className="ml-auto w-11 h-11 items-center justify-center rounded-full active:opacity-60"
-        >
-          {checking ? (
-            <ActivityIndicator size="small" color={palette.primary} />
+        <View className="flex-row items-center gap-2">
+          {job.applicantCount === 0 ? (
+            <Text className="text-muted-foreground text-meta">No applicants yet</Text>
           ) : (
-            <EllipsisIcon size={18} className="text-muted-foreground" />
+            <Pressable
+              className="min-h-[44px] flex-row items-center gap-1.5 pr-2 active:opacity-60"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open }}
+              accessibilityLabel={`${job.applicantCount} applicants${job.newApplicantCount > 0 ? `, ${job.newApplicantCount} new` : ''}. ${open ? 'Hide' : 'Show'} them.`}
+              onPress={() => setOpen((v) => !v)}
+            >
+              {/* Two icons, not one turned over: the turn reached the line
+                  inside the icon too, and the arrow went out of sight. */}
+              {open ? (
+                <ChevronUpIcon size={16} className="text-primary" />
+              ) : (
+                <ChevronDownIcon size={16} className="text-primary" />
+              )}
+              <Text className="text-primary text-meta font-semibold">
+                {`${job.applicantCount} applicant${job.applicantCount === 1 ? '' : 's'}`}
+              </Text>
+              {/* Only on a post still open: an ended one has nobody left to answer. */}
+              {live && job.newApplicantCount > 0 && (
+                <View className="rounded-full px-2 py-0.5 bg-action">
+                  <Text className="text-action-foreground text-eyebrow font-bold">
+                    {job.newApplicantCount} new
+                  </Text>
+                </View>
+              )}
+            </Pressable>
           )}
-        </Pressable>
+
+          <IconButton
+            icon={EllipsisIcon}
+            tone="muted"
+            label={`Actions for ${job.title}`}
+            busy={checking}
+            onPress={() => setMenuOpen(true)}
+            className="ml-auto -mr-2"
+          />
+        </View>
+
+        {open && <Applicants job={job} />}
+
+        <ActionSheet
+          visible={menuOpen}
+          title={job.title}
+          actions={actions}
+          onClose={() => setMenuOpen(false)}
+        />
+        {confirm.element}
       </View>
-
-      {open && <Applicants job={job} />}
-
-      <ActionSheet
-        visible={menuOpen}
-        title={job.title}
-        actions={actions}
-        onClose={() => setMenuOpen(false)}
-      />
-    </View>
+    </FormCard>
   );
 }
 
 function Applicants({ job }: { job: JobPost }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { applications, isLoading, loadFailed, refetch } = useApplicants(job.id);
   const respond = useRespondToApplication();
-  const [acting, setActing] = useState<string | null>(null);
+  const confirm = useConfirm();
   /** The applicant whose More menu is open. */
   const [safetyFor, setSafetyFor] = useState<JobApplication | null>(null);
 
@@ -473,59 +415,53 @@ function Applicants({ job }: { job: JobPost }) {
    * still waiting rather than dropping them.
    */
   const [declining, setDeclining] = useState<Record<string, true>>({});
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const send = (id: string, status: 'shortlisted' | 'accepted' | 'declined') => {
-    setActing(id);
-    respond.mutate({ id, status }, {
-      onSuccess: (result) => {
-        if (status === 'accepted' && result.conversationId) {
-          router.push(`/chat/${result.conversationId}`);
-        }
-      },
-      onError: (e) => Alert.alert("Couldn't answer them", jobError(e)),
-      onSettled: () => {
-        setActing(null);
-        setDeclining((current) => {
-          if (!current[id]) return current;
-          const next = { ...current };
-          delete next[id];
-          return next;
-        });
-      },
-    });
-  };
+  const timers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; name: string }>());
+  /*
+   * mutateAsync, not per-call callbacks: those are dropped once the list has
+   * closed, and a decline that failed then said nothing. They were simply back
+   * as undecided later.
+   */
+  const answer = (id: string, name: string, status: 'shortlisted' | 'declined'): Promise<unknown> =>
+    respond.mutateAsync({ id, status }).catch((e) =>
+      toastError(
+        status === 'declined' ? `Couldn't decline ${name}` : `Couldn't shortlist ${name}`,
+        e,
+        () => void answer(id, name, status),
+      ),
+    );
   useEffect(() => {
     const pendingTimers = timers.current;
     return () => {
       // Sent now rather than lost.
-      pendingTimers.forEach((timer, id) => {
+      pendingTimers.forEach(({ timer, name }, id) => {
         clearTimeout(timer);
-        respond.mutate({ id, status: 'declined' });
+        void answer(id, name, 'declined');
       });
       pendingTimers.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const decline = (id: string) => {
-    setDeclining((current) => ({ ...current, [id]: true }));
-    timers.current.set(
-      id,
-      setTimeout(() => {
-        timers.current.delete(id);
-        send(id, 'declined');
-      }, DECLINE_UNDO_MS),
-    );
-  };
-  const undo = (id: string) => {
-    const timer = timers.current.get(id);
-    if (timer) clearTimeout(timer);
-    timers.current.delete(id);
+  const stopDeclining = (id: string) =>
     setDeclining((current) => {
+      if (!current[id]) return current;
       const next = { ...current };
       delete next[id];
       return next;
     });
+  const decline = (id: string, name: string) => {
+    setDeclining((current) => ({ ...current, [id]: true }));
+    const timer = setTimeout(() => {
+      timers.current.delete(id);
+      void answer(id, name, 'declined').finally(() => stopDeclining(id));
+    }, DECLINE_UNDO_MS);
+    timers.current.set(id, { timer, name });
+  };
+  const undo = (id: string) => {
+    const waiting = timers.current.get(id);
+    if (waiting) clearTimeout(waiting.timer);
+    timers.current.delete(id);
+    stopDeclining(id);
   };
 
   /*
@@ -535,21 +471,28 @@ function Applicants({ job }: { job: JobPost }) {
   const accept = (app: JobApplication) => {
     const rate = app.role ? roleBudgetLabel(job.roleBudgets, app.role) : budgetLabel(job.budgetMin, job.budgetMax);
     const as = app.role ? ` as ${app.role}` : '';
-    Alert.alert(
-      `Hire ${app.personName}${as}?`,
-      [
+    let chat: string | null | undefined;
+    confirm.ask({
+      title: `Hire ${app.personName}${as}?`,
+      message: [
         rate ? `At ${rate}, which you can change on the booking.` : 'You set the rate on the booking.',
         `This books them for “${job.title}”, connects you, and opens a chat with them.`,
       ].join(' '),
-      [
-        { text: 'Not yet', style: 'cancel' },
-        { text: 'Hire', onPress: () => send(app.id, 'accepted') },
-      ],
-    );
+      cancelLabel: 'Not yet',
+      confirmLabel: 'Hire',
+      busyLabel: 'Hiring…',
+      tone: 'main',
+      onConfirm: async () => {
+        chat = (await respond.mutateAsync({ id: app.id, status: 'accepted' })).conversationId;
+      },
+      onDone: () => {
+        if (chat) router.push(`/chat/${chat}`);
+      },
+    });
   };
 
   if (isLoading) {
-    return <ActivityIndicator color={palette.primary} style={{ marginVertical: 12 }} />;
+    return <RowsSkeleton count={2} label="Loading applicants" className="" />;
   }
 
   // An empty list read as "nobody applied" when the list had failed to load.
@@ -560,26 +503,27 @@ function Applicants({ job }: { job: JobPost }) {
   const live = job.status === 'open';
 
   return (
-    <View className="gap-2 border-t border-border pt-3">
+    <View className="gap-3 border-t border-border/40 pt-4">
       {applications.map((app) => {
         const waitingOnYou = app.status !== 'accepted' && app.status !== 'declined';
         // Booking a role twice is refused now; offering it was the bug.
         const roleTaken = !!app.role && isRoleFilled(job, app.role);
         const beingDeclined = !!declining[app.id];
+        const canHire = live && !roleTaken;
+        const canShortlist = canHire && app.status !== 'shortlisted';
+        const shortlisting =
+          respond.isPending && respond.variables?.id === app.id && respond.variables.status === 'shortlisted';
         return (
-          <View key={app.id} className="bg-background rounded-xl p-3 gap-2">
-            <View className="flex-row items-center gap-2.5">
+          <View key={app.id} className="bg-background rounded-[14px] p-4 gap-2">
+            <View className="flex-row items-center gap-2">
               <Pressable
                 onPress={app.personHandle ? () => router.push(`/u/${app.personHandle}`) : undefined}
                 disabled={!app.personHandle}
                 accessibilityRole={app.personHandle ? 'button' : undefined}
                 accessibilityLabel={app.personHandle ? `${app.personName}'s profile` : app.personName}
-                className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-2.5 active:opacity-60"
+                className="flex-1 min-w-0 min-h-[44px] flex-row items-center gap-3 active:opacity-60"
               >
-                <RemoteImage
-                  source={{ uri: app.personAvatarUrl ?? PLACEHOLDER_IMAGE }}
-                  style={{ width: 36, height: 36, borderRadius: 18 }}
-                />
+                <PersonFace name={app.personName} url={app.personAvatarUrl} size={36} />
                 <View className="flex-1 min-w-0">
                   <Text
                     className={`text-body font-semibold ${app.personHandle ? 'text-primary' : 'text-foreground'}`}
@@ -592,110 +536,104 @@ function Applicants({ job }: { job: JobPost }) {
                   </Text>
                 </View>
               </Pressable>
-              {/* What they applied for, which on a post wanting three roles is
-                  the first thing you need. */}
-              {app.role && (
-                <View className="rounded-full px-2 py-0.5 border border-border">
-                  <Text className="text-muted-foreground text-eyebrow font-bold">{app.role}</Text>
-                </View>
-              )}
-              {app.status !== 'new' && (
-                <Text
-                  className={`text-meta font-semibold ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
-                >
-                  {/* To the poster it is a hire, as the button says (board 325). */}
-                  {app.status === 'accepted' ? 'Hired' : (APPLICATION_LABEL[app.status] ?? app.status)}
-                </Text>
-              )}
               {/* An applicant is usually a stranger, and the application is the
                   only thing on this screen that names them. */}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`More options for ${app.personName}`}
+              <IconButton
+                icon={EllipsisIcon}
+                tone="muted"
+                label={`More options for ${app.personName}`}
                 onPress={() => setSafetyFor(app)}
-                className="w-11 h-11 -mr-2 items-center justify-center active:opacity-60"
-              >
-                <EllipsisIcon size={16} className="text-muted-foreground" />
-              </Pressable>
+                className="-mr-2"
+              />
             </View>
+
+            {/* What they applied for, which on a post wanting three roles is
+                the first thing you need, and how you answered. Under the name:
+                beside it, the two left a name no room at all. */}
+            {(app.role || app.status !== 'new') && (
+              <View className="flex-row flex-wrap gap-2">
+                {app.role && <Pill tone="muted">{app.role}</Pill>}
+                {app.status !== 'new' && (
+                  <Pill tone={app.status === 'accepted' ? 'success' : 'muted'}>
+                    {/* To the poster it is a hire, as the button says (board 325). */}
+                    {app.status === 'accepted' ? 'Hired' : (APPLICATION_LABEL[app.status] ?? app.status)}
+                  </Pill>
+                )}
+              </View>
+            )}
 
             {/* Older applications carry a message; newer ones lean on the
                 portfolio, which says more than the paragraph did. */}
             {app.message ? (
-              <Text className="text-muted-foreground text-meta leading-5">{app.message}</Text>
+              <Text className="text-muted-foreground text-meta">{app.message}</Text>
             ) : app.personHandle ? (
-              <Pressable
+              <TextButton
+                small
+                label="See their work"
                 onPress={() => router.push(`/u/${app.personHandle}`)}
-                accessibilityRole="button"
-                className="self-start min-h-[44px] justify-center active:opacity-60"
-              >
-                <Text className="text-primary text-meta font-semibold">See their work</Text>
-              </Pressable>
+                className="self-start"
+              />
             ) : (
-              <Text className="text-muted-foreground text-meta leading-5">
+              <Text className="text-muted-foreground text-meta">
                 They have not published a profile yet.
               </Text>
             )}
 
             {waitingOnYou && beingDeclined ? (
-              <View className="flex-row items-center gap-2 rounded-lg bg-muted pl-3">
-                <Text className="flex-1 text-foreground text-meta">
+              <View className="flex-row items-center gap-2 rounded-[14px] bg-muted pl-4">
+                <Text className="flex-1 text-foreground text-meta py-2">
                   Declined. They will be told in a moment.
                 </Text>
-                <Pressable
-                  onPress={() => undo(app.id)}
-                  accessibilityRole="button"
+                <TextButton
+                  small
+                  label="Undo"
                   accessibilityLabel={`Undo declining ${app.personName}`}
-                  className="min-h-[44px] px-4 justify-center active:opacity-60"
-                >
-                  <Text className="text-primary text-meta font-bold">Undo</Text>
-                </Pressable>
+                  onPress={() => undo(app.id)}
+                  className="px-4"
+                />
               </View>
             ) : waitingOnYou ? (
-              <View className="flex-row items-center gap-2">
-                {/* A post that has ended takes no one on: only Decline, which
-                    answers them. Nor a role somebody already holds. */}
-                {live && !roleTaken && (
-                  <Pressable
-                    className="rounded-lg px-3.5 min-h-11 flex-row items-center gap-1.5 bg-action active:opacity-60"
-                    disabled={respond.isPending}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Hire ${app.personName}`}
-                    onPress={() => accept(app)}
-                  >
-                    {acting === app.id
-                      ? <ActivityIndicator size="small" color={palette.actionForeground} />
-                      : <CheckIcon size={14} className="text-action-foreground" />}
-                    <Text className="text-action-foreground text-meta font-bold">Hire</Text>
-                  </Pressable>
-                )}
+              <>
                 {live && roleTaken && (
                   <Text className="text-muted-foreground text-meta">
                     {app.role} is booked. Cancel that booking to hire someone else.
                   </Text>
                 )}
-                {live && !roleTaken && app.status !== 'shortlisted' && (
-                  <Pressable
-                    className="min-h-11 px-2.5 flex-row items-center gap-1.5 active:opacity-60"
+                {/* Side by side where the three fit; on a narrow phone, or at a
+                    large text size, Hire takes the line below. A post that has
+                    ended takes no one on: only Decline, which answers them. Nor
+                    a role somebody already holds. */}
+                <View className="flex-row flex-wrap gap-2">
+                  <Button
+                    tone="quiet"
+                    label="Decline"
+                    accessibilityLabel={`Decline ${app.personName}`}
                     disabled={respond.isPending}
-                    accessibilityRole="button"
-                    onPress={() => send(app.id, 'shortlisted')}
-                  >
-                    <StarIcon size={14} className="text-muted-foreground" />
-                    <Text className="text-foreground text-meta font-semibold">Shortlist</Text>
-                  </Pressable>
-                )}
-                <Pressable
-                  className="min-h-11 px-2.5 flex-row items-center gap-1.5 ml-auto active:opacity-60"
-                  disabled={respond.isPending}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Decline ${app.personName}`}
-                  onPress={() => decline(app.id)}
-                >
-                  <XIcon size={14} className="text-muted-foreground" />
-                  <Text className="text-foreground text-meta">Decline</Text>
-                </Pressable>
-              </View>
+                    onPress={() => decline(app.id, app.personName)}
+                    className={canHire ? 'grow' : ''}
+                  />
+                  {canShortlist && (
+                    <Button
+                      tone="quiet"
+                      label="Shortlist"
+                      accessibilityLabel={`Shortlist ${app.personName}`}
+                      busy={shortlisting && 'Saving…'}
+                      disabled={respond.isPending}
+                      onPress={() => void answer(app.id, app.personName, 'shortlisted')}
+                      className="grow"
+                    />
+                  )}
+                  {canHire && (
+                    <Button
+                      label="Hire"
+                      accessibilityLabel={`Hire ${app.personName}`}
+                      disabled={respond.isPending}
+                      onPress={() => accept(app)}
+                      className="grow"
+                    />
+                  )}
+                </View>
+              </>
             ) : null}
 
             {app.status === 'accepted' && <BookingLink applicationId={app.id} />}
@@ -706,6 +644,7 @@ function Applicants({ job }: { job: JobPost }) {
         );
       })}
 
+      {confirm.element}
       {/* By application: the row carries no account id. */}
       <PersonSafetySheet
         visible={!!safetyFor}
@@ -720,14 +659,13 @@ function Applicants({ job }: { job: JobPost }) {
 
 function OpenChat({ conversationId }: { conversationId: string }) {
   return (
-    <Pressable
-      className="self-start min-h-[44px] flex-row items-center gap-1.5 active:opacity-60"
+    <TextButton
+      small
+      icon={MessageCircleIcon}
+      label="Open chat"
       onPress={() => router.push(`/chat/${conversationId}`)}
-      accessibilityRole="button"
-    >
-      <MessageCircleIcon size={15} className="text-primary" />
-      <Text className="text-primary text-meta font-semibold">Open chat</Text>
-    </Pressable>
+      className="self-start"
+    />
   );
 }
 
@@ -739,27 +677,18 @@ function MyApplications({ bottom, onBrowse }: { bottom: number; onBrowse: () => 
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { applications, isLoading, loadFailed, refetch } = useMyApplications();
   const withdraw = useWithdrawApplication();
+  const confirm = useConfirm();
   const [refreshing, setRefreshing] = useState(false);
 
   const confirmWithdraw = (app: JobApplication) =>
-    Alert.alert(
-      'Withdraw this application?',
-      `${app.postTitle} will no longer show you as an applicant. You can apply again while it is open.`,
-      [
-        { text: 'Keep it', style: 'cancel' },
-        {
-          text: 'Withdraw',
-          style: 'destructive',
-          onPress: () => {
-            // mutateAsync, not per-call callbacks: those are dropped if the
-            // tab unmounts before the answer lands, and a failure would vanish.
-            withdraw.mutateAsync(app.id).catch((e) =>
-              Alert.alert("Couldn't withdraw it", jobError(e)),
-            );
-          },
-        },
-      ],
-    );
+    confirm.ask({
+      title: 'Withdraw this application?',
+      message: `${app.postTitle} will no longer show you as an applicant. You can apply again while it is open.`,
+      cancelLabel: 'Keep it',
+      confirmLabel: 'Withdraw',
+      busyLabel: 'Withdrawing…',
+      onConfirm: () => withdraw.mutateAsync(app.id),
+    });
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -787,7 +716,7 @@ function MyApplications({ bottom, onBrowse }: { bottom: number; onBrowse: () => 
       ref={topRef}
       onScroll={onScroll}
       scrollEventThrottle={16}
-      contentContainerStyle={{ padding: 20, paddingBottom: bottom, gap: 10 }}
+      contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: CARD_GAP, paddingBottom: bottom, gap: CARD_GAP }}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
       }
@@ -806,52 +735,48 @@ function MyApplications({ bottom, onBrowse }: { bottom: number; onBrowse: () => 
           postGone && unanswered ? POST_ENDED_LABEL[app.postStatus] : APPLICATION_LABEL[app.status];
         const opens = app.status === 'accepted' || !postGone;
         return (
-          <View key={app.id} className="bg-card rounded-2xl p-4 gap-2">
-            <View className="flex-row items-start gap-3">
-              <Pressable
-                className="flex-1 min-w-0 active:opacity-60"
-                disabled={!opens}
-                accessibilityRole={opens ? 'button' : undefined}
-                onPress={() => router.push(`/jobs/${app.postSlug}`)}
-              >
-                <Text className="text-foreground text-body font-bold leading-snug">{app.postTitle}</Text>
-                <Text className="text-muted-foreground text-meta mt-0.5">
-                  {[app.role, `Applied ${new Date(app.createdAt).toLocaleDateString()}`]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              </Pressable>
-              <Text
-                className={`text-meta font-semibold ${app.status === 'accepted' ? 'text-success' : 'text-muted-foreground'}`}
-              >
-                {label}
-              </Text>
+          <FormCard key={app.id}>
+            <View className="p-4 gap-3">
+              <View className="flex-row items-start gap-3">
+                <Pressable
+                  className="flex-1 min-w-0 min-h-[44px] active:opacity-60"
+                  disabled={!opens}
+                  accessibilityRole={opens ? 'button' : undefined}
+                  onPress={() => router.push(`/jobs/${app.postSlug}`)}
+                >
+                  <Text className="text-foreground text-control font-semibold">{app.postTitle}</Text>
+                  <Text className="text-muted-foreground text-meta mt-0.5">
+                    {[app.role, `Applied ${jobDate(app.createdAt)}`].filter(Boolean).join(' · ')}
+                  </Text>
+                </Pressable>
+                <View className="pt-0.5">
+                  <Pill tone={app.status === 'accepted' ? 'success' : 'muted'}>{label}</Pill>
+                </View>
+              </View>
+
+              {app.message && (
+                <Text className="text-muted-foreground text-meta">{app.message}</Text>
+              )}
+
+              {unanswered && !postGone && (
+                <Button
+                  tone="quiet"
+                  label="Withdraw"
+                  accessibilityLabel={`Withdraw from ${app.postTitle}`}
+                  onPress={() => confirmWithdraw(app)}
+                  className="self-start"
+                />
+              )}
+
+              {app.status === 'accepted' && <BookingLink applicationId={app.id} />}
+              {app.status === 'accepted' && app.conversationId && (
+                <OpenChat conversationId={app.conversationId} />
+              )}
             </View>
-
-            {app.message && (
-              <Text className="text-muted-foreground text-meta leading-5">{app.message}</Text>
-            )}
-
-            {unanswered && !postGone && (
-              <Pressable
-                className="self-start min-h-[44px] px-4 rounded-xl border border-border justify-center active:opacity-60"
-                accessibilityRole="button"
-                disabled={withdraw.isPending && withdraw.variables === app.id}
-                onPress={() => confirmWithdraw(app)}
-              >
-                <Text className="text-foreground text-meta font-semibold">
-                  {withdraw.isPending && withdraw.variables === app.id ? 'Withdrawing…' : 'Withdraw'}
-                </Text>
-              </Pressable>
-            )}
-
-            {app.status === 'accepted' && <BookingLink applicationId={app.id} />}
-            {app.status === 'accepted' && app.conversationId && (
-              <OpenChat conversationId={app.conversationId} />
-            )}
-          </View>
+          </FormCard>
         );
       })}
+      {confirm.element}
     </Animated.ScrollView>
   );
 }

@@ -1,12 +1,9 @@
 import { useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import { MinusIcon, PlusIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { MinusIcon, PencilIcon, PlusIcon } from 'lucide-react-native';
 import {
-  ApiError,
-  dayLabel,
   formatMoney,
   savingMonthlyPace,
   savingProgress,
@@ -14,38 +11,37 @@ import {
   type MoneySavingMove,
 } from '@/src/api';
 import { useDeleteMoneySavingMove, useMoneySaving, useTheme } from '@/src/hooks';
+import { Button, IconButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
 import { DateTile } from '@/components/DateTile';
 import { DetailFallback } from '@/components/DetailFallback';
-import { ScreenHeader } from '@/components/ScreenHeader';
+import { FormCard } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
+import { dayInLine } from '@/components/money/MoneyRow';
 import { SavingBar, SavingMoveSheet, SavingTile } from '@/components/money/SavingBits';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { CARD_GAP, PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
-import { errorLine } from '@/src/lib/say-error';
-
-for (const Icon of [MinusIcon, PlusIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
 
 const MONTH_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-
-function problem(error: unknown): string {
-  return errorLine(error);
-}
 
 /**
  * One saving: what it holds against what it is for, what that asks of each
  * month, and everything that went in and out.
  *
  * Adding is the filled button, because that is what a saving is for; taking
- * out sits beside it, quieter. Money taken out was spent on something, so the
+ * out sits before it, quieter. Money taken out was spent on something, so the
  * way to record that as an expense is offered straight after.
  */
 export default function MoneySavingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { saving, moves, error, loadFailed, refetch } = useMoneySaving(id);
   const removeMove = useDeleteMoneySavingMove();
+  const confirm = useConfirm();
   const [direction, setDirection] = useState<'in' | 'out' | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const today = todayIso();
@@ -69,7 +65,7 @@ export default function MoneySavingScreen() {
   const met = left === 0;
   const about = [
     saving.keptIn ? `Kept in ${saving.keptIn}` : null,
-    saving.targetDate ? `by ${dayLabel(saving.targetDate, today)}` : null,
+    saving.targetDate ? `by ${dayInLine(saving.targetDate)}` : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -80,182 +76,161 @@ export default function MoneySavingScreen() {
     setRefreshing(false);
   };
 
-  const askRemove = (move: MoneySavingMove) =>
-    Alert.alert(
-      'Delete this line?',
-      `${move.amountMinor > 0 ? 'Added' : 'Taken out'} ${formatMoney(Math.abs(move.amountMinor))} on ${dayLabel(move.movedOn, today)}. Deleting it changes what this saving holds.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () =>
-            removeMove.mutate(
-              { id: saving.id, moveId: move.id },
-              { onError: (err) => Alert.alert("Couldn't delete it", problem(err)) },
-            ),
-        },
-      ],
-    );
+  const askRemove = (move: MoneySavingMove) => {
+    const day = dayInLine(move.movedOn);
+    // "today", but "on Sat, Dec 19".
+    const when = /^[a-z]/.test(day) ? day : `on ${day}`;
+    confirm.ask({
+      title: 'Delete this line?',
+      message: `${move.amountMinor > 0 ? 'Added' : 'Taken out'} ${formatMoney(Math.abs(move.amountMinor))} ${when}. Deleting it changes what this saving holds.`,
+      onConfirm: () => removeMove.mutateAsync({ id: saving.id, moveId: move.id }),
+    });
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScreenHeader
         title="Saving"
         right={
-          <Pressable
+          <IconButton
+            icon={PencilIcon}
+            label="Edit saving"
             onPress={() => router.push(`/money/savings/new?edit=${saving.id}`)}
-            accessibilityRole="button"
-            hitSlop={8}
-            className="min-h-11 px-2 justify-center active:opacity-60"
-          >
-            <Text className="text-primary text-body font-semibold">Edit</Text>
-          </Pressable>
+          />
         }
       />
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: insets.bottom + 32 }}
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: 8,
+          paddingBottom: pageBottom,
+          gap: SECTION_GAP,
+        }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.primary} />}
       >
-        <View className="flex-row items-center gap-3.5">
+        <View className="flex-row items-center gap-3">
           <SavingTile saving={saving} size={52} />
           <View className="flex-1 min-w-0">
             <Text
-              className="text-foreground text-title leading-[30px] font-bold tracking-tight"
+              className="text-foreground text-title font-bold tracking-tight"
               numberOfLines={2}
               accessibilityRole="header"
             >
               {saving.name}
             </Text>
-            {about ? (
-              <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5" numberOfLines={1}>
-                {about}
-              </Text>
-            ) : null}
+            {about ? <Text className="text-muted-foreground text-meta mt-0.5">{about}</Text> : null}
           </View>
         </View>
 
-        <View className="rounded-[20px] border border-border/40 bg-card p-5 mt-5">
-          <View className="flex-row items-baseline gap-2 flex-wrap">
-            <Text
-              className="text-foreground text-display font-bold tracking-tight"
-              style={{ fontVariant: ['tabular-nums'] }}
-            >
-              {formatMoney(saving.balanceMinor)}
-            </Text>
-            {saving.goalMinor ? (
-              <Text className="text-muted-foreground text-body leading-5" style={{ fontVariant: ['tabular-nums'] }}>
-                of {formatMoney(saving.goalMinor)}
-              </Text>
-            ) : null}
-          </View>
-          {progress !== null ? (
-            <View className="mt-3.5">
-              <SavingBar progress={progress} height={8} />
-            </View>
-          ) : null}
-          {saving.goalMinor ? (
-            <View className="flex-row gap-4 mt-4 pt-4 border-t border-border/40">
-              <View className="flex-1 min-w-0">
-                <Text className="text-muted-foreground text-meta leading-4">To go</Text>
+        <View style={{ gap: CARD_GAP }}>
+          <FormCard>
+            <View className="p-4">
+              <View className="flex-row items-baseline gap-2 flex-wrap">
                 <Text
-                  className={`text-heading leading-6 font-bold mt-0.5 ${met ? 'text-success' : 'text-foreground'}`}
+                  className="text-foreground text-display font-bold tracking-tight"
                   style={{ fontVariant: ['tabular-nums'] }}
                 >
-                  {met ? 'Reached' : formatMoney(left ?? 0)}
+                  {formatMoney(saving.balanceMinor)}
                 </Text>
+                {saving.goalMinor ? (
+                  <Text className="text-muted-foreground text-body" style={{ fontVariant: ['tabular-nums'] }}>
+                    of {formatMoney(saving.goalMinor)}
+                  </Text>
+                ) : null}
               </View>
-              {pace !== null ? (
-                <View className="flex-1 min-w-0">
-                  <Text className="text-muted-foreground text-meta leading-4" numberOfLines={1}>
-                    Needed each month
-                  </Text>
-                  <Text
-                    className="text-foreground text-heading leading-6 font-bold mt-0.5"
-                    style={{ fontVariant: ['tabular-nums'] }}
-                  >
-                    {formatMoney(pace)}
-                  </Text>
+              {progress !== null ? (
+                <View className="mt-3">
+                  <SavingBar progress={progress} height={8} />
                 </View>
               ) : null}
-            </View>
-          ) : (
-            <Text className="text-muted-foreground text-meta leading-[18px] mt-2">
-              A running total. Add a goal in Edit to see how far there is to go.
-            </Text>
-          )}
-        </View>
-
-        <View className="flex-row gap-2.5 mt-3">
-          <Pressable
-            onPress={() => setDirection('in')}
-            accessibilityRole="button"
-            className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-          >
-            <PlusIcon size={18} className="text-action-foreground" />
-            <Text className="text-action-foreground text-body font-semibold">Add money</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setDirection('out')}
-            disabled={saving.balanceMinor <= 0}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: saving.balanceMinor <= 0 }}
-            className="h-11 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 px-5 active:opacity-60"
-            style={{ opacity: saving.balanceMinor <= 0 ? 0.45 : 1 }}
-          >
-            <MinusIcon size={18} className="text-foreground" />
-            <Text className="text-foreground text-body font-semibold">Take out</Text>
-          </Pressable>
-        </View>
-
-        <Text className="text-foreground text-heading leading-6 font-bold mt-7 mb-2.5" accessibilityRole="header">
-          What went in and out
-        </Text>
-        {moves.length === 0 ? (
-          <View className="rounded-[20px] border border-border/40 bg-card p-4">
-            <Text className="text-muted-foreground text-meta leading-[19px]">
-              Nothing yet. When you put money aside for this, add it here so the total stays true.
-            </Text>
-          </View>
-        ) : (
-          moves.map((move, at) => {
-            const added = move.amountMinor > 0;
-            return (
-              <Pressable
-                key={move.id}
-                onLongPress={() => askRemove(move)}
-                accessibilityRole="button"
-                accessibilityLabel={`${move.note ?? (added ? 'Added' : 'Taken out')}, ${added ? 'added' : 'taken out'} ${formatMoney(Math.abs(move.amountMinor))}, ${dayLabel(move.movedOn, today)}`}
-                accessibilityHint="Hold to remove this line"
-                className={`bg-card border-x border-b border-border/40 flex-row items-center gap-3 px-4 py-3 min-h-[68px] active:opacity-60 ${
-                  at === 0 ? 'rounded-t-[20px] border-t' : ''
-                } ${at === moves.length - 1 ? 'rounded-b-[20px]' : ''}`}
-              >
-                <DateTile small={MONTH_SHORT[Number(move.movedOn.slice(5, 7)) - 1]} large={move.movedOn.slice(8, 10)} />
-                <View className="flex-1 min-w-0">
-                  <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={1}>
-                    {move.note ?? (added ? 'Added' : 'Taken out')}
-                  </Text>
-                  <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5" numberOfLines={1}>
-                    {added ? 'Added' : 'Taken out'}
-                  </Text>
+              {saving.goalMinor ? (
+                <View className="flex-row gap-4 mt-4 pt-4 border-t border-border/40">
+                  <View className="flex-1 min-w-0">
+                    <Text className="text-muted-foreground text-meta">To go</Text>
+                    <Text
+                      className={`text-heading font-bold mt-0.5 ${met ? 'text-success' : 'text-foreground'}`}
+                      style={{ fontVariant: ['tabular-nums'] }}
+                    >
+                      {met ? 'Reached' : formatMoney(left ?? 0)}
+                    </Text>
+                  </View>
+                  {pace !== null ? (
+                    <View className="flex-1 min-w-0">
+                      <Text className="text-muted-foreground text-meta">Needed each month</Text>
+                      <Text
+                        className="text-foreground text-heading font-bold mt-0.5"
+                        style={{ fontVariant: ['tabular-nums'] }}
+                      >
+                        {formatMoney(pace)}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
-                <Text
-                  className={`text-body font-semibold ${added ? 'text-success' : 'text-foreground'}`}
-                  style={{ fontVariant: ['tabular-nums'] }}
-                >
-                  {added ? '+' : '−'}
-                  {formatMoney(Math.abs(move.amountMinor))}
+              ) : (
+                <Text className="text-muted-foreground text-meta mt-2">
+                  A running total. Edit it to add a goal and see how far there is to go.
                 </Text>
-              </Pressable>
-            );
-          })
-        )}
-        {moves.length > 0 ? (
-          <Text className="text-muted-foreground text-meta leading-[17px] text-center mt-4">
-            Hold a line to remove it.
-          </Text>
-        ) : null}
+              )}
+            </View>
+          </FormCard>
+
+          <View className="flex-row gap-3">
+            <Button
+              tone="quiet"
+              icon={MinusIcon}
+              label="Take out"
+              onPress={() => setDirection('out')}
+              disabled={saving.balanceMinor <= 0}
+            />
+            <Button icon={PlusIcon} label="Add money" onPress={() => setDirection('in')} className="flex-1" />
+          </View>
+        </View>
+
+        <View className="gap-2.5">
+          <SectionHeading>What went in and out</SectionHeading>
+          <FormCard>
+            {moves.length === 0 ? (
+              <Text className="text-muted-foreground text-meta p-4">
+                Nothing yet. When you put money aside for this, add it here so the total stays true.
+              </Text>
+            ) : (
+              moves.map((move, at) => {
+                const added = move.amountMinor > 0;
+                const amount = formatMoney(Math.abs(move.amountMinor));
+                return (
+                  <ListRow
+                    key={move.id}
+                    first={at === 0}
+                    lines={2}
+                    lead={
+                      <DateTile
+                        small={MONTH_SHORT[Number(move.movedOn.slice(5, 7)) - 1]}
+                        large={move.movedOn.slice(8, 10)}
+                      />
+                    }
+                    title={move.note ?? (added ? 'Added' : 'Taken out')}
+                    note={added ? 'Added' : 'Taken out'}
+                    trailing={
+                      <Text
+                        className={`text-body font-semibold ${added ? 'text-success' : 'text-foreground'}`}
+                        style={{ fontVariant: ['tabular-nums'] }}
+                      >
+                        {added ? '+' : '−'}
+                        {amount}
+                      </Text>
+                    }
+                    onLongPress={() => askRemove(move)}
+                    accessibilityLabel={`${move.note ?? (added ? 'Added' : 'Taken out')}, ${added ? 'added' : 'taken out'} ${amount}, ${dayInLine(move.movedOn)}`}
+                    accessibilityHint="Hold to remove this line"
+                  />
+                );
+              })
+            )}
+          </FormCard>
+          {moves.length > 0 ? (
+            <Text className="text-muted-foreground text-meta">Hold a line to remove it.</Text>
+          ) : null}
+        </View>
       </ScrollView>
 
       <SavingMoveSheet
@@ -276,6 +251,7 @@ export default function MoneySavingScreen() {
           );
         }}
       />
+      {confirm.element}
     </SafeAreaView>
   );
 }

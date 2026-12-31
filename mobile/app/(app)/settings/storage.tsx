@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { View, Text, Pressable, TextInput, ActivityIndicator, RefreshControl, type ScrollView } from 'react-native';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ChevronRightIcon,
   CloudIcon,
   CloudOffIcon,
   DownloadIcon,
@@ -12,10 +11,8 @@ import {
   InboxIcon,
   Trash2Icon,
   ZapIcon,
-  type LucideIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
-import { downloadsPaused, formatBytes, MEDIA_AUTO_LOAD_LABEL, type UsageSummary } from '@/src/api';
+import { downloadsPaused, MEDIA_AUTO_LOAD_LABEL, type UsageSummary } from '@/src/api';
 import {
   useOffline,
   useStorageBreakdown,
@@ -25,19 +22,25 @@ import {
   useTheme,
 } from '@/src/hooks';
 import { useMediaAutoLoad } from '@/src/hooks/useConnectionQuality';
+import { announce } from '@/src/lib/announce';
 import { useShowsPlans } from '@/src/lib/apple-purchases';
-import { toast, toastError } from '@/src/lib/toast';
+import { shortDate } from '@/src/lib/dates';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { sayErrorLine } from '@/src/lib/say-error';
+import { toast } from '@/src/lib/toast';
+import { plural } from '@/src/lib/workspaces';
+import { Button, TextButton } from '@/components/Button';
+import { DialogCard, DialogError } from '@/components/DialogCard';
+import { FormCard, FormField, FormInput } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
-import { ChatStorageSection } from '@/components/chat/files/ChatStorageSection';
-import { MediaAutoLoadSheet } from '@/components/chat/MediaAutoLoadSheet';
-import { KeyboardFrame, KeyboardScroll, useKeyboardReveal } from '@/components/KeyboardForm';
-import { usePlaceholderColor } from '@/components/Form';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { SectionHeading } from '@/components/SectionHeading';
+import { Skeleton } from '@/components/Skeleton';
+import { ChatStorageSection, RowsLoading } from '@/components/chat/files/ChatStorageSection';
+import { MediaAutoLoadSheet } from '@/components/chat/MediaAutoLoadSheet';
 import { CHART_COLORS, PALETTES, type Palette } from '@/theme';
-
-for (const Icon of [ChevronRightIcon, DownloadIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+import { sizeText } from '@/src/lib/size-text';
 
 /**
  * Each media kind the API reports, in the order the bar draws them. Colours
@@ -76,6 +79,7 @@ function planWord(plan: string): string {
  */
 export default function StorageScreen() {
   const showsPlans = useShowsPlans();
+  const pageBottom = usePageBottom();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { focus } = useLocalSearchParams<{ focus?: string }>();
@@ -102,7 +106,8 @@ export default function StorageScreen() {
   const [refreshing, setRefreshing] = useState(false);
   // A failed load drew zeros and "Nothing stored yet" — a confident claim
   // about somebody's files, made from a request that never arrived.
-  const failed = (usageFailed && !usage) || (breakdownFailed && !breakdownData);
+  const usageLost = usageFailed && !usage;
+  const breakdownLost = breakdownFailed && !breakdownData;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -130,39 +135,31 @@ export default function StorageScreen() {
   const fileCount = usage?.storage.fileCount ?? 0;
   const subtitle = usage
     ? storageLimitBytes != null
-      ? `${formatBytes(storageUsedBytes)} of ${formatBytes(storageLimitBytes)} used`
-      : `${formatBytes(storageUsedBytes)} used`
+      ? `${sizeText(storageUsedBytes)} of ${sizeText(storageLimitBytes)} used`
+      : `${sizeText(storageUsedBytes)} used`
     : undefined;
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      {/* The delete confirmation has a field: it rises above the keyboard. */}
-      <KeyboardFrame>
-        <KeyboardScroll
-          scrollRef={scrollRef}
-          className="flex-1"
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 80 }}
-          onScrollBeginDrag={() => {
-            focusPending.current = false;
-          }}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.primary} />
-          }
-        >
-          <ScreenHeader title="Storage" subtitle={subtitle} />
-
-          {failed && (
-            <View className="mx-5 mt-2 bg-card rounded-2xl">
-              <LoadFailed what="your storage" onRetry={() => void refresh()} compact />
-            </View>
-          )}
-
-          {/* What uses the space: one bar, a part per kind, against the plan's
-              limit, and the same parts named underneath. Only for figures
-              that arrived: 0 B of a default is not one. */}
+      <ScreenHeader title="Storage" subtitle={subtitle} />
+      <ScrollView
+        ref={scrollRef}
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: 8, paddingBottom: pageBottom, gap: SECTION_GAP }}
+        onScrollBeginDrag={() => {
+          focusPending.current = false;
+        }}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.primary} />
+        }
+      >
+        {/* What uses the space: one bar, a part per kind, against the plan's
+            limit, and the same parts named underneath. Only for figures
+            that arrived: 0 B of a default is not one. */}
+        <FormCard>
           {usage ? (
-            <View className="mx-5 mt-2 bg-card rounded-2xl border border-border/40 p-4">
+            <View className="p-4 gap-3">
               <UsageBar
                 byType={breakdown.byType}
                 usedBytes={storageUsedBytes}
@@ -171,142 +168,152 @@ export default function StorageScreen() {
                 palette={palette}
               />
               {breakdown.byType.length > 0 ? (
-                <View className="flex-row flex-wrap mt-3" style={{ rowGap: 6 }}>
+                <View className="flex-row flex-wrap" style={{ rowGap: 6 }}>
                   {KINDS.map(({ kind, label, color }) => {
                     const row = breakdown.byType.find((r) => r.kind === kind);
                     if (!row || row.bytes <= 0) return null;
                     return (
                       <View
                         key={kind}
-                        className="flex-row items-center gap-1.5"
+                        className="flex-row items-center gap-2"
                         style={{ width: '50%' }}
                         accessible
-                        accessibilityLabel={`${label}, ${formatBytes(row.bytes)}, ${row.files} ${row.files === 1 ? 'file' : 'files'}`}
+                        accessibilityLabel={`${label}, ${sizeText(row.bytes)}, ${plural(row.files, 'file')}`}
                       >
                         <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: color(palette) }} />
                         <Text className="text-secondary-foreground text-meta">
-                          {label} · {formatBytes(row.bytes)}
+                          {label} · {sizeText(row.bytes)}
                         </Text>
                       </View>
                     );
                   })}
                 </View>
+              ) : breakdownData || breakdownLost ? (
+                <Text className="text-muted-foreground text-meta">
+                  {breakdownData ? 'Nothing stored yet.' : 'Couldn’t load the breakdown.'}
+                </Text>
               ) : (
-                <Text className="text-muted-foreground text-meta mt-3">
-                  {breakdownData ? 'Nothing stored yet.' : breakdownFailed ? 'Couldn’t load the breakdown.' : 'Loading…'}
-                </Text>
+                <Skeleton style={{ width: '58%', height: 14 }} />
               )}
-              <Text className="text-muted-foreground text-meta mt-3">
-                {remainingBytes != null
-                  ? `${formatBytes(remainingBytes)} left · ${fileCount} ${fileCount === 1 ? 'file' : 'files'}`
-                  : `${fileCount} ${fileCount === 1 ? 'file' : 'files'}`}
-              </Text>
-              {/* Where the extra came from. Without this the ceiling silently
-                  changes after claiming a reward, and a limit that moved for
-                  no visible reason reads as a bug. */}
-              {!!usage.bonus?.storageBytes && (
-                <Text className="text-muted-foreground text-meta mt-1">
-                  Includes {formatBytes(usage.bonus.storageBytes)} from rewards
+              <View>
+                <Text className="text-muted-foreground text-meta">
+                  {remainingBytes != null
+                    ? `${sizeText(remainingBytes)} left · ${plural(fileCount, 'file')}`
+                    : plural(fileCount, 'file')}
                 </Text>
-              )}
-            </View>
-          ) : null}
-
-          {/* Files are attached to albums, not workspaces, so this reports the
-              level the data actually has. */}
-          {albums.length > 0 || unfiled > 0 ? (
-            <Group title="Biggest albums">
-              {shownAlbums.map((row, i) => (
-                <LinkRow
-                  key={row.albumId}
-                  icon={FolderIcon}
-                  tint={palette.primary}
-                  label={row.name ?? 'Album'}
-                  value={formatBytes(row.bytes)}
-                  first={i === 0}
-                  onPress={() => router.push(`/albums/${row.albumId}`)}
-                />
-              ))}
-              {albums.length > TOP_ALBUMS ? (
-                <Pressable
-                  onPress={() => setAllAlbums((on) => !on)}
-                  accessibilityRole="button"
-                  className="min-h-[48px] px-4 items-center justify-center border-t border-border/40 active:opacity-60"
-                >
-                  <Text className="text-primary text-body font-semibold">
-                    {allAlbums ? 'Show fewer' : `Show all ${albums.length}`}
+                {/* Where the extra came from. Without this the ceiling silently
+                    changes after claiming a reward, and a limit that moved for
+                    no visible reason reads as a bug. */}
+                {!!usage.bonus?.storageBytes && (
+                  <Text className="text-muted-foreground text-meta">
+                    Includes {sizeText(usage.bonus.storageBytes)} from rewards
                   </Text>
-                </Pressable>
-              ) : null}
-              {unfiled > 0 ? (
-                <LinkRow
-                  icon={InboxIcon}
-                  tint={palette.mutedForeground}
-                  label="Not in an album"
-                  detail={`${unfiled} ${unfiled === 1 ? 'file' : 'files'} still counted`}
-                  value="Review"
-                  first={shownAlbums.length === 0}
-                  onPress={() => router.push('/settings/storage/unfiled')}
-                />
-              ) : null}
-            </Group>
-          ) : breakdownData ? null : (
-            <Group title="Biggest albums">
-              <Text className="text-muted-foreground text-meta text-center py-5">
-                {breakdownFailed ? 'Couldn’t load this.' : 'Loading…'}
-              </Text>
-            </Group>
+                )}
+              </View>
+            </View>
+          ) : usageLost ? (
+            <LoadFailed what="your storage" onRetry={() => void refresh()} compact />
+          ) : (
+            <RowsLoading />
           )}
+        </FormCard>
 
-          {usage?.downloads ? <ClientDownloads downloads={usage.downloads} /> : null}
-
-          {/* Albums against what you sent in chats from your phone, and the
-              chats using the most: each one opens what you sent there. */}
-          {usage ? <ChatStorageSection usedBytes={storageUsedBytes} limitBytes={storageLimitBytes} /> : null}
-
-          {/* Kept per phone, not on the account. */}
-          <Group title="This phone">
-            <LinkRow
-              icon={isOffline ? CloudOffIcon : CloudIcon}
-              tint={palette.info}
-              label="Offline sync"
-              detail="What works without a connection"
-              value={isOffline ? 'Offline' : 'Online'}
-              first
-              onPress={() => router.push('/settings/offline')}
-            />
-            <LinkRow
-              icon={ImageIcon}
-              tint={palette.info}
-              label="Media in chats"
-              detail="Load photos, films and voice notes automatically"
-              value={MEDIA_AUTO_LOAD_LABEL[mediaSetting]}
-              onPress={() => setMediaOpen(true)}
-            />
-          </Group>
-
-          <View onLayout={(event) => setCleanupY(event.nativeEvent.layout.y)}>
-            <Group title="Plan and cleanup">
-              {/* Was "Billing History", a screen of invented paid invoices. On a
-                  phone that cannot sell a plan it is "Your plan" and compares
-                  nothing: see useShowsPlans. */}
-              <LinkRow
-                icon={ZapIcon}
-                tint={palette.accent}
-                label={showsPlans ? 'Plans' : 'Your plan'}
-                value={
-                  usage
-                    ? `${planWord(usage.plan)}${storageLimitBytes != null ? ` · ${formatBytes(storageLimitBytes)}` : ''}`
-                    : undefined
-                }
-                first
-                onPress={() => router.push('/settings/storage/plans')}
+        {/* Files are attached to albums, not workspaces, so this reports the
+            level the data actually has. */}
+        {albums.length > 0 || unfiled > 0 ? (
+          <Group title="Biggest albums">
+            {shownAlbums.map((row, i) => (
+              <ListRow
+                key={row.albumId}
+                icon={FolderIcon}
+                title={row.name ?? 'Album'}
+                value={sizeText(row.bytes)}
+                first={i === 0}
+                onPress={() => router.push(`/albums/${row.albumId}`)}
               />
-              <DeleteAllRow fileCount={fileCount} usedBytes={storageUsedBytes} loaded={!!usage} />
-            </Group>
-          </View>
-        </KeyboardScroll>
-      </KeyboardFrame>
+            ))}
+            {albums.length > TOP_ALBUMS ? (
+              <View className="border-t border-border/40 px-4 py-1">
+                <TextButton
+                  label={allAlbums ? 'Show fewer' : `Show all ${albums.length.toLocaleString()}`}
+                  onPress={() => setAllAlbums((on) => !on)}
+                />
+              </View>
+            ) : null}
+            {unfiled > 0 ? (
+              <ListRow
+                icon={InboxIcon}
+                title="Not in an album"
+                note={`${plural(unfiled, 'file')} still counted`}
+                value="Review"
+                first={shownAlbums.length === 0}
+                onPress={() => router.push('/settings/storage/unfiled')}
+                accessibilityLabel="Not in an album, Review"
+                accessibilityHint={`${plural(unfiled, 'file')} still counted`}
+              />
+            ) : null}
+          </Group>
+        ) : breakdownData || (usageLost && breakdownLost) ? null : (
+          // With neither there, the card above says so once, and its Try again
+          // asks for both.
+          <Group title="Biggest albums">
+            {breakdownLost ? (
+              <LoadFailed what="your biggest albums" onRetry={() => void refetchBreakdown()} inline />
+            ) : (
+              <RowsLoading />
+            )}
+          </Group>
+        )}
+
+        {usage?.downloads ? <ClientDownloads downloads={usage.downloads} /> : null}
+
+        {/* Albums against what you sent in chats from your phone, and the
+            chats using the most: each one opens what you sent there. */}
+        {usage ? <ChatStorageSection usedBytes={storageUsedBytes} limitBytes={storageLimitBytes} /> : null}
+
+        {/* Kept per phone, not on the account. */}
+        <Group title="This phone">
+          <ListRow
+            icon={isOffline ? CloudOffIcon : CloudIcon}
+            title="Offline sync"
+            note="What works without a connection"
+            value={isOffline ? 'Offline' : 'Online'}
+            first
+            onPress={() => router.push('/settings/offline')}
+            accessibilityLabel={`Offline sync, ${isOffline ? 'Offline' : 'Online'}`}
+            accessibilityHint="What works without a connection"
+          />
+          <ListRow
+            icon={ImageIcon}
+            title="Media in chats"
+            // Under the name: beside it, "On Wi-Fi and fast data" cut the name short.
+            note={`Loads by itself · ${MEDIA_AUTO_LOAD_LABEL[mediaSetting]}`}
+            onPress={() => setMediaOpen(true)}
+            accessibilityLabel={`Media in chats, ${MEDIA_AUTO_LOAD_LABEL[mediaSetting]}`}
+            accessibilityHint="Whether photos, films and voice notes load by themselves"
+          />
+        </Group>
+
+        <View onLayout={(event) => setCleanupY(event.nativeEvent.layout.y)}>
+          <Group title="Plan and cleanup">
+            {/* Was "Billing History", a screen of invented paid invoices. On a
+                phone that cannot sell a plan it is "Your plan" and compares
+                nothing: see useShowsPlans. */}
+            <ListRow
+              icon={ZapIcon}
+              title={showsPlans ? 'Plans' : 'Your plan'}
+              value={
+                usage
+                  ? `${planWord(usage.plan)}${storageLimitBytes != null ? ` · ${sizeText(storageLimitBytes)}` : ''}`
+                  : undefined
+              }
+              first
+              onPress={() => router.push('/settings/storage/plans')}
+            />
+            <DeleteAllRow fileCount={fileCount} usedBytes={storageUsedBytes} loaded={!!usage} />
+          </Group>
+        </View>
+      </ScrollView>
       <MediaAutoLoadSheet visible={mediaOpen} onClose={() => setMediaOpen(false)} />
     </SafeAreaView>
   );
@@ -331,7 +338,7 @@ function UsageBar({
   const known = byType.length > 0;
   return (
     <View
-      className="h-2.5 rounded-full bg-muted overflow-hidden flex-row"
+      className="h-2 rounded-full bg-muted overflow-hidden flex-row"
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel="Storage used"
@@ -351,194 +358,122 @@ function UsageBar({
   );
 }
 
-/** A quiet caps title and a card of rows. */
+/** A part of the page: its name, and a card of rows. */
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <View className="px-5 mt-6">
-      <Text
-        accessibilityRole="header"
-        className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1"
-      >
-        {title}
-      </Text>
-      <View className="bg-card rounded-2xl border border-border/40 overflow-hidden">{children}</View>
+    <View className="gap-2">
+      <SectionHeading>{title}</SectionHeading>
+      <FormCard>{children}</FormCard>
     </View>
-  );
-}
-
-/** One row of a Group: a tinted icon, a name, a value, the way in. */
-function LinkRow({
-  icon: Icon,
-  tint,
-  label,
-  detail,
-  value,
-  first = false,
-  onPress,
-}: {
-  icon: LucideIcon;
-  tint: string;
-  label: string;
-  detail?: string;
-  value?: string;
-  first?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={[label, value].filter(Boolean).join(', ')}
-      accessibilityHint={detail}
-      className={`min-h-[56px] flex-row items-center gap-3 px-4 py-2.5 active:opacity-60 ${first ? '' : 'border-t border-border/40'}`}
-    >
-      <View className="w-8 h-8 rounded-[10px] items-center justify-center" style={{ backgroundColor: `${tint}1A` }}>
-        <Icon size={16} color={tint} />
-      </View>
-      <View className="flex-1 min-w-0">
-        <Text
-          className="text-foreground text-body font-semibold"
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-        {detail ? (
-          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={2}>
-            {detail}
-          </Text>
-        ) : null}
-      </View>
-      {value ? (
-        <Text className="text-muted-foreground text-meta text-right" numberOfLines={2} style={{ maxWidth: '38%' }}>
-          {value}
-        </Text>
-      ) : null}
-      <ChevronRightIcon size={16} className="text-muted-foreground" />
-    </Pressable>
   );
 }
 
 /**
  * Deleting everything: the last row, and behind it the confirmation Sync &
  * storage had — what it does, then DELETE typed before it runs.
+ *
+ * A DialogCard of its own rather than useConfirm: that one has nowhere to
+ * type, and this button must stay off until the word is there.
  */
 function DeleteAllRow({ fileCount, usedBytes, loaded }: { fileCount: number; usedBytes: number; loaded: boolean }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholder = usePlaceholderColor();
-  const reveal = useKeyboardReveal();
   const wipe = useWipeStorage();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const hasFiles = fileCount > 0;
   const ready = typed.trim() === CONFIRM_WORD && !wipe.isPending;
 
   const close = () => {
     setOpen(false);
     setTyped('');
+    setError(null);
+  };
+
+  const cancel = () => {
+    if (!wipe.isPending) close();
   };
 
   const run = () => {
     if (!ready) return;
+    setError(null);
     wipe.mutate(undefined, {
       onSuccess: (result) => {
         close();
         // Says what actually happened. A partial failure leaves objects in the
         // bucket, and "all deleted" would be untrue.
-        const deleted = `${result.deleted} ${result.deleted === 1 ? 'file' : 'files'}`;
+        const deleted = plural(result.deleted, 'file');
         if (result.failed > 0) {
           toast({
-            text: `Deleted ${deleted}. ${result.failed} couldn’t be deleted and still count. Try again.`,
+            text: `Deleted ${deleted}. ${result.failed.toLocaleString()} couldn’t be deleted and still count. Try again.`,
             icon: 'failed',
           });
         } else {
-          toast(`Deleted ${deleted}, freeing ${formatBytes(result.freedBytes)}`);
+          toast(`Deleted ${deleted}, freeing ${sizeText(result.freedBytes)}`);
         }
       },
-      onError: (err) => toastError('Couldn’t delete your cloud media', err),
+      onError: (err) => {
+        const line = sayErrorLine(err, 'Couldn’t delete your cloud media');
+        setError(line);
+        announce(line);
+      },
     });
   };
 
   return (
     <>
-      <Pressable
-        onPress={() => (open ? close() : setOpen(true))}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+      <ListRow
+        danger
+        icon={Trash2Icon}
+        title="Delete all cloud media"
+        arrow={false}
+        onPress={() => setOpen(true)}
         accessibilityHint="Asks you to confirm first"
-        className="min-h-[56px] flex-row items-center gap-3 px-4 py-2.5 border-t border-border/40 active:opacity-60"
-      >
-        <View
-          className="w-8 h-8 rounded-[10px] items-center justify-center"
-          style={{ backgroundColor: `${palette.destructive}1A` }}
-        >
-          <Trash2Icon size={16} color={palette.destructive} />
-        </View>
-        <Text className="flex-1 text-destructive text-body font-semibold">Delete all cloud media</Text>
-        <ChevronRightIcon
-          size={16}
-          color={palette.mutedForeground}
-          style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}
-        />
-      </Pressable>
+      />
 
-      {open ? (
-        <View className="px-4 pb-4">
-          <Text className="text-destructive text-meta leading-[18px]">
-            Permanently deletes every photo, film and audio file you have stored, across all workspaces and albums.
-            Your albums and workspaces stay, but they will be empty. This can’t be undone.
-          </Text>
-          {!hasFiles ? (
-            <Text className="text-muted-foreground text-meta mt-3">
-              {loaded ? 'Nothing to delete.' : 'Your storage hasn’t loaded yet.'}
-            </Text>
-          ) : (
+      <DialogCard
+        visible={open}
+        title="Delete all cloud media?"
+        message="Permanently deletes every photo, film and audio file you have stored, across all workspaces and albums. Your albums and workspaces stay, but they will be empty. This can’t be undone."
+        onClose={cancel}
+        buttons={
+          hasFiles ? (
             <>
-              <Text className="text-destructive text-meta font-semibold mt-3 mb-2">
-                Type {CONFIRM_WORD} to delete {fileCount} {fileCount === 1 ? 'file' : 'files'} ({formatBytes(usedBytes)})
-              </Text>
-              <TextInput
+              <Button tone="quiet" label="Cancel" onPress={cancel} disabled={wipe.isPending} className="flex-1" />
+              {/* Twice the room: its words are longer than half a small phone. */}
+              <Button
+                tone="danger"
+                label="Delete everything"
+                busy={wipe.isPending && 'Deleting…'}
+                disabled={!ready}
+                onPress={run}
+                className="flex-[2]"
+              />
+            </>
+          ) : (
+            <Button tone="quiet" label="Close" onPress={cancel} className="flex-1" />
+          )
+        }
+      >
+        {hasFiles ? (
+          <View className="gap-3">
+            <FormField label={`Type ${CONFIRM_WORD} to delete ${plural(fileCount, 'file')} (${sizeText(usedBytes)})`}>
+              <FormInput
                 value={typed}
                 onChangeText={setTyped}
-                onFocus={reveal.onFocus}
                 placeholder={CONFIRM_WORD}
-                placeholderTextColor={placeholder}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 editable={!wipe.isPending}
-                accessibilityLabel={`Type ${CONFIRM_WORD} to confirm`}
-                className="min-h-12 bg-background border border-input rounded-xl px-4 text-foreground text-control"
               />
-              <View className="flex-row gap-2 mt-3">
-                <Pressable
-                  onPress={close}
-                  disabled={wipe.isPending}
-                  accessibilityRole="button"
-                  className="flex-1 min-h-12 bg-secondary rounded-xl items-center justify-center active:opacity-60"
-                >
-                  <Text className="text-foreground text-body font-semibold">Cancel</Text>
-                </Pressable>
-                <Pressable
-                  onPress={run}
-                  disabled={!ready}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !ready, busy: wipe.isPending }}
-                  className={`flex-1 min-h-12 rounded-xl items-center justify-center flex-row gap-2 ${
-                    ready ? 'bg-destructive-solid active:opacity-60' : wipe.isPending ? 'bg-destructive-solid' : 'bg-muted'
-                  }`}
-                >
-                  {wipe.isPending ? <ActivityIndicator size="small" color={palette.destructiveForeground} /> : null}
-                  <Text
-                    className={`text-body font-bold ${ready || wipe.isPending ? 'text-destructive-foreground' : 'text-muted-foreground'}`}
-                  >
-                    {wipe.isPending ? 'Deleting…' : 'Delete everything'}
-                  </Text>
-                </Pressable>
-              </View>
-            </>
-          )}
-        </View>
-      ) : null}
+            </FormField>
+            {error ? <DialogError>{error}</DialogError> : null}
+          </View>
+        ) : (
+          <Text className="text-foreground text-body">
+            {loaded ? 'Nothing to delete.' : 'Your storage hasn’t loaded yet.'}
+          </Text>
+        )}
+      </DialogCard>
     </>
   );
 }
@@ -558,51 +493,47 @@ function ClientDownloads({ downloads }: { downloads: NonNullable<UsageSummary['d
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const paused = downloadsPaused(downloads);
   const pct = limitBytes ? Math.min(100, Math.round((usedBytes / limitBytes) * 100)) : 0;
-  // The reset is midnight UTC on the 1st; named in UTC so it reads "Nov 1"
-  // everywhere rather than "Oct 31" west of Greenwich.
-  const reset = new Date(resetsAt).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+  // The reset is midnight UTC on the 1st. Its UTC day alone is read, so it is
+  // the 1st everywhere rather than the 31st west of Greenwich.
+  const reset = shortDate(resetsAt.slice(0, 10));
 
   return (
-    <View className="mx-5 mt-6 bg-card rounded-2xl border border-border/40 p-4">
-      <View className="flex-row items-center gap-3">
-        <View className={`w-9 h-9 rounded-xl items-center justify-center ${paused ? 'bg-destructive/10' : 'bg-primary/10'}`}>
-          <DownloadIcon size={17} className={paused ? 'text-destructive' : 'text-primary'} />
-        </View>
-        <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body font-semibold">Client downloads</Text>
-          <Text className={`text-meta mt-0.5 ${paused ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}>
-            {paused ? `Paused until ${reset}` : `Resets ${reset}`}
+    <FormCard>
+      <View className="p-4 gap-3">
+        <View className="flex-row items-center gap-3">
+          <DownloadIcon size={20} color={paused ? palette.destructive : palette.secondaryForeground} />
+          <View className="flex-1 min-w-0">
+            <Text className="text-foreground text-body font-semibold">Client downloads</Text>
+            <Text className={`text-meta ${paused ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}>
+              {paused ? `Paused until ${reset}` : `Resets ${reset}`}
+            </Text>
+          </View>
+          <Text className="text-foreground text-body font-semibold">
+            {sizeText(usedBytes)}
+            {limitBytes != null && (
+              <Text className="text-muted-foreground text-meta font-normal"> of {sizeText(limitBytes)}</Text>
+            )}
           </Text>
         </View>
-        <Text className="text-foreground text-body font-bold">
-          {formatBytes(usedBytes)}
-          {limitBytes != null && (
-            <Text className="text-muted-foreground text-meta font-medium"> of {formatBytes(limitBytes)}</Text>
-          )}
+        {limitBytes != null && (
+          <View className="h-2 bg-muted rounded-full overflow-hidden">
+            <View
+              className="h-full rounded-full"
+              style={{ width: `${pct}%`, backgroundColor: pct >= 80 ? palette.destructive : palette.primary }}
+            />
+          </View>
+        )}
+        <Text className="text-muted-foreground text-meta">
+          {paused
+            ? 'Your galleries still open, and downloads already under way finish. New downloads from your client links start again when the month resets.'
+            : 'Each file counts once a month, however many times your clients download it. At the limit, new downloads pause until it resets.'}
         </Text>
+        {!!extraBytes && (
+          <Text className="text-muted-foreground text-meta">
+            Includes {sizeText(extraBytes)} extra from Virgo for this month.
+          </Text>
+        )}
       </View>
-      {limitBytes != null && (
-        <View className="w-full h-2 bg-muted rounded-full mt-3 overflow-hidden">
-          <View
-            className="h-full rounded-full"
-            style={{ width: `${pct}%`, backgroundColor: pct >= 80 ? palette.destructive : palette.primary }}
-          />
-        </View>
-      )}
-      <Text className="text-muted-foreground text-meta mt-3 leading-[18px]">
-        {paused
-          ? 'Your galleries still open, and downloads already under way finish. New downloads from your client links start again when the month resets.'
-          : 'Each file counts once a month, however many times your clients download it. At the limit, new downloads pause until it resets.'}
-      </Text>
-      {!!extraBytes && (
-        <Text className="text-muted-foreground text-meta mt-1.5">
-          Includes {formatBytes(extraBytes)} extra from Virgo for this month.
-        </Text>
-      )}
-    </View>
+    </FormCard>
   );
 }

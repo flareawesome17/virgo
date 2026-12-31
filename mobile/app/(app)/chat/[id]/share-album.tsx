@@ -9,9 +9,8 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
-import { ChevronRightIcon, ImagesIcon, MusicIcon, PlayIcon } from 'lucide-react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { ImagesIcon, MusicIcon, PlayIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
   describeAlbumCount,
@@ -30,26 +29,29 @@ import {
   useTheme,
   type MediaKind,
 } from '@/src/hooks';
+import { PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
 import { EmptyState } from '@/components/EmptyState';
+import { FilterChip } from '@/components/FilterChip';
+import { FormFooter } from '@/components/Form';
+import { FormHeader } from '@/components/FormHeader';
+import { InsetFrame } from '@/components/InsetFrame';
+import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
 import { RemoteImage } from '@/components/RemoteImage';
-import { ScreenHeader } from '@/components/ScreenHeader';
+import { goBackOr } from '@/components/ScreenHeader';
+import { CardListSkeleton, Skeleton } from '@/components/Skeleton';
 import { firstNameOf } from '@/components/chat/chat-words';
-import { useChatToast } from '@/components/chat/ChatToast';
+import { toast } from '@/src/lib/toast';
 import { useCardSender } from '@/components/chat/cards/useCardSender';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [ChevronRightIcon, ImagesIcon, MusicIcon, PlayIcon]) {
+for (const Icon of [ImagesIcon, MusicIcon, PlayIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 }
 
 /** The space between tiles, as on the album's own grid. */
 const GAP = 2;
 const COLUMNS = 3;
-
-/** Over a photograph: dark in either theme. */
-const RING_EMPTY = `${PALETTES.light.foreground}1F`;
-const BADGE = `${PALETTES.light.foreground}B3`;
 
 /** "12 photos", "2 films", "14 files" for a mix — the server names the card the same way. */
 function countWords(kinds: Iterable<MediaKind>, n: number): string {
@@ -80,7 +82,7 @@ export default function ShareAlbumScreen() {
   const audience = isGroup ? null : first ? firstNameOf(first) : null;
 
   // Android's back button on the photos goes back to the albums, as the
-  // arrow does, rather than out with the choice.
+  // X does, rather than out with the choice.
   useEffect(() => {
     if (!album) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -93,7 +95,7 @@ export default function ShareAlbumScreen() {
   if (!id) return null;
 
   return (
-    <SafeAreaView edges={['top']} className="flex-1 bg-background">
+    <InsetFrame edges={['top']}>
       {album ? (
         <PhotoPicker
           key={album.id}
@@ -105,7 +107,7 @@ export default function ShareAlbumScreen() {
       ) : (
         <AlbumChooser userId={user?.id} onPick={setAlbum} />
       )}
-    </SafeAreaView>
+    </InsetFrame>
   );
 }
 
@@ -121,6 +123,7 @@ function canShare(album: Album, userId: string | undefined): boolean {
 function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: (album: Album) => void }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
+  const pageBottom = usePageBottom();
   const query = useInfiniteAlbums({ orderBy: 'updated_at', direction: 'desc' }, { enabled: !!userId });
   const { albums: listed, isLoading, loadFailed, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = query;
   const albums = useMemo(() => listed.filter((a) => canShare(a, userId)), [listed, userId]);
@@ -136,30 +139,24 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
     ({ item }: { item: Album }) => {
       const counts = item.counts ? describeAlbumCount(item.counts) : `${item.item_count} files`;
       return (
-        <Pressable
+        <ListRow
+          sheet
+          arrow
+          lines={2}
+          lead={
+            <View className="w-12 h-12 rounded-[10px] bg-muted overflow-hidden items-center justify-center">
+              {item.cover_url ? (
+                <RemoteImage source={{ uri: item.cover_url }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+              ) : (
+                <ImagesIcon size={20} className="text-muted-foreground" />
+              )}
+            </View>
+          }
+          title={item.name}
+          note={counts}
           onPress={() => onPick(item)}
-          accessibilityRole="button"
-          accessibilityLabel={`${item.name}, ${counts}`}
           accessibilityHint="Choose photos from it"
-          className="min-h-[72px] px-5 py-2.5 flex-row items-center gap-3 active:opacity-60"
-        >
-          <View className="w-14 h-14 rounded-xl bg-muted overflow-hidden items-center justify-center">
-            {item.cover_url ? (
-              <RemoteImage source={{ uri: item.cover_url }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
-            ) : (
-              <ImagesIcon size={20} className="text-muted-foreground" />
-            )}
-          </View>
-          <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-body leading-5 font-semibold" numberOfLines={2}>
-              {item.name}
-            </Text>
-            <Text className="text-muted-foreground text-meta leading-[18px]" numberOfLines={1}>
-              {counts}
-            </Text>
-          </View>
-          <ChevronRightIcon size={16} className="text-muted-foreground/60" />
-        </Pressable>
+        />
       );
     },
     [onPick],
@@ -167,16 +164,13 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
 
   let body;
   if (albums.length === 0 && (isLoading || searching)) {
-    body = (
-      <View className="flex-1 items-center justify-center">
-        <ActivityIndicator size="small" color={palette.primary} />
-      </View>
-    );
+    body = <CardListSkeleton />;
   } else if (albums.length === 0 && loadFailed) {
     body = <LoadFailed what="your albums" onRetry={() => void refetch()} />;
   } else if (albums.length === 0) {
     body = (
       <EmptyState
+        fill
         icon={ImagesIcon}
         title="No albums to share yet"
         body="Albums you own or manage show here. Their photos go as a link, so nothing is copied."
@@ -192,9 +186,9 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
           if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
         }}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={{ paddingBottom: 24 }}
+        contentContainerStyle={{ paddingBottom: pageBottom }}
         ListHeaderComponent={
-          <Text className="text-muted-foreground text-meta leading-[18px] px-5 pb-2">
+          <Text className="text-muted-foreground text-meta px-5 pt-4 pb-2">
             {"Albums you own or manage. Their photos go as a link, so your storage doesn't change."}
           </Text>
         }
@@ -211,7 +205,7 @@ function AlbumChooser({ userId, onPick }: { userId: string | undefined; onPick: 
 
   return (
     <View className="flex-1">
-      <ScreenHeader title="Album photos" subtitle="Choose an album" />
+      <FormHeader title="Album photos" subtitle="Choose an album" />
       {body}
     </View>
   );
@@ -231,7 +225,6 @@ function PhotoPicker({
   audience: string | null;
   onBack: () => void;
 }) {
-  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -242,8 +235,6 @@ function PhotoPicker({
   const [chosen, setChosen] = useState<Map<string, MediaKind>>(() => new Map());
   const [gathering, setGathering] = useState(false);
   const sender = useCardSender(conversationId);
-  const toast = useChatToast(12);
-  const showToast = toast.show;
 
   const tile = Math.floor((width - GAP * (COLUMNS - 1)) / COLUMNS);
   const order = useMemo(() => new Map([...chosen.keys()].map((key, i) => [key, i])), [chosen]);
@@ -259,14 +250,14 @@ function PhotoPicker({
           return next;
         }
         if (next.size >= MAX_CARD_FILES) {
-          showToast(`You can send up to ${MAX_CARD_FILES} at a time.`);
+          toast({ text: `You can send up to ${MAX_CARD_FILES} at a time.`, icon: 'none' });
           return prev;
         }
         next.set(file.key, kindOf(file.contentType));
         return next;
       });
     },
-    [showToast],
+    [],
   );
 
   /** Everything in what is shown — the section, or the whole album — up to the limit. */
@@ -285,7 +276,7 @@ function PhotoPicker({
           result = await fetchNextPage();
         }
         list = result.data?.pages.flatMap((p) => p.data) ?? list;
-        if (result.isFetchNextPageError) showToast("Couldn't load all of them. The ones here are chosen.");
+        if (result.isFetchNextPageError) toast({ text: "Couldn't load all of them. The ones here are chosen.", icon: 'none' });
       } finally {
         setGathering(false);
       }
@@ -303,7 +294,7 @@ function PhotoPicker({
       }
       return next;
     });
-    if (capped) showToast(`The first ${MAX_CARD_FILES} are chosen. That's the most one card can send.`);
+    if (capped) toast({ text: `The first ${MAX_CARD_FILES} are chosen. That's the most one card can send.`, icon: 'none' });
   };
 
   const clearShown = () => {
@@ -320,7 +311,7 @@ function PhotoPicker({
     if (n === 0 || sender.isPending) return;
     sender.send(
       { kind: 'album-photos', albumId: album.id, keys: [...chosen.keys()] },
-      { onSuccess: () => router.back(), onError: showToast },
+      { onSuccess: () => goBackOr(`/chat/${conversationId}`), onError: (words) => toast({ text: words, icon: 'failed' }) },
     );
   };
 
@@ -334,8 +325,16 @@ function PhotoPicker({
   let grid;
   if (shown.length === 0 && files.isLoading) {
     grid = (
-      <View className="flex-1 items-center justify-center">
-        <ActivityIndicator size="small" color={palette.primary} />
+      <View
+        className="flex-row flex-wrap"
+        style={{ gap: GAP, paddingTop: GAP }}
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel="Loading the photos"
+      >
+        {Array.from({ length: COLUMNS * 4 }, (_, i) => (
+          <Skeleton key={i} className="rounded-none" style={{ width: tile, height: tile }} />
+        ))}
       </View>
     );
   } else if (shown.length === 0 && files.loadFailed) {
@@ -343,6 +342,7 @@ function PhotoPicker({
   } else if (shown.length === 0) {
     grid = (
       <EmptyState
+        fill
         icon={ImagesIcon}
         title={section === 'all' ? 'Nothing in this album yet' : 'Nothing in this section yet'}
       />
@@ -377,90 +377,53 @@ function PhotoPicker({
 
   return (
     <View className="flex-1">
-      <ScreenHeader
+      <FormHeader
         title={album.name}
         subtitle={audience ? `Choose what ${audience} sees` : 'Choose what everyone here sees'}
-        onBack={onBack}
-        right={
-          shown.length > 0 ? (
-            <Pressable
-              onPress={allShownChosen ? clearShown : () => void selectAll()}
-              disabled={gathering}
-              accessibilityRole="button"
-              accessibilityState={{ busy: gathering }}
-              className="h-11 px-3 flex-row items-center justify-center gap-1.5 active:opacity-60"
-            >
-              {gathering ? <ActivityIndicator size="small" color={palette.primary} /> : null}
-              <Text className="text-primary text-body font-semibold">{allShownChosen ? 'Clear' : 'Select all'}</Text>
-            </Pressable>
-          ) : null
+        // From the photos the X goes back to the albums, as it goes back a
+        // step in New showcase; from the albums it leaves.
+        onClose={onBack}
+        action={
+          shown.length > 0
+            ? {
+                label: allShownChosen ? 'Clear' : 'Select all',
+                onPress: allShownChosen ? clearShown : () => void selectAll(),
+                busy: gathering,
+              }
+            : undefined
         }
       />
 
       {sections.length > 0 ? (
-        <View className="border-b border-border/60">
+        // The same chips as the album's own page.
+        <View className="border-b border-border/40">
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 20, gap: 24 }}
-            accessibilityRole="tablist"
+            contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingVertical: 10, gap: 8 }}
             accessibilityLabel="Album sections"
           >
-            {tabs.map((t) => {
-              const active = section === t.id;
-              return (
-                <Pressable
-                  key={t.id}
-                  onPress={() => setSection(t.id)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  className={`h-11 justify-center ${active ? 'border-b-2 border-primary' : 'border-b-2 border-transparent'}`}
-                >
-                  <Text
-                    className={`text-body ${active ? 'text-foreground font-bold' : 'text-muted-foreground font-medium'}`}
-                    numberOfLines={1}
-                  >
-                    {t.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {tabs.map((t) => (
+              <FilterChip key={t.id} label={t.name} on={section === t.id} onPress={() => setSection(t.id)} />
+            ))}
           </ScrollView>
         </View>
       ) : null}
 
-      <View className="flex-1">
-        {grid}
-        {toast.element}
-      </View>
+      <View className="flex-1">{grid}</View>
 
-      <View
-        className="px-5 pt-3 bg-card border-t border-border/60 gap-2.5"
-        style={{ paddingBottom: Math.max(insets.bottom, 12) }}
-      >
-        <View>
-          <Text className="text-foreground text-body leading-5 font-semibold" accessibilityLiveRegion="polite">
+      <FormFooter
+        label={sender.isPending ? 'Sending…' : n === 0 ? 'Send' : `Send ${words}`}
+        onPress={send}
+        disabled={n === 0}
+        busy={sender.isPending}
+        notice={
+          <Text className="text-foreground text-body font-semibold text-center" accessibilityLiveRegion="polite">
             {n > 0 ? `${n} chosen` : 'Nothing chosen yet'}
           </Text>
-          <Text className="text-muted-foreground text-meta leading-[18px]">
-            {`${audience ? `${audience} gets` : 'Everyone here gets'} a link to just these. Nothing is copied, so your storage doesn't change.`}
-          </Text>
-        </View>
-        <Pressable
-          onPress={send}
-          disabled={n === 0 || sender.isPending}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: n === 0, busy: sender.isPending }}
-          className={`h-[52px] rounded-[14px] flex-row items-center justify-center gap-2 ${
-            n === 0 ? 'bg-muted' : 'bg-action active:opacity-60'
-          }`}
-        >
-          {sender.isPending ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
-          <Text className={`text-body font-semibold ${n === 0 ? 'text-muted-foreground' : 'text-action-foreground'}`}>
-            {n === 0 ? 'Send' : `Send ${words}`}
-          </Text>
-        </Pressable>
-      </View>
+        }
+        note={`${audience ? `${audience} gets` : 'Everyone here gets'} a link to just these. Nothing is copied, so your storage doesn't change.`}
+      />
     </View>
   );
 }
@@ -511,17 +474,15 @@ function PickTile({
       )}
       {kind === 'video' ? (
         <View
-          className="absolute bottom-1.5 left-1.5 w-6 h-6 rounded-full items-center justify-center"
-          style={{ backgroundColor: BADGE }}
+          className="absolute bottom-1.5 left-1.5 w-6 h-6 rounded-full bg-scrim/70 items-center justify-center"
         >
-          <PlayIcon size={11} className="text-action-foreground" fill={PALETTES.light.actionForeground} />
+          <PlayIcon size={11} className="text-white" fill="white" />
         </View>
       ) : null}
       <View
-        className={`absolute top-1.5 right-1.5 w-[26px] h-[26px] rounded-full items-center justify-center border-2 border-action-foreground ${
-          chosen ? 'bg-action' : ''
+        className={`absolute top-1.5 right-1.5 w-[26px] h-[26px] rounded-full items-center justify-center border-2 border-white ${
+          chosen ? 'bg-action' : 'bg-scrim/10'
         }`}
-        style={chosen ? undefined : { backgroundColor: RING_EMPTY }}
       >
         {chosen ? (
           <Text className="text-action-foreground text-meta font-bold" maxFontSizeMultiplier={1.3}>

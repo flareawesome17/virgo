@@ -1,8 +1,10 @@
-import { Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { LandmarkIcon, QrCodeIcon } from 'lucide-react-native';
+import { LandmarkIcon, QrCodeIcon, type LucideIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import type { MoneyPayMethod } from '@/src/api';
+import { useTheme } from '@/src/hooks';
+import { PALETTES } from '@/theme';
 
 for (const Icon of [LandmarkIcon, QrCodeIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -33,7 +35,7 @@ export function PayQr({
   if (method.qr?.url) {
     return (
       <View
-        className="bg-white border border-border/60 items-center justify-center"
+        className="bg-white border border-border/40 items-center justify-center"
         style={{ width: size, height: size, borderRadius: radius, padding }}
         accessible
         accessibilityRole="image"
@@ -59,5 +61,37 @@ export function PayQr({
         <Text className="text-muted-foreground text-meta font-semibold">{label}</Text>
       ) : null}
     </View>
+  );
+}
+
+/** One thing to do with the QR on screen: a tile and a word under it. Copy, Save to Photos, Send. */
+export function PayAction({
+  icon: Icon,
+  label,
+  onPress,
+  busy,
+}: {
+  icon: LucideIcon;
+  label: string;
+  onPress: () => void;
+  busy?: boolean;
+}) {
+  const { isDark } = useTheme();
+  const ink = (isDark ? PALETTES.dark : PALETTES.light).foreground;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={busy}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!busy, busy: !!busy }}
+      // Shrinks with the screen: three of them are wider than a small phone.
+      className="flex-1 max-w-[104px] items-center gap-1.5 active:opacity-60"
+    >
+      <View className="w-14 h-14 rounded-[14px] bg-muted items-center justify-center">
+        {busy ? <ActivityIndicator size="small" color={ink} /> : <Icon size={20} color={ink} />}
+      </View>
+      <Text className="text-muted-foreground text-meta text-center">{label}</Text>
+    </Pressable>
   );
 }

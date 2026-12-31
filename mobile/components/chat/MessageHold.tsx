@@ -26,6 +26,9 @@ import { MessageBody, type MentionMatcher } from './ThreadRows';
 const REACTION_BAR = 52;
 const MENU_WIDTH = 244;
 const SIDE = 16;
+/** A bubble's lines (text-body) and the padding round them, as the thread draws them. */
+const LINE = 21;
+const BUBBLE_PADDING = 17;
 
 export interface HeldMessage {
   message: ConversationMessage;
@@ -94,7 +97,7 @@ export function MessageHold({
     const edge = mine && !isCentredCard(message.kind)
       ? { right: Math.max(SIDE, windowWidth - (rect.x + rect.width)), alignItems: 'flex-end' as const }
       : { left: Math.max(SIDE, rect.x), alignItems: 'flex-start' as const };
-    const lines = Math.max(1, Math.floor((copyHeight - 20) / 20));
+    const lines = Math.max(1, Math.floor((copyHeight - BUBBLE_PADDING) / LINE));
 
     content = (
       <View
@@ -117,11 +120,11 @@ export function MessageHold({
                   accessibilityRole="button"
                   accessibilityLabel={picked ? `${REACTION_LABEL[key]}, yours. Take it back` : REACTION_LABEL[key]}
                   accessibilityState={{ selected: picked }}
-                  className={`w-11 h-11 rounded-full items-center justify-center active:scale-[1.15] ${
-                    picked ? 'bg-primary/15' : ''
+                  className={`w-11 h-11 rounded-full items-center justify-center active:opacity-60 ${
+                    picked ? 'bg-primary/10' : ''
                   }`}
                 >
-                  <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 26, lineHeight: 32 }}>
+                  <Text maxFontSizeMultiplier={1.3} className="text-display">
                     {REACTION_EMOJI[key]}
                   </Text>
                 </Pressable>
@@ -157,7 +160,7 @@ export function MessageHold({
               {CardIcon ? <CardIcon size={18} className="text-primary" /> : null}
               <View className="flex-1 min-w-0">
                 {cardLine.label ? (
-                  <Text className="text-muted-foreground text-meta leading-4 font-bold" numberOfLines={1}>
+                  <Text className="text-muted-foreground text-meta font-semibold" numberOfLines={1}>
                     {cardLine.label}
                   </Text>
                 ) : null}

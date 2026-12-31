@@ -1,9 +1,10 @@
 import { memo } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { BriefcaseIcon, UsersIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { bookingLabel, dayLabel, type MoneySuggestion } from '@/src/api';
-import { signedAmount } from '@/components/money/MoneyRow';
+import { bookingLabel, type MoneySuggestion } from '@/src/api';
+import { Button } from '@/components/Button';
+import { moneyDay, signedAmount } from '@/components/money/MoneyRow';
 
 for (const Icon of [BriefcaseIcon, UsersIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -28,50 +29,50 @@ export const SuggestionRow = memo(function SuggestionRow({
 }) {
   const income = suggestion.kind === 'income';
   const Icon = income ? BriefcaseIcon : UsersIcon;
-  const when = suggestion.eventDate ? dayLabel(suggestion.eventDate) : 'No date set';
+  const when = suggestion.eventDate ? moneyDay(suggestion.eventDate) : 'No date set';
 
   return (
     <View
-      className={`bg-card border-x border-b border-border/40 px-4 py-3 gap-2.5 ${first ? 'rounded-t-[20px] border-t' : ''} ${last ? 'rounded-b-[20px]' : ''}`}
+      className={`bg-card border-x border-b border-border/40 flex-row gap-3 px-4 py-3 ${first ? 'rounded-t-[20px] border-t' : ''} ${last ? 'rounded-b-[20px]' : ''}`}
     >
-      <View className="flex-row items-center gap-3">
-        <View className="w-10 h-10 rounded-xl bg-muted items-center justify-center">
-          <Icon size={18} className="text-foreground" />
-        </View>
-        <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-            {income ? `From ${suggestion.counterparty}` : `To ${suggestion.counterparty}`}
-          </Text>
-          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-            {bookingLabel(suggestion)} · {when}
-          </Text>
-        </View>
-        {suggestion.amountMinor !== null ? (
-          <Text
-            className={`text-body font-semibold ${income ? 'text-success' : 'text-foreground'}`}
-            style={{ fontVariant: ['tabular-nums'] }}
-          >
-            {signedAmount(suggestion.kind, suggestion.amountMinor)}
-          </Text>
-        ) : null}
+      <View className="w-10 h-10 rounded-xl bg-muted items-center justify-center">
+        <Icon size={20} className="text-foreground" />
       </View>
-      <View className="flex-row gap-2 pl-[52px]">
-        <Pressable
-          onPress={onRecord}
-          accessibilityRole="button"
-          accessibilityLabel={`Record ${income ? 'income from' : 'expense to'} ${suggestion.counterparty}`}
-          className="min-h-9 px-4 items-center justify-center rounded-full bg-secondary active:opacity-60"
-        >
-          <Text className="text-foreground text-meta font-semibold">Record</Text>
-        </Pressable>
-        <Pressable
-          onPress={onDismiss}
-          accessibilityRole="button"
-          accessibilityLabel={`Not this — don't offer ${suggestion.postTitle} again`}
-          className="min-h-9 px-3 items-center justify-center rounded-full active:opacity-60"
-        >
-          <Text className="text-muted-foreground text-meta font-semibold">Not this</Text>
-        </Pressable>
+      {/* The buttons share the name's column, so they start where it does. */}
+      <View className="flex-1 min-w-0 gap-3">
+        <View className="flex-row items-center gap-3 min-h-[40px]">
+          <View className="flex-1 min-w-0">
+            <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
+              {income ? `From ${suggestion.counterparty}` : `To ${suggestion.counterparty}`}
+            </Text>
+            <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
+              {bookingLabel(suggestion)} · {when}
+            </Text>
+          </View>
+          {suggestion.amountMinor !== null ? (
+            <Text
+              className={`text-body font-semibold ${income ? 'text-success' : 'text-foreground'}`}
+              style={{ fontVariant: ['tabular-nums'] }}
+            >
+              {signedAmount(suggestion.kind, suggestion.amountMinor)}
+            </Text>
+          ) : null}
+        </View>
+        <View className="flex-row gap-3">
+          <Button
+            size="sm"
+            tone="quiet"
+            label="Not this"
+            accessibilityLabel={`Not this — don’t offer ${suggestion.postTitle} again`}
+            onPress={onDismiss}
+          />
+          <Button
+            size="sm"
+            label="Record"
+            accessibilityLabel={`Record ${income ? 'income from' : 'expense to'} ${suggestion.counterparty}`}
+            onPress={onRecord}
+          />
+        </View>
       </View>
     </View>
   );

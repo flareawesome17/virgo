@@ -8,25 +8,26 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronLeftIcon, Share2Icon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { IconButton } from '@/components/Button';
 import { PageTabs } from '@/components/PageTabs';
 import { ProfileWorkTaste } from '@/components/ProfileWorkTaste';
 import { goBackOr } from '@/components/ScreenHeader';
 import { SettingsList } from '@/components/SettingsList';
 import { ProfileAbout } from '@/components/you/ProfileAbout';
+import { OfflineStrip } from '@/components/OfflineStrip';
 import { YouHeader } from '@/components/you/YouHeader';
 import { useAuth, useProfileSettings, usePromoOffers, useTheme } from '@/src/hooks';
 import { profileUrl } from '@/src/api';
+import { usePageBottom } from '@/src/lib/layout';
 import { SITE } from '@/src/lib/profile-media';
 import { PALETTES } from '@/theme';
 
-for (const Icon of [ChevronLeftIcon, Share2Icon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(ChevronLeftIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 const YOU_TABS = ['posts', 'taste', 'about', 'settings'] as const;
 type YouTab = (typeof YOU_TABS)[number];
@@ -46,7 +47,7 @@ const isYouTab = (value: string | undefined): value is YouTab =>
  * addresses, and Home's old tabs, land on theirs.
  */
 export default function YouScreen() {
-  const insets = useSafeAreaInsets();
+  const pageBottom = usePageBottom();
   const queryClient = useQueryClient();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -126,21 +127,19 @@ export default function YouScreen() {
           importantForAccessibility="no-hide-descendants"
           accessibilityElementsHidden
         >
-          <Text numberOfLines={1} className="text-foreground text-heading font-bold tracking-tight">
+          <Text numberOfLines={1} className="text-foreground text-heading font-bold">
             {name}
           </Text>
         </Animated.View>
         {shareable ? (
-          <Pressable
-            onPress={() => Share.share({ message: `${name} on Virgo — ${profileUrl(shareable, SITE)}` })}
-            accessibilityRole="button"
-            accessibilityLabel="Share your profile"
-            className="w-11 h-11 items-center justify-center active:opacity-60"
-          >
-            <Share2Icon size={22} className="text-foreground" />
-          </Pressable>
+          <IconButton
+            icon={Share2Icon}
+            label="Share your profile"
+            onPress={() => void Share.share({ message: `${name} on Virgo — ${profileUrl(shareable, SITE)}` })}
+          />
         ) : null}
       </View>
+      <OfflineStrip />
 
       <Animated.ScrollView
         ref={scrollRef}
@@ -152,7 +151,7 @@ export default function YouScreen() {
         showsVerticalScrollIndicator={false}
         stickyHeaderIndices={[1]}
         onLayout={(event) => setViewport(event.nativeEvent.layout.height)}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
+        contentContainerStyle={{ paddingBottom: pageBottom }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
         }
@@ -170,7 +169,7 @@ export default function YouScreen() {
           equal
           tabs={[
             { key: 'posts', label: 'Posts' },
-            { key: 'taste', label: 'Taste' },
+            { key: 'taste', label: 'Kept' },
             { key: 'about', label: 'About' },
             {
               key: 'settings',

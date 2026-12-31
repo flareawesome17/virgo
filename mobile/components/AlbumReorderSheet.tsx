@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react-native';
 import { BottomSheet } from '@/components/BottomSheet';
-import { useTheme } from '@/src/hooks';
+import { Button, IconButton } from '@/components/Button';
+import { FormCard } from '@/components/Form';
+import { SheetHeader } from '@/components/SheetHeader';
 import { moveOne, sameOrder } from '@/src/lib/album-selection';
-import { PALETTES } from '@/theme';
 
 export type ReorderableSection = { id: string; name: string; count: number };
 
@@ -31,8 +32,6 @@ export function AlbumReorderSheet({
   onDone: (ids: string[]) => void;
   onClose: () => void;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [order, setOrder] = useState<readonly ReorderableSection[]>(sections);
   const [lastMoved, setLastMoved] = useState<string | null>(null);
 
@@ -49,71 +48,51 @@ export function AlbumReorderSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
-      <ScrollView
-        alwaysBounceVertical={false}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16 }}
-      >
-        <Text className="text-foreground text-heading font-bold" accessibilityRole="header">
-          Reorder sections
-        </Text>
-        <Text className="text-muted-foreground text-meta mt-1 mb-4">
-          Move a section with its arrows. The new order is saved when you tap Done.
-        </Text>
-        <View className="rounded-[20px] border border-border bg-card overflow-hidden">
-          {order.map((section, index) => {
-            const first = index === 0;
-            const last = index === order.length - 1;
-            return (
-              <View
-                key={section.id}
-                className={`flex-row items-center pl-4 pr-1 min-h-[60px] ${index > 0 ? 'border-t border-border' : ''} ${
-                  lastMoved === section.id ? 'bg-secondary' : ''
-                }`}
-              >
+      <View className="pb-3" style={{ flexShrink: 1 }}>
+        <SheetHeader
+          title="Reorder sections"
+          note="Move a section with its arrows. The new order is saved when you tap Done."
+        />
+        <ScrollView style={{ flexShrink: 1 }} contentContainerClassName="px-5" alwaysBounceVertical={false}>
+          <FormCard>
+            {order.map((section, index) => {
+              const files = `${section.count.toLocaleString()} ${section.count === 1 ? 'file' : 'files'}`;
+              return (
                 <View
-                  className="flex-1 min-w-0 py-2.5"
-                  accessible
-                  accessibilityLabel={`${section.name}, ${section.count.toLocaleString()} ${section.count === 1 ? 'file' : 'files'}, ${index + 1} of ${order.length}`}
+                  key={section.id}
+                  className={`min-h-[52px] flex-row items-center pl-4 pr-1 ${index > 0 ? 'border-t border-border/40' : ''} ${
+                    lastMoved === section.id ? 'bg-secondary' : ''
+                  }`}
                 >
-                  <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
-                    {section.name}
-                  </Text>
-                  <Text className="text-muted-foreground text-meta">
-                    {section.count.toLocaleString()} {section.count === 1 ? 'file' : 'files'}
-                  </Text>
+                  <View
+                    className="flex-1 min-w-0 py-2.5"
+                    accessible
+                    accessibilityLabel={`${section.name}, ${files}, ${index + 1} of ${order.length}`}
+                  >
+                    <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
+                      {section.name}
+                    </Text>
+                    <Text className="text-muted-foreground text-meta">{files}</Text>
+                  </View>
+                  <IconButton
+                    icon={ChevronUpIcon}
+                    label={`Move ${section.name} up`}
+                    onPress={() => move(index, -1)}
+                    disabled={index === 0}
+                  />
+                  <IconButton
+                    icon={ChevronDownIcon}
+                    label={`Move ${section.name} down`}
+                    onPress={() => move(index, 1)}
+                    disabled={index === order.length - 1}
+                  />
                 </View>
-                <Pressable
-                  onPress={() => move(index, -1)}
-                  disabled={first}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Move ${section.name} up`}
-                  accessibilityState={{ disabled: first }}
-                  className={`w-11 h-11 items-center justify-center ${first ? 'opacity-30' : 'active:opacity-60'}`}
-                >
-                  <ChevronUpIcon size={20} color={palette.foreground} />
-                </Pressable>
-                <Pressable
-                  onPress={() => move(index, 1)}
-                  disabled={last}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Move ${section.name} down`}
-                  accessibilityState={{ disabled: last }}
-                  className={`w-11 h-11 items-center justify-center ${last ? 'opacity-30' : 'active:opacity-60'}`}
-                >
-                  <ChevronDownIcon size={20} color={palette.foreground} />
-                </Pressable>
-              </View>
-            );
-          })}
-        </View>
-        <Pressable
-          onPress={done}
-          accessibilityRole="button"
-          className="mt-5 h-12 rounded-2xl bg-action items-center justify-center active:opacity-60"
-        >
-          <Text className="text-action-foreground text-control font-bold">Done</Text>
-        </Pressable>
-      </ScrollView>
+              );
+            })}
+          </FormCard>
+          <Button size="lg" label="Done" onPress={done} className="mt-5" />
+        </ScrollView>
+      </View>
     </BottomSheet>
   );
 }

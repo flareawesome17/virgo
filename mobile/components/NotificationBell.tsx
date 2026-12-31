@@ -57,10 +57,7 @@ export function NotificationBell({
               ...(colors ? { borderColor: colors.background } : null),
             }}
           >
-            <Text
-              className="text-action-foreground font-bold"
-              style={{ fontSize: 10, lineHeight: 13 }}
-            >
+            <Text maxFontSizeMultiplier={1.3} className="text-action-foreground text-eyebrow font-bold">
               {count > 99 ? '99+' : count}
             </Text>
           </View>

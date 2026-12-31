@@ -1,4 +1,3 @@
-import { Alert } from 'react-native';
 import { BottomSheet } from '@/components/BottomSheet';
 import { NewShelfForm } from '@/components/shelves/NewShelfForm';
 import { useShelfActions } from '@/src/hooks';
@@ -20,13 +19,8 @@ export function NewShelfSheet({ visible, onClose }: { visible: boolean; onClose:
         <NewShelfForm
           onCancel={onClose}
           pending={pending}
-          onSubmit={(shelf) =>
-            createShelf.mutate(shelf, {
-              onSuccess: () => onClose(),
-              onError: (error) =>
-                Alert.alert("Couldn't add that shelf", profileActionMessage(error, 'shelf')),
-            })
-          }
+          error={createShelf.error ? profileActionMessage(createShelf.error, 'shelf') : null}
+          onSubmit={(shelf) => createShelf.mutate(shelf, { onSuccess: () => onClose() })}
         />
       ) : null}
     </BottomSheet>

@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
 import {
-  Pressable,
   ScrollView,
   Text,
   View,
@@ -12,10 +11,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams, type ErrorBoundaryProps } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
-import { EllipsisIcon, Maximize2Icon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { CircleAlertIcon, CopyIcon, EllipsisIcon, Maximize2Icon } from 'lucide-react-native';
+import * as Clipboard from 'expo-clipboard';
 import { CommentThread } from '@/components/CommentThread';
-import { HeaderIconButton, ScreenHeader } from '@/components/ScreenHeader';
+import { Button, IconButton, TextButton } from '@/components/Button';
+import { FormNotice } from '@/components/Form';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
 import { ShowcaseCard } from '@/components/ShowcaseCard';
 import { useShowcaseCardHost } from '@/components/ShowcaseCardHost';
 import { feedFrameAspect } from '@/components/ShowcaseMedia';
@@ -25,9 +26,9 @@ import { DetailFallback } from '@/components/DetailFallback';
 import { useAuth, useShowcase } from '@/src/hooks';
 import { makerOf, showcaseStatus } from '@/src/api';
 import { measureScreenTop } from '@/src/lib/keyboard';
+import { usePageBottom } from '@/src/lib/layout';
+import { toast } from '@/src/lib/toast';
 import { KeyboardLift } from '@/components/KeyboardForm';
-
-cssInterop(Maximize2Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * What this screen does instead of taking the app down with it.
@@ -37,44 +38,38 @@ cssInterop(Maximize2Icon, { className: { target: 'style', nativeStyleToProp: { c
  * showcase was doing — and a release build says nothing on the way out, so the
  * one fact that would have identified it never reached anybody.
  *
- * The house rule is not to show people raw error text, and this is the one
- * place it earns its keep: the alternative is not a gentler message, it is the
- * app disappearing. So the plain sentence comes first and the technical line
- * sits under it, marked as something to send on rather than something to read.
+ * The technical line is not on the page: it says nothing to whoever is reading
+ * it. It is one tap from the clipboard instead, for sending to support, which
+ * is the only use it has.
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const copyDetails = () =>
+    Clipboard.setStringAsync(error.message || 'No message').then(
+      () => toast('Details copied'),
+      () => toast({ text: 'Couldn’t copy the details', icon: 'failed' }),
+    );
   return (
-    <SafeAreaView edges={['top']} className="flex-1 bg-background px-8 justify-center">
-      <Text className="text-foreground text-heading leading-6 font-bold">This showcase would not open</Text>
-      <Text className="text-muted-foreground text-body leading-[22px] mt-2">
-        Something went wrong drawing it. Nothing is lost — the post is still there, and
-        everything else in the app still works.
-      </Text>
-
-      <View className="mt-5 rounded-2xl border border-border/40 bg-card p-4">
-        <Text className="text-muted-foreground text-meta leading-[18px] font-semibold">
-          What went wrong
+    <SafeAreaView edges={['top']} className="flex-1 bg-background">
+      <ScreenHeader title="Post" />
+      <View className="flex-1 px-5 pb-12 justify-center">
+        <Text accessibilityRole="header" className="text-foreground text-heading font-bold">
+          This post couldn’t be shown
         </Text>
-        <Text className="text-muted-foreground text-meta leading-4 mt-1.5" selectable>
-          {error.message || 'No message'}
+        <Text className="text-muted-foreground text-meta mt-1.5">
+          Something went wrong drawing it. Nothing is lost: the post is still there, and
+          everything else in the app still works. If it keeps happening, copy the details and
+          send them to support.
         </Text>
-      </View>
-
-      <View className="flex-row gap-2.5 mt-6">
-        <Pressable
-          onPress={() => void retry()}
-          accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-action items-center justify-center active:opacity-60"
-        >
-          <Text className="text-action-foreground text-body font-semibold">Try again</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          className="flex-1 h-11 rounded-[14px] bg-secondary items-center justify-center active:opacity-60"
-        >
-          <Text className="text-foreground text-body font-semibold">Go back</Text>
-        </Pressable>
+        <TextButton
+          label="Copy the details"
+          icon={CopyIcon}
+          onPress={() => void copyDetails()}
+          className="self-start mt-1"
+        />
+        <View className="flex-row gap-3 mt-4">
+          <Button tone="quiet" label="Go back" onPress={() => goBackOr()} className="flex-1" />
+          <Button label="Try again" onPress={() => void retry()} className="flex-1" />
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -105,10 +100,11 @@ export default function ShowcaseScreen() {
   const { showcase, error, loadFailed, refetch } = useShowcase(id);
   const { user } = useAuth();
   // Share, edit, private or public, delete, report, keep: the cards' own.
-  const host = useShowcaseCardHost({ onRemoved: () => router.back() });
+  const host = useShowcaseCardHost({ onRemoved: () => goBackOr() });
   const [viewing, setViewing] = useState<number | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const { width } = useWindowDimensions();
+  const pageBottom = usePageBottom();
   // Where this screen starts, so the comment box clears the keyboard when a
   // banner pushes the screen down. As the chat does.
   const rootRef = useRef<View>(null);
@@ -151,8 +147,8 @@ export default function ShowcaseScreen() {
   if (!showcase) {
     return (
       <DetailFallback
-        title="Showcase"
-        what="this showcase"
+        title="Post"
+        what="this post"
         gone="The person who posted it took it down or deleted it."
         error={error}
         failed={loadFailed}
@@ -171,10 +167,10 @@ export default function ShowcaseScreen() {
       {/* Its back button goes home when a link opened this on a cold start
           and there is nothing to go back to. */}
       <ScreenHeader
-        title={showcase.title ?? 'Showcase'}
+        title={showcase.title ?? 'Post'}
         subtitle={`by ${maker.displayName}`}
         right={
-          <HeaderIconButton
+          <IconButton
             icon={EllipsisIcon}
             label="More options for this post"
             onPress={() => host.actions.options(showcase, mine)}
@@ -187,7 +183,7 @@ export default function ShowcaseScreen() {
       <KeyboardLift keyboardVerticalOffset={screenTop}>
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ paddingBottom: 110 }}
+          contentContainerStyle={{ paddingBottom: pageBottom }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           onScroll={onScroll}
@@ -222,20 +218,17 @@ export default function ShowcaseScreen() {
 
           {/* On the card a tap on a photograph is half of a double tap, which
               likes it, so looking closely is a button of its own here. */}
-          <View className="px-5">
-            <Pressable
-              onPress={() => setViewing(0)}
-              accessibilityRole="button"
-              accessibilityHint="Opens the pieces full screen, where you can zoom."
-              className="h-11 rounded-[14px] bg-secondary flex-row items-center justify-center gap-2 active:opacity-60"
-            >
-              <Maximize2Icon size={16} className="text-foreground" />
-              <Text className="text-foreground text-body font-semibold">View full screen</Text>
-            </Pressable>
-          </View>
+          <Button
+            tone="quiet"
+            icon={Maximize2Icon}
+            label="View full screen"
+            accessibilityHint="Opens the pieces full screen, where you can zoom."
+            onPress={() => setViewing(0)}
+            className="mx-5"
+          />
 
           {showcase.keptCount > 0 && (
-            <Text className="text-muted-foreground text-meta leading-[18px] px-5 pt-3.5">
+            <Text className="text-muted-foreground text-meta px-5 pt-3.5">
               Kept by {showcase.keptCount} {showcase.keptCount === 1 ? 'person' : 'people'}
             </Text>
           )}
@@ -285,39 +278,24 @@ function StatusBanner({
 }) {
   if (status === 'removed') {
     return (
-      <View className="mx-5 mt-2 mb-3 rounded-2xl bg-destructive/10 p-4">
-        <Text className="text-destructive text-body leading-5 font-semibold">Virgo took this down</Text>
-        <Text className="text-foreground text-meta leading-[18px] mt-1">
-          It was reported and reviewed, and only you can see it now. If you think that was a
-          mistake, tell us.
-        </Text>
-        <Pressable
-          onPress={() => router.push('/support')}
-          accessibilityRole="link"
-          className="self-start h-11 px-4 mt-3 rounded-[14px] bg-background items-center justify-center active:opacity-60"
-        >
-          <Text className="text-foreground text-body font-semibold">Contact support</Text>
-        </Pressable>
+      <View className="mx-5 mt-2 mb-3">
+        <FormNotice
+          tone="error"
+          icon={CircleAlertIcon}
+          title="Virgo took this down"
+          body="It was reported and reviewed, and only you can see it now. If you think that was a mistake, tell us."
+          action={{ label: 'Contact support', onPress: () => router.push('/support') }}
+        />
       </View>
     );
   }
   return (
-    <View className="mx-5 mt-2 mb-3 rounded-2xl border border-border/40 bg-card p-4 flex-row items-center gap-3">
+    <View className="mx-5 mt-2 mb-3 rounded-[20px] border border-border/40 bg-card p-4 flex-row items-center gap-3">
       <View className="flex-1">
-        <Text className="text-foreground text-body leading-5 font-semibold">Private</Text>
-        <Text className="text-muted-foreground text-meta leading-[18px] mt-0.5">
-          Only you can see it.
-        </Text>
+        <Text className="text-foreground text-body font-semibold">Private</Text>
+        <Text className="text-muted-foreground text-meta">Only you can see it.</Text>
       </View>
-      <Pressable
-        onPress={onRestore}
-        disabled={pending}
-        accessibilityRole="button"
-        className="h-11 px-4 rounded-[14px] bg-action items-center justify-center active:opacity-60"
-        style={{ opacity: pending ? 0.6 : 1 }}
-      >
-        <Text className="text-action-foreground text-body font-semibold">Make public</Text>
-      </Pressable>
+      <Button label="Make public" busy={pending && 'Saving…'} onPress={onRestore} />
     </View>
   );
 }

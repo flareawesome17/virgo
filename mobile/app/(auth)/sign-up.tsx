@@ -1,12 +1,16 @@
-import { Text, Pressable, type TextInput } from 'react-native';
+import type { TextInput } from 'react-native';
 import { useAuth } from '@/src/hooks';
 import { Redirect, router } from 'expo-router';
 import { useRef, useState, type RefObject } from 'react';
 import { holdSignupCredentials } from '@/src/lib/signup-credentials';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
+import { CircleAlertIcon } from 'lucide-react-native';
+import { Button, TextButton } from '@/components/Button';
 import { FormField, FormInput, FormNotice } from '@/components/Form';
-import { AuthButton, AuthFooter, AuthFooterLine, AuthFrame, AuthTermsLine, AuthTitle } from '@/components/auth/AuthFrame';
+import { goBackOr } from '@/components/ScreenHeader';
+import { AuthFooter, AuthFooterLine, AuthFrame, AuthTermsLine, AuthTitle } from '@/components/auth/AuthFrame';
 import { PasswordInput } from '@/components/auth/AuthFields';
+import { authErrorLine } from '@/components/auth/auth-error';
 
 /**
  * Signing up with email: one screen (Round 6, board 306).
@@ -88,8 +92,7 @@ export default function SignUpScreen() {
           holdSignupCredentials(email.trim(), password);
           router.push(`/check-inbox?email=${encodeURIComponent(email.trim())}`);
         },
-        onError: (err: any) =>
-          setErrorMsg(err?.reason || err?.message || 'Sign up failed. Please try again.'),
+        onError: (err) => setErrorMsg(authErrorLine(err)),
       },
     );
   };
@@ -102,15 +105,18 @@ export default function SignUpScreen() {
 
   return (
     <AuthFrame
-      onBack={() => router.back()}
+      onBack={() => goBackOr('/welcome')}
       footer={
         <AuthFooter note={!ready ? `Still needed: ${missing.join(', ')}.` : null}>
-          {generalError ? <FormNotice title="That did not go through" body={generalError} /> : null}
-          <AuthButton
-            label={signUp.isPending ? 'Creating account…' : 'Create account'}
+          {generalError ? (
+            <FormNotice tone="error" icon={CircleAlertIcon} title="That did not go through" body={generalError} />
+          ) : null}
+          <Button
+            size="lg"
+            label="Create account"
             onPress={submit}
             disabled={!ready}
-            busy={signUp.isPending}
+            busy={signUp.isPending && 'Creating account…'}
           />
           {/* The same line as the welcome screen's: the account is made here. */}
           <AuthTermsLine onTerms={() => router.push('/legal')} onPrivacy={() => router.push('/legal?tab=privacy')} />
@@ -188,14 +194,7 @@ export default function SignUpScreen() {
           />
         </FormField>
       ) : (
-        <Pressable
-          onPress={() => setInviteOpen(true)}
-          accessibilityRole="button"
-          hitSlop={8}
-          className="self-start min-h-[44px] justify-center active:opacity-60"
-        >
-          <Text className="text-primary text-body font-semibold">Have an invite code?</Text>
-        </Pressable>
+        <TextButton label="Have an invite code?" onPress={() => setInviteOpen(true)} className="self-start -my-2" />
       )}
     </AuthFrame>
   );

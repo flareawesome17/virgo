@@ -1,8 +1,7 @@
-import { Pressable, Text, View } from 'react-native';
-import { CheckIcon, GlobeIcon, LockIcon, UsersIcon } from 'lucide-react-native';
+import { View } from 'react-native';
+import { GlobeIcon, LockIcon, UsersIcon } from 'lucide-react-native';
 import { FormCard } from '@/components/Form';
-import { useTheme } from '@/src/hooks';
-import { PALETTES } from '@/theme';
+import { PickRow } from '@/components/PickRow';
 
 /**
  * Who sees a post. Everyone is the feed, the profile and the link; your
@@ -43,36 +42,20 @@ export function AudienceCard({
   value: Audience | null;
   onChange: (next: Audience) => void;
 }) {
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   return (
     <View accessibilityRole="radiogroup">
       <FormCard>
-        {CHOICES.map(({ value: choice, icon: Icon, label, detail }, i) => {
-          const on = value === choice;
-          return (
-            <Pressable
-              key={choice}
-              onPress={() => onChange(choice)}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
-              accessibilityLabel={`${label}. ${detail}`}
-              className={`min-h-16 flex-row items-center gap-3 px-4 py-2 active:opacity-60 ${i > 0 ? 'border-t border-border/40' : ''}`}
-            >
-              <Icon size={19} color={palette.secondaryForeground} />
-              <View className="flex-1">
-                <Text className="text-foreground text-body leading-5 font-semibold">{label}</Text>
-                <Text className="text-muted-foreground text-meta leading-[18px]">{detail}</Text>
-              </View>
-              {/* Dark when chosen, like a chip: terracotta is the button's. */}
-              <View
-                className={`w-[22px] h-[22px] rounded-full items-center justify-center ${on ? 'bg-foreground' : 'border-2 border-border'}`}
-              >
-                {on ? <CheckIcon size={13} color={palette.background} strokeWidth={3} /> : null}
-              </View>
-            </Pressable>
-          );
-        })}
+        {CHOICES.map(({ value: choice, icon, label, detail }, i) => (
+          <PickRow
+            key={choice}
+            first={i === 0}
+            icon={icon}
+            title={label}
+            note={detail}
+            on={value === choice}
+            onPress={() => onChange(choice)}
+          />
+        ))}
       </FormCard>
     </View>
   );

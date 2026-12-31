@@ -89,13 +89,12 @@ export const PieceImage = memo(function PieceImage({
 export function PieceCount({ index, total }: { index: number; total: number }) {
   return (
     <View
-      className="absolute right-3 top-3 h-[26px] rounded-full px-2.5 justify-center"
-      style={{ backgroundColor: 'rgba(13,11,10,0.62)' }}
+      className="absolute right-3 top-3 min-h-[26px] rounded-full px-2.5 justify-center bg-scrim/55"
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Text className="text-meta font-semibold" style={{ color: '#FFFFFF', fontVariant: ['tabular-nums'] }}>
+      <Text className="text-white text-meta font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
         {index + 1} / {total}
       </Text>
     </View>
@@ -112,6 +111,9 @@ export function PieceCount({ index, total }: { index: number; total: number }) {
  *
  * `overlay` is drawn over the frame, above every page and the count: the
  * heart a double tap leaves, or a badge saying a post is private.
+ *
+ * The strip has no label of its own, which an iPhone never reads out: each
+ * page says which of how many it is.
  */
 export function PieceCarousel({
   pieces,
@@ -172,7 +174,6 @@ export function PieceCarousel({
         renderItem={({ item, index: i }) => (
           <View style={{ width, height }}>{renderPage(item, i, i === index)}</View>
         )}
-        accessibilityLabel={`${pieces.length} pieces. Swipe to see the next.`}
       />
       <PieceCount index={index} total={pieces.length} />
       {overlay}

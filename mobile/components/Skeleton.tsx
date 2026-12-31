@@ -24,11 +24,14 @@ import Animated, {
 export function Skeleton({
   className = 'rounded-lg',
   style,
+  onDark,
 }: {
   /** Shape and radius. The colour is the muted fill, always. */
   className?: string;
   /** Size, by plain style: width and height. */
   style?: StyleProp<ViewStyle>;
+  /** On a screen that is dark in both themes, where the light theme's muted would glare. */
+  onDark?: boolean;
 }) {
   const reduced = useReducedMotion();
   const pulse = useSharedValue(0);
@@ -49,27 +52,59 @@ export function Skeleton({
   // Reanimated's components.
   return (
     <Animated.View style={[style, breathe]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <View className={`flex-1 bg-muted ${className}`} />
+      <View className={`flex-1 ${onDark ? 'bg-white/10' : 'bg-muted'} ${className}`} />
     </Animated.View>
   );
 }
 
 /** Rows of cards — workspaces, jobs, posts, bookings — while a list loads. */
-export function CardListSkeleton({ count = 4 }: { count?: number }) {
+export function CardListSkeleton({ count = 4, onDark }: { count?: number; onDark?: boolean }) {
   useRevealOnMount();
   return (
     <View
-      className="px-5 pt-3 gap-3"
+      className="px-5 pt-3 gap-4"
       accessible
       accessibilityLabel="Loading"
       accessibilityRole="progressbar"
     >
       {Array.from({ length: count }, (_, i) => (
-        <View key={i} className="flex-row gap-3 rounded-2xl bg-card border border-border/40 p-3.5">
-          <Skeleton className="rounded-xl" style={{ width: 48, height: 48 }} />
+        <View
+          key={i}
+          className={`flex-row gap-3 rounded-[20px] border p-4 ${onDark ? 'bg-white/5 border-white/10' : 'bg-card border-border/40'}`}
+        >
+          <Skeleton onDark={onDark} className="rounded-xl" style={{ width: 48, height: 48 }} />
           <View className="flex-1 justify-center gap-2">
-            <Skeleton style={{ width: '62%', height: 14 }} />
-            <Skeleton style={{ width: '38%', height: 11 }} />
+            <Skeleton onDark={onDark} style={{ width: '62%', height: 14 }} />
+            <Skeleton onDark={onDark} style={{ width: '38%', height: 11 }} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Rows on their way inside a sheet or a card, where a list of cards would be
+ * a card in a card: a picture and two lines each.
+ */
+export function RowsSkeleton({
+  count = 3,
+  label = 'Loading',
+  className = 'px-5',
+}: {
+  count?: number;
+  label?: string;
+  /** The margin of the rows that replace it. */
+  className?: string;
+}) {
+  return (
+    <View className={className} accessible accessibilityLabel={label} accessibilityRole="progressbar">
+      {Array.from({ length: count }, (_, i) => (
+        <View key={i} className="min-h-[60px] flex-row items-center gap-3 py-2">
+          <Skeleton className="rounded-xl" style={{ width: 44, height: 44 }} />
+          <View className="flex-1 gap-2">
+            <Skeleton style={{ width: i % 2 ? '44%' : '58%', height: 14 }} />
+            <Skeleton style={{ width: '32%', height: 11 }} />
           </View>
         </View>
       ))}
@@ -85,7 +120,7 @@ export function FeedSkeleton() {
     <View accessible accessibilityLabel="Loading the feed" accessibilityRole="progressbar">
       {[0, 1].map((i) => (
         <View key={i} className="mb-2 pb-4 bg-card">
-          <View className="h-[60px] flex-row items-center gap-[11px] px-4">
+          <View className="h-[60px] flex-row items-center gap-[11px] px-5">
             <Skeleton className="rounded-full" style={{ width: 40, height: 40 }} />
             <View className="flex-1 gap-1.5">
               <Skeleton style={{ width: '45%', height: 13 }} />
@@ -93,11 +128,11 @@ export function FeedSkeleton() {
             </View>
           </View>
           <Skeleton className="rounded-none" style={{ width, height: Math.round(width * 1.15) }} />
-          <View className="h-12 flex-row items-center gap-5 px-4">
+          <View className="h-12 flex-row items-center gap-5 px-5">
             <Skeleton style={{ width: 40, height: 20 }} />
             <Skeleton style={{ width: 40, height: 20 }} />
           </View>
-          <View className="px-4 gap-2">
+          <View className="px-5 gap-2">
             <Skeleton style={{ width: '92%', height: 13 }} />
             <Skeleton style={{ width: '70%', height: 13 }} />
           </View>

@@ -111,7 +111,7 @@ export function AppTopBar({
           onPress={openCreate}
           accessibilityRole="button"
           accessibilityLabel="Create"
-          accessibilityHint="Post a showcase or a job, or make a workspace, album, event or reminder"
+          accessibilityHint="Post your work or a job, or make a workspace, album, event or reminder"
           className="w-11 h-11 items-center justify-center active:opacity-60"
         >
           <View className="w-[34px] h-[34px] rounded-xl bg-action items-center justify-center">
@@ -195,7 +195,7 @@ export function VirgoMark() {
 function Dot({ count, ring }: { count: number; ring?: string }) {
   return (
     <View
-      className="absolute right-1 top-1 min-w-[17px] h-[17px] items-center justify-center rounded-full bg-action border-2 border-background px-1"
+      className="absolute right-1 top-1 min-w-[17px] min-h-[17px] items-center justify-center rounded-full bg-action border-2 border-background px-1"
       style={ring ? { borderColor: ring } : undefined}
     >
       <Text className="text-action-foreground text-eyebrow font-bold" maxFontSizeMultiplier={1.3}>

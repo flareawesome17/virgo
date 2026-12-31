@@ -10,7 +10,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Svg, { Circle, G, Line, Polyline } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path, Polyline } from 'react-native-svg';
+import { Skia, StrokeCap, StrokeJoin } from '@shopify/react-native-skia';
 import { outputPoint, outputSize, sourceMapping, sourcePoint, warpFrom, type Geometry } from '@/src/lib/photo-edit/geometry';
 import type { LensWarp } from '@/src/lib/photo-edit/lens';
 import type { CrsSettings } from '@/src/lib/photo-edit/recipe';
@@ -18,6 +19,8 @@ import { moveSpot, spotPoints, type Spot } from '@/src/lib/photo-edit/spots';
 
 /** How near a finger has to land to take a spot or its source, in points, past its edge. */
 const REACH = 16;
+/** A spot is taken this near its middle, however small it is drawn. */
+const NEAR = 22;
 /** Movement under this, in points, is a tap. */
 const TAP = 6;
 
@@ -139,16 +142,30 @@ export function SpotOverlay({
             }
           }
           const candidates = now.shown ? now.spots : chosen ? [chosen] : [];
-          for (let i = candidates.length - 1; i >= 0; i--) {
+          // The top one under the finger; with none there, the nearest one a finger's width away.
+          let taken: Spot | null = null;
+          let nearest = NEAR;
+          for (let i = candidates.length - 1; i >= 0 && nearest > 0; i--) {
             const spot = candidates[i];
             const points = spotPoints(spot);
             for (let j = 0; j < points.length; j += 2) {
               const p = now.toScreen(points[j], points[j + 1]);
-              if (p && Math.hypot(p[0] - at[0], p[1] - at[1]) <= now.radiusOf(spot) + REACH / 2) {
-                drag.current = { what: 'spot', spot, from: now.toSource(at[0], at[1]), moved: false };
-                return;
+              if (!p) continue;
+              const away = Math.hypot(p[0] - at[0], p[1] - at[1]);
+              if (away <= now.radiusOf(spot) + REACH / 2) {
+                taken = spot;
+                nearest = 0;
+                break;
+              }
+              if (away <= nearest) {
+                taken = spot;
+                nearest = away;
               }
             }
+          }
+          if (taken) {
+            drag.current = { what: 'spot', spot: taken, from: now.toSource(at[0], at[1]), moved: false };
+            return;
           }
           const [x, y] = now.toSource(at[0], at[1]);
           drag.current = { what: 'paint', points: [x, y], trail: [at] };
@@ -228,43 +245,99 @@ export function SpotOverlay({
               : [];
             return (
               <G key={spot.id}>
-                {screen.length > 1 ? (
-                  <Polyline
-                    points={screen.map((p) => p.join(',')).join(' ')}
-                    stroke={on ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.35)'}
-                    strokeWidth={r * 2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    fill="none"
-                  />
-                ) : (
-                  <Circle cx={screen[0][0]} cy={screen[0][1]} r={r} fill={on ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'} stroke="#FFFFFF" strokeWidth={on ? 2.5 : 1.5} />
-                )}
+                <SpotShape at={screen} r={r} on={on} />
                 {source && (
                   <>
+                    <Line x1={screen[0][0]} y1={screen[0][1]} x2={source[0]} y2={source[1]} stroke="black" strokeOpacity={0.5} strokeWidth={3} />
                     <Line x1={screen[0][0]} y1={screen[0][1]} x2={source[0]} y2={source[1]} stroke="#FFFFFF" strokeWidth={1.5} strokeDasharray="5 5" />
                     {sourceTrail.length > 1 ? (
-                      <Polyline points={sourceTrail.map((p) => p.join(',')).join(' ')} stroke="#FFFFFF" strokeWidth={1.5} strokeDasharray="5 5" fill="none" />
+                      <>
+                        <Polyline points={sourceTrail.map((p) => p.join(',')).join(' ')} stroke="black" strokeOpacity={0.5} strokeWidth={3} fill="none" />
+                        <Polyline points={sourceTrail.map((p) => p.join(',')).join(' ')} stroke="#FFFFFF" strokeWidth={1.5} strokeDasharray="5 5" fill="none" />
+                      </>
                     ) : (
-                      <Circle cx={source[0]} cy={source[1]} r={r} fill="none" stroke="#FFFFFF" strokeWidth={2.5} strokeDasharray="6 5" />
+                      <>
+                        <Circle cx={source[0]} cy={source[1]} r={r} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={4} />
+                        <Circle cx={source[0]} cy={source[1]} r={r} fill="none" stroke="#FFFFFF" strokeWidth={2.5} strokeDasharray="6 5" />
+                      </>
                     )}
                   </>
                 )}
               </G>
             );
           })}
-          {trail && (
-            <Polyline
-              points={trail.map((p) => p.join(',')).join(' ')}
-              stroke="rgba(255,255,255,0.45)"
-              strokeWidth={size * long * scale * 2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              fill="none"
-            />
-          )}
         </Svg>
+        {trail && <Trail at={trail} r={size * long * scale} display={display} />}
       </View>
     </GestureDetector>
+  );
+}
+
+/** The edge of a painted stroke, `r` either side of its line, as an SVG path; null if there is none to draw. */
+function strokeEdge(at: readonly [number, number][], r: number): string | null {
+  const path = Skia.Path.Make();
+  at.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
+  if (!path.stroke({ width: r * 2, cap: StrokeCap.Round, join: StrokeJoin.Round })) return null;
+  // One outline, without the lines inside it where the stroke crosses itself.
+  path.simplify();
+  return path.toSVGString();
+}
+
+/**
+ * A spot's edge, over a black one so it shows on a white dress and a bright
+ * sky as it does on a dark suit. A stroke is drawn as a dot is, round its
+ * edge: a filled band would hide the repair it stands on.
+ */
+function SpotShape({ at, r, on }: { at: readonly [number, number][]; r: number; on: boolean }) {
+  const key = at.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+  const edge = useMemo(
+    () => (at.length > 1 ? strokeEdge(at, r) : null),
+    // `at` is a new list on every draw; `key` changes when the stroke does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key, r],
+  );
+  const width = on ? 2.5 : 1.5;
+  if (edge) {
+    return (
+      <>
+        <Path d={edge} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={width + 1.5} />
+        <Path d={edge} fill="#FFFFFF" fillOpacity={0.08} fillRule="evenodd" stroke="#FFFFFF" strokeWidth={width} />
+      </>
+    );
+  }
+  return (
+    <>
+      <Circle cx={at[0][0]} cy={at[0][1]} r={r} fill="none" stroke="black" strokeOpacity={0.5} strokeWidth={width + 1.5} />
+      <Circle cx={at[0][0]} cy={at[0][1]} r={r} fill={on ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'} stroke="#FFFFFF" strokeWidth={width} />
+    </>
+  );
+}
+
+/**
+ * What the finger has painted so far, as wide as the brush: a dot at the
+ * first touch, then a band. Seen through as one picture, so the black under
+ * it shows only round its edge.
+ */
+function Trail({ at, r, display }: { at: readonly [number, number][]; r: number; display: { width: number; height: number } }) {
+  const line = at.map((p) => p.join(',')).join(' ');
+  const band = (color: string, width: number) => (
+    <Polyline points={line} stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+  );
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, opacity: 0.5 }}>
+      <Svg width={display.width} height={display.height}>
+        {at.length > 1 ? (
+          <>
+            {band('#000000', r * 2 + 3)}
+            {band('#FFFFFF', r * 2)}
+          </>
+        ) : (
+          <>
+            <Circle cx={at[0][0]} cy={at[0][1]} r={r + 1.5} fill="#000000" />
+            <Circle cx={at[0][0]} cy={at[0][1]} r={r} fill="#FFFFFF" />
+          </>
+        )}
+      </Svg>
+    </View>
   );
 }

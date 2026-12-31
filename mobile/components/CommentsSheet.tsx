@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { XIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { BottomSheet } from '@/components/BottomSheet';
+import { IconButton } from '@/components/Button';
 import { replyingTo, type Replying } from '@/components/comments/CommentRow';
 import {
   CommentComposer,
@@ -10,10 +10,10 @@ import {
   CommentsOffNotice,
   useCommentCount,
 } from '@/components/CommentThread';
+import { SheetHeader } from '@/components/SheetHeader';
 import { useAuth } from '@/src/hooks';
 import type { Comment } from '@/src/api';
-
-cssInterop(XIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
+import { PAGE_MARGIN } from '@/src/lib/layout';
 
 /**
  * A post's thread, over the feed rather than on a screen of its own: the
@@ -69,29 +69,10 @@ export function CommentsSheet({
       {/* Tall whatever the thread's length, the way every feed's comment
           sheet is, and shrinking only for a small screen or the keyboard. */}
       <View style={{ height: Math.round(windowHeight * 0.78), flexShrink: 1 }}>
-        <View className="h-[50px] flex-row items-center justify-between pl-5 pr-3">
-          <Text
-            accessibilityRole="header"
-            accessibilityLabel={
-              count === 1 ? '1 comment' : count > 0 ? `${count} comments` : 'Comments'
-            }
-            className="text-foreground text-[18px] leading-6 font-bold"
-          >
-            Comments
-            {count > 0 ? (
-              <Text className="text-muted-foreground font-medium">{` ${count}`}</Text>
-            ) : null}
-          </Text>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close the comments"
-            hitSlop={5}
-            className="w-[34px] h-[34px] rounded-full bg-muted items-center justify-center active:opacity-60"
-          >
-            <XIcon size={17} className="text-foreground" />
-          </Pressable>
-        </View>
+        <SheetHeader
+          title={count > 0 ? `Comments ${count}` : 'Comments'}
+          right={<IconButton icon={XIcon} label="Close the comments" onPress={onClose} />}
+        />
         {showcaseId ? (
           <SheetThread
             key={showcaseId}
@@ -143,13 +124,13 @@ function SheetThread({
     <>
       {/* Above what scrolls: the list keeps to its newest end, which would
           carry this out of sight as the sheet opened. */}
-      <CommentsOffNotice showcaseId={showcaseId} isOwner={isOwner} className="mx-4 mt-1.5 mb-1.5" />
+      <CommentsOffNotice showcaseId={showcaseId} isOwner={isOwner} className="mx-5 mb-2" />
       <ScrollView
         ref={list}
         style={{ flex: 1 }}
         // Grows to the sheet's height, so "Nothing said yet" sits in the
         // middle of it rather than under the title.
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingBottom: 14 }}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: PAGE_MARGIN, paddingBottom: 14 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         onContentSizeChange={() => {
@@ -191,7 +172,7 @@ function SheetThread({
         replying={replying}
         onReplying={setReplying}
         autoFocus={write}
-        className="pl-4 pr-3 pt-2.5 pb-0.5 border-t border-border/60"
+        className="px-5 pt-2.5 pb-0.5 border-t border-border/40"
         onSent={(answer) => {
           stickToEnd.current = !answer;
           if (!answer) setTimeout(() => list.current?.scrollToEnd({ animated: true }), 50);

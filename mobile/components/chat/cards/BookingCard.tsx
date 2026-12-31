@@ -5,6 +5,7 @@ import { cssInterop } from 'nativewind';
 import { formatMoney, planDayLabel, type BookingCardContext } from '@/src/api';
 import { CardButton, CardFrame, CardGone, holdActions } from './CardFrame';
 import type { CardProps } from './types';
+import { Pill } from '@/components/WorkspaceBits';
 
 for (const Icon of [CheckIcon, ClipboardCheckIcon, XIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -54,11 +55,11 @@ export function BookingCard({ message, mine, meta, cardRef, onHold, pills, myId 
         className="gap-1.5"
       >
         <StatusPill state={state} />
-        <Text className="text-foreground text-control leading-[22px] font-bold" numberOfLines={2}>
+        <Text className="text-foreground text-body font-bold" numberOfLines={2}>
           {title}
         </Text>
         {when ? (
-          <Text className="text-secondary-foreground text-meta leading-[18px]" numberOfLines={2}>
+          <Text className="text-secondary-foreground text-meta" numberOfLines={2}>
             {when}
           </Text>
         ) : null}
@@ -85,17 +86,15 @@ const STATUS_WORDS = {
 function StatusPill({ state }: { state: keyof typeof STATUS_WORDS }) {
   if (state === 'agreed') {
     return (
-      <View className="self-start flex-row items-center gap-1.5 rounded-full bg-success/15 px-2.5 py-[3px]">
-        <CheckIcon size={13} strokeWidth={2.6} className="text-success" />
-        <Text className="text-success text-meta font-bold">{STATUS_WORDS.agreed}</Text>
+      <View className="flex-row">
+        <Pill tone="success" icon={CheckIcon}>{STATUS_WORDS.agreed}</Pill>
       </View>
     );
   }
   if (state === 'cancelled') {
     return (
-      <View className="self-start flex-row items-center gap-1.5 rounded-full bg-destructive/10 px-2.5 py-[3px]">
-        <XIcon size={13} strokeWidth={2.6} className="text-destructive" />
-        <Text className="text-destructive text-meta font-bold">{STATUS_WORDS.cancelled}</Text>
+      <View className="flex-row">
+        <Pill tone="danger" icon={XIcon}>{STATUS_WORDS.cancelled}</Pill>
       </View>
     );
   }

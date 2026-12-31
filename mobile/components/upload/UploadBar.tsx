@@ -2,18 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckIcon, ChevronUpIcon, CloudOffIcon, XIcon } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
+import { Button, IconButton } from '@/components/Button';
+import { SectionHeading } from '@/components/SectionHeading';
 import { UploadThumb } from '@/components/upload/UploadThumb';
-import { formatBytes } from '@/src/api';
+import { uploadProblem } from '@/components/upload/upload-problem';
 import { useTheme } from '@/src/hooks';
 import { useKeyboardUp } from '@/src/lib/keyboard';
 import { uploadsSheet } from '@/src/lib/uploads-sheet';
 import { isWaitingForConnection, useUploadQueue, type UploadTask } from '@/src/providers/UploadProvider';
-import { PALETTES } from '@/theme';
+import { PALETTES, SCRIM } from '@/theme';
+import { sizeText } from '@/src/lib/size-text';
 
-for (const Icon of [CheckIcon, ChevronUpIcon, CloudOffIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+/**
+ * The bar floats over photographs, so it is dark in both themes, in white and
+ * in the dark theme's own colours: the ones made to be read on a dark ground.
+ */
+const INK = PALETTES.dark.actionForeground;
+const ACCENT = PALETTES.dark.primary;
+const DONE = PALETTES.dark.success;
 
 /** How long "27 uploaded" stays before the bar goes. */
 const DONE_HOLD_MS = 2800;
@@ -56,7 +62,6 @@ export function UploadBar({
 }) {
   const insets = useSafeAreaInsets();
   const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const keyboardUp = useKeyboardUp();
   const { mine, running, failed, done, retry } = useAlbumUploads(albumId);
 
@@ -106,11 +111,6 @@ export function UploadBar({
   const totalBytes = mine.reduce((sum, task) => sum + task.sizeBytes, 0);
   const sentBytes = mine.reduce((sum, task) => sum + task.sizeBytes * (task.status === 'done' ? 1 : task.progress), 0);
   const fraction = totalBytes > 0 ? Math.min(sentBytes / totalBytes, 1) : 0;
-  // On the dark card of the light theme the light theme's terracotta is too
-  // dark to read, so it borrows the dark theme's; on the cream card of the
-  // dark theme its own is right.
-  const accent = isDark ? palette.primary : PALETTES.dark.primary;
-  const ink = palette.background;
 
   const title =
     phase === 'preparing'
@@ -128,89 +128,88 @@ export function UploadBar({
     phase === 'preparing'
       ? 'Checking sizes and what’s already in the album'
       : phase === 'uploading'
-      ? `${formatBytes(sentBytes)} of ${formatBytes(totalBytes)}`
+      ? `${sizeText(sentBytes)} of ${sizeText(totalBytes)}`
       : phase === 'waiting'
         ? `${running.length} left · they carry on when you’re back online`
         : phase === 'failed'
-          ? failed[0]?.error || 'Tap to see why'
+          ? uploadProblem(failed[0])
           : null;
 
   return (
     <View
       pointerEvents="box-none"
-      className="absolute left-0 right-0 px-3"
+      className="absolute left-0 right-0 px-5"
       style={{ bottom: Math.max(insets.bottom, 8) + 4 }}
     >
-      <Pressable
-        onPress={uploadsSheet.open}
-        // Nothing is in the queue yet, so there is nothing for the sheet to show.
-        disabled={phase === 'preparing'}
-        accessibilityRole="button"
-        accessibilityLabel={`${title}. Open the uploads`}
-        accessibilityLiveRegion="polite"
-        className="min-h-[60px] rounded-[20px] bg-foreground overflow-hidden flex-row items-center gap-3 pl-3.5 pr-1.5 active:opacity-60"
+      {/* The buttons beside the part that opens the list, not inside it: a
+          button in a button is one a screen reader cannot reach. */}
+      <View
+        className="min-h-[60px] rounded-[20px] bg-scrim border border-white/10 overflow-hidden flex-row items-center pr-1.5"
         style={{
-          shadowColor: '#000',
+          shadowColor: SCRIM,
           shadowOpacity: isDark ? 0.5 : 0.25,
           shadowRadius: 14,
           shadowOffset: { width: 0, height: 6 },
           elevation: 8,
         }}
       >
-        {phase === 'uploading' || phase === 'preparing' ? (
-          <ActivityIndicator size="small" color={accent} />
-        ) : phase === 'waiting' ? (
-          <CloudOffIcon size={22} color={accent} />
-        ) : phase === 'failed' ? (
-          <View className="w-[30px] h-[30px] rounded-full bg-destructive-solid items-center justify-center">
-            <Text className="text-white text-control font-extrabold">!</Text>
-          </View>
-        ) : (
-          <View className="w-[30px] h-[30px] rounded-full bg-success items-center justify-center">
-            <CheckIcon size={16} color="#FFFFFF" strokeWidth={3} />
-          </View>
-        )}
-        <View className="flex-1 min-w-0 py-2.5">
-          <Text className="text-background text-body leading-5 font-semibold" numberOfLines={1}>
-            {title}
-          </Text>
-          {detail ? (
-            <Text className="text-background/65 text-meta leading-4" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
-              {detail}
+        <Pressable
+          onPress={uploadsSheet.open}
+          // Nothing is in the queue yet, so there is nothing for the sheet to show.
+          disabled={phase === 'preparing'}
+          accessibilityRole="button"
+          accessibilityLabel={[title, detail].filter(Boolean).join('. ')}
+          accessibilityHint="Opens the uploads"
+          accessibilityLiveRegion="polite"
+          className="flex-1 min-w-0 min-h-[60px] flex-row items-center gap-3 pl-3.5 active:opacity-60"
+        >
+          {phase === 'uploading' || phase === 'preparing' ? (
+            <ActivityIndicator size="small" color={ACCENT} />
+          ) : phase === 'waiting' ? (
+            <CloudOffIcon size={22} color={ACCENT} />
+          ) : phase === 'failed' ? (
+            <View className="w-[30px] h-[30px] rounded-full bg-destructive-solid items-center justify-center">
+              <Text className="text-destructive-foreground text-control font-bold">!</Text>
+            </View>
+          ) : (
+            <View className="w-[30px] h-[30px] rounded-full items-center justify-center" style={{ backgroundColor: DONE }}>
+              <CheckIcon size={16} color={SCRIM} strokeWidth={3} />
+            </View>
+          )}
+          <View className="flex-1 min-w-0 py-2.5">
+            <Text className="text-white text-body font-semibold" numberOfLines={1}>
+              {title}
             </Text>
+            {detail ? (
+              <Text className="text-white/70 text-meta" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
+                {detail}
+              </Text>
+            ) : null}
+          </View>
+          {phase === 'uploading' || phase === 'waiting' ? (
+            <View className="w-[44px] h-[44px] items-center justify-center">
+              <ChevronUpIcon size={20} color={INK} />
+            </View>
           ) : null}
-        </View>
+        </Pressable>
         {phase === 'failed' ? (
           <>
-            <Pressable
+            <Button
+              size="sm"
+              label="Retry"
+              accessibilityLabel={failedCount === 1 ? 'Retry' : `Retry all ${failedCount}`}
               onPress={() => failed.forEach((task) => retry(task.id))}
-              accessibilityRole="button"
-              accessibilityLabel={failedCount === 1 ? 'Try it again' : 'Try them again'}
-              className="h-10 px-3.5 rounded-full bg-background/15 items-center justify-center active:opacity-60"
-            >
-              <Text className="text-background text-body font-semibold">Retry</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setDismissedAt(failedCount)}
-              accessibilityRole="button"
-              accessibilityLabel="Put this away"
-              hitSlop={2}
-              className="w-10 h-10 items-center justify-center active:opacity-60"
-            >
-              <XIcon size={18} color={ink} />
-            </Pressable>
+              className="ml-2"
+            />
+            <IconButton icon={XIcon} color={INK} label="Put this away" onPress={() => setDismissedAt(failedCount)} />
           </>
-        ) : phase === 'uploading' || phase === 'waiting' ? (
-          <View className="w-11 h-11 items-center justify-center">
-            <ChevronUpIcon size={20} color={ink} />
-          </View>
         ) : null}
         {phase === 'uploading' || phase === 'waiting' ? (
           <View pointerEvents="none" className="absolute left-0 right-0 bottom-0 h-[3px]">
-            <View className="h-full" style={{ width: `${Math.round(fraction * 100)}%`, backgroundColor: accent }} />
+            <View className="h-full" style={{ width: `${Math.round(fraction * 100)}%`, backgroundColor: ACCENT }} />
           </View>
         ) : null}
-      </Pressable>
+      </View>
     </View>
   );
 }
@@ -239,14 +238,16 @@ export function PendingUploads({ albumId, tile }: { albumId: string; tile: numbe
 
   return (
     <View>
-      <View className="px-5 pt-4 pb-2.5 flex-row items-baseline gap-2">
-        <Text className="text-foreground text-body leading-5 font-bold" accessibilityRole="header">
-          {running.length > 0 ? 'Uploading now' : 'Didn’t upload'}
-        </Text>
-        <Text className="text-muted-foreground text-meta leading-[18px]">
-          {running.length > 0 ? `${done} of ${mine.length}` : `${failed.length}`}
-        </Text>
-      </View>
+      <SectionHeading
+        className="px-5 pt-4 pb-2.5"
+        right={
+          <Text className="text-muted-foreground text-meta">
+            {running.length > 0 ? `${done} of ${mine.length}` : `${failed.length}`}
+          </Text>
+        }
+      >
+        {running.length > 0 ? 'Uploading now' : 'Didn’t upload'}
+      </SectionHeading>
       <View className="flex-row flex-wrap" style={{ gap: 2 }}>
         {shown.map((task, at) => {
           const last = at === shown.length - 1 && more > 0;
@@ -268,7 +269,7 @@ export function PendingUploads({ albumId, tile }: { albumId: string; tile: numbe
               <UploadThumb task={task} />
               {task.status === 'uploading' ? (
                 <>
-                  <View className="absolute inset-0 bg-foreground/40" />
+                  <View className="absolute inset-0 bg-scrim/40" />
                   <View className="absolute left-2 right-2 bottom-2 h-1 rounded-full bg-white/40 overflow-hidden">
                     <View className="h-full rounded-full bg-white" style={{ width: `${Math.round(Math.min(task.progress, 1) * 100)}%` }} />
                   </View>
@@ -277,15 +278,15 @@ export function PendingUploads({ albumId, tile }: { albumId: string; tile: numbe
                 <>
                   <View className="absolute inset-0 bg-destructive/30" />
                   <View className="absolute right-1.5 top-1.5 w-[22px] h-[22px] rounded-full bg-destructive-solid border-2 border-background items-center justify-center">
-                    <Text className="text-white text-meta font-extrabold">!</Text>
+                    <Text className="text-destructive-foreground text-meta font-bold">!</Text>
                   </View>
                 </>
               ) : (
-                <View className="absolute inset-0 bg-background/55" />
+                <View className="absolute inset-0 bg-scrim/55" />
               )}
               {last ? (
-                <View className="absolute inset-0 bg-foreground/60 items-center justify-center">
-                  <Text className="text-background text-heading font-bold">+{more}</Text>
+                <View className="absolute inset-0 bg-scrim/60 items-center justify-center">
+                  <Text className="text-white text-heading font-bold">+{more}</Text>
                 </View>
               ) : null}
             </Pressable>

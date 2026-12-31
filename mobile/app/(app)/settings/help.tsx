@@ -1,41 +1,29 @@
-import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  TextInput,
-  Linking,
-  Alert,
-  Platform,
-} from 'react-native';
+import { View, Text, ScrollView, Pressable, Linking, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
 import {
-  SearchIcon,
-  SearchXIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  MailIcon,
   CopyIcon,
+  MailIcon,
+  SearchXIcon,
 } from 'lucide-react-native';
-import { cssInterop } from 'nativewind';
 import { useAuth, useTheme, useUsage } from '@/src/hooks';
 import { API_BASE_URL } from '@/src/api';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
 import { isRemotePushAvailable } from '@/src/lib/notifications';
 import { toast } from '@/src/lib/toast';
-import { usePlaceholderColor } from '@/components/Form';
+import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { FormCard } from '@/components/Form';
+import { ListRow } from '@/components/ListRow';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { SearchField } from '@/components/SearchField';
+import { SectionHeading } from '@/components/SectionHeading';
 import { PALETTES } from '@/theme';
-
-for (const Icon of [
-  SearchIcon, ChevronDownIcon, ChevronRightIcon, MailIcon, CopyIcon,
-]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
 
 const SUPPORT_EMAIL = 'support@virgo.ph';
 
@@ -64,7 +52,7 @@ const SECTIONS: { title: string; articles: Article[] }[] = [
       },
       {
         q: 'I uploaded but the album looks empty',
-        a: 'Pull down to refresh the album. If storage went up but nothing appears, the files landed without an album — open Settings, Storage to see unassigned files and attach them.',
+        a: 'Pull down to refresh the album. If storage went up but nothing appears, the files landed without an album — open Settings, Storage, then Not in an album to put them in one.',
         route: '/settings/storage',
         routeLabel: 'Open Storage',
       },
@@ -79,15 +67,15 @@ const SECTIONS: { title: string; articles: Article[] }[] = [
     articles: [
       {
         q: 'How do I send an album to a client?',
-        a: 'Open the album, tap the menu in the top right, then Generate client link. Tick exactly which photos, videos and audio the client should see. The link opens in any browser with no account needed.',
+        a: 'Open the album, tap Client link, tick what the client should see (Photos, Films, Audio), then tap Make link. To send only some of the files, select them and tap Link. The link opens in any browser with no account needed.',
       },
       {
         q: 'Can I take a link back?',
-        a: 'Yes. Revoke it from the same album menu. Anyone opening the old link then sees a page saying the link is no longer available.',
+        a: 'Yes. Tap Client link in the album again, then Turn off this link. Anyone opening the old link then sees a page saying the link is no longer available.',
       },
       {
         q: 'Is a client link private?',
-        a: 'It is unguessable, but it is public to anyone who has it. Treat it like a key: fine to send to a client, not something to post. Revoke it once a shoot is signed off.',
+        a: 'It is unguessable, but it is public to anyone who has it. Treat it like a key: fine to send to a client, not something to post. Turn it off once a shoot is signed off.',
       },
     ],
   },
@@ -95,24 +83,24 @@ const SECTIONS: { title: string; articles: Article[] }[] = [
     title: 'Collaborators and chat',
     articles: [
       {
-        q: 'Why can I only invite friends?',
-        a: 'Collaborating means access to your work, so it takes both sides agreeing first. Find someone on the Network screen, send a friend request, and once they accept you can invite them to a workspace or album.',
+        q: 'Why can I only invite connections?',
+        a: 'Collaborating means access to your work, so it takes both sides agreeing first. Find someone in Messages, under People, tap Connect, and once they accept you can invite them to a workspace.',
         route: '/(app)/(tabs)/connect?view=people',
-        routeLabel: 'Open Network',
+        routeLabel: 'Open People',
       },
       {
         q: 'What does a collaborator see?',
-        a: 'Everything in the workspace you added them to, including its albums. You can untick individual albums from their Access sheet on the Network screen at any time.',
+        a: 'Only the albums you share with them. You choose which when you invite them, and can change it at any time: open the workspace, tap Members, then their name.',
       },
       {
         q: 'Who can I chat with?',
-        a: 'Anyone you are friends with, one to one or in a group. Groups can hold anyone you are friends with, and members can leave without ending the conversation for everyone else.',
+        a: 'Anyone you are connected with, one to one or in a group. Groups can hold any of your connections, and members can leave without ending the conversation for everyone else.',
         route: '/(app)/(tabs)/connect?view=messages',
-        routeLabel: 'Open Chat',
+        routeLabel: 'Open Messages',
       },
       {
         q: 'What do the ticks on my messages mean?',
-        a: 'A clock means it is still sending. One tick means the server has it. Two faint ticks mean it reached their device. Two solid ticks mean they opened the thread. A warning triangle means it never sent — tap it to try again.',
+        a: 'A clock means it is still sending. One tick means the server has it. Two faint ticks mean it reached their device. Two solid ticks mean they opened the thread. A dashed outline with Not sent under it means it did not go — tap the round button beside it to try again.',
       },
     ],
   },
@@ -125,7 +113,7 @@ const SECTIONS: { title: string; articles: Article[] }[] = [
       },
       {
         q: 'My past events disappeared',
-        a: 'Events are cleaned up automatically once they have been over long enough. Upcoming only shows events whose start time has not passed yet.',
+        a: 'Events are cleaned up automatically once they have been over long enough. Coming up only shows events whose start time has not passed yet.',
       },
     ],
   },
@@ -163,7 +151,7 @@ const SECTIONS: { title: string; articles: Article[] }[] = [
 export default function HelpScreen() {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const placeholder = usePlaceholderColor();
+  const bottom = usePageBottom();
   const { user } = useAuth();
   const { usage } = useUsage();
   const [search, setSearch] = useState('');
@@ -208,48 +196,28 @@ export default function HelpScreen() {
     } catch {
       // A device with no mail app should still be able to reach support.
       await Clipboard.setStringAsync(`${SUPPORT_EMAIL}\n\n${diagnostics}`);
-      Alert.alert(
-        'No mail app found',
-        `The support address and your device details were copied instead.\n\n${SUPPORT_EMAIL}`,
-      );
+      toast({
+        text: 'No mail app found. The support address and your device details were copied instead.',
+        icon: 'none',
+      });
     }
   };
 
-  const border = palette.muted;
-  const cardShadow = {
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  } as const;
-
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
+      <ScreenHeader title="Help center" subtitle="How Virgo works, and how to reach us" />
       <ScrollView
         className="flex-1"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 60 }}
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: 12,
+          paddingBottom: bottom,
+          gap: SECTION_GAP,
+        }}
         keyboardShouldPersistTaps="handled"
       >
-        <ScreenHeader title="Help center" subtitle="How Virgo works, and how to reach us" />
-
-        <View className="px-5 pt-3">
-          <View
-            className="flex-row items-center bg-card rounded-2xl px-4 h-11 gap-3"
-            style={cardShadow}
-          >
-            <SearchIcon size={16} className="text-muted-foreground" />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search help"
-              placeholderTextColor={placeholder}
-              className="text-foreground text-body flex-1"
-              autoCorrect={false}
-            />
-          </View>
-        </View>
+        <SearchField value={search} onChangeText={setSearch} placeholder="Search help" />
 
         {sections.length === 0 ? (
           <EmptyState
@@ -259,104 +227,70 @@ export default function HelpScreen() {
           />
         ) : (
           sections.map((section) => (
-            <View key={section.title} className="px-5 mt-5">
-              <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
-                {section.title}
-              </Text>
-              <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
+            <View key={section.title} className="gap-2">
+              <SectionHeading>{section.title}</SectionHeading>
+              <FormCard>
                 {section.articles.map((article, i) => {
                   const expanded = open === article.q;
+                  const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
                   return (
-                    <View
-                      key={article.q}
-                      style={i < section.articles.length - 1 ? { borderBottomWidth: 1, borderBottomColor: border } : undefined}
-                    >
+                    <View key={article.q} className={i > 0 ? 'border-t border-border/40' : ''}>
+                      {/* ListRow's look. Its own because it opens where it is:
+                          a screen reader is told which way it stands. */}
                       <Pressable
                         onPress={() => setOpen(expanded ? null : article.q)}
                         accessibilityRole="button"
                         accessibilityState={{ expanded }}
-                        className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
+                        className="min-h-[52px] px-4 py-2.5 flex-row items-center gap-3 active:opacity-60"
                       >
                         <Text className="text-foreground text-body font-semibold flex-1">
                           {article.q}
                         </Text>
-                        {expanded ? (
-                          <ChevronDownIcon size={15} className="text-muted-foreground" />
-                        ) : (
-                          <ChevronRightIcon size={15} className="text-muted-foreground" />
-                        )}
+                        <Chevron size={16} color={palette.mutedForeground} />
                       </Pressable>
                       {expanded && (
-                        <View className="px-4 pb-4 -mt-1">
-                          <Text className="text-muted-foreground text-meta leading-6">
-                            {article.a}
-                          </Text>
+                        <View className="px-4 pb-4 gap-3">
+                          <Text className="text-secondary-foreground text-body">{article.a}</Text>
                           {article.route && (
-                            <Pressable
+                            <Button
+                              tone="quiet"
+                              label={article.routeLabel ?? 'Open'}
                               onPress={() => router.push(article.route!)}
-                              accessibilityRole="button"
-                              className="mt-3 self-start bg-primary/10 rounded-xl px-3.5 py-2 active:scale-[0.97]"
-                            >
-                              <Text className="text-primary text-meta font-bold">
-                                {article.routeLabel ?? 'Open'}
-                              </Text>
-                            </Pressable>
+                              className="self-start"
+                            />
                           )}
                         </View>
                       )}
                     </View>
                   );
                 })}
-              </View>
+              </FormCard>
             </View>
           ))
         )}
 
         {/* Contact */}
-        <View className="px-5 mt-6">
-          <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[2px] mb-2 ml-1">
-            Still stuck
-          </Text>
-          <View className="bg-card rounded-2xl overflow-hidden" style={cardShadow}>
-            <Pressable
+        <View className="gap-2">
+          <SectionHeading>Still stuck</SectionHeading>
+          <FormCard>
+            <ListRow
+              first
+              icon={MailIcon}
+              title="Email support"
+              note={`${SUPPORT_EMAIL} — your device details are attached`}
               onPress={() => void contact()}
-              accessibilityRole="link"
-              className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
-              style={{ borderBottomWidth: 1, borderBottomColor: border }}
-            >
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.primary}14`, alignItems: 'center', justifyContent: 'center' }}>
-                <MailIcon size={15} color={palette.primary} />
-              </View>
-              <View className="flex-1">
-                <Text className="text-foreground text-body font-semibold">Email support</Text>
-                <Text className="text-muted-foreground text-meta mt-0.5">
-                  {SUPPORT_EMAIL} — your device details are attached
-                </Text>
-              </View>
-              <ChevronRightIcon size={14} className="text-muted-foreground" />
-            </Pressable>
-
-            <Pressable
+            />
+            <ListRow
+              icon={CopyIcon}
+              title="Copy device details"
+              note={`Version ${version} · ${Platform.OS}`}
+              arrow={false}
               onPress={async () => {
                 await Clipboard.setStringAsync(diagnostics);
                 toast('Device details copied');
               }}
-              accessibilityRole="button"
-              className="px-4 py-3.5 flex-row items-center gap-3 active:opacity-60"
-            >
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${palette.info}14`, alignItems: 'center', justifyContent: 'center' }}>
-                <CopyIcon size={15} color={palette.info} />
-              </View>
-              <View className="flex-1">
-                <Text className="text-foreground text-body font-semibold">
-                  Copy device details
-                </Text>
-                <Text className="text-muted-foreground text-meta mt-0.5">
-                  Version {version} · {Platform.OS}
-                </Text>
-              </View>
-            </Pressable>
-          </View>
+            />
+          </FormCard>
         </View>
       </ScrollView>
     </SafeAreaView>

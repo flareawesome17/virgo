@@ -1,4 +1,4 @@
-import { View, Text, Pressable, ActivityIndicator } from 'react-native';
+import { View, Text } from 'react-native';
 import {
   SafeAreaInsetsContext,
   useSafeAreaInsets,
@@ -9,13 +9,12 @@ import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { useMutation } from '@tanstack/react-query';
 import { MailWarningIcon, XIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
-import { useAuth, useTheme } from '@/src/hooks';
+import { Button, IconButton } from '@/components/Button';
+import { useAuth } from '@/src/hooks';
 import { authApi } from '@/src/api';
-import { alertError, toast } from '@/src/lib/toast';
-import { PALETTES } from '@/theme';
+import { toast, toastError } from '@/src/lib/toast';
 
 cssInterop(MailWarningIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-cssInterop(XIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * Tells an unverified account why nothing will save.
@@ -33,16 +32,13 @@ cssInterop(XIcon, { className: { target: 'style', nativeStyleToProp: { color: tr
 export function VerifyEmailBanner({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
-  const { isDark } = useTheme();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
   const [dismissed, setDismissed] = useState(false);
 
   const resend = useMutation({
     mutationFn: () => authApi.resendVerification(),
     onSuccess: () =>
       toast('Link sent. Check your inbox, and your spam folder.'),
-    onError: (err: Error) =>
-      alertError('Couldn’t send the link', err),
+    onError: (err: Error) => toastError('Couldn’t send the link', err, () => resend.mutate()),
   });
 
   // `emailVerified` is absent on responses from an older API; treating that as
@@ -62,43 +58,20 @@ export function VerifyEmailBanner({ children }: { children: ReactNode }) {
     {showing && profile ? (
       <Animated.View entering={FadeInUp.duration(220)} exiting={FadeOutUp.duration(180)}>
         <View
-          className="flex-row items-center gap-2.5 pl-4 pr-1 pb-1.5 bg-warning/10"
+          className="flex-row items-center gap-2.5 pl-5 pr-1 pb-1.5 bg-warning/10"
           style={{ paddingTop: insets.top + 6 }}
         >
           <MailWarningIcon size={16} className="text-warning" />
           <View className="flex-1 min-w-0">
-            <Text className="text-foreground text-meta font-bold">
+            <Text className="text-foreground text-meta font-semibold">
               Confirm your email to finish setting up
             </Text>
-            <Text className="text-muted-foreground text-meta mt-0.5">
+            <Text className="text-muted-foreground text-meta">
               We sent a link to {profile.email}.
             </Text>
           </View>
-          {/* The warning token, not amber: white on amber was about 2:1. The ink
-              is the background's, because the dark theme's warning is a light
-              tone that white does not read on. */}
-          <Pressable
-            className="rounded-lg px-3 min-h-[36px] justify-center bg-warning active:opacity-60"
-            style={{ opacity: resend.isPending ? 0.6 : 1 }}
-            disabled={resend.isPending}
-            accessibilityRole="button"
-            hitSlop={4}
-            onPress={() => resend.mutate()}
-          >
-            {resend.isPending ? (
-              <ActivityIndicator size="small" color={palette.background} />
-            ) : (
-              <Text className="text-background text-meta font-bold">Resend</Text>
-            )}
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss"
-            onPress={() => setDismissed(true)}
-            className="w-11 h-11 items-center justify-center active:opacity-60"
-          >
-            <XIcon size={16} className="text-muted-foreground" />
-          </Pressable>
+          <Button size="sm" label="Resend" busy={resend.isPending && 'Sending…'} onPress={() => resend.mutate()} />
+          <IconButton icon={XIcon} tone="muted" label="Dismiss" onPress={() => setDismissed(true)} />
         </View>
       </Animated.View>
     ) : null}

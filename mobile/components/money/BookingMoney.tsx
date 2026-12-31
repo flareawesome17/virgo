@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { WalletIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
@@ -8,14 +8,17 @@ import {
   useMoneyForBooking,
   useUpdateMoneyEntry,
 } from '@/src/hooks';
+import { Button } from '@/components/Button';
+import { FormCard } from '@/components/Form';
 import { MoneyRow, rowOf } from '@/components/money/MoneyRow';
-import { alertError } from '@/src/lib/toast';
+import { SectionHeading } from '@/components/SectionHeading';
+import { toastError } from '@/src/lib/toast';
 
 cssInterop(WalletIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * A booking's money, on the booking's own screen: the entry Money offers to
- * record for it, or what has been recorded from it, with "Got it" for one
+ * record for it, or what has been recorded from it, with "Mark paid" for one
  * still owed. The "Got paid?" notification opens this screen, so this is
  * where that question is answered.
  *
@@ -27,12 +30,16 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
   const dismiss = useDismissMoneySuggestion();
   const update = useUpdateMoneyEntry();
 
+  const markPaid = (id: string) =>
+    update.mutate(
+      { id, paidOn: todayIso() },
+      { onError: (error) => toastError('Couldn’t mark it paid', error, () => markPaid(id)) },
+    );
+
   if (entries.length > 0) {
     return (
-      <View className="gap-2">
-        <Text className="text-muted-foreground text-eyebrow font-bold uppercase tracking-[1.5px] ml-1">
-          In your Money
-        </Text>
+      <View className="gap-2.5">
+        <SectionHeading>In your Money</SectionHeading>
         <View>
           {entries.map((entry, i) => (
             <MoneyRow
@@ -41,23 +48,12 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
               first={i === 0}
               last={i === entries.length - 1}
               onPress={() => router.push(`/money/new?edit=${entry.id}`)}
-              onMarkPaid={
-                entry.paidOn === null
-                  ? () =>
-                      update.mutate(
-                        { id: entry.id, paidOn: todayIso() },
-                        {
-                          onError: (error) =>
-                            alertError("Couldn't mark it paid", error),
-                        },
-                      )
-                  : undefined
-              }
+              onMarkPaid={entry.paidOn === null ? () => markPaid(entry.id) : undefined}
             />
           ))}
         </View>
         {cancelled ? (
-          <Text className="text-muted-foreground text-meta leading-5 ml-1">
+          <Text className="text-muted-foreground text-meta">
             This booking was cancelled. Keep these only for money that actually moved — a
             reservation fee you kept, say.
           </Text>
@@ -71,40 +67,37 @@ export function BookingMoney({ bookingId, cancelled }: { bookingId: string; canc
   const amount = suggestion.amountMinor !== null ? formatMoney(suggestion.amountMinor) : null;
 
   return (
-    <View className="bg-card rounded-2xl p-4 gap-3">
-      <View className="flex-row items-start gap-3">
-        <View className={`w-9 h-9 rounded-xl items-center justify-center ${income ? 'bg-success/15' : 'bg-primary/10'}`}>
-          <WalletIcon size={17} className={income ? 'text-success' : 'text-primary'} />
+    <FormCard>
+      <View className="p-4 gap-3">
+        <View className="flex-row items-start gap-3">
+          <WalletIcon size={20} className={income ? 'text-success' : 'text-primary'} />
+          <View className="flex-1 min-w-0">
+            <Text className="text-foreground text-body font-semibold">
+              {income ? 'Record this fee in Money' : 'Record this cost in Money'}
+            </Text>
+            <Text className="text-muted-foreground text-meta">
+              {income
+                ? `${amount ? `${amount} from ${suggestion.counterparty}` : `From ${suggestion.counterparty}`} — so you know what this shoot really earned.`
+                : `${amount ? `${amount} to ${suggestion.counterparty}` : `What you pay ${suggestion.counterparty}`} — so you know what this shoot really cost.`}
+            </Text>
+          </View>
         </View>
-        <View className="flex-1">
-          <Text className="text-foreground text-body font-bold">
-            {income ? 'Record this fee in Money' : 'Record this cost in Money'}
-          </Text>
-          <Text className="text-muted-foreground text-meta mt-0.5 leading-[18px]">
-            {income
-              ? `${amount ? `${amount} from ${suggestion.counterparty}` : `From ${suggestion.counterparty}`} — so you know what this shoot really earned.`
-              : `${amount ? `${amount} to ${suggestion.counterparty}` : `What you pay ${suggestion.counterparty}`} — so you know what this shoot really cost.`}
-          </Text>
+        <View className="flex-row gap-3">
+          <Button
+            tone="quiet"
+            label="Not this"
+            accessibilityLabel="Not this — don't offer this booking again"
+            disabled={dismiss.isPending}
+            onPress={() => dismiss.mutate(suggestion.bookingId)}
+            className="flex-1"
+          />
+          <Button
+            label="Record"
+            onPress={() => router.push(`/money/new?booking=${suggestion.bookingId}`)}
+            className="flex-1"
+          />
         </View>
       </View>
-      <View className="flex-row gap-2">
-        <Pressable
-          onPress={() => router.push(`/money/new?booking=${suggestion.bookingId}`)}
-          accessibilityRole="button"
-          className="flex-1 min-h-11 items-center justify-center rounded-xl bg-action active:opacity-60"
-        >
-          <Text className="text-action-foreground text-body font-bold">Record</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => dismiss.mutate(suggestion.bookingId)}
-          disabled={dismiss.isPending}
-          accessibilityRole="button"
-          accessibilityLabel="Not this — don't offer this booking again"
-          className="min-h-11 px-4 items-center justify-center rounded-xl active:opacity-60"
-        >
-          <Text className="text-muted-foreground text-meta font-semibold">Not this</Text>
-        </Pressable>
-      </View>
-    </View>
+    </FormCard>
   );
 }

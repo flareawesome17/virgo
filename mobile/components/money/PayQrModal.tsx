@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { CheckIcon, CopyIcon, DownloadIcon, ShieldCheckIcon, XIcon } from 'lucide-react-native';
+import { Modal, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
+import { CheckIcon, CopyIcon, DownloadIcon, ShieldCheckIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { payMethodName, type MoneyPayMethod } from '@/src/api';
-import { PayQr } from '@/components/money/PayQr';
+import { FormHeader } from '@/components/FormHeader';
+import { InsetFrame } from '@/components/InsetFrame';
+import { PayAction, PayQr } from '@/components/money/PayQr';
+import { ToastInModal } from '@/components/ToastHost';
 import { CAN_HANDLE_FILES, copyPayNumber, savePayQr, useScreenAwake } from '@/src/lib/pay-method-actions';
 import { toast } from '@/src/lib/toast';
 
-for (const Icon of [CheckIcon, CopyIcon, DownloadIcon, ShieldCheckIcon, XIcon]) {
-  cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
-}
+cssInterop(ShieldCheckIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
 
 /**
  * Somebody else's way to pay, full size: opened from a pay card in a chat or
@@ -30,6 +31,7 @@ export function PayQrModal({
   onClose: () => void;
 }) {
   const { width } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   useScreenAwake(visible);
@@ -53,31 +55,23 @@ export function PayQrModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
-        <View className="flex-row items-center px-2 pt-1">
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            className="w-11 h-11 items-center justify-center active:opacity-60"
-          >
-            <XIcon size={22} className="text-foreground" />
-          </Pressable>
-          <Text className="flex-1 text-center text-muted-foreground text-body font-semibold" numberOfLines={1}>
-            {title}
-          </Text>
-          <View className="w-11" />
-        </View>
+    <Modal
+      visible={visible}
+      animationType={reduceMotion ? 'fade' : 'slide'}
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      <InsetFrame modal edges={['top', 'bottom']}>
+        <FormHeader title={title} onClose={onClose} />
 
-        <ScrollView className="flex-1" contentContainerClassName="items-center px-6 pt-4 pb-4">
+        <ScrollView className="flex-1" contentContainerClassName="items-center px-5 pt-4 pb-4">
           <PayQr
             method={method}
             size={method.qr?.url ? Math.min(width - 64, 320) : 160}
-            radius={method.qr?.url ? 26 : 20}
+            radius={20}
             label="No QR saved"
           />
-          <Text className="text-muted-foreground text-meta font-bold mt-4">{payMethodName(method)}</Text>
+          <Text className="text-muted-foreground text-meta font-semibold mt-4">{payMethodName(method)}</Text>
           {method.accountName ? (
             <Text className="text-foreground text-title font-bold mt-1 text-center">{method.accountName}</Text>
           ) : null}
@@ -85,7 +79,7 @@ export function PayQrModal({
             <Text
               selectable
               className="text-foreground text-title font-semibold mt-0.5 text-center"
-              style={{ fontVariant: ['tabular-nums'], letterSpacing: 0.8 }}
+              style={{ fontVariant: ['tabular-nums'] }}
             >
               {method.accountNumber}
             </Text>
@@ -93,45 +87,36 @@ export function PayQrModal({
           {method.accountName ? (
             <View className="flex-row gap-2 mt-3 px-2">
               <ShieldCheckIcon size={15} className="text-muted-foreground mt-0.5" />
-              <Text className="flex-1 text-muted-foreground text-meta leading-[18px]">
-                Before you send, check that your app shows the name {method.accountName}.
+              {/* The name inside the sentence: at its end, "Ana R." made two full stops. */}
+              <Text className="flex-1 text-muted-foreground text-meta">
+                Before you send, check that the name {method.accountName} shows in your app.
               </Text>
             </View>
           ) : null}
           {method.qr?.url ? (
-            <Text className="text-muted-foreground text-meta leading-[18px] text-center mt-3 px-4">
+            <Text className="text-muted-foreground text-meta text-center mt-3 px-4">
               Paying from this phone? Save the QR, then in GCash, Maya or your bank app tap Scan and choose it.
             </Text>
           ) : null}
         </ScrollView>
 
         <View className="flex-row justify-center gap-3 px-5 pt-2 pb-3">
-          <ModalButton
+          <PayAction
             icon={copied ? CheckIcon : CopyIcon}
             label={copied ? 'Copied' : 'Copy number'}
             onPress={() => void copy()}
           />
           {CAN_HANDLE_FILES && method.qr?.url ? (
-            <ModalButton icon={DownloadIcon} label={saving ? 'Saving…' : 'Save to Photos'} onPress={() => void save()} />
+            <PayAction
+              icon={DownloadIcon}
+              label={saving ? 'Saving…' : 'Save to Photos'}
+              busy={saving}
+              onPress={() => void save()}
+            />
           ) : null}
         </View>
-      </SafeAreaView>
+      </InsetFrame>
+      <ToastInModal active={visible} />
     </Modal>
-  );
-}
-
-function ModalButton({ icon: Icon, label, onPress }: { icon: typeof CopyIcon; label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      className="w-[104px] items-center gap-1.5 active:opacity-60"
-    >
-      <View className="w-14 h-14 rounded-[18px] bg-secondary items-center justify-center">
-        <Icon size={22} className="text-foreground" />
-      </View>
-      <Text className="text-muted-foreground text-meta font-medium text-center">{label}</Text>
-    </Pressable>
   );
 }

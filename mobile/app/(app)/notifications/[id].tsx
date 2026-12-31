@@ -1,23 +1,8 @@
-import {
-  ActivityIndicator,
-  Linking,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Linking, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import { openHref } from '@/src/lib/navigation';
-import {
-  ArrowRightIcon,
-  CalendarIcon,
-  MailIcon,
-  MapPinIcon,
-  Trash2Icon,
-  UserIcon,
-} from 'lucide-react-native';
+import { BellIcon, CalendarIcon, MailIcon, MapPinIcon, UserIcon, type LucideIcon } from 'lucide-react-native';
 import {
   useAlbum,
   useBooking,
@@ -28,82 +13,64 @@ import {
   useScheduleEvent,
   useTheme,
 } from '@/src/hooks';
-import { LoadFailed } from '@/components/LoadFailed';
+import { bookingStanding } from '@/components/BookingsList';
+import { Button, TextButton } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { DetailFallback } from '@/components/DetailFallback';
+import { FormCard } from '@/components/Form';
 import { NotificationIcon } from '@/components/NotificationIcon';
-import { ScreenHeader } from '@/components/ScreenHeader';
-import { CATEGORY_OF_TOPIC, rateLabel, type AppNotification } from '@/src/api';
-import {
-  CATEGORY_LABELS,
-  actionLabel,
-  fullTimestamp,
-} from '@/src/lib/notification-categories';
+import { ScreenHeader, goBackOr } from '@/components/ScreenHeader';
+import { Pill } from '@/components/WorkspaceBits';
+import { CATEGORY_OF_TOPIC, rateLabel, type AppNotification, type NotificationCategory } from '@/src/api';
+import { formatTime } from '@/src/lib/calendar';
+import { clockTime, dayLabel, shortDate } from '@/src/lib/dates';
+import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { openHref } from '@/src/lib/navigation';
+import { CATEGORY_LABELS, actionLabel } from '@/src/lib/notification-categories';
 import { destination } from '@/src/lib/notification-topics';
+import { toast, toastError } from '@/src/lib/toast';
 import { PALETTES, type Palette } from '@/theme';
 
-type Icon = typeof CalendarIcon;
+/** Back to the list, even when this was opened straight from a push. */
+const LIST = '/notifications';
 
-function Fact({ icon: Icon, text, palette }: { icon: Icon; text: string | null; palette: Palette }) {
+function Fact({ icon: Icon, text, palette }: { icon: LucideIcon; text: string | null; palette: Palette }) {
   if (!text) return null;
   return (
-    <View className="flex-row items-center gap-2.5">
+    <View className="flex-row items-center gap-2">
       <Icon size={16} color={palette.mutedForeground} />
-      <Text className="text-secondary-foreground flex-1 text-body leading-5">{text}</Text>
+      <Text className="text-secondary-foreground flex-1 text-body">{text}</Text>
     </View>
   );
 }
 
 /** The card for what a notification is about. */
-function ContextCard({
-  title,
-  status,
-  palette,
-  children,
-}: {
-  title: string;
-  status?: { label: string; color: string } | null;
-  palette: Palette;
-  children?: ReactNode;
-}) {
+function ContextCard({ title, status, children }: { title: string; status?: ReactNode; children?: ReactNode }) {
   return (
-    <View
-      className="rounded-2xl p-4"
-      style={{ backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border, gap: 12 }}
-    >
-      <View className="flex-row items-start justify-between gap-3">
-        <Text className="text-foreground flex-1 text-body font-semibold leading-5">{title}</Text>
-        {status && (
-          <View className="rounded-full px-2.5 py-1" style={{ backgroundColor: `${status.color}1F` }}>
-            <Text className="text-meta font-semibold" style={{ color: status.color }}>
-              {status.label}
-            </Text>
-          </View>
-        )}
+    <FormCard>
+      <View className="gap-3 p-4">
+        <View className="flex-row items-start gap-3">
+          <Text className="flex-1 text-foreground text-body font-semibold">{title}</Text>
+          {status}
+        </View>
+        {children ? <View className="gap-2">{children}</View> : null}
       </View>
-      {children ? <View style={{ gap: 9 }}>{children}</View> : null}
-    </View>
+    </FormCard>
   );
 }
 
 function BookingContext({ bookingId, palette }: { bookingId: string; palette: Palette }) {
   const { booking } = useBooking(bookingId);
   if (!booking) return null;
-  const status = booking.cancelledAt
-    ? { label: 'Cancelled', color: palette.destructive }
-    : booking.confirmed
-      ? { label: 'Agreed', color: palette.success }
-      : { label: 'Waiting on terms', color: palette.mutedForeground };
-  const when = booking.eventDate
-    ? new Date(`${booking.eventDate}T12:00:00`).toLocaleDateString(undefined, {
-        weekday: 'short',
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      })
-    : null;
+  const standing = bookingStanding(booking);
   const rate = rateLabel(booking.rateMinor, booking.currency);
   return (
-    <ContextCard title={booking.postTitle} status={status} palette={palette}>
-      <Fact icon={CalendarIcon} text={when} palette={palette} />
+    <ContextCard title={booking.postTitle} status={<Pill tone={standing.tone}>{standing.label}</Pill>}>
+      <Fact
+        icon={CalendarIcon}
+        text={booking.eventDate ? shortDate(booking.eventDate.slice(0, 10)) : null}
+        palette={palette}
+      />
       <Fact icon={MapPinIcon} text={booking.location} palette={palette} />
       <Fact
         icon={UserIcon}
@@ -117,17 +84,12 @@ function BookingContext({ bookingId, palette }: { bookingId: string; palette: Pa
 function EventContext({ eventId, palette }: { eventId: string; palette: Palette }) {
   const { data: event } = useScheduleEvent(eventId);
   if (!event) return null;
-  const date = new Date(`${event.event_date}T12:00:00`).toLocaleDateString(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
+  const date = shortDate(event.event_date.slice(0, 10));
   return (
-    <ContextCard title={event.title} palette={palette}>
+    <ContextCard title={event.title}>
       <Fact
         icon={CalendarIcon}
-        text={event.event_time ? `${date} · ${event.event_time.slice(0, 5)}` : date}
+        text={event.event_time ? `${date}, ${formatTime(event.event_time)}` : date}
         palette={palette}
       />
       <Fact icon={MapPinIcon} text={event.location} palette={palette} />
@@ -135,10 +97,10 @@ function EventContext({ eventId, palette }: { eventId: string; palette: Palette 
   );
 }
 
-function AlbumContext({ albumId, palette }: { albumId: string; palette: Palette }) {
+function AlbumContext({ albumId }: { albumId: string }) {
   const { data: album } = useAlbum(albumId);
   if (!album) return null;
-  return <ContextCard title={album.name} palette={palette} />;
+  return <ContextCard title={album.name} />;
 }
 
 /** What the notification is about, when that is something the app can show. */
@@ -152,7 +114,7 @@ function Context({ n, palette }: { n: AppNotification; palette: Palette }) {
       : null;
   if (eventId) return <EventContext eventId={eventId} palette={palette} />;
   const albumId = n.topic === 'client-picks' ? id('albumId') : null;
-  if (albumId) return <AlbumContext albumId={albumId} palette={palette} />;
+  if (albumId) return <AlbumContext albumId={albumId} />;
   return null;
 }
 
@@ -168,10 +130,12 @@ export default function NotificationDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
-  const { notification: n, isLoading, notFound, loadFailed, refetch } = useNotification(id);
+  const pageBottom = usePageBottom();
+  const { notification: n, error, loadFailed, refetch } = useNotification(id);
   const { mutate: markRead } = useMarkNotificationsRead();
   const markUnread = useMarkNotificationsUnread();
   const remove = useDeleteNotifications();
+  const confirm = useConfirm();
 
   const autoRead = useRef<string | null>(null);
   useEffect(() => {
@@ -180,128 +144,126 @@ export default function NotificationDetailScreen() {
     markRead([n.id]);
   }, [n, markRead]);
 
-  const back = () => (router.canGoBack() ? router.back() : router.replace('/notifications' as never));
+  if (!n) {
+    return (
+      <DetailFallback
+        title="Notification"
+        what="this notification"
+        gone="It was deleted, or it is older than 90 days."
+        icon={BellIcon}
+        fallback={LIST}
+        error={error}
+        failed={loadFailed}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
-  const follow = (notification: AppNotification) => {
-    const href = destination(notification);
+  // Nothing for a topic newer than this app: the server can send one.
+  const category: NotificationCategory | undefined = CATEGORY_OF_TOPIC[n.topic];
+  const kind = category ? CATEGORY_LABELS[category] : '';
+  const href = destination(n);
+  const outside = !!href && /^https:\/\//.test(href);
+
+  const follow = () => {
     if (!href) return;
     // A link outside the app goes to the system browser; everything else is a
     // route inside it.
-    if (/^https:\/\//.test(href)) void Linking.openURL(href).catch(() => undefined);
-    else openHref(href);
+    if (outside) {
+      Linking.openURL(href).catch(() =>
+        toast({ text: 'Couldn’t open the link', icon: 'failed', action: { label: 'Try again', onPress: follow } }),
+      );
+    } else openHref(href);
   };
 
-  const category = n ? CATEGORY_OF_TOPIC[n.topic] : null;
-  const href = n ? destination(n) : null;
+  const setUnread = (): void => {
+    markUnread
+      .mutateAsync([n.id])
+      .catch((err: unknown) => toastError('Couldn’t mark it as unread', err, setUnread));
+  };
+
+  // Asked first: the server has no way to bring one back.
+  const askDelete = () =>
+    confirm.ask({
+      title: 'Delete this notification?',
+      message: 'It leaves your list for good. What it is about stays as it is.',
+      onConfirm: () => remove.mutateAsync([n.id]),
+      onDone: () => goBackOr(LIST),
+    });
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
-      {/* Back to the list even when this was opened straight from a push. */}
-      <ScreenHeader title="Notification" onBack={back} />
+    <SafeAreaView className="flex-1 bg-background" edges={['top']}>
+      <ScreenHeader title="Notification" onBack={() => goBackOr(LIST)} />
 
-      {!n ? (
-        isLoading ? (
-          <ActivityIndicator color={palette.primary} className="mt-10" />
-        ) : notFound ? (
-          <View className="mt-16 items-center px-10">
-            <Text className="text-foreground text-body font-semibold">This notification is gone</Text>
-            <Text className="text-muted-foreground mt-1 text-center text-meta leading-5">
-              It was deleted, or it is older than 90 days.
-            </Text>
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_MARGIN,
+          paddingTop: 8,
+          paddingBottom: pageBottom,
+          gap: SECTION_GAP,
+          flexGrow: 1,
+        }}
+      >
+        <View className="flex-row items-center gap-3">
+          <View className="flex-row items-center gap-2 rounded-full bg-muted py-1 pl-1 pr-3">
+            <NotificationIcon topic={n.topic} palette={palette} size={24} />
+            <Text className="text-foreground text-meta font-semibold">{kind}</Text>
           </View>
-        ) : loadFailed ? (
-          <LoadFailed what="this notification" onRetry={() => refetch()} />
-        ) : null
-      ) : (
-        <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 12, gap: 18, flexGrow: 1 }}>
-          <View className="flex-row items-center gap-2.5">
-            <View
-              className="flex-row items-center gap-2 rounded-full py-1 pl-1 pr-3"
-              style={{ backgroundColor: palette.muted }}
-            >
-              <NotificationIcon topic={n.topic} palette={palette} size={24} />
-              <Text className="text-foreground text-meta font-semibold">
-                {category ? CATEGORY_LABELS[category] : ''}
-              </Text>
-            </View>
-            <Text className="text-muted-foreground flex-1 text-meta">{fullTimestamp(n.createdAt)}</Text>
-          </View>
+          <Text className="flex-1 text-muted-foreground text-meta">
+            {`${dayLabel(n.createdAt)}, ${clockTime(n.createdAt)}`}
+          </Text>
+        </View>
 
-          <View style={{ gap: 10 }}>
-            <Text
-              className="text-foreground text-display font-bold"
-              style={{ letterSpacing: -0.4 }}
-              accessibilityRole="header"
-            >
-              {n.title}
+        <View className="gap-2">
+          <Text accessibilityRole="header" className="text-foreground text-title font-bold tracking-tight">
+            {n.title}
+          </Text>
+          <Text className="text-foreground text-body">{n.body}</Text>
+        </View>
+
+        <Context n={n} palette={palette} />
+
+        <View className="gap-3">
+          {href ? (
+            <Button
+              size="lg"
+              label={actionLabel(n)}
+              onPress={follow}
+              accessibilityHint={outside ? 'Opens in your browser' : undefined}
+            />
+          ) : null}
+          {n.readAt ? (
+            <Button
+              size="lg"
+              tone="quiet"
+              icon={MailIcon}
+              label="Mark as unread"
+              busy={markUnread.isPending && 'Marking as unread…'}
+              onPress={setUnread}
+            />
+          ) : null}
+          <TextButton tone="danger" label="Delete notification" onPress={askDelete} />
+        </View>
+
+        <View className="flex-1" />
+
+        {category === 'support' ? (
+          <Text className="text-center text-muted-foreground text-meta">Replies from support always reach you.</Text>
+        ) : (
+          <View className="items-center">
+            <Text className="text-center text-muted-foreground text-meta">
+              This is one of your {kind.toLowerCase()} notifications.
             </Text>
-            <Text className="text-foreground/85 text-control leading-6">{n.body}</Text>
+            <TextButton
+              small
+              label="Notification settings"
+              onPress={() => router.push('/settings/notifications' as never)}
+              className="px-3"
+            />
           </View>
-
-          <Context n={n} palette={palette} />
-
-          <View style={{ gap: 10 }}>
-            {href && (
-              <Pressable
-                onPress={() => follow(n)}
-                accessibilityRole={/^https:\/\//.test(href) ? 'link' : 'button'}
-                className="h-[52px] flex-row items-center justify-center gap-2 rounded-2xl bg-action active:opacity-60"
-              >
-                <Text className="text-action-foreground text-control font-semibold">{actionLabel(n)}</Text>
-                <ArrowRightIcon size={18} color={palette.actionForeground} />
-              </Pressable>
-            )}
-            <View className="flex-row gap-2.5">
-              {n.readAt && (
-                <Pressable
-                  onPress={() => markUnread.mutate([n.id])}
-                  disabled={markUnread.isPending}
-                  accessibilityRole="button"
-                  className="h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-60"
-                  style={{ backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border }}
-                >
-                  <MailIcon size={17} color={palette.foreground} />
-                  <Text className="text-foreground text-body font-semibold">Mark as unread</Text>
-                </Pressable>
-              )}
-              <Pressable
-                onPress={() => {
-                  remove.mutate([n.id]);
-                  back();
-                }}
-                accessibilityRole="button"
-                className="h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-2xl active:opacity-60"
-                style={{ backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border }}
-              >
-                <Trash2Icon size={17} color={palette.destructive} />
-                <Text className="text-body font-semibold" style={{ color: palette.destructive }}>
-                  Delete
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <View className="flex-1" />
-
-          {category === 'support' ? (
-            <Text className="text-muted-foreground text-center text-meta leading-5">
-              Replies from support always reach you.
-            </Text>
-          ) : (
-            <Text className="text-muted-foreground text-center text-meta leading-5">
-              This is one of your {category ? CATEGORY_LABELS[category].toLowerCase() : ''} notifications.{' '}
-              <Text
-                onPress={() => router.push('/settings/notifications' as never)}
-                accessibilityRole="link"
-                className="font-semibold"
-                style={{ color: palette.primary }}
-              >
-                Notification settings
-              </Text>
-            </Text>
-          )}
-        </ScrollView>
-      )}
+        )}
+      </ScrollView>
+      {confirm.element}
     </SafeAreaView>
   );
 }

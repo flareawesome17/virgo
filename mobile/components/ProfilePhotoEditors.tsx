@@ -1,7 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
   Animated,
   Modal,
   PanResponder,
@@ -13,13 +11,16 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useShade } from '@/components/BottomSheet';
+import { Button } from '@/components/Button';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { profileFailure } from '@/components/ProfileParts';
 import { RemoteImage } from '@/components/RemoteImage';
+import { ToastInModal } from '@/components/ToastHost';
 import {
   useAuth,
   useDeleteUpload,
   useRemoveCover,
   useSetCover,
-  useTheme,
   useUpload,
 } from '@/src/hooks';
 import { ApiError, COVER_ASPECT, coverFocusFromOffset, type UploadResult } from '@/src/api';
@@ -30,7 +31,8 @@ import {
   renderCover,
   type CoverSource,
 } from '@/src/lib/profile-media';
-import { PALETTES } from '@/theme';
+import { PAGE_MARGIN } from '@/src/lib/layout';
+import { toast } from '@/src/lib/toast';
 
 /**
  * Changing the pictures on your own profile: the cover, and the photo.
@@ -62,9 +64,7 @@ function layoutFor(source: CoverSource, frameW: number, frameH: number) {
  * the eye goes down to the thumb; this is a picture to look at and adjust, and
  * anchoring it to the bottom edge left the preview sitting low under a tall
  * empty scrim, with the photo furthest from where the eye starts. Centred, it
- * also matches every other prompt in this flow — the permission, the failure
- * and the remove confirmation are all `Alert`, which is centred on both
- * platforms.
+ * is a dialog like the question that removes the cover.
  *
  * React Native's own PanResponder and Animated, no gesture library: this ships
  * as an update over the air, and a new native module cannot.
@@ -83,14 +83,12 @@ export function CoverPositionDialog({
   onConfirm: (focusY: number) => void;
 }) {
   const { width } = useWindowDimensions();
-  const { isDark } = useTheme();
   const shade = useShade();
-  const palette = isDark ? PALETTES.dark : PALETTES.light;
 
   // The card floats, so it has margins of its own as well as its padding, and
   // stops widening on a tablet rather than stretching a phone dialog across it.
   const cardW = Math.min(width - 32, 420);
-  const frameW = cardW - 32;
+  const frameW = cardW - PAGE_MARGIN * 2;
   const frameH = frameW / COVER_ASPECT;
   const layout = source ? layoutFor(source, frameW, frameH) : null;
   const maxOffset = layout?.maxOffset ?? 0;
@@ -161,10 +159,10 @@ export function CoverPositionDialog({
           accessibilityRole="button"
           accessibilityLabel="Close"
         />
-        <View className="bg-background rounded-3xl px-4" style={{ width: cardW }}>
+        <View className="bg-card rounded-3xl" style={{ width: cardW, paddingHorizontal: PAGE_MARGIN }} accessibilityViewIsModal>
           <View className="pt-5 pb-3">
-            <Text className="text-foreground text-heading font-bold">Position your cover</Text>
-            <Text className="text-muted-foreground text-meta mt-1">
+            <Text accessibilityRole="header" className="text-foreground text-heading font-bold">Position your cover</Text>
+            <Text className="text-muted-foreground text-body mt-1.5">
               {/* A wide photo has nothing to move up or down; telling someone
                   to drag it would send them hunting for a gesture that does
                   nothing. */}
@@ -208,37 +206,25 @@ export function CoverPositionDialog({
             )}
           </View>
 
-          <View className="flex-row gap-3 pt-4 pb-5">
-            <Pressable
-              onPress={close}
-              disabled={busy}
-              accessibilityRole="button"
-              className="flex-1 bg-muted rounded-2xl py-3.5 items-center active:opacity-60"
-              style={{ opacity: busy ? 0.5 : 1 }}
-            >
-              <Text className="text-foreground text-body font-bold">Cancel</Text>
-            </Pressable>
-            <Pressable
+          <View className="flex-row gap-3 pt-5 pb-4">
+            <Button tone="quiet" label="Cancel" disabled={busy} onPress={close} className="flex-1" />
+            <Button
+              label="Use photo"
+              busy={busy && 'Uploading…'}
+              disabled={!source}
               onPress={() => onConfirm(coverFocusFromOffset(position.current, limit.current))}
-              disabled={busy || !source}
-              accessibilityRole="button"
-              accessibilityState={{ busy, disabled: busy || !source }}
-              className="flex-1 bg-action rounded-2xl py-3.5 flex-row items-center justify-center gap-2 active:opacity-60"
-            >
-              {busy && <ActivityIndicator size="small" color={palette.actionForeground} />}
-              <Text className="text-action-foreground text-body font-bold">
-                {busy ? 'Uploading…' : 'Use photo'}
-              </Text>
-            </Pressable>
+              className="flex-1"
+            />
           </View>
         </View>
       </View>
+      {/* It stays open when a photo is refused, and says so over itself. */}
+      <ToastInModal active={visible} />
     </Modal>
   );
 }
 
-const UNUSABLE_TITLE = "Couldn't use that photo";
-const UNUSABLE_BODY = 'Try a different one.';
+const UNUSABLE = "Couldn't use that photo. Try a different one.";
 
 /**
  * Choosing, positioning and removing the cover.
@@ -272,7 +258,7 @@ export function useCoverEditor() {
     try {
       setSource(await prepareCoverSource(result.assets[0].uri));
     } catch {
-      Alert.alert(UNUSABLE_TITLE, UNUSABLE_BODY);
+      toast({ text: UNUSABLE, icon: 'failed' });
     } finally {
       setPreparing(false);
     }
@@ -288,7 +274,7 @@ export function useCoverEditor() {
     } catch {
       // Nothing is uploaded: the fallback would be the uncropped original.
       setRendering(false);
-      Alert.alert(UNUSABLE_TITLE, UNUSABLE_BODY);
+      toast({ text: UNUSABLE, icon: 'failed' });
       return;
     }
 
@@ -310,38 +296,37 @@ export function useCoverEditor() {
       // are left to the server's stray-cover sweep on the next set or remove.
       const refused = err instanceof ApiError && err.status >= 400 && err.status < 500;
       if (uploaded && refused) discard.mutate(uploaded.key);
-      Alert.alert("Couldn't update your cover", profileActionMessage(err, 'cover'));
+      toast({ text: profileFailure("Couldn't update your cover", err, 'cover'), icon: 'failed' });
     } finally {
       setRendering(false);
     }
   };
 
-  const confirmRemove = () => {
-    Alert.alert('Remove cover?', 'Your profile will show your work in its place.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: () =>
-          removeCover.mutate(undefined, {
-            onError: (err) =>
-              Alert.alert("Couldn't remove your cover", profileActionMessage(err, 'cover')),
-          }),
-      },
-    ]);
-  };
+  const question = useConfirm();
+  const confirmRemove = () =>
+    question.ask({
+      title: 'Remove cover?',
+      message: 'Your profile will show your work in its place.',
+      confirmLabel: 'Remove',
+      busyLabel: 'Removing…',
+      onConfirm: () => removeCover.mutateAsync(undefined),
+      explain: (err) => profileActionMessage(err, 'cover'),
+    });
 
   const uploading = rendering || upload.isPending || setCover.isPending;
   const busy = preparing || uploading || removeCover.isPending;
 
   const dialog = (
-    <CoverPositionDialog
-      visible={source !== null}
-      source={source}
-      busy={uploading}
-      onCancel={() => setSource(null)}
-      onConfirm={confirm}
-    />
+    <>
+      <CoverPositionDialog
+        visible={source !== null}
+        source={source}
+        busy={uploading}
+        onCancel={() => setSource(null)}
+        onConfirm={confirm}
+      />
+      {question.element}
+    </>
   );
 
   return { choose, confirmRemove, busy, dialog };
@@ -378,7 +363,7 @@ export function useAvatarEditor() {
     // would be worse than uploading it, so this guards the fallback, not the
     // happy path. Web has the same 8 MB ceiling; mobile had none at all.
     if (scaled.uri === asset.uri && (asset.fileSize ?? 0) > AVATAR_FALLBACK_MAX_BYTES) {
-      Alert.alert('That image is too large', 'Profile pictures are limited to 8 MB.');
+      toast({ text: 'That image is too large. Profile pictures are limited to 8 MB.', icon: 'failed' });
       return;
     }
 
@@ -390,12 +375,12 @@ export function useAvatarEditor() {
       });
       // No CDN configured, so there is no address a profile could show it at.
       if (!uploaded.publicUrl) {
-        Alert.alert("Couldn't update your photo", profileActionMessage(null, 'photo'));
+        toast({ text: profileActionMessage(null, 'photo'), icon: 'failed' });
         return;
       }
       await updateProfile.mutateAsync({ avatarUrl: uploaded.publicUrl });
     } catch (err) {
-      Alert.alert("Couldn't update your photo", profileActionMessage(err, 'photo'));
+      toast({ text: profileFailure("Couldn't update your photo", err, 'photo'), icon: 'failed' });
     }
   };
 

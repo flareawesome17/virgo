@@ -1,4 +1,5 @@
 import { ApiError, chatRefusal } from '@/src/api';
+import { clockTime, shortDate } from '@/src/lib/dates';
 import { errorLine, serverWords } from '@/src/lib/say-error';
 
 /**
@@ -38,16 +39,16 @@ export const MUTE_OPTIONS: { label: string; minutes: number }[] = [
   { label: 'Until I turn it back on', minutes: 525_600 },
 ];
 
-/** "Muted until 3:00 PM", "Muted until 24 Nov", or just "Muted". */
+/** "Muted until 3:00 PM", "Muted until Tue, Nov 24", or just "Muted". */
 export function mutedUntilLabel(iso: string | null): string {
   if (!iso) return '';
   const until = new Date(iso);
   const days = (until.getTime() - Date.now()) / 86_400_000;
   if (days > 300) return 'Muted';
   if (until.toDateString() === new Date().toDateString()) {
-    return `Muted until ${until.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+    return `Muted until ${clockTime(until)}`;
   }
-  return `Muted until ${until.toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}`;
+  return `Muted until ${shortDate(until)}`;
 }
 
 /** A first name, as a person would say it. */
@@ -55,25 +56,15 @@ export function firstNameOf(name: string): string {
   return name.trim().split(/\s+/)[0] || name;
 }
 
-/** One or two letters for an avatar with no photograph. */
-export function initialsOf(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return '?';
-  return words.length === 1
-    ? words[0].charAt(0).toUpperCase()
-    : `${words[0].charAt(0)}${words[words.length - 1].charAt(0)}`.toUpperCase();
-}
-
-/** "3:04 PM" today, "Mon 3:04 PM" this week, "3 Nov" before that. */
+/** "3:04 PM" today, "Mon, 3:04 PM" this week, "Tue, Nov 3" before that. */
 export function momentLabel(iso: string): string {
   const then = new Date(iso);
   const now = new Date();
-  const time = then.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  if (then.toDateString() === now.toDateString()) return time;
+  if (then.toDateString() === now.toDateString()) return clockTime(then);
   if (now.getTime() - then.getTime() < 6 * 86_400_000) {
-    return `${then.toLocaleDateString('en-US', { weekday: 'short' })} ${time}`;
+    return `${then.toLocaleDateString('en-US', { weekday: 'short' })}, ${clockTime(then)}`;
   }
-  return then.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+  return shortDate(then);
 }
 
 /** Minutes left to edit a message, rounded up, never below one. */

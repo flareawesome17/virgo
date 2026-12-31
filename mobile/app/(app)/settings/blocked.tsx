@@ -3,9 +3,6 @@ import {
   View,
   Text,
   FlatList,
-  Pressable,
-  Alert,
-  ActivityIndicator,
   RefreshControl,
   type ListRenderItem,
 } from 'react-native';
@@ -14,17 +11,16 @@ import { UserXIcon } from 'lucide-react-native';
 import { useBlocks, useTheme, useUnblock } from '@/src/hooks';
 import type { BlockedPerson } from '@/src/api';
 import { LoadFailed } from '@/components/LoadFailed';
-import { RemoteImage } from '@/components/RemoteImage';
-import { askToUnblock, safetyError } from '@/components/PersonSafetySheet';
+import { Button } from '@/components/Button';
+import { PersonFace } from '@/components/PersonFace';
+import { CardListSkeleton } from '@/components/Skeleton';
+import { useConfirm } from '@/components/ConfirmSheet';
+import { unblockQuestion } from '@/components/PersonSafetySheet';
 import { EmptyState } from '@/components/EmptyState';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { shortDate } from '@/src/lib/dates';
+import { PAGE_MARGIN, usePageBottom } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
-
-function blockedOn(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-}
 
 /**
  * The people you have blocked, and the way back from each.
@@ -38,8 +34,7 @@ export default function BlockedPeopleScreen() {
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { blocks, isLoading, loadFailed, refetch } = useBlocks();
   const unblock = useUnblock();
-  /** The row whose unblock is on its way, for its spinner. */
-  const [unblocking, setUnblocking] = useState<string | null>(null);
+  const bottom = usePageBottom();
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = useCallback(async () => {
@@ -48,65 +43,47 @@ export default function BlockedPeopleScreen() {
     setRefreshing(false);
   }, [refetch]);
 
+  const { ask, element: confirmElement } = useConfirm();
   const confirmUnblock = useCallback(
     (person: BlockedPerson) =>
-      askToUnblock(person.name, () => {
-        setUnblocking(person.id);
-        unblock.mutate(person.id, {
-          onError: (err) => Alert.alert('Couldn’t unblock', safetyError(err)),
-          onSettled: () => setUnblocking(null),
-        });
-      }),
-    [unblock],
+      ask(unblockQuestion(person.name, () => unblock.mutateAsync(person.id))),
+    [ask, unblock],
   );
 
   const keyExtractor = useCallback((person: BlockedPerson) => person.id, []);
 
   const renderItem = useCallback<ListRenderItem<BlockedPerson>>(
-    ({ item }) => (
-      <View className="bg-card rounded-2xl border border-border/30 px-4 py-3 flex-row items-center gap-3">
-        {/* The initial always, the photograph over it: a snapshot avatar that
-            has since been replaced no longer exists, and falls back to the
-            initial instead of an empty circle. */}
-        <View className="w-11 h-11 rounded-full bg-primary/10 items-center justify-center overflow-hidden">
-          <Text className="text-primary text-control font-bold">
-            {item.name.trim().charAt(0).toUpperCase() || '?'}
-          </Text>
-          {item.avatarUrl ? (
-            <RemoteImage
-              source={{ uri: item.avatarUrl }}
-              style={{ position: 'absolute', top: 0, left: 0, width: 44, height: 44 }}
-            />
-          ) : null}
-        </View>
+    ({ item, index }) => (
+      // One card, drawn a row at a time so a long list still recycles.
+      <View
+        className={`bg-card border-border/40 border-x px-4 min-h-[60px] py-2.5 flex-row items-center gap-3 ${
+          index === 0 ? 'border-t rounded-t-[20px]' : 'border-t'
+        } ${index === blocks.length - 1 ? 'border-b rounded-b-[20px]' : ''}`}
+      >
+        {/* The name and face as they were when you blocked them. */}
+        <PersonFace name={item.name} url={item.avatarUrl} size={44} />
         <View className="flex-1 min-w-0">
           <Text className="text-foreground text-body font-semibold" numberOfLines={1}>
             {item.name}
           </Text>
-          <Text className="text-muted-foreground text-meta mt-0.5" numberOfLines={1}>
-            {`Blocked ${blockedOn(item.blockedAt)}`}
+          <Text className="text-muted-foreground text-meta" numberOfLines={1}>
+            {`Blocked ${shortDate(item.blockedAt)}`}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
+        <Button
+          size="sm"
+          tone="quiet"
+          label="Unblock"
           accessibilityLabel={`Unblock ${item.name}`}
           onPress={() => confirmUnblock(item)}
-          disabled={unblocking !== null}
-          hitSlop={6}
-          className="bg-muted rounded-xl px-3 py-2 flex-row items-center gap-1.5 active:opacity-60"
-        >
-          {unblocking === item.id ? (
-            <ActivityIndicator size="small" color={palette.foreground} />
-          ) : null}
-          <Text className="text-foreground text-meta font-bold">Unblock</Text>
-        </Pressable>
+        />
       </View>
     ),
-    [confirmUnblock, unblocking, palette.foreground],
+    [confirmUnblock, blocks.length],
   );
 
   const intro = (
-    <Text className="text-muted-foreground text-meta leading-5 mb-4">
+    <Text className="text-muted-foreground text-meta mb-4">
       {"People you block can't message you, send you connection requests or enquiries, or find you in search and Nearby. They aren't told."}
     </Text>
   );
@@ -116,9 +93,7 @@ export default function BlockedPeopleScreen() {
       <ScreenHeader title="Blocked people" />
 
       {isLoading && blocks.length === 0 ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={palette.primary} />
-        </View>
+        <CardListSkeleton />
       ) : loadFailed && blocks.length === 0 ? (
         <LoadFailed what="your blocked list" onRetry={() => refetch()} />
       ) : (
@@ -127,8 +102,7 @@ export default function BlockedPeopleScreen() {
           keyExtractor={keyExtractor}
           renderItem={renderItem}
           ListHeaderComponent={intro}
-          ItemSeparatorComponent={Gap}
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 60 }}
+          contentContainerStyle={{ paddingHorizontal: PAGE_MARGIN, paddingTop: 12, paddingBottom: bottom }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -145,10 +119,7 @@ export default function BlockedPeopleScreen() {
           }
         />
       )}
+      {confirmElement}
     </SafeAreaView>
   );
-}
-
-function Gap() {
-  return <View className="h-2.5" />;
 }

@@ -8,6 +8,8 @@ import {
   planWhenLine,
   type DatePlanCardContext,
 } from '@/src/api';
+import { Button } from '@/components/Button';
+import { DateTile } from '@/components/DateTile';
 import { useAnswerDate } from '@/src/hooks/useChatCards';
 import { PALETTES } from '@/theme';
 import { useTheme } from '@/src/hooks';
@@ -116,64 +118,45 @@ export function DateCard({
   return (
     <CardFrame ref={cardRef} mine={mine} senderName={senderName} meta={meta} width={WIDTH} onHold={onHold} pills={pills}>
       <View accessible accessibilityLabel={summary} {...holdActions(onHold)} className="flex-row items-center gap-3">
-        <View
-          className={`rounded-[14px] items-center justify-center ${mine ? 'bg-primary/10' : 'bg-muted'}`}
-          style={{ width: 52, height: 56 }}
-        >
-          <Text
-            className={`text-eyebrow font-bold ${mine ? 'text-primary' : 'text-muted-foreground'}`}
-            maxFontSizeMultiplier={1.3}
-          >
-            {badge?.month ?? ''}
-          </Text>
-          <Text className="text-foreground text-title leading-[26px] font-bold" maxFontSizeMultiplier={1.3}>
-            {badge?.day ?? ''}
-          </Text>
-        </View>
+        <DateTile small={badge?.month ?? ''} large={badge?.day ?? ''} />
         <View className="flex-1 min-w-0">
-          <Text className="text-foreground text-body leading-5 font-bold" numberOfLines={2}>
+          <Text className="text-foreground text-body font-bold" numberOfLines={2}>
             {plan.title}
           </Text>
-          <Text className="text-secondary-foreground text-meta leading-[18px]" numberOfLines={2}>
+          <Text className="text-secondary-foreground text-meta" numberOfLines={2}>
             {when}
           </Text>
         </View>
       </View>
 
       {mineAnswer === 'pending' ? (
-        <View className="mt-2.5 gap-2.5">
+        <View className="mt-3 gap-2.5">
+          {/* No on the left and yes on the right, as every pair in the app. */}
           <View className="flex-row gap-2">
-            <Pressable
-              onPress={() => reply(true)}
-              onLongPress={onHold}
-              delayLongPress={300}
+            <Button
+              tone="quiet"
+              label="Can't go"
+              accessibilityLabel={`Can't go to ${plan.title}`}
+              busy={busyGoing === false && 'Saving…'}
               disabled={answer.isPending}
-              accessibilityRole="button"
-              accessibilityLabel={`Going to ${plan.title}`}
-              accessibilityState={{ busy: busyGoing === true, disabled: answer.isPending }}
-              className="flex-1 h-11 rounded-[14px] bg-action flex-row items-center justify-center gap-2 active:opacity-60"
-            >
-              {busyGoing === true ? <ActivityIndicator size="small" color={palette.actionForeground} /> : null}
-              <Text className="text-action-foreground text-body font-semibold">Going</Text>
-            </Pressable>
-            <Pressable
               onPress={() => reply(false)}
               onLongPress={onHold}
-              delayLongPress={300}
+              className="flex-1"
+            />
+            <Button
+              label="Going"
+              accessibilityLabel={`Going to ${plan.title}`}
+              busy={busyGoing === true && 'Saving…'}
               disabled={answer.isPending}
-              accessibilityRole="button"
-              accessibilityLabel={`Can't go to ${plan.title}`}
-              accessibilityState={{ busy: busyGoing === false, disabled: answer.isPending }}
-              className="flex-1 h-11 rounded-[14px] bg-muted flex-row items-center justify-center gap-2 active:opacity-60"
-            >
-              {busyGoing === false ? <ActivityIndicator size="small" color={palette.foreground} /> : null}
-              <Text className="text-foreground text-body font-semibold">{"Can't go"}</Text>
-            </Pressable>
+              onPress={() => reply(true)}
+              onLongPress={onHold}
+              className="flex-1"
+            />
           </View>
-          <Text className="text-muted-foreground text-meta leading-4">Going puts it on your Schedule</Text>
+          <Text className="text-muted-foreground text-meta">Going puts it on your Schedule</Text>
         </View>
       ) : mineAnswer === 'accepted' || mineAnswer === 'declined' ? (
-        <View className="mt-2.5 pt-2.5 border-t border-border/40 flex-row items-center gap-2">
+        <View className="mt-3 pt-3 border-t border-border/40 flex-row items-center gap-2">
           {mineAnswer === 'accepted' ? (
             <CalendarCheckIcon size={16} className="text-success" />
           ) : (
@@ -189,7 +172,8 @@ export function DateCard({
               onPress={() => reply(mineAnswer !== 'accepted')}
               onLongPress={onHold}
               delayLongPress={300}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              // One line of small text, 18 high: 44 to touch.
+              hitSlop={13}
               accessibilityRole="button"
               accessibilityLabel={mineAnswer === 'accepted' ? "Change to can't go" : 'Change to going'}
               className="active:opacity-60"
@@ -199,7 +183,7 @@ export function DateCard({
           )}
         </View>
       ) : (
-        <View className="mt-2.5 pt-2.5 border-t border-border/40 flex-row items-center gap-2">
+        <View className="mt-3 pt-3 border-t border-border/40 flex-row items-center gap-2">
           {going.length > 0 ? (
             <View className="flex-row">
               {going.slice(0, FACES).map((id, i) => {
@@ -220,7 +204,7 @@ export function DateCard({
               })}
             </View>
           ) : null}
-          <Text className="flex-1 text-secondary-foreground text-meta leading-[18px]">
+          <Text className="flex-1 text-secondary-foreground text-meta">
             {tally.going ? <Text className="text-foreground font-bold">{tally.going}</Text> : null}
             {tally.going && tally.rest ? ' · ' : null}
             {tally.rest}

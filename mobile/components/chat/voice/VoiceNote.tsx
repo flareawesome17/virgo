@@ -30,6 +30,7 @@ import {
   useVoicePlayback,
   type VoicePlayback,
 } from '@/src/lib/voice-player';
+import { PAGE_MARGIN } from '@/src/lib/layout';
 import { PALETTES } from '@/theme';
 
 for (const Icon of [PauseIcon, PlayIcon]) {
@@ -41,9 +42,12 @@ const BAR = 3;
 const BAR_GAP = 2;
 const BARS_HEIGHT = 26;
 const CIRCLE = 40;
-/** The speed chip (w-11) and the gap before it (gap-2.5). */
+/** The speed chip, and the gap between the parts. */
 const CHIP = 44;
 const GAP = 10;
+/** Inside the bubble: before the circle, and after the last part on yours and on theirs. */
+const PAD_LEFT = 8;
+const PAD_RIGHT = { mine: 14, theirs: 10 };
 /** The length on your own bubble, so the bars can be counted before anything is laid out. */
 const LENGTH_WIDTH = 36;
 /** The bubbles' widths on the board: yours, and theirs with the chip. */
@@ -181,12 +185,14 @@ export function runVoiceNoteAction(voice: VoiceNoteState, name: string): boolean
 /** How wide a bubble is, and how many bars fit in it with the speed chip's room kept. */
 function useVoiceLayout(mine: boolean): { width: number; bars: number } {
   const { width: windowWidth } = useWindowDimensions();
-  const room = windowWidth - 32;
+  const room = windowWidth - PAGE_MARGIN * 2;
   const width = mine
     ? Math.min(MINE_WIDTH, Math.floor(room * 0.8))
     : Math.min(THEIRS_WIDTH, Math.floor(room * 0.82));
   // Padding, the circle and the gaps; on yours the length too, on theirs the border.
-  const fixed = mine ? 8 + 14 + CIRCLE + GAP + GAP + LENGTH_WIDTH : 8 + 10 + 2 + CIRCLE + GAP;
+  const fixed = mine
+    ? PAD_LEFT + PAD_RIGHT.mine + CIRCLE + GAP + GAP + LENGTH_WIDTH
+    : PAD_LEFT + PAD_RIGHT.theirs + 2 + CIRCLE + GAP;
   // The chip's room is kept whether or not it shows, so the bars never move when it does.
   const barsRoom = width - fixed - (CHIP + GAP);
   return { width, bars: Math.max(8, Math.floor((barsRoom + BAR_GAP) / (BAR + BAR_GAP))) };
@@ -288,9 +294,11 @@ function SpeedChip({ mine, rate, onPress }: { mine: boolean; rate: VoiceRate; on
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={{ top: 8, bottom: 8 }}
+      // 24 high as drawn, 44 to the thumb.
+      hitSlop={{ top: 10, bottom: 10 }}
       accessible={false}
-      className={`w-11 h-7 rounded-full items-center justify-center active:opacity-60 ${
+      style={{ width: CHIP, height: 24 }}
+      className={`rounded-full items-center justify-center active:opacity-60 ${
         mine ? 'bg-action-foreground/20' : 'bg-muted'
       }`}
     >
@@ -377,13 +385,13 @@ export const VoiceNote = memo(function VoiceNote({
   if (mine) {
     return (
       <View
-        className="rounded-[20px] bg-action flex-row items-center py-2 pl-2 pr-3.5"
-        style={{ width, gap: GAP }}
+        className="rounded-[20px] bg-action flex-row items-center py-2"
+        style={{ width, gap: GAP, paddingLeft: PAD_LEFT, paddingRight: PAD_RIGHT.mine }}
       >
         {circle}
         <View className="flex-1 min-w-0 gap-1">
           {waveform}
-          {status ? words(status, 'text-action-foreground text-meta leading-4', 2) : null}
+          {status ? words(status, 'text-action-foreground text-meta', 2) : null}
         </View>
         {words(
           going ? voiceClock(playback.positionMs) : voiceLength(durationMs),
@@ -399,13 +407,13 @@ export const VoiceNote = memo(function VoiceNote({
   const line = status ?? (going ? `${voiceClock(playback.positionMs)} / ${voiceLength(durationMs)}` : voiceLength(durationMs));
   return (
     <View
-      className="rounded-[20px] bg-card border border-border/40 flex-row items-center py-2 pl-2 pr-2.5"
-      style={{ width, gap: GAP }}
+      className="rounded-[20px] bg-card border border-border/40 flex-row items-center py-2"
+      style={{ width, gap: GAP, paddingLeft: PAD_LEFT, paddingRight: PAD_RIGHT.theirs }}
     >
       {circle}
       <View className="flex-1 min-w-0 gap-1">
         {waveform}
-        {words(line, `text-meta leading-4 ${retry ? 'text-primary font-semibold' : 'text-muted-foreground'}`, 2)}
+        {words(line, `text-meta ${retry ? 'text-primary font-semibold' : 'text-muted-foreground'}`, 2)}
       </View>
       {chip}
     </View>
@@ -421,8 +429,8 @@ export function PendingVoiceNote({ durationMs }: { durationMs: number }) {
   const { width, bars } = useVoiceLayout(true);
   return (
     <View
-      className="rounded-[20px] bg-action flex-row items-center py-2 pl-2 pr-3.5"
-      style={{ width, gap: GAP }}
+      className="rounded-[20px] bg-action flex-row items-center py-2"
+      style={{ width, gap: GAP, paddingLeft: PAD_LEFT, paddingRight: PAD_RIGHT.mine }}
     >
       <PlayCircle mine playing={false} loading={false} canPlay={false} />
       <View className="flex-1 min-w-0">

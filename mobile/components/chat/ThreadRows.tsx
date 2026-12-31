@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { View, Text, Pressable, type AccessibilityActionEvent } from 'react-native';
 import {
   AlertCircleIcon,
@@ -22,6 +22,7 @@ import {
 } from '@/src/api';
 import type { OutboxItem } from '@/src/lib/outbox';
 import type { UploadJob } from '@/src/lib/chat-uploads';
+import { clockTime, dayLabel } from '@/src/lib/dates';
 import { Image } from 'expo-image';
 import { chatPhotoKey, FilesMessage } from './files/FilesMessage';
 import { quoteFromBody, quoteLine } from './files/files-words';
@@ -30,13 +31,16 @@ import { PayChatCard } from '@/components/money/PayChatCard';
 import { PALETTES } from '@/theme';
 import { isCentredCard } from './cards/card-icons';
 import type { ChatPeople } from './cards/card-words';
+import { CARD_WIDTH, cardEdge, useCardWidth } from './cards/CardFrame';
 import { ChatCard } from './cards/ChatCard';
 import type { HeldRect } from './HoldOverlay';
-import { LinkPreviewCard } from './LinkPreviewCard';
+import { BUBBLE_PAD, BUBBLE_SHARE, LinkPreviewCard } from './LinkPreviewCard';
 import { openChatLink } from './links';
 import { NotSentFrame, notSentOutline } from './NotSent';
 import { ReactionPills } from './ReactionPills';
 import { ChatAvatar } from './ChatAvatar';
+
+const BUBBLE_MAX = `${BUBBLE_SHARE * 100}%` as const;
 
 for (const Icon of [AlertCircleIcon, CheckCheckIcon, CheckIcon, ClockIcon, ForwardIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -80,24 +84,7 @@ export type ThreadRow =
   | { kind: 'day'; key: string; label: string };
 
 export function timeLabel(iso: string): string {
-  return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-}
-
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-
-/** "Today", "Yesterday", "Monday", or "Mon, Aug 3" — and the year once it is not this one. */
-export function dayLabel(iso: string, now = new Date()): string {
-  const d = new Date(iso);
-  const days = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  if (days > 1 && days < 7) return d.toLocaleDateString('en-US', { weekday: 'long' });
-  return d.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}),
-  });
+  return clockTime(iso);
 }
 
 /** A local calendar day, as a key. */
@@ -264,7 +251,7 @@ export const NoticeLine = memo(function NoticeLine({ body }: { body: string }) {
   return (
     <View className="items-center py-1.5">
       <View className="rounded-full bg-muted px-3 py-1" style={{ maxWidth: '88%' }}>
-        <Text className="text-secondary-foreground text-meta leading-4 text-center">{body}</Text>
+        <Text className="text-secondary-foreground text-meta text-center">{body}</Text>
       </View>
     </View>
   );
@@ -274,9 +261,7 @@ export const UnreadDivider = memo(function UnreadDivider() {
   return (
     <View className="flex-row items-center gap-3 py-1" accessibilityRole="header">
       <View className="flex-1 h-px bg-primary/40" />
-      <Text className="text-primary text-eyebrow font-bold uppercase tracking-[1.5px]">
-        New messages
-      </Text>
+      <Text className="text-primary text-meta font-semibold">New messages</Text>
       <View className="flex-1 h-px bg-primary/40" />
     </View>
   );
@@ -426,13 +411,13 @@ export function MessageBody({
   const hasLink = parts.some((p) => p.kind === 'link');
   if (!hasLink && (!matcher || !body.includes('@'))) {
     return (
-      <Text className={`text-body leading-5 ${colour}`} numberOfLines={numberOfLines}>
+      <Text className={`text-body ${colour}`} numberOfLines={numberOfLines}>
         {withHighlight(body, highlight, mine, 'b')}
       </Text>
     );
   }
   return (
-    <Text className={`text-body leading-5 ${colour}`} numberOfLines={numberOfLines}>
+    <Text className={`text-body ${colour}`} numberOfLines={numberOfLines}>
       {parts.map((part, i) =>
         part.kind === 'link' ? (
           <Text
@@ -566,12 +551,7 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
         {/* Decoration: the name over the run and each bubble's label already say who. */}
         <View style={{ width: RUN_AVATAR }} accessible={false} importantForAccessibility="no-hide-descendants">
           {showAvatar ? (
-            <ChatAvatar
-              name={message.sender_name ?? '?'}
-              url={props.avatarUrl ?? null}
-              size={RUN_AVATAR}
-              initials={2}
-            />
+            <ChatAvatar name={message.sender_name ?? '?'} url={props.avatarUrl ?? null} size={RUN_AVATAR} />
           ) : null}
         </View>
         <View className="flex-1 min-w-0">{node}</View>
@@ -594,7 +574,7 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
         {node}
         <Pressable
           onPress={() => props.onShowSeenBy(message)}
-          hitSlop={{ top: 12, bottom: 12, left: 16, right: 8 }}
+          hitSlop={{ top: 13, bottom: 13, left: 16, right: 8 }}
           accessibilityRole="button"
           accessibilityLabel={`Seen by ${seenBy}`}
           accessibilityHint="Shows who has seen it"
@@ -640,6 +620,10 @@ function BubbleBody({
   onSendingPress,
 }: MessageBubbleProps) {
   const bubbleRef = useRef<View>(null);
+  // Set while the link's picture waits for a tap: a screen reader stops at the
+  // bubble and never reaches the words that load it, so the bubble offers it.
+  const [loadPicture, setLoadPicture] = useState<(() => void) | null>(null);
+  const onPictureWaiting = useCallback((load: (() => void) | null) => setLoadPicture(() => load), []);
   const hold = useCallback(() => {
     const node = bubbleRef.current;
     if (!node) return;
@@ -672,6 +656,8 @@ function BubbleBody({
       const first = splitLinks(message.body).find((p) => p.kind === 'link');
       if (first?.kind === 'link') openChatLink(first.href);
     }
+    if (e.nativeEvent.actionName === 'loadPicture') loadPicture?.();
+    if (e.nativeEvent.actionName === 'seenBy') onShowSeenBy(message);
   };
 
   /*
@@ -690,7 +676,7 @@ function BubbleBody({
    * band behind it rather than a ring, which would hug the wrong shape.
    */
   const band = (node: ReactNode) =>
-    lit ? <View className="rounded-[24px] bg-warning/15 -mx-2 px-2 py-1.5">{node}</View> : node;
+    lit ? <View className="rounded-[24px] bg-warning/10 -mx-2 px-2 py-1.5">{node}</View> : node;
 
   if (message.kind === 'job-accepted' && message.context) {
     return band(
@@ -722,7 +708,7 @@ function BubbleBody({
           accessibilityActions={actions}
           onAccessibilityAction={onAction}
           className="rounded-[20px] px-3.5 py-2.5 bg-muted active:opacity-60"
-          style={{ maxWidth: '80%' }}
+          style={{ maxWidth: BUBBLE_MAX }}
         >
           <Text className="text-muted-foreground text-meta italic">{words}</Text>
         </Pressable>
@@ -811,7 +797,13 @@ function BubbleBody({
     .filter(Boolean)
     .join(', ');
   const hasLink = splitLinks(message.body).some((p) => p.kind === 'link');
-  const bubbleActions = hasLink ? [...actions, { name: 'openLink', label: 'Open link' }] : actions;
+  const bubbleActions = [
+    ...actions,
+    ...(hasLink ? [{ name: 'openLink', label: 'Open link' }] : []),
+    ...(loadPicture ? [{ name: 'loadPicture', label: 'Load the picture' }] : []),
+    // The time line inside the bubble opens this with a tap.
+    ...(mine && showSeenBy ? [{ name: 'seenBy', label: 'Seen by' }] : []),
+  ];
   const metaColour = mine ? 'text-action-foreground' : 'text-muted-foreground';
   const timeLine = (
     <>
@@ -842,9 +834,9 @@ function BubbleBody({
         accessibilityHint="Long press to react, reply, forward, copy, edit or delete"
         accessibilityActions={bubbleActions}
         onAccessibilityAction={onAction}
-        className={`rounded-[20px] px-3.5 py-2.5 active:opacity-60 ${mine ? 'bg-action' : 'bg-card border border-border/40'}`}
+        className={`rounded-[20px] py-2.5 active:opacity-60 ${mine ? 'bg-action' : 'bg-card border border-border/40'}`}
         style={[
-          { maxWidth: '80%' },
+          { maxWidth: BUBBLE_MAX, paddingHorizontal: BUBBLE_PAD },
           // The match you are on, or the pin you jumped to: ringed, so it
           // stands out from the other matches on screen.
           lit && !beingEdited
@@ -887,7 +879,7 @@ function BubbleBody({
           >
             <View className="flex-1 min-w-0">
               <Text
-                className={`text-eyebrow font-bold ${mine ? 'text-action-foreground' : 'text-primary'}`}
+                className={`text-meta font-bold ${mine ? 'text-action-foreground' : 'text-primary'}`}
                 numberOfLines={1}
               >
                 {message.reply_to_sender ?? 'Message'}
@@ -917,6 +909,7 @@ function BubbleBody({
             onBubble={mine ? 'mine' : 'theirs'}
             onLongPress={hold}
             autoLoad={autoLoadMedia}
+            onPictureWaiting={onPictureWaiting}
           />
         ) : null}
 
@@ -927,7 +920,7 @@ function BubbleBody({
             onPress={() => onShowSeenBy(message)}
             onLongPress={hold}
             delayLongPress={300}
-            hitSlop={{ top: 10, bottom: 10, left: 12, right: 12 }}
+            hitSlop={{ top: 13, bottom: 13, left: 12, right: 12 }}
             accessibilityRole="button"
             accessibilityLabel={seenBy > 0 ? `Seen by ${seenBy}` : 'Not seen yet'}
             accessibilityHint="Shows who has seen it"
@@ -949,7 +942,7 @@ interface OutgoingBubbleProps {
   isOffline: boolean;
   /** Sends it again: the round button on a failed one, a tap on a waiting one. */
   onPress: (item: OutboxItem) => void;
-  /** Try again, copy or discard. */
+  /** Retry, copy or discard. */
   onLongPress: (item: OutboxItem) => void;
   isDark: boolean;
 }
@@ -969,8 +962,8 @@ export const OutgoingBubble = memo(function OutgoingBubble({
   /*
    * Didn't go (board 300): a dashed destructive outline, "Not sent" under it,
    * and a round retry button beside it, unless the server turned it down
-   * (it would only be turned down again). A tap on the bubble offers Try
-   * again, Copy or Discard, as holding it always did.
+   * (it would only be turned down again). A tap on the bubble offers Retry,
+   * Copy or Discard, as holding it always did.
    */
   if (failed || refused) {
     const palette = isDark ? PALETTES.dark : PALETTES.light;
@@ -981,7 +974,7 @@ export const OutgoingBubble = memo(function OutgoingBubble({
           onLongPress={() => onLongPress(item)}
           accessibilityRole="button"
           accessibilityLabel={`You: ${item.body}, not sent`}
-          accessibilityHint={failed ? 'Shows try again and discard' : 'Shows copy and discard'}
+          accessibilityHint={failed ? 'Shows retry and discard' : 'Shows copy and discard'}
           className="rounded-[20px] px-3.5 py-2.5 bg-background active:opacity-60"
           style={notSentOutline(isDark)}
         >
@@ -990,7 +983,7 @@ export const OutgoingBubble = memo(function OutgoingBubble({
               className="rounded-lg px-2 py-1.5 mb-1.5 bg-muted"
               style={{ borderLeftWidth: 2, borderLeftColor: palette.destructive }}
             >
-              <Text className="text-foreground text-eyebrow font-bold" numberOfLines={1}>
+              <Text className="text-foreground text-meta font-bold" numberOfLines={1}>
                 {item.replyToSender}
               </Text>
               <Text className="text-muted-foreground text-meta" numberOfLines={1}>
@@ -998,7 +991,7 @@ export const OutgoingBubble = memo(function OutgoingBubble({
               </Text>
             </View>
           )}
-          <Text className="text-body leading-5 text-foreground">{item.body}</Text>
+          <Text className="text-body text-foreground">{item.body}</Text>
         </Pressable>
       </NotSentFrame>
     );
@@ -1009,7 +1002,7 @@ export const OutgoingBubble = memo(function OutgoingBubble({
   const status = isOffline
     ? 'Waiting to send'
     : waiting
-      ? 'Not sent yet — tap to retry'
+      ? 'Not sent yet · Tap to retry'
       : 'Sending…';
 
   return (
@@ -1020,14 +1013,14 @@ export const OutgoingBubble = memo(function OutgoingBubble({
         accessibilityRole={waiting ? 'button' : undefined}
         accessibilityLabel={`You: ${item.body}, ${status}`}
         className="rounded-[20px] px-3.5 py-2.5 bg-action active:opacity-60"
-        style={{ maxWidth: '80%' }}
+        style={{ maxWidth: BUBBLE_MAX }}
       >
         {item.replyToBody != null && (
           <View
             className="rounded-lg px-2 py-1.5 mb-1.5"
             style={{ backgroundColor: '#00000026', borderLeftWidth: 2, borderLeftColor: ON_ACTION }}
           >
-            <Text className="text-action-foreground text-eyebrow font-bold" numberOfLines={1}>
+            <Text className="text-action-foreground text-meta font-bold" numberOfLines={1}>
               {item.replyToSender}
             </Text>
             <Text className="text-action-foreground text-meta" numberOfLines={1}>
@@ -1035,7 +1028,7 @@ export const OutgoingBubble = memo(function OutgoingBubble({
             </Text>
           </View>
         )}
-        <Text className="text-body leading-5 text-action-foreground">{item.body}</Text>
+        <Text className="text-body text-action-foreground">{item.body}</Text>
         <View className="flex-row items-center gap-1 mt-1 self-end">
           <Text className="text-meta text-action-foreground">{status}</Text>
           <DeliveryMark state="sending" />
@@ -1049,24 +1042,26 @@ export const OutgoingBubble = memo(function OutgoingBubble({
  * A card of yours on its way (board 320): where it will land, at once, with
  * "Sending…" under it. Picking a card used to show nothing until the server
  * answered, so it was picked again and went twice.
+ *
+ * As wide as the pay card it turns into, with the same edge.
  */
 export function SendingCard({ title, line, icon: Icon }: { title: string; line: string | null; icon: LucideIcon }) {
+  const edge = cardEdge(true);
+  const width = useCardWidth(CARD_WIDTH);
   return (
     <View className="items-end" accessibilityLabel={`${title}, sending`}>
       <View
-        className="w-[250px] rounded-[18px] rounded-br-md bg-card border border-border overflow-hidden"
-        style={{ opacity: 0.75 }}
+        className={`bg-card overflow-hidden ${edge.className}`}
+        style={{ ...edge.style, width, opacity: 0.75 }}
       >
-        <View className="flex-row items-center gap-2.5 px-3.5 py-3">
-          <View className="w-9 h-9 rounded-[11px] bg-primary/10 items-center justify-center">
-            <Icon size={17} className="text-primary" />
-          </View>
+        <View className="flex-row items-center gap-3 p-4">
+          <Icon size={20} className="text-primary" />
           <View className="flex-1 min-w-0">
             <Text className="text-foreground text-body font-bold" numberOfLines={1}>{title}</Text>
             {line ? <Text className="text-muted-foreground text-meta" numberOfLines={1}>{line}</Text> : null}
           </View>
         </View>
-        <View className="flex-row items-center gap-1.5 px-3.5 py-2 border-t border-border/60">
+        <View className="flex-row items-center gap-1.5 px-4 py-2.5 border-t border-border/40">
           <ClockIcon size={14} className="text-muted-foreground" />
           <Text className="text-muted-foreground text-meta">Sending…</Text>
         </View>

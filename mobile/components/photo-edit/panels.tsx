@@ -1,14 +1,14 @@
 /** Light, Colour and Effects: the editor's slider panels (boards 187–190). */
 import { useRef, useState, type ReactNode } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
-import { ApertureIcon, MonitorIcon, PipetteIcon, WandSparklesIcon } from 'lucide-react-native';
+import { Text, View } from 'react-native';
+import { ApertureIcon, MonitorIcon, PipetteIcon, RotateCwIcon, WandSparklesIcon } from 'lucide-react-native';
 import { cameraName, isZoom, lensName, type LensLookup } from '@/src/lib/photo-edit/lens';
 import { COLOUR_SLIDERS, LIGHT_SLIDERS, formatSliderValue, type Recipe, type SliderKey, type SliderSpec } from '@/src/lib/photo-edit/recipe';
 import { MIXER_COLOURS, MIXER_SWATCH, crsNumber, crsSpec, formatCrs, type MixerColour } from '@/src/lib/photo-edit/crs';
 import { changedGroups, crsGroup } from '@/src/lib/photo-edit/presets';
 import { EditSlider } from './EditSlider';
 import { crsTip, recipeTip } from './slider-tips';
-import { Chip, ChipRow, Note, PanelHead, Segments, SmallButton } from './bits';
+import { Chip, ChipRow, ColourSwatches, EditorSwitch, Note, PanelHead, RoundToggle, SectionTitle, Segments, SmallButton } from './bits';
 import type { EditApi } from './edit-api';
 import { GradingWheel } from './grading-wheel';
 import { TipsButton } from './tips-context';
@@ -54,10 +54,14 @@ export function CrsSlider({ name, edit, label, track }: { name: string; edit: Ed
 
 const LIGHT_KEYS = LIGHT_SLIDERS.map((spec) => spec.key);
 
-function resetKeys(edit: EditApi, keys: readonly SliderKey[], label: string) {
-  const next = { ...edit.recipe };
-  for (const key of keys) (next as Record<SliderKey, number>)[key] = 0;
-  edit.change(next, label);
+/** Basic is its sliders and the Profile over them, so Reset puts both back. */
+const profileNames = (edit: EditApi) => Object.keys(edit.recipe.crs).filter((name) => crsGroup(name) === 'profile');
+
+function resetLight(edit: EditApi) {
+  const next = { ...edit.recipe, crs: { ...edit.recipe.crs } };
+  for (const key of LIGHT_KEYS) (next as Record<SliderKey, number>)[key] = 0;
+  for (const name of profileNames(edit)) delete next.crs[name];
+  edit.change(next, 'Reset light');
 }
 
 /**
@@ -73,7 +77,7 @@ export function LightPanel({ edit, onAuto, children }: { edit: EditApi; onAuto: 
     lightMode = next;
     setModeState(next);
   };
-  const untouched = LIGHT_KEYS.every((key) => edit.recipe[key] === 0);
+  const untouched = LIGHT_KEYS.every((key) => edit.recipe[key] === 0) && !profileNames(edit).length;
   const curved = changedGroups(edit.recipe).includes('curve');
   return (
     <View>
@@ -88,7 +92,7 @@ export function LightPanel({ edit, onAuto, children }: { edit: EditApi; onAuto: 
         />
         {mode === 'basic' && <SmallButton label="Auto" icon={WandSparklesIcon} onPress={onAuto} accessibilityLabel="Auto: set the light for this photo" />}
         {mode === 'basic' ? (
-          <SmallButton label="Reset" onPress={() => resetKeys(edit, LIGHT_KEYS, 'Reset light')} disabled={untouched} accessibilityLabel="Reset the light" />
+          <SmallButton label="Reset" onPress={() => resetLight(edit)} disabled={untouched} accessibilityLabel="Reset the light and the profile" />
         ) : (
           <SmallButton
             label="Reset"
@@ -169,14 +173,14 @@ function GradingSection({ edit, onHint }: { edit: EditApi; onHint?: (text: strin
         />
         <View style={{ flex: 1, gap: 8 }}>
           <View>
-            <Text style={{ color: EDITOR.muted, fontSize: 12 }}>Hue</Text>
+            <Text style={{ color: EDITOR.muted, fontSize: 13 }}>Hue</Text>
             <Text style={{ color: EDITOR.text, fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{saturation ? `${hue}°` : '–'}</Text>
           </View>
           <View>
-            <Text style={{ color: EDITOR.muted, fontSize: 12 }}>Saturation</Text>
+            <Text style={{ color: EDITOR.muted, fontSize: 13 }}>Saturation</Text>
             <Text style={{ color: EDITOR.text, fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{saturation}</Text>
           </View>
-          <Text style={{ color: fine ? EDITOR.accent : EDITOR.muted, fontSize: 12, lineHeight: 16 }}>
+          <Text style={{ color: fine ? EDITOR.accent : EDITOR.muted, fontSize: 13, lineHeight: 18 }}>
             {fine ? 'Fine steps: move slowly.' : `Drag in the wheel to tint the ${zone === 'Global' ? 'whole photo' : name.toLowerCase()}. Hold still for fine steps. Double-tap clears it.`}
           </Text>
         </View>
@@ -258,24 +262,7 @@ export function ColourPanel({
                 {balance === 'custom' && <Chip label="Custom" on onPress={() => {}} />}
               </ChipRow>
             </View>
-            <Pressable className="active:opacity-60"
-              onPress={() => onPicking(!picking)}
-              accessibilityRole="button"
-              accessibilityLabel="Tap something grey in the photo"
-              accessibilityState={{ selected: picking }}
-              style={{
-                width: 40,
-                height: 32,
-                marginBottom: 8,
-                marginLeft: 4,
-                borderRadius: 999,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: picking ? '#FFFFFF' : EDITOR.raised,
-              }}
-            >
-              <PipetteIcon size={16} color={picking ? EDITOR.panel : '#FFFFFF'} />
-            </Pressable>
+            <RoundToggle icon={PipetteIcon} on={picking} label="Tap something grey in the photo" onPress={() => onPicking(!picking)} />
           </View>
           {COLOUR_SLIDERS.map((spec) => (
             <RecipeSlider key={spec.key} spec={spec} edit={edit} track={spec.key === 'temp' ? TRACKS.temp : spec.key === 'tint' ? TRACKS.tint : undefined} />
@@ -286,32 +273,7 @@ export function ColourPanel({
         </>
       ) : (
         <>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Colour" style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 6, paddingBottom: 10, paddingHorizontal: 2 }}>
-            {MIXER_COLOURS.map((colour) => {
-              const on = colour === mixerColour;
-              return (
-                <Pressable className="active:opacity-60"
-                  key={colour}
-                  onPress={() => onMixerColour(colour)}
-                  accessibilityRole="radio"
-                  accessibilityLabel={colour}
-                  accessibilityState={{ checked: on }}
-                  hitSlop={4}
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 15,
-                    backgroundColor: MIXER_SWATCH[colour],
-                    borderWidth: on ? 3 : 0,
-                    borderColor: EDITOR.panel,
-                    outlineColor: '#FFFFFF',
-                    outlineWidth: on ? 2 : 0,
-                    outlineStyle: 'solid',
-                  }}
-                />
-              );
-            })}
-          </View>
+          <ColourSwatches value={mixerColour} onChange={onMixerColour} />
           {mono ? (
             <CrsSlider name={`GrayMixer${mixerColour}`} edit={edit} track={['#1E1E1E', '#F0F0F0']} />
           ) : (
@@ -321,7 +283,7 @@ export function ColourPanel({
               <CrsSlider name={`LuminanceAdjustment${mixerColour}`} edit={edit} label={`${mixerColour} luminance`} track={MIXER_TRACKS.lum(mixerColour)} />
             </>
           )}
-          <Text style={{ color: EDITOR.muted, fontSize: 12, lineHeight: 17, paddingTop: 8 }}>
+          <Text style={{ color: EDITOR.muted, fontSize: 13, lineHeight: 18, paddingTop: 8 }}>
             {MIXER_HINTS[mixerColour] ? `${MIXER_HINTS[mixerColour]} ` : ''}Or drag up or down on a colour in the photo.
           </Text>
         </>
@@ -358,20 +320,12 @@ export function keptFromComputer(recipe: Recipe): string[] {
     .filter((label): label is string => !!label);
 }
 
-/** A small heading over a group of sliders. */
-export function SectionTitle({ title }: { title: string }) {
-  return (
-    <Text accessibilityRole="header" style={{ color: EDITOR.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6, marginTop: 14, marginBottom: 2 }}>
-      {title.toUpperCase()}
-    </Text>
-  );
-}
-
 /** What the Effects panel knows about the photo's lens. */
 export interface LensUi {
   /** Null while the lens list and the photo's details load. */
   lookup: LensLookup | null;
   failed: boolean;
+  onRetry: () => void;
 }
 
 /** Lens corrections (board 198): the switch, the lens, and how much. In Optics since board 251. */
@@ -398,21 +352,25 @@ export function LensCorrections({ edit, lens }: { edit: EditApi; lens: LensUi })
             {line}
           </Text>
         </View>
-        <Switch
+        <EditorSwitch
           value={on}
+          // With no profile it would change nothing; one that is on can still be turned off.
+          disabled={!on && !profile}
           onValueChange={(value) => {
             const crs = { ...edit.recipe.crs };
             if (value) crs.LensProfileEnable = 1;
             else delete crs.LensProfileEnable;
             edit.change({ ...edit.recipe, crs }, value ? 'Lens corrections on' : 'Lens corrections off');
           }}
-          // Off, the platform's own track is dark grey: on this dark panel it
-          // disappeared and only the knob showed.
-          trackColor={{ false: '#57514C', true: EDITOR.accent }}
-          ios_backgroundColor="#57514C"
           accessibilityLabel="Lens corrections"
+          accessibilityHint={!on && !profile ? line : undefined}
         />
       </View>
+      {lens.failed ? (
+        <View style={{ flexDirection: 'row', paddingVertical: 6 }}>
+          <SmallButton label="Try again" icon={RotateCwIcon} onPress={lens.onRetry} accessibilityLabel="Load the lens list again" />
+        </View>
+      ) : null}
       {on && profile ? (
         <>
           <CrsSlider name="LensProfileDistortionScale" label="Distortion" edit={edit} />
