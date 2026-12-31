@@ -1416,7 +1416,7 @@ export class StorageService {
    * record as a confirm. The copy is made inside the store, so "Add to album"
    * on a chat photo costs the phone nothing on a weak signal.
    *
-   * The thumbnail is the caller's to start, as after a confirm.
+   * Recorded like a confirm, so it waits for its previews like one.
    */
   async importToAlbum(
     userId: string,

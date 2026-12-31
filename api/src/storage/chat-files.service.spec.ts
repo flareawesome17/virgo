@@ -11,7 +11,6 @@ import {
 } from './chat-files.service';
 import { encodeVoiceNote } from './chat-voice';
 import type { StorageService } from './storage.service';
-import type { ThumbnailsService } from './thumbnails.service';
 
 // ffmpeg is the server's, not the test's: the re-encode itself is checked in
 // chat-voice.spec.ts where ffmpeg is installed.
@@ -78,7 +77,6 @@ function harness(
     db as unknown as DatabaseService,
     storage as unknown as StorageService,
     quota as unknown as QuotaService,
-    {} as ThumbnailsService,
   );
   return { files, db, storage, quota, queries };
 }

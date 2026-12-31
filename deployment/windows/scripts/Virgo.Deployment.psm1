@@ -761,7 +761,28 @@ function Invoke-VirgoApplicationStart {
     }
   }
   if ($failed.Count -gt 0) { throw "Smoke tests failed: $((@($failed | ForEach-Object { $_.Name + '=' + $_.Detail })) -join '; ')" }
+  Start-VirgoMediaWorkers $Context
   return [pscustomobject]@{ Health = $health.Results; Smoke = $smoke }
+}
+
+function Start-VirgoMediaWorkers {
+  # Recreates the media workers on the release just started. Never fails the
+  # deployment: while no worker is running the API makes the previews and
+  # films itself, and emails the owners about it.
+  #
+  # A compose file from before the workers has no such service, and an older
+  # release rolled back to has no such program in its image: its workers then
+  # restart over and over while its API does the work, as it always did.
+  param([Parameter(Mandatory = $true)]$Context)
+  try {
+    $listed = Invoke-VirgoCommand $Context 'docker' @('compose', '-f', $Context.ComposePath, 'config', '--services') -AllowFailure
+    $services = @(@($listed.Output) | ForEach-Object { ([string]$_).Trim() })
+    if ($listed.ExitCode -ne 0 -or $services -notcontains 'media-worker') { return }
+    $started = Invoke-VirgoCommand $Context 'docker' @('compose', '-f', $Context.ComposePath, 'up', '-d', '--no-deps', '--force-recreate', 'media-worker') -AllowFailure
+    if ($started.ExitCode -ne 0) { Write-VirgoLog $Context 'The media workers could not be recreated on this release. Any still running are from the last one; with none running, the API makes previews and films.' 'WARN' }
+  } catch {
+    Write-VirgoLog $Context "The media workers could not be recreated on this release: $($_.Exception.Message)" 'WARN'
+  }
 }
 
 function Invoke-VirgoImageRetention {
@@ -921,7 +942,7 @@ function Invoke-VirgoDeployment {
       Write-VirgoLog $context "DRY RUN would update only IMAGE_TAG=$Tag in .env."
       Write-VirgoLog $context 'DRY RUN would pull api, web and dashboard, then refuse to go on unless each pulled image carries the marker digest.'
       Write-VirgoLog $context 'DRY RUN would run: docker compose -f docker-compose.prod.yml run --rm --no-deps api node dist/database/migrate-cli.js'
-      Write-VirgoLog $context 'DRY RUN would recreate: api, then web and dashboard; cloudflared/postgres/pgAdmin remain untouched.'
+      Write-VirgoLog $context 'DRY RUN would recreate: api, then web and dashboard, then the media workers if the compose file has them; cloudflared/postgres/pgAdmin remain untouched.'
       Write-VirgoLog $context 'DRY RUN would check Docker health, local API readiness, local web/dashboard, public API/web/site, and cloudflared state.'
       return [pscustomobject]@{ ExitCode = 0; Status = 'dry-run'; Tag = $Tag; Current = $current; LogPath = $null }
     }

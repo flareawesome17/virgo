@@ -1,50 +1,30 @@
 import { Module } from '@nestjs/common';
-import { StorageConfig } from './storage.config';
 import { StorageController } from './storage.controller';
-import { StorageService } from './storage.service';
-import { DownloadCacheService } from './download-cache.service';
 import { DownloadSlotsService } from './download-slots.service';
 import { ZipCacheService } from './zip-cache.service';
-import { ThumbnailsService } from './thumbnails.service';
-import { HlsService } from './hls.service';
-import { MediaLinkService } from './media-link.service';
-import { MediaProcessingService } from './media-processing.service';
+import { MediaAlertsService } from './media-alerts.service';
+import { MediaModule } from './media.module';
 import { MediaSweepService } from './media-sweep.service';
-import { DisplayBackfillService } from './display-backfill.service';
-import { PreviewRetryService } from './preview-retry.service';
-import { FilmPosterService } from './film-poster.service';
 import { SupportFilesService } from './support-files.service';
 import { ReceiptFilesService } from './receipt-files.service';
 import { ChatFilesService } from './chat-files.service';
 import { UploadHandoffService } from './upload-handoff.service';
 import { UploadReservationSweepService } from './upload-reservation-sweep.service';
-import { HeicConverter } from './heic/heic-converter.service';
-import { HeicSweepService } from './heic/heic-sweep.service';
-import { FilmShapeSweepService } from './film-shape-sweep.service';
 import { PhotoReplaceService } from './photo-replace.service';
 
+// What a media worker runs too is in MediaModule. What is provided here runs in
+// the API alone.
 @Module({
+  imports: [MediaModule],
   controllers: [StorageController],
   providers: [
     UploadHandoffService,
     UploadReservationSweepService,
-    HeicConverter,
-    HeicSweepService,
     PhotoReplaceService,
-    StorageConfig,
-    StorageService,
-    DownloadCacheService,
     DownloadSlotsService,
     ZipCacheService,
-    ThumbnailsService,
-    MediaLinkService,
-    MediaProcessingService,
-    FilmShapeSweepService,
-    HlsService,
     MediaSweepService,
-    DisplayBackfillService,
-    PreviewRetryService,
-    FilmPosterService,
+    MediaAlertsService,
     SupportFilesService,
     ReceiptFilesService,
     ChatFilesService,
@@ -61,15 +41,9 @@ import { PhotoReplaceService } from './photo-replace.service';
   // FilmPosterService because posting a film to a showcase makes its poster
   // frame when the film has none yet.
   exports: [
-    StorageService,
-    DownloadCacheService,
+    MediaModule,
     DownloadSlotsService,
     ZipCacheService,
-    StorageConfig,
-    ThumbnailsService,
-    MediaLinkService,
-    HlsService,
-    FilmPosterService,
     SupportFilesService,
     ReceiptFilesService,
     ChatFilesService,

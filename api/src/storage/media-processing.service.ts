@@ -1,17 +1,16 @@
 import { execFile } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { takenAtFromVideoTags } from './capture-time';
 import { FilmPosterService } from './film-poster.service';
-import { RAW_CONTENT_TYPES } from './raw/raw-types';
 import { scaleLongEdge } from './frame-scale';
 import { MediaLinkService, proxyKeyFor } from './media-link.service';
 import { remoteInputArgs } from './remote-input';
 import { StorageService } from './storage.service';
 import { ThumbnailsService } from './thumbnails.service';
+import { claimNextUploadSql, HAND_BACK_SQL } from './upload-queue-sql';
 
 const run = promisify(execFile);
 
@@ -61,7 +60,7 @@ export function afterFailure(
  * second tick claims a film that is still encoding and both write the same
  * output. It must stay comfortably above PROXY_TIMEOUT_MS.
  */
-const CLAIM_LEASE_MINUTES = 45;
+const CLAIM_LEASE_MINUTES = 60;
 
 /**
  * Files processed at once. Two, not four.
@@ -74,9 +73,13 @@ const CLAIM_LEASE_MINUTES = 45;
  *
  * Measured on production (6 cores): one 4K HEVC film uses 4.4 of them and
  * 880 MB, and B2 delivers about 21 Mbit/s. Two already fill the machine, so a
- * third would only make all three slower.
+ * third would only make all three slower. Two is for the machine, not for each
+ * process: a media worker takes one, because there are two workers.
  */
-const SLOTS = 2;
+export const FILM_SLOTS = 2;
+
+/** See HAND_BACK_SQL. ffmpeg outlives this process by as long as its container. */
+const HAND_BACK_SECONDS = 60;
 
 /**
  * Presigned source URLs have to outlive the whole job, not just the probe.
@@ -85,8 +88,30 @@ const SLOTS = 2;
  */
 const SOURCE_URL_TTL_SECONDS = 60 * 60;
 
-/** Ceiling on one proxy encode. Must stay well under CLAIM_LEASE_MINUTES. */
-const PROXY_TIMEOUT_MS = 20 * 60_000;
+/**
+ * Ceiling on one proxy encode. Must stay well under CLAIM_LEASE_MINUTES.
+ *
+ * Twice what a long film needs with the machine to itself: a media worker
+ * gives way to the API and Postgres for CPU, so the same film can take
+ * longer on a busy day.
+ */
+const PROXY_TIMEOUT_MS = 40 * 60_000;
+
+/**
+ * Tries before a film goes without a playback copy because its encode was
+ * killed, by the timeout or for the memory it took. That says the machine was
+ * busy, not that the film cannot be encoded, so it gets a second one. No
+ * more: until then the film shows as "Preparing".
+ */
+const KILLED_ENCODE_TRIES = 2;
+
+/** An encode that was stopped from outside rather than failing by itself. */
+class EncodeKilledError extends Error {}
+
+const wasKilled = (error: unknown): boolean => {
+  const { killed, signal } = (error ?? {}) as { killed?: boolean; signal?: string | null };
+  return killed === true || Boolean(signal);
+};
 
 /** Longest edge of the proxy rendition. 1280 is 720p landscape. */
 const PROXY_EDGE = 1280;
@@ -228,23 +253,18 @@ export async function probeMedia(sourceUrl: string): Promise<ProbeResult> {
 
 const CLAIMED_COLUMNS = 'f.key, f.content_type, f.processing_attempts, f.poster_key';
 
-/** The next upload that is due, leased. $1 = lease minutes, $2 = RAW types. */
-export const CLAIM_PENDING_SQL = `update user_files f
-    set processing_attempts = f.processing_attempts + 1,
-        next_processing_at = now() + ($1 * interval '1 minute')
-  where f.key = (
-          select key
-            from user_files
-           where processing_status = 'pending'
-             and coalesce(next_processing_at, created_at) <= now()
-             -- A camera RAW is ThumbnailsService's alone: ffprobe reads a
-             -- TIFF-shaped one as its 160 px preview, and a CR3 as a film.
-             and (content_type is null or not (lower(content_type) = any($2::text[])))
-           order by coalesce(next_processing_at, created_at), created_at
-           for update skip locked
-           limit 1
-        )
-  returning ${CLAIMED_COLUMNS}`;
+/**
+ * The next film or sound file that is due, leased. $1 = lease minutes.
+ *
+ * Every photograph is ThumbnailQueueService's. This queue used to take them
+ * too, probed them with ffprobe and marked them `ready`: one whose thumbnail
+ * had been lost with a restarted API was then done for good without one, and
+ * a camera RAW was read as its 160 px preview, or as a film.
+ */
+export const CLAIM_PENDING_SQL = claimNextUploadSql(
+  "(content_type is null or lower(content_type) not like 'image/%')",
+  CLAIMED_COLUMNS,
+);
 
 /**
  * The most recently failed film or sound file that is due again, leased.
@@ -284,7 +304,7 @@ export const CLAIM_FAILED_SQL = `update user_files f
  * copy is still being made.
  */
 @Injectable()
-export class MediaProcessingService {
+export class MediaProcessingService implements OnModuleDestroy {
   private readonly logger = new Logger(MediaProcessingService.name);
 
   constructor(
@@ -298,8 +318,9 @@ export class MediaProcessingService {
   /** Slots looking for a file or working on one. */
   private open = 0;
 
-  /** Files being processed right now. */
-  private working = 0;
+  /** Uploads being processed right now, by key, and films being tried again. */
+  private readonly inHand = new Set<string>();
+  private stopping = false;
 
   /** A failed file is being claimed or tried again. One at a time. */
   private retrying = false;
@@ -311,28 +332,31 @@ export class MediaProcessingService {
    * would have kept the sweep waiting every minute for nothing.
    */
   get busy(): boolean {
-    return this.working > 0;
+    return this.inHand.size > 0;
   }
 
   /**
    * Opens whichever slots are free. Each keeps taking the next file until
    * nothing is due, so a short clip's slot does not wait for a long film in
    * the other one, as it did when files were taken two at a time.
+   *
+   * `mine` is asked before each file: an API that was standing in for the
+   * media workers stops taking films when they are back.
    */
-  @Cron(CronExpression.EVERY_MINUTE)
-  async processPending(): Promise<void> {
-    const slots: Promise<void>[] = [];
-    while (this.open < SLOTS) {
+  async processPending(slots = FILM_SLOTS, mine: () => boolean = () => true): Promise<void> {
+    const running: Promise<void>[] = [];
+    while (this.open < slots) {
       this.open += 1;
-      slots.push(this.runSlot());
+      running.push(this.runSlot(mine));
     }
-    await Promise.all(slots);
+    await Promise.all(running);
   }
 
   /** Never throws: what stops one slot must not take the other with it. */
-  private async runSlot(): Promise<void> {
+  private async runSlot(mine: () => boolean): Promise<void> {
+    const more = () => !this.stopping && mine();
     try {
-      while ((await this.processNext()) || (await this.retryNext()));
+      while (more() && ((await this.processNext()) || (await this.retryNext())));
     } catch (error) {
       // The database, most likely. A claimed file comes round again when its
       // lease runs out, and the slot opens again next minute.
@@ -345,10 +369,7 @@ export class MediaProcessingService {
   }
 
   private async processNext(): Promise<boolean> {
-    const file = await this.db.queryOne<PendingMedia>(CLAIM_PENDING_SQL, [
-      CLAIM_LEASE_MINUTES,
-      RAW_CONTENT_TYPES,
-    ]);
+    const file = await this.db.queryOne<PendingMedia>(CLAIM_PENDING_SQL, [CLAIM_LEASE_MINUTES]);
     if (!file) return false;
     await this.work(file);
     return true;
@@ -360,7 +381,7 @@ export class MediaProcessingService {
    * thumbnail. A burst is when it would fail again.
    */
   private async retryNext(): Promise<boolean> {
-    if (this.retrying || this.working > 0 || this.thumbs.busy) return false;
+    if (this.retrying || this.busy || this.thumbs.busy) return false;
     this.retrying = true;
     try {
       const file = await this.db.queryOne<PendingMedia>(CLAIM_FAILED_SQL, [
@@ -378,12 +399,24 @@ export class MediaProcessingService {
   }
 
   private async work(file: PendingMedia): Promise<void> {
-    this.working += 1;
+    this.inHand.add(file.key);
     try {
       await this.processOne(file);
     } finally {
-      this.working -= 1;
+      this.inHand.delete(file.key);
     }
+  }
+
+  /**
+   * Films cut off by a restart start again a minute later rather than when
+   * their lease runs out. One that was being tried again keeps its own wait.
+   */
+  async onModuleDestroy(): Promise<void> {
+    this.stopping = true;
+    if (this.inHand.size === 0) return;
+    await this.db
+      .query(HAND_BACK_SQL, [[...this.inHand], HAND_BACK_SECONDS])
+      .catch(() => undefined);
   }
 
   private async processOne(file: PendingMedia): Promise<void> {
@@ -444,7 +477,11 @@ export class MediaProcessingService {
         if (!file.poster_key) {
           await this.posters.attach(file.key, sourceUrl, durationMs, video.color_transfer ?? null);
         }
-        proxyKey = await this.createProxy(file.key, sourceUrl, width, height);
+        try {
+          proxyKey = await this.createProxy(file.key, sourceUrl, width, height);
+        } catch (error) {
+          if (file.processing_attempts < KILLED_ENCODE_TRIES) throw error;
+        }
       }
 
       await this.db.query(
@@ -494,15 +531,19 @@ export class MediaProcessingService {
    * chosen for an edit suite rather than for a phone on mobile data. This is
    * the copy a player actually gets.
    *
-   * **Never throws**, on the same reasoning as `ThumbnailsService.generate`:
-   * the metadata is already computed by the time this runs, and losing it to
-   * a failed encode would cost the gallery the film's length and shape as
-   * well as its playback. A null proxy means the player falls back to the
-   * original, which is exactly what shipped before this existed.
+   * Null when the film cannot be encoded, on the same reasoning as
+   * `ThumbnailsService.generate`: the metadata is already computed by the
+   * time this runs, and losing it to a failed encode would cost the gallery
+   * the film's length and shape as well as its playback. A null proxy means
+   * the player falls back to the original, which is exactly what shipped
+   * before this existed.
    *
-   * The consequence is that a failure is not retried by the queue — the job
-   * still completes. `proxy_key is null` is the backfill predicate, and the
-   * `update` at the end of migration 060 is the tool.
+   * The consequence is that such a failure is not retried by the queue — the
+   * job still completes. `proxy_key is null` is the backfill predicate, and
+   * the `update` at the end of migration 060 is the tool.
+   *
+   * Throws EncodeKilledError, and nothing else, when the encode was killed:
+   * the same film may well finish the next time.
    *
    * Public for FilmShapeSweep, which re-encodes a proxy the old probe made
    * the wrong shape.
@@ -572,6 +613,7 @@ export class MediaProcessingService {
       this.logger.warn(
         `Proxy failed for ${key}: ${error instanceof Error ? error.message : String(error)}`,
       );
+      if (wasKilled(error)) throw new EncodeKilledError('The playback copy took too long or too much memory');
       return null;
     }
   }

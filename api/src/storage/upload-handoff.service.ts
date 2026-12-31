@@ -6,7 +6,7 @@ import {
   type HandoffFile,
   type HandoffTicket,
 } from './storage.service';
-import { ThumbnailsService } from './thumbnails.service';
+import { ThumbnailQueueService } from './thumbnail-queue.service';
 
 /**
  * Background uploads, the server's half (docs/BACKGROUND_UPLOADS.md).
@@ -74,7 +74,7 @@ export class UploadHandoffService {
   constructor(
     private readonly db: DatabaseService,
     private readonly storage: StorageService,
-    private readonly thumbs: ThumbnailsService,
+    private readonly previews: ThumbnailQueueService,
   ) {}
 
   /**
@@ -234,7 +234,8 @@ export class UploadHandoffService {
       });
       if (found.state === 'filed') {
         await this.close(row.key, 'filed', null);
-        this.thumbnail(row.key, found.contentType ?? row.content_type, found.size);
+        // As after a phone's confirm.
+        this.previews.ask(row.key);
         return { key: row.key, state: 'filed', size: found.size };
       }
       if (found.state === 'gone') {
@@ -289,17 +290,6 @@ export class UploadHandoffService {
         where key = $1`,
       [key, lastError],
     );
-  }
-
-  /** As after a phone's confirm: made in the background, never awaited. */
-  private thumbnail(key: string, contentType: string | null, size: number): void {
-    const failed = (err: unknown) =>
-      this.logger.error(`Background thumbnail failed for ${key}: ${String(err)}`);
-    try {
-      this.thumbs.generateOnce(key, contentType, size).catch(failed);
-    } catch (err) {
-      failed(err);
-    }
   }
 }
 

@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { hlsPrefixFor, MediaLinkService } from './media-link.service';
 import { displayShape, MediaProcessingService, probeMedia } from './media-processing.service';
@@ -31,7 +30,7 @@ const DEFAULT_PER_MINUTE = 20;
 const MAX_SHAPE_ATTEMPTS = 3;
 
 /** Held while a film is measured and, maybe, re-encoded. */
-const SHAPE_LEASE_MINUTES = 45;
+const SHAPE_LEASE_MINUTES = 60;
 
 /** The source URL outlives the encode, as in MediaProcessingService. */
 const SOURCE_URL_TTL_SECONDS = 60 * 60;
@@ -145,7 +144,6 @@ export class FilmShapeSweepService {
     this.perMinute = Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : DEFAULT_PER_MINUTE;
   }
 
-  @Cron(CronExpression.EVERY_MINUTE)
   async tick(): Promise<void> {
     if (this.running || !this.mediaLink.isConfigured) return;
     this.running = true;

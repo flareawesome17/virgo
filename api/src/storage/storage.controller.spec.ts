@@ -6,6 +6,7 @@ import { StorageConfig } from './storage.config';
 import { StorageController } from './storage.controller';
 import type { PhotoReplaceService } from './photo-replace.service';
 import type { StorageService } from './storage.service';
+import type { ThumbnailQueueService } from './thumbnail-queue.service';
 import type { ThumbnailsService } from './thumbnails.service';
 import type { UploadHandoffService } from './upload-handoff.service';
 
@@ -60,7 +61,6 @@ function controllerOver({
   const thumbs = {
     normaliseCover: jest.fn(async () => cover),
     normaliseAvatar: jest.fn(async () => avatar),
-    generateOnce: jest.fn(async () => null),
     generate: jest.fn(async () => null),
   };
   const values: Record<string, string> = { CDN_BASE_URL: 'https://cdn.virgo.test' };
@@ -68,6 +68,7 @@ function controllerOver({
     get: (key: string, fallback?: string) => values[key] ?? fallback,
   } as unknown as ConfigService);
   const handoffs = { markFiled: jest.fn(async () => undefined) };
+  const previews = { ask: jest.fn() };
   const controller = new StorageController(
     storage as unknown as StorageService,
     thumbs as unknown as ThumbnailsService,
@@ -75,8 +76,9 @@ function controllerOver({
     handoffs as unknown as UploadHandoffService,
     {} as unknown as PhotoReplaceService,
     new DownloadSlotsService(),
+    previews as unknown as ThumbnailQueueService,
   );
-  return { controller, storage, thumbs, handoffs };
+  return { controller, storage, thumbs, handoffs, previews };
 }
 
 beforeEach(() => {
@@ -136,14 +138,14 @@ describe('StorageController.confirm', () => {
     expect(refused.storage.deleteObject).toHaveBeenCalledWith(ME, AVATAR);
   });
 
-  it('thumbnails an album upload once, and keeps the album it was filed under', async () => {
-    // generateOnce, not generate: a confirm the app sends again must not read
-    // and decode the same original a second time.
-    const { controller, storage, thumbs } = controllerOver();
+  it('asks the queue for an album upload\'s previews, and makes none itself', async () => {
+    // Whoever is free makes them, a media worker or this process. Making them
+    // here is what let one slow batch of uploads hold up the whole API.
+    const { controller, storage, thumbs, previews } = controllerOver();
 
     await controller.confirm(ME, { key: PHOTO, albumId: 'album-1' });
 
-    expect(thumbs.generateOnce).toHaveBeenCalledWith(PHOTO, 'image/jpeg', 4_000_000);
+    expect(previews.ask).toHaveBeenCalledWith(PHOTO);
     expect(thumbs.generate).not.toHaveBeenCalled();
     expect(storage.statObject).toHaveBeenCalledWith(ME, PHOTO, 'album-1', undefined, undefined);
   });
@@ -160,57 +162,6 @@ describe('StorageController.confirm', () => {
     });
 
     expect(storage.statObject).toHaveBeenCalledWith(ME, PHOTO, 'album-1', 'IMG_0001.JPG', at);
-  });
-
-  it('answers once the object is verified, without waiting for the thumbnail', async () => {
-    // A thumbnail can take seconds for a large TIFF or a HEIC; the uploader
-    // only needs to know the bytes landed.
-    const { controller, thumbs } = controllerOver();
-    let finish: (value: string | null) => void = () => undefined;
-    thumbs.generateOnce.mockImplementationOnce(
-      () => new Promise<null>((resolve) => (finish = resolve as typeof finish)),
-    );
-
-    await expect(controller.confirm(ME, { key: PHOTO, albumId: 'album-1' })).resolves.toEqual({
-      exists: true,
-      size: 4_000_000,
-      contentType: 'image/jpeg',
-    });
-    expect(thumbs.generateOnce).toHaveBeenCalledWith(PHOTO, 'image/jpeg', 4_000_000);
-    finish(null);
-  });
-
-  it('logs a background thumbnail that rejects, and still confirms', async () => {
-    const { controller, thumbs } = controllerOver();
-    thumbs.generateOnce.mockImplementationOnce(async () => {
-      throw new Error('decoder crashed');
-    });
-
-    await expect(controller.confirm(ME, { key: PHOTO })).resolves.toEqual(
-      expect.objectContaining({ exists: true }),
-    );
-    // Let the rejected thumbnail settle into its catch.
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(Logger.prototype.error).toHaveBeenCalledWith(
-      expect.stringContaining(PHOTO),
-    );
-    expect(Logger.prototype.error).toHaveBeenCalledWith(
-      expect.stringContaining('decoder crashed'),
-    );
-  });
-
-  it('logs a thumbnail that throws before it starts, and still confirms', async () => {
-    const { controller, thumbs } = controllerOver();
-    thumbs.generateOnce.mockImplementationOnce((() => {
-      throw new Error('not a promise');
-    }) as unknown as () => Promise<null>);
-
-    await expect(controller.confirm(ME, { key: PHOTO })).resolves.toEqual(
-      expect.objectContaining({ exists: true }),
-    );
-    expect(Logger.prototype.error).toHaveBeenCalledWith(
-      expect.stringContaining('not a promise'),
-    );
   });
 
   it('still waits for an avatar or cover re-encode before answering', async () => {
@@ -247,14 +198,14 @@ describe('StorageController.confirm', () => {
   });
 
   it('does nothing more for an upload that never landed', async () => {
-    const { controller, thumbs } = controllerOver({ exists: false });
+    const { controller, thumbs, previews } = controllerOver({ exists: false });
 
     await expect(controller.confirm(ME, { key: COVER })).resolves.toEqual({
       exists: false,
       size: 0,
     });
     expect(thumbs.normaliseCover).not.toHaveBeenCalled();
-    expect(thumbs.generateOnce).not.toHaveBeenCalled();
+    expect(previews.ask).not.toHaveBeenCalled();
   });
 });
 

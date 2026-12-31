@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { MediaLinkService } from './media-link.service';
 import { isStorageUnreachable } from './storage-outage';
@@ -137,7 +136,6 @@ export class DisplayBackfillService {
     this.perMinute = Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : DEFAULT_PER_MINUTE;
   }
 
-  @Cron(CronExpression.EVERY_MINUTE)
   async refreshPending(): Promise<void> {
     if (this.running || this.perMinute === 0) return;
     // Without the media host there is nowhere to write a copy, and a file

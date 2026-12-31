@@ -31,7 +31,6 @@ import {
   EXTENSION_BY_CONTENT_TYPE,
 } from './storage.config';
 import { StorageService } from './storage.service';
-import { ThumbnailsService } from './thumbnails.service';
 
 /**
  * What a photo sent in a chat may be: what the phone and the browser send
@@ -252,7 +251,6 @@ export class ChatFilesService {
     private readonly db: DatabaseService,
     private readonly storage: StorageService,
     private readonly quota: QuotaService,
-    private readonly thumbs: ThumbnailsService,
   ) {}
 
   /**
@@ -748,15 +746,7 @@ export class ChatFilesService {
       sizeBytes: Number(row.size_bytes),
       name: row.name,
     });
-    const failed = (err: unknown) =>
-      this.logger.error(`Thumbnail for a chat photo filed to an album failed: ${String(err)}`);
-    try {
-      this.thumbs
-        .generateOnce(copied.key, copied.contentType ?? row.content_type, copied.size)
-        .catch(failed);
-    } catch (err) {
-      failed(err);
-    }
+    // Recording the copy put it in the queue for its previews.
     return { key: copied.key };
   }
 

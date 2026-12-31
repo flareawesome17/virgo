@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { MediaLinkService } from './media-link.service';
 import { isStorageUnreachable } from './storage-outage';
@@ -147,7 +146,6 @@ export class PreviewRetryService {
     this.perMinute = Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : DEFAULT_PER_MINUTE;
   }
 
-  @Cron(CronExpression.EVERY_MINUTE)
   async retryFailed(): Promise<void> {
     if (this.running || this.perMinute === 0) return;
     // Without storage there is nothing to read, and without the media host

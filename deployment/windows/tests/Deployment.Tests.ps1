@@ -71,6 +71,8 @@ function New-TestAdapter {
     [switch]$MigrationFailure,
     [switch]$TargetHealthFailure,
     [switch]$PreviousImagesGone,
+    [switch]$MediaWorkers,
+    [switch]$MediaWorkerFailure,
     # Tags whose dashboard image turns out, once pulled, not to be the marker's.
     [string[]]$MovedTags = @()
   )
@@ -86,6 +88,8 @@ function New-TestAdapter {
     MigrationFailure = [bool]$MigrationFailure
     TargetHealthFailure = [bool]$TargetHealthFailure
     PreviousImagesGone = [bool]$PreviousImagesGone
+    MediaWorkers = [bool]$MediaWorkers
+    MediaWorkerFailure = [bool]$MediaWorkerFailure
     MovedTags = $MovedTags
     PulledTags = New-Object System.Collections.ArrayList
     # What each release's marker records, by tag and service.
@@ -135,6 +139,13 @@ function New-TestAdapter {
       if ($behavior.MigrationFailure) { return [pscustomobject]@{ ExitCode = 1; Output = @('simulated migration failure') } }
       return [pscustomobject]@{ ExitCode = 0; Output = @('No pending migrations') }
     }
+
+    if ($joined -like 'compose * config --services') {
+      $names = @('postgres', 'api', 'web', 'dashboard')
+      if ($behavior.MediaWorkers) { $names += 'media-worker' }
+      return [pscustomobject]@{ ExitCode = 0; Output = $names }
+    }
+    if ($behavior.MediaWorkerFailure -and $joined -like 'compose * up * media-worker') { return [pscustomobject]@{ ExitCode = 1; Output = @('simulated worker failure') } }
 
     if ($joined -like 'compose * up *') {
       $tagLine = Get-Content -LiteralPath (Join-Path $behavior.Root '.env') | Where-Object { $_ -match '^IMAGE_TAG=' }
@@ -390,6 +401,39 @@ Invoke-Test 'migration failure restores tag and never starts new application' {
     Assert-True ($trace -notlike '*--force-recreate*') 'no app container may be recreated'
     Assert-True ((Read-VirgoEnv (Join-Path $root '.env')).Values.IMAGE_TAG -eq 'v1.0.1') 'tag must be restored'
     Assert-True (@(Get-ChildItem (Join-Path $root 'backups') -Filter '*.dump').Count -eq 1) 'verified backup must remain'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'media workers are recreated last, after the smoke tests' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root -MediaWorkers
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter
+    Assert-True ($result.Status -eq 'healthy') 'deployment must succeed'
+    $trace = @($mock.Behavior.Trace)
+    $workers = [array]::IndexOf($trace, (@($trace | Where-Object { $_ -like '*--force-recreate media-worker' })[0]))
+    $smoke = [array]::IndexOf($trace, (@($trace | Where-Object { $_ -like '*exec virgo-dashboard node*' })[0]))
+    Assert-True ($workers -gt $smoke -and $smoke -ge 0) 'workers must start after the smoke tests'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'media workers that do not start never fail or roll back a release' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root -MediaWorkers -MediaWorkerFailure
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter
+    Assert-True ($result.Status -eq 'healthy') 'deployment must still succeed'
+    Assert-True ((Read-VirgoEnv (Join-Path $root '.env')).Values.IMAGE_TAG -eq 'v1.0.2') 'tag must be the new release'
+  } finally { Remove-TestRoot $root }
+}
+
+Invoke-Test 'a compose file without media workers is deployed as before' {
+  $root = New-TestRoot
+  try {
+    $mock = New-TestAdapter $root
+    $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter
+    Assert-True ($result.Status -eq 'healthy') 'deployment must succeed'
+    Assert-True (($mock.Behavior.Trace -join ' ') -notlike '*up*media-worker*') 'no worker may be started'
   } finally { Remove-TestRoot $root }
 }
 
