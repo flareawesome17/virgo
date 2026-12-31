@@ -240,7 +240,9 @@ export function useAlbumFiles(
   const kept = useKeptAlbum(albumId);
   const offlineFiles = useMemo(() => {
     if (query.data || !(query.isError || query.isPaused) || !kept || filter.section || filter.picked) return null;
-    if (filter.kind && filter.kind !== 'image') return [];
+    // Only photos are kept, so its films and recordings did not load. An
+    // empty list said that the album has none.
+    if (filter.kind && filter.kind !== 'image') return null;
     return filter.order === 'oldest' ? [...kept.album.files].reverse() : kept.album.files;
   }, [query.data, query.isError, query.isPaused, kept, filter.section, filter.picked, filter.kind, filter.order]);
 

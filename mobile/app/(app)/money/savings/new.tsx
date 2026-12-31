@@ -36,6 +36,7 @@ import { SAVING_STARTS, savingGlyph } from '@/components/money/SavingBits';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { PALETTES } from '@/theme';
 
 /** Where the form closes to when nothing is behind it. */
@@ -67,6 +68,8 @@ const Peso = () => <Text className="text-muted-foreground text-control font-semi
  * make the saving say more, and each can be left for later.
  */
 export default function SavingFormScreen() {
+  // A form half filled is not restarted under: see useHoldUpdates.
+  useHoldUpdates();
   const { edit } = useLocalSearchParams<{ edit?: string }>();
   const isEdit = !!edit;
   const { isDark } = useTheme();

@@ -105,20 +105,25 @@ function TicketList({ onOpen }: { onOpen: (id: string) => void }) {
   // word (board 333).
   const [written, setWritten] = useState(false);
 
-  const cancel = () => {
-    if (!written) return setComposing(false);
+  // Before `go`, when it would take what is written with it: Cancel, and a
+  // request opened from the list below.
+  const leaveDraft = (go: () => void) => {
+    if (!composing || !written) return go();
     confirm.ask({
       title: 'Discard this request?',
       message: 'What you wrote will be lost.',
       confirmLabel: 'Discard',
       busyLabel: 'Discarding…',
       cancelLabel: 'Keep writing',
-      onConfirm: () => {
-        setWritten(false);
-        setComposing(false);
-      },
+      onConfirm: () => {},
+      onDone: go,
     });
   };
+  const cancel = () =>
+    leaveDraft(() => {
+      setWritten(false);
+      setComposing(false);
+    });
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -194,7 +199,7 @@ function TicketList({ onOpen }: { onOpen: (id: string) => void }) {
                       <ChevronRightIcon size={16} color={palette.mutedForeground} />
                     </View>
                   }
-                  onPress={() => onOpen(t.id)}
+                  onPress={() => leaveDraft(() => onOpen(t.id))}
                   accessibilityLabel={`${t.subject}, ${status.label}, ${note}`}
                 />
               );

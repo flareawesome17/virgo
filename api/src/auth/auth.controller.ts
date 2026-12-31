@@ -260,6 +260,7 @@ export class AuthController {
     @Headers('cf-connecting-ip') ip?: string,
   ) {
     return this.auth.signInWithApple(dto.identityToken, dto.nonce, dto.displayName, {
+      unpause: dto.unpause === true,
       userAgent,
       origin,
       country,

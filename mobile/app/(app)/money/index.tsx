@@ -674,6 +674,17 @@ export default function MoneyScreen() {
         <FilterChip label="Income" on={filter === 'income'} onPress={() => setFilter('income')} />
         <FilterChip label="Expenses" on={filter === 'expense'} onPress={() => setFilter('expense')} />
       </View>
+
+      {/* In their own place: left out, a booking waiting to be recorded looked
+          like none. Not when the entries failed too, which says it for both. */}
+      {offers.loadFailed && offers.data === undefined && !(list.loadFailed && list.entries.length === 0) ? (
+        <View className="mt-5 gap-2.5">
+          <SectionHeading>From your bookings</SectionHeading>
+          <FormCard>
+            <LoadFailed inline what="your bookings" onRetry={() => void offers.refetch()} />
+          </FormCard>
+        </View>
+      ) : null}
     </View>
   );
 

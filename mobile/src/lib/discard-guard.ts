@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
-import { Alert } from 'react-native';
 import { useNavigation } from 'expo-router';
 import { usePreventRemove } from '@react-navigation/native';
+import { askDiscard } from './ask-discard';
 
 /**
  * Asks before a form with something typed in it is thrown away.
@@ -35,17 +35,10 @@ export function useDiscardGuard(values: unknown, ready = true): {
       navigation.dispatch(data.action);
       return;
     }
-    Alert.alert('Discard your changes?', 'What you have typed here will be lost.', [
-      { text: 'Keep editing', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          leaving.current = true;
-          navigation.dispatch(data.action);
-        },
-      },
-    ]);
+    askDiscard(() => {
+      leaving.current = true;
+      navigation.dispatch(data.action);
+    });
   });
 
   const allowLeave = useCallback(() => {

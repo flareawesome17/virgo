@@ -365,6 +365,8 @@ function ReferralCard() {
  */
 export default function RewardsScreen() {
   const { offers, isLoading, loadFailed, refetch } = usePromoOffers();
+  // The cards below ask for it; here so a pull reloads it too.
+  const { refetch: refetchCode } = useReferralCode();
   const [claimed, setClaimed] = useState<ClaimedPromo | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const pageBottom = usePageBottom();
@@ -373,7 +375,7 @@ export default function RewardsScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await refetch();
+    await Promise.all([refetch(), refetchCode()]);
     setRefreshing(false);
   };
 
@@ -383,8 +385,6 @@ export default function RewardsScreen() {
 
       {isLoading ? (
         <CardListSkeleton count={3} />
-      ) : loadFailed ? (
-        <LoadFailed what="your rewards" onRetry={() => void refetch()} />
       ) : (
         // The code box is near the end of the page: the frame scrolls it clear
         // of the keyboard, which a plain ScrollView left on Android.
@@ -402,7 +402,13 @@ export default function RewardsScreen() {
               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
             }
           >
-            {offers.length === 0 ? (
+            {loadFailed && offers.length === 0 ? (
+              // In the offers' place only. It took the whole page, and the
+              // code you share and the box for a friend's went with it.
+              <FormCard>
+                <LoadFailed compact what="your rewards" onRetry={() => void refetch()} />
+              </FormCard>
+            ) : offers.length === 0 ? (
               <FormCard>
                 <EmptyState
                   compact

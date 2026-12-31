@@ -137,11 +137,14 @@ export default function NotificationDetailScreen() {
   const remove = useDeleteNotifications();
   const confirm = useConfirm();
 
+  // Settled the first time it is here, read or not. Noted only when it was
+  // unread, one opened already read was marked read again the moment you
+  // marked it unread.
   const autoRead = useRef<string | null>(null);
   useEffect(() => {
-    if (!n || n.readAt || autoRead.current === n.id) return;
+    if (!n || autoRead.current === n.id) return;
     autoRead.current = n.id;
-    markRead([n.id]);
+    if (!n.readAt) markRead([n.id]);
   }, [n, markRead]);
 
   if (!n) {

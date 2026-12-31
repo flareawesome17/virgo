@@ -24,6 +24,7 @@ import { ReceiptField, draftOf, receiptBusy, type ReceiptDraft } from '@/compone
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { toastError } from '@/src/lib/toast';
 
 /** Where the form closes to when nothing is behind it. */
@@ -46,6 +47,8 @@ const NUMBER_HINT: Record<PayMethodKind, string> = {
  * Making one the main way to pay asks for nothing; it moves no money.
  */
 export default function PayMethodForm() {
+  // A form half filled is not restarted under: see useHoldUpdates.
+  useHoldUpdates();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const isEdit = Boolean(id);
   const { payMethods, data: listed, error: listError, isFetching, loadFailed, refetch } = useMoneyPayMethods();

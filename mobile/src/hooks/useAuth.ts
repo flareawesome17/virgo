@@ -316,7 +316,7 @@ export function useAuth() {
   });
 
   const signInWithApple = useMutation({
-    mutationFn: async (proof: AppleProof) => {
+    mutationFn: async (proof: AppleProof & { unpause?: boolean }) => {
       try {
         return await authApi.apple(proof);
       } catch (err) {

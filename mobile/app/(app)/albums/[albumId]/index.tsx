@@ -1682,7 +1682,11 @@ export default function AlbumScreen() {
                 <GridSkeleton kind={kind} columns={columns} tile={tile} filmWidth={filmWidth} />
               ) : filesQuery.loadFailed ? (
                 <View className="pt-8">
-                  <LoadFailed compact what="this album" onRetry={() => void filesQuery.refetch()} />
+                  <LoadFailed
+                    compact
+                    what={kind === 'all' ? 'this album' : `the ${kindName}`}
+                    onRetry={() => void filesQuery.refetch()}
+                  />
                 </View>
               ) : nothingShown ? (
                 <View className="pt-8">

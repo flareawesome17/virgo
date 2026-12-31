@@ -199,7 +199,7 @@ export function InsightsPage(params: { year?: string; month?: string }) {
   });
   const [refreshing, setRefreshing] = useState(false);
   const { insights, isLoading, loadFailed, refetch } = useMoneyInsights(year);
-  const { data: repeats } = useMoneyRecurring();
+  const { data: repeats, refetch: refetchRepeats } = useMoneyRecurring();
   // Null until it is known: "None yet" while it loads, or after it failed, is a guess.
   const running = repeats ? repeats.filter((r) => !r.stopped).length : null;
 
@@ -223,7 +223,7 @@ export function InsightsPage(params: { year?: string; month?: string }) {
 
   const refresh = async () => {
     setRefreshing(true);
-    await refetch();
+    await Promise.all([refetch(), refetchRepeats()]);
     setRefreshing(false);
   };
 

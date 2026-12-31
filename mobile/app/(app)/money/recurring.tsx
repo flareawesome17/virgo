@@ -36,6 +36,7 @@ function RecurringRow({
   first,
   open,
   onToggle,
+  onSaved,
   onStop,
   onFieldFocus,
 }: {
@@ -43,6 +44,8 @@ function RecurringRow({
   first: boolean;
   open?: boolean;
   onToggle?: () => void;
+  /** The new amount went through: closes it, if it is still open. */
+  onSaved?: () => void;
   onStop?: () => void;
   onFieldFocus?: () => void;
 }) {
@@ -72,7 +75,7 @@ function RecurringRow({
     update.mutate(
       { id: item.id, amountMinor },
       {
-        onSuccess: onToggle,
+        onSuccess: onSaved,
         onError: (err) => toastError("Couldn't save it", err),
       },
     );
@@ -217,6 +220,7 @@ export default function MoneyRecurringScreen() {
                       first={i === 0}
                       open={open === item.id}
                       onToggle={() => setOpen((current) => (current === item.id ? null : item.id))}
+                      onSaved={() => setOpen((current) => (current === item.id ? null : current))}
                       onStop={() => askStop(item)}
                       onFieldFocus={() => keyboard.onFocus()}
                     />

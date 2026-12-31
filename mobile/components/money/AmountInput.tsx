@@ -3,6 +3,7 @@ import { Text, TextInput, View } from 'react-native';
 import { usePlaceholderColor } from '@/components/Form';
 import { useKeyboardReveal } from '@/components/KeyboardForm';
 import { useCaret } from '@/components/caret';
+import { fieldBlurred, fieldFocused } from '@/src/lib/keyboard';
 import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 
 /**
@@ -42,9 +43,13 @@ export function AmountInput({
         onChangeText={onChangeText}
         onFocus={(event) => {
           setFocused(true);
+          fieldFocused('decimal-pad');
           keyboard.onFocus?.(event);
         }}
-        onBlur={() => setFocused(false)}
+        onBlur={() => {
+          setFocused(false);
+          fieldBlurred();
+        }}
         placeholder="0"
         placeholderTextColor={placeholder}
         keyboardType="decimal-pad"

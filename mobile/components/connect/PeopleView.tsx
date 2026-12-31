@@ -182,21 +182,21 @@ export function PeopleView() {
    * Accepting or declining, once. The row leaves the list as soon as it is
    * answered (useRespondToFriendRequest), so it cannot be answered twice.
    */
-  const answer = (row: Friend, accept: boolean) =>
-    respond.mutate(
-      { id: row.id, accept },
-      {
-        onSuccess: () => {
-          if (accept) tap();
-        },
-        onError: (err) =>
-          toastError(
-            accept ? "Couldn't accept the request" : "Couldn't decline the request",
-            err,
-            () => answer(row, accept),
-          ),
+  const answer = (row: Friend, accept: boolean): void => {
+    // Not callbacks handed to `mutate`: those are kept for the last call only,
+    // so of two quick answers the first could fail without a word.
+    respond.mutateAsync({ id: row.id, accept }).then(
+      () => {
+        if (accept) tap();
       },
+      (err: unknown) =>
+        toastError(
+          accept ? "Couldn't accept the request" : "Couldn't decline the request",
+          err,
+          () => answer(row, accept),
+        ),
     );
+  };
 
   /**
    * A search result says there is a request, and the list it would be in has

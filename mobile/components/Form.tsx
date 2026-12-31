@@ -16,6 +16,7 @@ import { useCaret } from '@/components/caret';
 import { SectionHeading } from '@/components/SectionHeading';
 import { PALETTES } from '@/theme';
 import { useFooterInset, useKeyboardReveal } from '@/components/KeyboardForm';
+import { fieldBlurred, fieldFocused } from '@/src/lib/keyboard';
 import { INK_ROOM } from '@/src/lib/ink-room';
 import { announce } from '@/src/lib/announce';
 import { sayError } from '@/src/lib/say-error';
@@ -165,11 +166,13 @@ export function FormInput({
         {...props}
         onFocus={(event) => {
           setFocused(true);
+          fieldFocused(props.keyboardType);
           keyboard.onFocus?.(event);
           onFocus?.(event);
         }}
         onBlur={(event) => {
           setFocused(false);
+          fieldBlurred();
           onBlur?.(event);
         }}
         onContentSizeChange={(event) => {
@@ -437,6 +440,14 @@ export function FormNotice({
   );
 }
 
+/** The app's line for a failure, less its claim that nothing was changed. */
+function withoutNothing(line: string): string {
+  return line
+    .replace(', so nothing was changed.', '.')
+    .replace(/\s*Nothing was changed\.\s*/g, ' ')
+    .trim();
+}
+
 /**
  * Why a form's save failed, said where you are (boards 262, 263).
  *
@@ -452,6 +463,7 @@ export function FormSaveError({
   thing,
   onReload,
   unsure,
+  partly,
 }: {
   error: unknown;
   /** What failed, as a failure: "Couldn't save". */
@@ -465,8 +477,25 @@ export function FormSaveError({
    * do), so it cannot be promised that nothing was saved.
    */
   unsure?: boolean;
+  /**
+   * What did go through before it failed, when a save is more than one step:
+   * "The role was saved, but not the albums." Takes the place of saying that
+   * nothing was.
+   */
+  partly?: string;
 }) {
   const said = sayError(error, title);
+  if (partly) {
+    const why = said.kind === 'offline' ? 'Check your connection and try again.' : withoutNothing(said.message);
+    return (
+      <FormNotice
+        tone="error"
+        icon={said.kind === 'offline' || said.kind === 'timeout' ? CloudOffIcon : CircleAlertIcon}
+        title={said.title}
+        body={`${partly} ${why} What you chose stays here.`}
+      />
+    );
+  }
   if (said.kind === 'offline') {
     return (
       <FormNotice

@@ -12,6 +12,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { ToastInModal, useToastAbove } from '@/components/ToastHost';
+import { heightAfterSort, onKeySort, rememberKeyboardHeight, useModalKeyboard } from '@/src/lib/keyboard';
 import { useWindowInsets } from '@/src/lib/window-insets';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
@@ -284,18 +285,34 @@ export function BottomSheet({
         useNativeDriver: true,
       }).start();
     };
+    let up = 0;
     const shown = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (event) => {
       const height = event.endCoordinates.height;
+      up = height;
+      rememberKeyboardHeight(height);
       move(Math.max(0, ios ? height - insets.bottom : height), event.duration);
     });
-    const hidden = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', (event) =>
-      move(0, event?.duration),
-    );
+    const hidden = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', (event) => {
+      up = 0;
+      move(0, event?.duration);
+    });
+    // iOS says so each time the keyboard changes height. Android does not, and
+    // from an amount to a note the sheet's button went under the taller one.
+    const stopSort = ios
+      ? undefined
+      : onKeySort(() => {
+          if (!up) return;
+          up = heightAfterSort(up);
+          move(up, 150);
+        });
     return () => {
       shown.remove();
       hidden.remove();
+      stopSort?.();
     };
   }, [mounted, insets.bottom, keyboardShift]);
+
+  useModalKeyboard(mounted && visible);
 
   // A pull on the handle: follows the finger down, and either lets go of the
   // sheet or springs it back. The screen can decline to close (a report that

@@ -1,8 +1,9 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { JobsTabs, TabScreen, useTabBottomInset } from '@/components';
 import type { JobsTab } from '@/components/JobsTabs';
 import { useMarkJobsSeen, useUnseenJobs } from '@/src/hooks';
+import { useChrome } from '@/src/providers/ChromeProvider';
 
 /**
  * Accepts web's spelling as well as this screen's own: the tab is `applied`
@@ -40,6 +41,13 @@ export default function JobsScreen() {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [unseenJobs]),
   );
+
+  // A page changed from outside (a notification) starts with its bars, as one
+  // changed by a tap does: a short list cannot scroll to bring them back.
+  const { reveal } = useChrome();
+  useEffect(() => {
+    reveal();
+  }, [tab, params.post, reveal]);
 
   return (
     <TabScreen title="Jobs" create="job">

@@ -24,6 +24,8 @@ import { SectionHeading } from '@/components/SectionHeading';
 import { Skeleton } from '@/components/Skeleton';
 import { Pill } from '@/components/WorkspaceBits';
 import { useLocalSearchParams, router } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/src/api';
 import { useState } from 'react';
 import {
   AlarmClockIcon, ClockIcon, FolderIcon, LogOutIcon, MapPinIcon, PencilIcon,
@@ -127,9 +129,15 @@ export default function EventDetailScreen() {
       onDone: () => goBackOr(SCHEDULE),
     });
 
+  const queryClient = useQueryClient();
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([refetchEvent(), refetchReminders()]);
+    await Promise.all([
+      refetchEvent(),
+      refetchReminders(),
+      // Who is going is the section's own request, and a pull left it as it was.
+      queryClient.refetchQueries({ queryKey: queryKeys.scheduleEvents.attendees(eventId), type: 'active' }),
+    ]);
     setRefreshing(false);
   };
 

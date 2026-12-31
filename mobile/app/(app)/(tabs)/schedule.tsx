@@ -192,10 +192,18 @@ export default function ScheduleScreen() {
    * next 60 days.
    */
   const monthWeeks = getMonthWeeks(viewYear, viewMonth);
-  const { events, data: monthData, refetch: refetchEvents, loadFailed: monthFailed } = useScheduleEventRange(
-    monthWeeks[0]?.[0]?.key,
-    monthWeeks[monthWeeks.length - 1]?.[6]?.key,
+  const gridFrom = monthWeeks[0]?.[0]?.key;
+  const gridTo = monthWeeks[monthWeeks.length - 1]?.[6]?.key;
+  const month = useScheduleEventRange(gridFrom, gridTo);
+  const { events, data: monthData } = month;
+  // The chosen day stays while you look through other months, and then the
+  // grid no longer holds it: it said "Nothing on this day" over a full one.
+  const dayInGrid = !!gridFrom && !!gridTo && selectedDate >= gridFrom && selectedDate <= gridTo;
+  const dayAlone = useScheduleEventRange(
+    dayInGrid ? undefined : selectedDate,
+    dayInGrid ? undefined : selectedDate,
   );
+  const chosen = dayInGrid ? month : dayAlone;
   // From today, whichever day that now is.
   const soonWindow = useMemo(() => {
     const end = parseDateKey(todayStr);
@@ -228,7 +236,12 @@ export default function ScheduleScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([refetchEvents(), refetchSoon(), refetchReminders()]);
+    await Promise.all([
+      month.refetch(),
+      ...(dayInGrid ? [] : [dayAlone.refetch()]),
+      refetchSoon(),
+      refetchReminders(),
+    ]);
     setRefreshing(false);
   };
 
@@ -241,7 +254,7 @@ export default function ScheduleScreen() {
     return m;
   }, [events]);
 
-  const selectedEvents = eventsByDate[selectedDate] || [];
+  const selectedEvents = dayInGrid ? (eventsByDate[selectedDate] ?? []) : dayAlone.events;
   // Compared against the moment, not the date: a 9am event was still listed as
   // upcoming that same evening.
   const upcomingEvents = soonEvents
@@ -399,9 +412,9 @@ export default function ScheduleScreen() {
           >
             {dayLabel(selectedDate)}
           </SectionHeading>
-          {monthData === undefined ? (
-            monthFailed ? (
-              <FailedRow what="this day" onRetry={() => void refetchEvents()} />
+          {chosen.data === undefined ? (
+            chosen.loadFailed ? (
+              <FailedRow what="this day" onRetry={() => void chosen.refetch()} />
             ) : (
               <LoadingRows />
             )

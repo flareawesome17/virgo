@@ -149,7 +149,11 @@ export function DateTimeField({
         <DateTimePicker
           value={shown}
           mode={mode}
-          display="default"
+          // Wheels for a time. The clock says which time is chosen only in its
+          // header, and the installed app's colours make that header white on
+          // white (black on black in the dark): 9:00 AM became 9:00 PM with
+          // nothing on screen to show it.
+          display={mode === 'time' ? 'spinner' : 'default'}
           minimumDate={minimumDate}
           onChange={handleChange}
         />

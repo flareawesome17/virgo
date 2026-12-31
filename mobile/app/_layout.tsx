@@ -24,6 +24,7 @@ import { UploadProvider } from "@/src/providers/UploadProvider";
 import { followNavigation, guardDoublePush } from '@/src/lib/navigation';
 import { CrashScreen } from "@/components/CrashScreen";
 import { ToastHost } from "@/components/ToastHost";
+import { DiscardHost } from "@/components/DiscardHost";
 
 /**
  * `index` resolves the session and redirects, so it must be the first route.
@@ -154,6 +155,8 @@ export default function RootLayout() {
               <RootLayoutNav />
               {/* Over every screen: "Saved", "Copied", "Couldn't set the cover". */}
               <ToastHost />
+              {/* "Discard your changes?", from whichever form or sheet asks. */}
+              <DiscardHost />
             </UploadProvider>
           </QueryProvider>
         </ThemeProvider>

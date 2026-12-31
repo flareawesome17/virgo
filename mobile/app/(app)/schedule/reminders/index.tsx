@@ -8,6 +8,7 @@ import { IconButton } from '@/components/Button';
 import { goBackOr, ScreenHeader } from '@/components/ScreenHeader';
 import { LoadFailed } from '@/components/LoadFailed';
 import { EmptyState } from '@/components/EmptyState';
+import { FormCard } from '@/components/Form';
 import { ReminderRow } from '@/components/ReminderRow';
 import { SectionHeading } from '@/components/SectionHeading';
 import { CardListSkeleton } from '@/components/Skeleton';
@@ -69,7 +70,10 @@ export default function AllRemindersScreen() {
 
   // Until both have answered: "No reminders" is a claim about both.
   const loading = open.isLoading || done.isLoading;
-  const failed = open.loadFailed && open.reminders.length === 0;
+  // Not here, and not coming: said in its own place, or for the whole screen
+  // when it is all there was to show ("No reminders" would be a guess).
+  const doneMissing = done.loadFailed && done.data === undefined;
+  const failed = (open.loadFailed && open.reminders.length === 0) || (doneMissing && sections.length === 0);
   const add = () => router.push('/schedule/reminders/create');
 
   return (
@@ -80,7 +84,13 @@ export default function AllRemindersScreen() {
         right={<IconButton icon={PlusIcon} label="New reminder" onPress={add} />}
       />
       {failed ? (
-        <LoadFailed what="your reminders" onRetry={() => void open.refetch()} />
+        <LoadFailed
+          what="your reminders"
+          onRetry={() => {
+            void open.refetch();
+            if (doneMissing) void done.refetch();
+          }}
+        />
       ) : sections.length === 0 && loading ? (
         <CardListSkeleton />
       ) : sections.length === 0 ? (
@@ -104,6 +114,16 @@ export default function AllRemindersScreen() {
               {section.title}
             </SectionHeading>
           )}
+          ListFooterComponent={
+            doneMissing ? (
+              <View className="mt-5 gap-2.5">
+                <SectionHeading>Done lately</SectionHeading>
+                <FormCard>
+                  <LoadFailed inline what="what was done lately" onRetry={() => void done.refetch()} />
+                </FormCard>
+              </View>
+            ) : null
+          }
           renderItem={({ item, index, section }) => (
             // Each row draws its own part of the card, so a long list still recycles.
             <View

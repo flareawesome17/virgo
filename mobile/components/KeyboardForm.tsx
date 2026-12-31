@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AndroidKeyboardHeight } from '@/components/AndroidKeyboardHeight';
 import { useKeyboardAwareScroll, useKeyboardUp } from '@/src/lib/keyboard';
 
 type Keyboard = ReturnType<typeof useKeyboardAwareScroll>;
@@ -84,6 +85,7 @@ export function KeyboardFrame({
             against its parent's edge and ignores padding, so Edit profile's
             Save stayed under the keyboard on Android while the form rose. */}
         <View style={{ flex: 1, marginBottom: keyboard.lift }}>{children}</View>
+        {Platform.OS === 'android' ? <AndroidKeyboardHeight onHeight={keyboard.onKeyboardHeight} /> : null}
       </View>
     </KeyboardContext.Provider>
   );
@@ -134,7 +136,7 @@ export function KeyboardScroll({
     return <ScrollView ref={scrollRef} onScroll={onScroll} {...props} />;
   }
   return (
-    <View ref={keyboard.viewportRef} className="flex-1">
+    <View ref={keyboard.viewportRef} onLayout={keyboard.onViewportLayout} className="flex-1">
       <ScrollView
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"

@@ -520,7 +520,7 @@ export class AuthService {
     identityToken: string,
     nonce: string,
     displayName: string | undefined,
-    context: SignInContext = {},
+    context: SignInContext & { unpause?: boolean } = {},
   ): Promise<(AuthResult & { isNew: boolean }) | TwoFactorLoginRequired> {
     const identity = await this.apple.verify(identityToken, nonce);
     const { user, isNew } = await this.appleAccount(identity, displayName, context);
