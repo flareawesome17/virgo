@@ -36,10 +36,10 @@ import {
 import { MEDIA_AUTO_LOAD_LABEL } from '@/src/api';
 import { useMediaAutoLoad } from '@/src/hooks/useConnectionQuality';
 import { TextButton } from '@/components/Button';
-import { useConfirm } from '@/components/ConfirmSheet';
 import { FormCard } from '@/components/Form';
 import { ListRow } from '@/components/ListRow';
 import { SectionHeading } from '@/components/SectionHeading';
+import { useAskSignOut } from '@/components/SignOut';
 import { MediaAutoLoadSheet } from '@/components/chat/MediaAutoLoadSheet';
 import { useMutationState } from '@tanstack/react-query';
 import { useOutboxWaiting } from '@/src/lib/outbox';
@@ -73,7 +73,7 @@ const APPEARANCE: Record<string, string> = { light: 'Light', dark: 'Dark', syste
  * It draws no scroll view; the page's carries it.
  */
 export function SettingsList() {
-  const { user, profile, signOut } = useAuth();
+  const { user, profile } = useAuth();
   const { preference } = useTheme();
   const { settings } = useProfileSettings();
   const { usage } = useUsage({ enabled: !!user?.id });
@@ -89,17 +89,7 @@ export function SettingsList() {
   const [mediaOpen, setMediaOpen] = useState(false);
   const version = Constants.expoConfig?.version ?? '1.0';
 
-  // The auth guard in (app)/_layout.tsx handles the redirect once the session
-  // clears, so no manual navigation is needed here.
-  const confirm = useConfirm();
-  const handleSignOut = () =>
-    confirm.ask({
-      title: 'Sign out?',
-      message: 'You will need to sign in again to continue.',
-      confirmLabel: 'Sign out',
-      busyLabel: 'Signing out…',
-      onConfirm: () => signOut.mutateAsync(),
-    });
+  const signOut = useAskSignOut();
 
   const rateVirgo = async () => {
     try {
@@ -296,10 +286,10 @@ export function SettingsList() {
         tone="danger"
         icon={LogOutIcon}
         label="Sign out"
-        busy={signOut.isPending && 'Signing out…'}
-        onPress={handleSignOut}
+        busy={signOut.busy && 'Signing out…'}
+        onPress={signOut.ask}
       />
-      {confirm.element}
+      {signOut.element}
 
       <MediaAutoLoadSheet visible={mediaOpen} onClose={() => setMediaOpen(false)} />
     </View>

@@ -49,7 +49,7 @@ export default function ArchivedChatsScreen() {
 
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
-      <ScreenHeader title="Archived" onBack={() => goBackOr('/(app)/(tabs)/chat')} />
+      <ScreenHeader title="Archived" onBack={() => goBackOr('/(app)/(tabs)/connect?view=messages')} />
       <Text className="px-5 pb-2 text-muted-foreground text-meta">
         Archived chats come back to your list when someone writes in them. Hold one for more.
       </Text>

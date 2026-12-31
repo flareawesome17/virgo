@@ -51,16 +51,20 @@ import { goBackOr } from '@/components/ScreenHeader';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { AmountInput } from '@/components/money/AmountInput';
 import { categoryIcon } from '@/components/money/icons';
+import { refusedReason } from '@/components/money/RefusedEntrySheet';
 import { ReceiptField, draftOf, receiptBusy, type ReceiptDraft } from '@/components/money/ReceiptField';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
 import { useHoldUpdates } from '@/src/lib/ota-updates';
-import { queueMoneyEntry } from '@/src/lib/money-outbox';
+import { discardQueuedMoneyEntry, queuedMoneyEntry, queueMoneyEntry } from '@/src/lib/money-outbox';
 import { setAsidePrompt } from '@/src/lib/set-aside-prompt';
 import { newClientId } from '@/src/lib/outbox';
 import { serverWords } from '@/src/lib/say-error';
 import { toast } from '@/src/lib/toast';
+
+/** Asked to fix one that is no longer waiting here: sent since, or discarded. */
+const NOT_QUEUED = new ApiError(404, 'It is no longer on this phone.');
 
 /** Where the form closes to when nothing is behind it. */
 const MONEY = '/money';
@@ -73,8 +77,9 @@ type WrongField = 'amount' | 'category' | 'paid' | 'withheld' | 'receipt';
 /**
  * A money entry: new (?kind=income|expense), new from an agreed booking
  * (?booking=<id>, filled in from it), a payment toward a package
- * (?package=<id>) or a cost of one (?package=<id>&kind=expense), or an edit
- * (?edit=<id>).
+ * (?package=<id>) or a cost of one (?package=<id>&kind=expense), an edit
+ * (?edit=<id>), or one the server turned down, to put right and send again
+ * (?queued=<id>).
  *
  * Built for the venue: amount, a category, Save — the rest is there when it
  * matters and can be skipped when it doesn't. A new entry with no signal is
@@ -89,10 +94,13 @@ export default function MoneyEntryScreen() {
     edit: editId,
     booking: bookingParam,
     package: packageParam,
-  } = useLocalSearchParams<{ kind?: string; edit?: string; booking?: string; package?: string }>();
+    queued: queuedId,
+  } = useLocalSearchParams<{ kind?: string; edit?: string; booking?: string; package?: string; queued?: string }>();
   const isEdit = Boolean(editId);
   const scrollRef = useRef<ScrollView>(null);
   const confirm = useConfirm();
+  // As it was when the form opened: saving takes it off the phone's own list.
+  const [refused] = useState(() => queuedMoneyEntry(queuedId));
   const { entry: existing, error: existingError, loadFailed, refetch } = useMoneyEntry(editId);
   // The booking's offer, when opened from one. Once recorded or turned down
   // there is none, and this is an ordinary new entry.
@@ -100,11 +108,11 @@ export default function MoneyEntryScreen() {
   const offer = offerQuery.suggestion;
   // A payment toward a package, when opened from one: filled in with what is
   // left, and linked to it.
-  const packageQuery = useMoneyPackage(isEdit ? undefined : packageParam);
+  const packageQuery = useMoneyPackage(isEdit ? undefined : (packageParam ?? refused?.input.packageId ?? undefined));
   const toward = packageQuery.pkg;
 
   // Made once, before the first attempt, and kept across every retry.
-  const [id] = useState(() => editId ?? newClientId());
+  const [id] = useState(() => editId ?? refused?.input.id ?? newClientId());
   const [kind, setKind] = useState<MoneyKind>(kindParam === 'income' ? 'income' : 'expense');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<string | null>(kindParam === 'income' ? 'job' : null);
@@ -152,6 +160,30 @@ export default function MoneyEntryScreen() {
     savedReceiptId.current = existing.receipt?.id ?? null;
   }, [existing]);
 
+  // Turned down: everything as it was typed, so only what was wrong is retyped.
+  useEffect(() => {
+    if (!refused || filled.current) return;
+    filled.current = true;
+    const { input } = refused;
+    setKind(input.kind);
+    setAmount(minorToPesos(input.amountMinor));
+    setCategory(input.category);
+    setDate(dateOfIso(input.occurredOn));
+    setPaid(!!input.paidOn);
+    setPaidOn(input.paidOn && input.paidOn !== input.occurredOn ? dateOfIso(input.paidOn) : null);
+    setMethod(input.method ?? null);
+    setCounterparty(input.counterparty ?? '');
+    setReference(input.reference ?? '');
+    setWithheld(input.withheldMinor ? minorToPesos(input.withheldMinor) : '');
+    setNote(input.note ?? '');
+    // Only its id was kept: the picture is already with the server.
+    if (input.receiptId) {
+      setReceipt({
+        id: input.receiptId, name: 'Receipt', contentType: '', sizeBytes: 0, previewUri: null, progress: 1, error: null,
+      });
+    }
+  }, [refused]);
+
   // From a booking: filled once from its offer, then the form is theirs. The
   // first answer settles it, offer or not, so one that changes behind an open
   // form never types over it.
@@ -191,7 +223,7 @@ export default function MoneyEntryScreen() {
   // What the form held once it was filled — or, from a booking with nothing
   // left to offer, once that was known — is what "changed" is measured from.
   const ready =
-    filled.current || (!isEdit && !packageParam && (!bookingParam || (answered && !offer)));
+    filled.current || (!isEdit && !queuedId && !packageParam && (!bookingParam || (answered && !offer)));
   const { allowLeave } = useDiscardGuard(
     {
       kind, amount, category, date: date.getTime(), paid, paidOn: paidOn?.getTime() ?? null,
@@ -332,13 +364,17 @@ export default function MoneyEntryScreen() {
       return;
     }
 
+    const bookingId = offer?.bookingId ?? refused?.input.bookingId;
+    const packageId = toward?.id ?? refused?.input.packageId;
     const input: MoneyEntryInput & { id: string } = {
       id,
       ...fields,
       ...(receipt?.id ? { receiptId: receipt.id } : {}),
-      ...(offer ? { bookingId: offer.bookingId } : {}),
-      ...(toward ? { packageId: toward.id } : {}),
+      ...(bookingId ? { bookingId } : {}),
+      ...(packageId ? { packageId } : {}),
     };
+    // This goes in its place, whichever way it is sent.
+    if (refused) discardQueuedMoneyEntry(id);
     // No signal: kept on the phone, and sent when there is one.
     if (!onlineManager.isOnline()) {
       queueMoneyEntry(input);
@@ -418,6 +454,21 @@ export default function MoneyEntryScreen() {
     );
   }
 
+  if (queuedId && !refused) {
+    return (
+      <DetailFallback
+        form
+        title="Edit entry"
+        what="this entry"
+        gone="It was saved or discarded."
+        fallback={MONEY}
+        error={NOT_QUEUED}
+        failed
+        onRetry={() => goBackOr(MONEY)}
+      />
+    );
+  }
+
   // Opened from a booking or a package, the form waits for it. It could be
   // typed in at once, and then the amount, the client and the note were
   // written over when the offer came; when none came, it was saved without
@@ -439,7 +490,7 @@ export default function MoneyEntryScreen() {
   }
 
   const income = kind === 'income';
-  const title = isEdit ? 'Edit entry' : income ? 'New income' : 'New expense';
+  const title = isEdit || refused ? 'Edit entry' : income ? 'New income' : 'New expense';
   // The booking it is for, or came from.
   const fromBooking = isEdit ? (existing?.booking ?? null) : offer;
   // The package it is a payment toward, or a cost of.
@@ -447,7 +498,7 @@ export default function MoneyEntryScreen() {
   // A one-off by nature — a booking, a package payment — never repeats; one
   // that already does says so instead.
   const repeats = isEdit && (existing?.recurringId ?? null) !== null;
-  const canRepeat = !repeats && !inPackage && !fromBooking;
+  const canRepeat = !repeats && !inPackage && !fromBooking && !refused?.input.bookingId && !refused?.input.packageId;
   const repeatDay = dayOfMonthLabel(Math.min(date.getDate(), 28));
   const paidHint = paid
     ? income
@@ -510,7 +561,7 @@ export default function MoneyEntryScreen() {
                 }}
                 income={income}
                 wrong={wrong?.field === 'amount'}
-                autoFocus={!isEdit}
+                autoFocus={!isEdit && !refused}
               />
             </FormField>
           </View>
@@ -731,6 +782,12 @@ export default function MoneyEntryScreen() {
               <FormNotice tone="error" icon={CloudOffIcon} title="No connection" body={offline} />
             ) : saveError ? (
               <FormSaveError error={saveError} title="Couldn’t save it" thing="entry" />
+            ) : refused ? (
+              <FormNotice
+                tone="error"
+                title="This couldn’t be saved"
+                body={refusedReason(refused) ?? 'Check what’s filled in, then save it again.'}
+              />
             ) : undefined
           }
         />

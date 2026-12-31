@@ -10,6 +10,7 @@ import {
   useTabBottomInset,
 } from '@/components';
 import {
+  useAlbums,
   useAuth,
   useCollaboratorInvitations,
   useDeletedWorkspaces,
@@ -20,7 +21,7 @@ import {
 import { useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 import { useCallback, useMemo, useState } from 'react';
 import { router } from 'expo-router';
-import { ArchiveIcon, FolderPlusIcon, SearchIcon, Trash2Icon } from 'lucide-react-native';
+import { ArchiveIcon, FolderPlusIcon, LayersIcon, SearchIcon, Trash2Icon } from 'lucide-react-native';
 import { FormCard } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
 import { WorkspaceInvitations } from '@/components/WorkspaceInvitations';
@@ -67,9 +68,13 @@ export default function WorkspacesScreen() {
   // found where it was rather than in Settings.
   const { workspaces: deleted } = useDeletedWorkspaces({ enabled: !!user?.id });
 
+  // For how many there are. The list of every album was only ever opened by a
+  // notification (board 384).
+  const { total: albumCount, refetch: refetchAlbums } = useAlbums({ limit: 1 }, { enabled: !!user?.id });
+
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([refetchWorkspaces(), refetchInvitations()]);
+    await Promise.all([refetchWorkspaces(), refetchInvitations(), refetchAlbums()]);
     setRefreshing(false);
   };
 
@@ -154,14 +159,23 @@ export default function WorkspacesScreen() {
           </View>
         }
         ListFooterComponent={
-          archivedCount > 0 || deleted.length > 0 ? (
+          !isLoading && (albumCount > 0 || archivedCount > 0 || deleted.length > 0) ? (
             // One quiet group, in the rows Settings uses: these are places
             // to go, not work, so they do not look like workspaces.
             <View className="mx-5 mt-2">
               <FormCard>
-                {archivedCount > 0 ? (
+                {albumCount > 0 ? (
                   <ListRow
                     first
+                    icon={LayersIcon}
+                    title="All albums"
+                    value={albumCount.toLocaleString()}
+                    onPress={() => router.push('/albums')}
+                  />
+                ) : null}
+                {archivedCount > 0 ? (
+                  <ListRow
+                    first={albumCount === 0}
                     icon={ArchiveIcon}
                     title="Archived"
                     value={String(archivedCount)}
@@ -170,7 +184,7 @@ export default function WorkspacesScreen() {
                 ) : null}
                 {deleted.length > 0 ? (
                   <ListRow
-                    first={archivedCount === 0}
+                    first={albumCount === 0 && archivedCount === 0}
                     icon={Trash2Icon}
                     title="Recently deleted"
                     value={String(deleted.length)}

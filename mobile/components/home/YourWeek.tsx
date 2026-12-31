@@ -52,7 +52,11 @@ export function YourWeek({ events, day: today, now }: { events: ScheduleEvent[];
         day.events.slice(0, LISTED).map((event, i) => <EventLine key={event.id} event={event} now={now} divided={i > 0} />)
       )}
       {day.events.length > LISTED ? (
-        <PanelMore label={`${day.events.length - LISTED} more that day`} onPress={openSchedule} />
+        // That day's own page: the Schedule opens on today, whichever day this is.
+        <PanelMore
+          label={`${day.events.length - LISTED} more that day`}
+          onPress={() => router.push(`/schedule/agenda?date=${day.key}`)}
+        />
       ) : null}
       {beyond ? (
         <Pressable

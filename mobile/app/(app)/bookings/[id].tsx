@@ -22,11 +22,13 @@ import { BookingMoney } from '@/components/money/BookingMoney';
 import { BookingPayCard } from '@/components/money/BookingPayCard';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { Pill } from '@/components/WorkspaceBits';
+import { askDiscard } from '@/src/lib/ask-discard';
 import { dateToKey, parseDateKey } from '@/src/lib/calendar';
 import { shortDate } from '@/src/lib/dates';
 import { MAX_ROLE_BUDGET_MINOR } from '@/src/lib/job-form';
 import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { CARD_GAP, PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { useStepBack } from '@/src/lib/step-back';
 import { toast, toastError } from '@/src/lib/toast';
 
 /**
@@ -316,6 +318,7 @@ function Confirmed({ who, at }: { who: string; at: string | null }) {
   );
 }
 
+/** The form is a step of this screen, not a screen of its own: its X goes back to the booking. */
 function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void }) {
   const update = useUpdateBooking(booking.id);
   const [role, setRole] = useState(booking.role ?? '');
@@ -326,6 +329,11 @@ function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void })
     booking.rateMinor == null ? '' : String(booking.rateMinor / 100),
   );
   const [notes, setNotes] = useState(booking.notes ?? '');
+
+  const typedIn = JSON.stringify([role, eventDate, location, rate, notes]);
+  const [asOpened] = useState(typedIn);
+  const close = () => (typedIn === asOpened ? onDone() : askDiscard(onDone));
+  useStepBack(true, close);
 
   // "15,000" and "₱15,000" are how people write a rate; Number() read both
   // as not a number and refused them.
@@ -376,9 +384,7 @@ function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void })
 
   return (
     <>
-      {/* The form is a step of this screen, not a screen of its own: its X
-          goes back to the booking. */}
-      <FormHeader title="Edit terms" onClose={onDone} />
+      <FormHeader title="Edit terms" onClose={close} />
       <KeyboardFrame>
         <KeyboardScroll
           keyboardDismissMode="on-drag"

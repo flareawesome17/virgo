@@ -321,8 +321,10 @@ export function useAddPhotos(event: ScheduleEvent): () => void {
   const workspace = useEventWorkspace(event);
   const albums = useWorkspaceAlbums(workspace ?? undefined);
   return () => {
-    // Not known yet whether it has a workspace: the event says so itself.
-    if (workspace === undefined) router.push(`/schedule/${event.id}`);
+    // Its workspace is not known yet, or could not be fetched: the event says
+    // what it is itself. Counted as none, the photos went into a new album
+    // that had nothing to do with the job.
+    if (!workspace && event.workspace_id) router.push(`/schedule/${event.id}`);
     // Several albums is a choice only you can make: the job lists them.
     else if (albums.length === 1) router.push(`/albums/${albums[0].id}`);
     else if (workspace && workspace.album_count > 0) router.push(`/workspaces/${workspace.id}`);

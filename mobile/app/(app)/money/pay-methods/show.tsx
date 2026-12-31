@@ -13,13 +13,14 @@ import {
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import { formatMoney, payMethodName, todayIso, type MoneyPayMethod } from '@/src/api';
-import { useMoneyPackage, useMoneyPayMethods, useUpdateMoneyEntry } from '@/src/hooks';
+import { useMoneyPackage, useMoneyPayMethods } from '@/src/hooks';
 import { Button, TextButton } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
 import { ChoiceChip } from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
 import { LoadFailed } from '@/components/LoadFailed';
+import { useMarkPaid } from '@/components/money/MarkPaid';
 import { PayAction, PayQr } from '@/components/money/PayQr';
 import { PaySendSheet } from '@/components/money/PaySendSheet';
 import { goBackOr } from '@/components/ScreenHeader';
@@ -30,7 +31,7 @@ import {
   savePayQr,
   useScreenAwake,
 } from '@/src/lib/pay-method-actions';
-import { toast, toastError } from '@/src/lib/toast';
+import { toast } from '@/src/lib/toast';
 
 for (const Icon of [LandmarkIcon, ShieldCheckIcon, WalletIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -62,7 +63,6 @@ export default function ShowPayMethodScreen() {
 
   // From a package: the next payment due, and what it asks the client to send.
   const { pkg, entries } = useMoneyPackage(params.package);
-  const update = useUpdateMoneyEntry();
   const nextDue = useMemo(
     () =>
       entries
@@ -81,6 +81,8 @@ export default function ShowPayMethodScreen() {
         : 'Next payment';
 
   const close = () => goBackOr('/money');
+  // Paid is the end of showing a code: back to the package, which says so.
+  const { markPaid: askWhen, element: paidWhen } = useMarkPaid({ onMarked: close });
 
   const copy = async () => {
     if (!method) return;
@@ -103,17 +105,7 @@ export default function ShowPayMethodScreen() {
       router.replace(`/money/new?package=${pkg.id}`);
       return;
     }
-    update.mutate(
-      { id: nextDue.id, paidOn: today },
-      {
-        onSuccess: () => {
-          // A note, not a question: an alert to dismiss for a thing already done.
-          toast(`${formatMoney(dueMinor)} marked paid`);
-          close();
-        },
-        onError: (err) => toastError('Couldn’t mark it paid', err, markPaid),
-      },
-    );
+    askWhen(nextDue);
   };
 
   // Never so tall that the number under it is off a small phone's screen: a
@@ -249,7 +241,6 @@ export default function ShowPayMethodScreen() {
                 label={nextDue ? 'Mark paid' : 'Record payment'}
                 accessibilityLabel={nextDue ? `Mark ${formatMoney(dueMinor)} paid` : undefined}
                 onPress={markPaid}
-                busy={update.isPending && 'Saving…'}
               />
               <Text className="text-muted-foreground text-meta text-center">
                 Check it arrived in your {payMethodName(method)} first.
@@ -263,6 +254,7 @@ export default function ShowPayMethodScreen() {
           )}
         </>
       )}
+      {paidWhen}
       <PaySendSheet
         visible={sending}
         method={method ?? null}

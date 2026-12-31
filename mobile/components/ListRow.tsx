@@ -47,11 +47,11 @@ export function ListRow({
   value?: string;
   /** Things waiting behind it, before the arrow. */
   count?: number;
-  /** At the right, in place of the arrow: a switch, a button. */
+  /** At the right, in place of the arrow unless `arrow` asks for both: a switch, a button, an amount. */
   trailing?: ReactNode;
   onPress?: () => void;
   onLongPress?: () => void;
-  /** Off for a row that acts where it is. On by default in a card. */
+  /** Off for a row that acts where it is. On by default in a card, unless something else is at its end. */
   arrow?: boolean;
   danger?: boolean;
   busy?: boolean;
@@ -70,7 +70,7 @@ export function ListRow({
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const pressable = !!onPress || !!onLongPress;
-  const showArrow = (arrow ?? !sheet) && !!onPress && !trailing;
+  const showArrow = (arrow ?? (!sheet && !trailing)) && !!onPress;
   const look = `min-h-[52px] flex-row items-center gap-3 py-2.5 ${sheet ? 'px-5' : 'px-4'} ${
     first || sheet ? '' : 'border-t border-border/40'
   } ${disabled ? 'opacity-50' : ''}`;

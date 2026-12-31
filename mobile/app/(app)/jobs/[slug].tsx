@@ -200,9 +200,9 @@ export default function JobDetailScreen() {
       { postId: post.id, reason, note: note.trim() || undefined },
       {
         onSuccess: () => {
-          // Shown once the sheet has gone: iOS drops an alert raised while a
+          // Shown once the sheet has gone: iOS drops a card raised while a
           // modal is still on its way out.
-          afterPostReport.current = () => toast('Thanks — we’ll take a look at it');
+          afterPostReport.current = poster.thank;
           setPostReportOpen(false);
         },
         onError: (err) => setPostReportError(postReportFailure(err)),
@@ -608,7 +608,7 @@ function PosterCard({
   const total = work.data?.pages[0]?.total ?? 0;
   const what = profile ? profile.title?.trim() || profile.roles.slice(0, 2).join(', ') : '';
   const line = [what, total > 0 ? `${total} ${total === 1 ? 'post' : 'posts'}` : ''].filter(Boolean).join(' · ');
-  const open = mine ? () => router.push('/profile') : handle ? () => router.push(`/u/${handle}`) : undefined;
+  const open = mine ? () => router.push('/you') : handle ? () => router.push(`/u/${handle}`) : undefined;
 
   return (
     <FormCard>

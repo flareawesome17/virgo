@@ -1526,7 +1526,7 @@ export default function ConversationScreen() {
           // As tall as the search box that takes its place, and on the same
           // margin, so nothing jumps when the search opens.
           <View className="min-h-[56px] px-5 py-1.5 flex-row items-center gap-3 border-b border-border/40">
-            <BackButton onPress={() => goBackOr('/(app)/(tabs)/chat')} />
+            <BackButton onPress={() => goBackOr('/(app)/(tabs)/connect?view=messages')} />
             {/* The whole title opens info, the way a chat header usually does. */}
             <Pressable
               onPress={() => router.push(`/chat/${id}/info`)}

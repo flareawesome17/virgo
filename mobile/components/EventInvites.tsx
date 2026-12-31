@@ -31,6 +31,7 @@ import { dayLabel } from '@/src/lib/dates';
 import type { AttendeeStatus } from '@/src/api';
 import { Button, IconButton } from '@/components/Button';
 import { AnswerButtons } from '@/components/connect/AnswerButtons';
+import { DeclinedUndo, useDecline } from '@/components/connect/Declining';
 import { useConfirm } from '@/components/ConfirmSheet';
 import { EmptyState } from '@/components/EmptyState';
 import { FormCard } from '@/components/Form';
@@ -40,7 +41,7 @@ import { PersonFace } from '@/components/PersonFace';
 import { PickRow } from '@/components/PickRow';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Skeleton } from '@/components/Skeleton';
-import { toastError } from '@/src/lib/toast';
+import { toast, toastError } from '@/src/lib/toast';
 import { softFill } from '@/theme';
 
 cssInterop(ChevronRightIcon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -359,9 +360,6 @@ export function AttendeeSummary({ eventId }: { eventId: string }) {
  */
 export function EventInvitationsCard() {
   const { invitations, loadFailed, refetch } = useEventInvitations();
-  const respond = useRespondToEventInvitation();
-  /** Which one is mid-flight, and the answer, so only its buttons go quiet. */
-  const [answering, setAnswering] = useState<{ eventId: string; accept: boolean } | null>(null);
 
   // Nothing is the usual day, but a failed load is not nothing: it rendered
   // exactly like having no invitations, and an invitation with a date on it
@@ -376,18 +374,6 @@ export function EventInvitationsCard() {
     );
   }
   if (invitations.length === 0) return null;
-
-  const answer = (eventId: string, accept: boolean) => {
-    setAnswering({ eventId, accept });
-    respond.mutate(
-      { eventId, accept },
-      {
-        onError: (err) =>
-          toastError('Couldn’t send your answer', err, () => answer(eventId, accept)),
-        onSettled: () => setAnswering(null),
-      },
-    );
-  };
 
   return (
     <View className="px-5 mt-5 gap-2.5">
@@ -411,7 +397,6 @@ export function EventInvitationsCard() {
         {invitations.map((invitation) => {
           const color = eventColor(invitation.event_type);
           const Icon = EVENT_ICONS[invitation.event_type] ?? CalendarDaysIcon;
-          const sending = answering?.eventId === invitation.event_id ? answering : null;
           const when = [
             dayLabel(invitation.event_date),
             invitation.event_time ? formatTime(invitation.event_time) : 'All day',
@@ -469,12 +454,7 @@ export function EventInvitationsCard() {
                     </View>
                   </Pressable>
 
-                  <AnswerButtons
-                    what={invitation.title}
-                    answering={sending ? (sending.accept ? 'accept' : 'decline') : null}
-                    onDecline={() => answer(invitation.event_id, false)}
-                    onAccept={() => answer(invitation.event_id, true)}
-                  />
+                  <InvitationAnswer eventId={invitation.event_id} title={invitation.title} />
                 </View>
               </View>
             </FormCard>
@@ -482,5 +462,34 @@ export function EventInvitationsCard() {
         })}
       </View>
     </View>
+  );
+}
+
+/** Said when an invitation is accepted, from its card or from its own page. */
+export const GOING = 'You’re going. It’s on your calendar.';
+
+/** One invitation's answer, on its card. */
+function InvitationAnswer({ eventId, title }: { eventId: string; title: string }) {
+  const respond = useRespondToEventInvitation();
+  // Awaited, not callbacks handed to `mutate`: the card leaves the list on the
+  // answer, and those go with it.
+  const answer = async (accept: boolean): Promise<void> => {
+    try {
+      await respond.mutateAsync({ eventId, accept });
+      if (accept) toast(GOING);
+    } catch (err) {
+      toastError('Couldn’t send your answer', err, () => void answer(accept));
+    }
+  };
+  const declining = useDecline(`event:${eventId}`, () => answer(false));
+  return declining.state ? (
+    <DeclinedUndo what={title} state={declining.state} onUndo={declining.undo} />
+  ) : (
+    <AnswerButtons
+      what={title}
+      answering={respond.isPending ? 'accept' : null}
+      onDecline={declining.start}
+      onAccept={() => void answer(true)}
+    />
   );
 }

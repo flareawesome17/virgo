@@ -255,6 +255,17 @@ export default function MoneyTaxScreen() {
     setRefreshing(false);
   };
 
+  // Back to the Insights this was opened from, not a second one on top of it.
+  // On another year than it was left on, it is told which.
+  const toInsights = () => {
+    if (params.year === String(year) && router.canGoBack()) router.back();
+    else
+      router.dismissTo({
+        pathname: '/money',
+        params: { tab: 'insights', year: String(year), at: String(Date.now()) },
+      });
+  };
+
   const toggle2307 = (entryIds: string[], received: boolean) =>
     mark.mutate(
       { entryIds, received },
@@ -395,7 +406,7 @@ export default function MoneyTaxScreen() {
 
         <TextButton
           label={`See ${year} in Insights`}
-          onPress={() => router.push(`/money/insights?year=${year}`)}
+          onPress={toInsights}
           className="self-center"
         />
 

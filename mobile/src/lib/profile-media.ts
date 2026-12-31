@@ -257,6 +257,7 @@ export function profileActionMessage(err: unknown, action: ProfileAction): strin
   if (code === 'SHOWCASE_LIMIT') {
     return 'You have 100 posts, which is the most there can be. Delete one to post another.';
   }
+  if (code === 'COMMENT_GONE') return "That comment isn't there any more.";
   if (code === 'COMMENTS_OFF') return 'Comments are off for this post.';
   if (code === 'SHELF_NAME_TAKEN' || (action === 'shelf' && status === 409)) {
     return 'You already have a shelf with that name. Choose another, or keep it there.';

@@ -35,6 +35,14 @@ export function dayInLine(day: string): string {
   return /^(Today|Yesterday|Tomorrow)$/.test(label) ? label.toLowerCase() : label;
 }
 
+/** What an entry is worth to the person: the fee less what the client withholds. */
+export const netOf = (entry: Pick<MoneyEntry, 'amountMinor' | 'withheldMinor'>): number =>
+  entry.amountMinor - (entry.withheldMinor ?? 0);
+
+/** Whose it is, or what it was for when nobody is named. */
+export const nameOf = (entry: Pick<MoneyEntry, 'counterparty' | 'kind' | 'category'>): string =>
+  entry.counterparty || categoryLabel(entry.kind, entry.category);
+
 type Row = Pick<
   MoneyEntry,
   'id' | 'kind' | 'amountMinor' | 'withheldMinor' | 'category' | 'occurredOn' | 'paidOn' | 'method' | 'counterparty'

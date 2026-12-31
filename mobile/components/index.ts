@@ -80,7 +80,7 @@ export {
 } from '@/components/ProfilePhotoEditors'
 export { KeepSheet } from './KeepSheet';
 export { ProfileWorkTaste } from './ProfileWorkTaste';
-export { ShowcaseReportSheet } from './ShowcaseReportSheet';
+export { CommentReportSheet, ShowcaseReportSheet } from './WorkReportSheets';
 export { CommentThread } from './CommentThread';
 export { ShowcaseFilm } from './ShowcaseFilm';
 export { VideoThumbnail } from './VideoThumbnail';

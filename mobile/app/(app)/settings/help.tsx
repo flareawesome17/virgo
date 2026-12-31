@@ -1,6 +1,5 @@
 import { View, Text, ScrollView, Pressable, Linking, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
@@ -14,6 +13,7 @@ import {
 import { useAuth, useTheme, useUsage } from '@/src/hooks';
 import { API_BASE_URL } from '@/src/api';
 import { PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
+import { openHref } from '@/src/lib/navigation';
 import { isRemotePushAvailable } from '@/src/lib/notifications';
 import { toast } from '@/src/lib/toast';
 import { Button } from '@/components/Button';
@@ -255,7 +255,7 @@ export default function HelpScreen() {
                             <Button
                               tone="quiet"
                               label={article.routeLabel ?? 'Open'}
-                              onPress={() => router.push(article.route!)}
+                              onPress={() => openHref(article.route!)}
                               className="self-start"
                             />
                           )}

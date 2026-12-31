@@ -10,12 +10,14 @@ import {
 import { cssInterop } from 'nativewind';
 import { IconButton, TextButton } from '@/components/Button';
 import { useCaret } from '@/components/caret';
+import { useConfirm } from '@/components/ConfirmSheet';
 import { EmptyState } from '@/components/EmptyState';
 import { FormHint, FormNotice, usePlaceholderColor } from '@/components/Form';
 import { LoadFailed } from '@/components/LoadFailed';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Skeleton } from '@/components/Skeleton';
 import { CommentMenuSheet } from '@/components/comments/CommentMenuSheet';
+import { CommentReportSheet } from '@/components/WorkReportSheets';
 import {
   ANSWER_INDENT,
   CommentRow,
@@ -222,20 +224,36 @@ export function CommentList({
   // leaving would have the sheet behind it closing with a sheet still on it.
   const afterMenu = useRef<(() => void) | null>(null);
 
+  const confirm = useConfirm();
+  const [reporting, setReporting] = useState<Comment | null>(null);
+
   const maker = makerId ?? (isOwner ? user?.id : undefined);
 
-  const removeComment = (comment: Comment) => {
-    setMenuFor(null);
-    // Nothing left to answer.
-    if (replying && (replying.threadId === comment.id || replying.commentId === comment.id)) {
-      onReplying(null);
-    }
+  /** Asked first: the answers under a comment go with it, and nothing brings them back. */
+  const removeComment = (comment: Comment, answers: number) => {
+    const mine = comment.author.id === user?.id;
+    const first = comment.author.displayName.trim().split(/\s+/)[0] || 'They';
+    afterMenu.current = () =>
+      confirm.ask({
+        title: mine ? 'Delete your comment?' : 'Remove this comment?',
+        message: [
+          answers === 0 ? null : answers === 1 ? 'The reply to it goes too.' : `The ${answers} replies to it go too.`,
+          mine ? 'It can’t be brought back.' : `It can’t be brought back. ${first} isn’t told.`,
+        ]
+          .filter(Boolean)
+          .join(' '),
+        confirmLabel: mine ? 'Delete' : 'Remove',
+        busyLabel: mine ? 'Deleting…' : 'Removing…',
+        onConfirm: async () => {
+          await remove.mutateAsync(comment.id);
+          // Nothing left to answer.
+          if (replying && (replying.threadId === comment.id || replying.commentId === comment.id)) {
+            onReplying(null);
+          }
+        },
+      });
     setFailed(null);
-    remove
-      .mutateAsync(comment.id)
-      .catch((error: unknown) =>
-        setFailed({ id: comment.id, line: sayErrorLine(error, 'Couldn’t remove it') }),
-      );
+    setMenuFor(null);
   };
 
   const likeComment = (comment: Comment, liked: boolean) => {
@@ -335,7 +353,6 @@ export function CommentList({
       <CommentMenuSheet
         comment={menuFor?.comment ?? null}
         mine={menuFor?.comment.author.id === user?.id}
-        answers={menuFor?.answers}
         onClose={() => setMenuFor(null)}
         onClosed={() => {
           const run = afterMenu.current;
@@ -346,8 +363,18 @@ export function CommentList({
           afterMenu.current = () => openProfile(handle);
           setMenuFor(null);
         }}
-        onRemove={removeComment}
+        onReport={(comment) => {
+          afterMenu.current = () => setReporting(comment);
+          setMenuFor(null);
+        }}
+        onRemove={(comment) => removeComment(comment, menuFor?.answers ?? 0)}
       />
+      <CommentReportSheet
+        showcaseId={showcaseId}
+        comment={reporting}
+        onClose={() => setReporting(null)}
+      />
+      {confirm.element}
     </>
   );
 }

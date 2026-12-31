@@ -1,13 +1,16 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { authApi } from '@/src/api';
+import { ApiError, authApi } from '@/src/api';
 import { CircleAlertIcon } from 'lucide-react-native';
 import { errorLine } from '@/src/lib/say-error';
-import { Button } from '@/components/Button';
+import { Button, TextButton } from '@/components/Button';
 import { FormField, FormNotice } from '@/components/Form';
 import { AuthFooter, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { PasswordInput } from '@/components/auth/AuthFields';
+
+/** Whether it was the link the server refused (used, or too old) and not the password. */
+const isDeadLink = (err: unknown) => err instanceof ApiError && err.status === 400 && /\b(link|token)\b/i.test(err.message);
 
 /**
  * Completes a password reset.
@@ -64,6 +67,26 @@ export default function ResetPasswordScreen() {
     );
   }
 
+  // Nothing typed here can mend it, so the way on is a new one (board 388). It
+  // was a notice over a button that failed the same way every time.
+  if (isDeadLink(reset.error)) {
+    return (
+      <AuthFrame
+        onBack={() => router.replace('/(auth)/sign-in')}
+        footer={
+          <AuthFooter>
+            <Button size="lg" label="Request a new link" onPress={() => router.replace('/(auth)/forgot-password')} />
+            <TextButton tone="quiet" label="Back to sign in" onPress={() => router.replace('/(auth)/sign-in')} />
+          </AuthFooter>
+        }
+      >
+        <AuthTitle title="This link no longer works">
+          A reset link works once, and for a short time. Ask for a new one and open it from the newest email.
+        </AuthTitle>
+      </AuthFrame>
+    );
+  }
+
   if (reset.isSuccess) {
     return (
       <AuthFrame
@@ -85,8 +108,8 @@ export default function ResetPasswordScreen() {
       onBack={() => router.replace('/(auth)/sign-in')}
       footer={
         <AuthFooter>
-          {/* Usually about the link (used already, or too old), not about
-              what was typed, so it is not hung on the field. */}
+          {/* The connection or the server, not what was typed, so it is not
+              hung on the field. */}
           {errorMsg ? (
             <FormNotice tone="error" icon={CircleAlertIcon} title="That did not save" body={errorMsg} />
           ) : null}

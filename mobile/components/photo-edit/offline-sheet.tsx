@@ -24,7 +24,7 @@ function statusLine(status: KeptStatus): string {
     case 'waiting-connection':
       return `Waiting for a connection: ${done} of ${total} on this phone`;
     case 'failed':
-      return `${done} of ${total} on this phone. Some couldn’t be fetched; it tries again next time.`;
+      return `${done} of ${total} on this phone`;
     default:
       return total ? `All ${photos(total)} ready to edit offline` : 'No photos this phone can edit yet';
   }
@@ -37,6 +37,7 @@ export function KeepOfflineSheet({
   status,
   onKeep,
   onWifiOnly,
+  onRetry,
   onRelease,
   onClose,
 }: {
@@ -48,12 +49,15 @@ export function KeepOfflineSheet({
   status: KeptStatus | null;
   onKeep: (wifiOnly: boolean) => void;
   onWifiOnly: (wifiOnly: boolean) => void;
+  /** Fetches the copies that failed, now. */
+  onRetry: () => void;
   onRelease: () => void;
   onClose: () => void;
 }) {
   const [wifiOnly, setWifiOnly] = useState(true);
   const kept = status !== null;
   const wifi = kept ? status.album.wifiOnly : wifiOnly;
+  const left = kept && status.state === 'failed' ? status.total - status.done : 0;
   const share = kept && status.total ? status.done / status.total : 0;
 
   return (
@@ -73,7 +77,11 @@ export function KeepOfflineSheet({
               <Text accessibilityRole="text" accessibilityLiveRegion="polite" className="text-foreground text-body font-semibold">
                 {statusLine(status)}
               </Text>
-              <Text className="text-muted-foreground text-meta">{sizeText(status.bytes)} on this phone · editing copies, 2048 px</Text>
+              <Text className="text-muted-foreground text-meta">
+                {left > 0
+                  ? `${left.toLocaleString('en-US')} couldn’t be fetched · ${sizeText(status.bytes)} on this phone`
+                  : `${sizeText(status.bytes)} on this phone · editing copies, 2048 px`}
+              </Text>
               {status.state !== 'ready' && status.total > 0 && (
                 <View
                   accessibilityRole="progressbar"
@@ -93,6 +101,10 @@ export function KeepOfflineSheet({
             </>
           )}
         </View>
+
+        {status?.state === 'failed' ? (
+          <Button size="lg" label={left > 0 ? `Try the other ${left.toLocaleString('en-US')} again` : 'Try again'} onPress={onRetry} />
+        ) : null}
 
         <View className="flex-row items-center gap-3 min-h-[52px]">
           <Text className="flex-1 text-foreground text-body font-semibold">Only on Wi‑Fi</Text>

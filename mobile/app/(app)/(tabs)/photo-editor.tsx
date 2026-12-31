@@ -443,12 +443,17 @@ function Library({ limited, focused }: { limited: boolean; focused: boolean }) {
       <ExportSheet
         visible={exporting}
         count={chosen.length}
-        onClose={() => {
-          setExporting(false);
-          setSelected(null);
-        }}
-        run={(options, onProgress, signal) =>
-          exportPhonePhotos(chosen.map((asset) => ({ id: asset.id, filename: asset.filename })), options, onProgress, signal)
+        onClose={() => setExporting(false)}
+        onSaved={() => setSelected(null)}
+        // Saved ones left chosen would be saved again with the rest.
+        onLeft={(ids) => setSelected(new Set(ids))}
+        run={(options, onProgress, signal, only) =>
+          exportPhonePhotos(
+            chosen.filter((asset) => !only || only.has(asset.id)).map((asset) => ({ id: asset.id, filename: asset.filename })),
+            options,
+            onProgress,
+            signal,
+          )
         }
       />
       <AlbumPickSheet visible={picking} busyId={null} onClose={() => setPicking(false)} onPick={(album) => void sendTo(album)} />

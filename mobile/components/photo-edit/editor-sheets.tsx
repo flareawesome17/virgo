@@ -2,6 +2,7 @@
  * ⋯ (board 213): compare, copy, paste, save as preset, the guide and reset.
  * And "How editing works" (board 211), shown the first time the editor opens.
  */
+import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import {
   ClipboardPasteIcon,
@@ -13,8 +14,10 @@ import {
   CircleHelpIcon,
   PlusIcon,
   RotateCcwIcon,
+  SparkleIcon,
   type LucideIcon,
 } from 'lucide-react-native';
+import { AppSwitch } from '@/components/AppSwitch';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/Button';
 import { ListRow } from '@/components/ListRow';
@@ -29,6 +32,8 @@ export function MoreSheet({
   pasteFrom,
   edited,
   histogram = false,
+  asks,
+  onAsks,
   onPick,
   onClose,
   onClosed,
@@ -40,10 +45,17 @@ export function MoreSheet({
   pasteFrom: string | null;
   /** Whether this photo has any edit, for Copy, Save as preset and Reset. */
   edited: boolean;
+  /** Whether finding a mask on one of this phone's photos asks first (board 242). */
+  asks: boolean;
+  onAsks: (on: boolean) => void;
   onPick: (action: MoreAction) => void;
   onClose: () => void;
   onClosed?: () => void;
 }) {
+  // Only for somebody who chose "Don't ask again", who had no way back (board
+  // 386). Turned on again it stays until the sheet has gone.
+  const [askedBack, setAskedBack] = useState(false);
+  const showAsks = !asks || askedBack;
   const rows: { action: MoreAction; label: string; detail: string; icon: LucideIcon; tag?: string; danger?: boolean; off?: boolean }[] = [
     { action: 'compare', label: 'Before and after', detail: 'Side by side with a line you drag', icon: Columns2Icon, tag: 'New' },
     { action: 'histogram', label: histogram ? 'Hide the histogram' : 'Histogram', detail: 'Over the photo, with clipping shown', icon: ChartColumnIcon },
@@ -55,8 +67,38 @@ export function MoreSheet({
     { action: 'reset', label: 'Reset all edits', detail: 'Back to the original. You can undo it.', icon: RotateCcwIcon, danger: true, off: !edited },
   ];
   return (
-    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
-      {rows.map(({ action, label, detail, icon, tag, danger, off }) => (
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      onClosed={() => {
+        setAskedBack(false);
+        onClosed?.();
+      }}
+    >
+      {rows.flatMap(({ action, label, detail, icon, tag, danger, off }) => [
+        ...(action === 'guide' && showAsks
+          ? [
+              <ListRow
+                key="asks"
+                sheet
+                icon={SparkleIcon}
+                title="Ask before sending a photo to Virgo"
+                note="To find the subject or sky in this phone’s photos"
+                lines={2}
+                trailing={
+                  <AppSwitch
+                    value={asks}
+                    onValueChange={(on) => {
+                      setAskedBack(true);
+                      onAsks(on);
+                    }}
+                    accessibilityLabel="Ask before sending a photo to Virgo"
+                    accessibilityHint="To find the subject or sky in this phone’s photos"
+                  />
+                }
+              />,
+            ]
+          : []),
         <ListRow
           key={action}
           sheet
@@ -75,8 +117,8 @@ export function MoreSheet({
               </View>
             ) : undefined
           }
-        />
-      ))}
+        />,
+      ])}
     </BottomSheet>
   );
 }

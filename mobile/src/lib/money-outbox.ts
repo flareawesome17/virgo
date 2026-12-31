@@ -91,6 +91,11 @@ export function queueMoneyEntry(input: MoneyEntryInput & { id: string }, refused
   publish([...items, { input, queuedAt: new Date().toISOString(), attempts: 0, error: refused }]);
 }
 
+/** One that is waiting or was refused, as it stands: what the form opens to put right. */
+export function queuedMoneyEntry(id: string | undefined): QueuedMoneyEntry | null {
+  return (id && items.find((i) => i.input.id === id)) || null;
+}
+
 /** Lets go of one the server refused, at the person's say-so. */
 export function discardQueuedMoneyEntry(id: string): void {
   publish(items.filter((i) => i.input.id !== id));

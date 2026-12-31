@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
 import { ActionSheet } from '@/components/WorkspaceBits';
-import { useConfirm, type Question } from '@/components/ConfirmSheet';
+import { ConfirmSheet, useConfirm, type Question } from '@/components/ConfirmSheet';
 import { ReportSheet } from '@/components/ReportSheet';
 import { toast } from '@/src/lib/toast';
 import { useBlockPerson, useReportPerson, useUnblock } from '@/src/hooks';
@@ -53,6 +52,21 @@ export function blockQuestion(name: string, onConfirm: Question['onConfirm'], on
   };
 }
 
+/** The question before a connection is removed, from the list or their profile. */
+export function removeConnectionQuestion(name: string, onConfirm: Question['onConfirm'], onDone?: () => void): Question {
+  return {
+    title: `Remove ${name}?`,
+    // Says what survives: removing a connection does not take them off the
+    // workspaces they were already added to.
+    message:
+      'They will no longer be one of your connections. They stay on any workspace you already added them to — remove them there separately.',
+    confirmLabel: 'Remove',
+    busyLabel: 'Removing…',
+    onConfirm,
+    onDone,
+  };
+}
+
 /** The unblock confirmation. Says plainly that the connection is not restored. */
 export function unblockQuestion(name: string, onConfirm: Question['onConfirm'], onDone?: () => void): Question {
   const first = firstName(name);
@@ -67,6 +81,78 @@ export function unblockQuestion(name: string, onConfirm: Question['onConfirm'], 
     onDone,
     explain: safetyError,
   };
+}
+
+/** Somebody whose post, comment or account has just been reported. */
+export interface Reported {
+  name: string;
+  target: PersonRef;
+  onBlocked?: (block: BlockedPerson) => void;
+}
+
+/**
+ * What every report about somebody ends with: thanks, and the choice to block
+ * them. A post's said thank you in a toast and a person's in the phone's own
+ * box, and only the second offered the block.
+ *
+ * Blocking still asks its own question, in the same card, because it closes
+ * whatever is waiting between the two of you. One card that changes rather
+ * than two: iOS will not put up a second while the first is leaving.
+ *
+ * `thank` once the report sheet has gone, for the same reason.
+ */
+export function useReportThanks() {
+  const block = useBlockPerson();
+  const [reported, setReported] = useState<Reported | null>(null);
+  const [visible, setVisible] = useState(false);
+  const [blocking, setBlocking] = useState(false);
+  const thank = useCallback((next: Reported) => {
+    setReported(next);
+    setBlocking(false);
+    setVisible(true);
+  }, []);
+
+  const done = useRef<BlockedPerson | null>(null);
+  const first = firstName(reported?.name ?? '');
+  const question: Question | null = !reported
+    ? null
+    : blocking
+      ? blockQuestion(
+          reported.name,
+          async () => {
+            done.current = await block.mutateAsync(reported.target);
+          },
+          () => {
+            setVisible(false);
+            toast({ text: `${first} is blocked. You can unblock them in Settings.` });
+            if (done.current) reported.onBlocked?.(done.current);
+          },
+        )
+      : {
+          title: 'Thanks for telling us',
+          message: `Somebody at Virgo will look at it. You can also block ${first}, so you don’t see each other here.`,
+          cancelLabel: 'Done',
+          confirmLabel: `Block ${first}`,
+          busyLabel: `Block ${first}`,
+          onConfirm: () => undefined,
+          onDone: () => setBlocking(true),
+        };
+
+  const element = question ? (
+    <ConfirmSheet
+      visible={visible}
+      title={question.title}
+      message={question.message}
+      confirmLabel={question.confirmLabel}
+      busyLabel={question.busyLabel}
+      cancelLabel={question.cancelLabel}
+      explain={question.explain}
+      onConfirm={question.onConfirm}
+      onDone={() => question.onDone?.()}
+      onCancel={() => setVisible(false)}
+    />
+  ) : null;
+  return { thank, element };
 }
 
 /**
@@ -104,6 +190,7 @@ export function usePersonSafety({
   const unblock = useUnblock();
   const report = useReportPerson();
   const confirm = useConfirm();
+  const thanks = useReportThanks();
   const first = firstName(name);
 
   const [reportOpen, setReportOpen] = useState(false);
@@ -131,6 +218,13 @@ export function usePersonSafety({
     );
   };
 
+  /** After a report of theirs, once its sheet has gone. */
+  const thank = () => {
+    if (!target) return;
+    if (blockId) toast({ text: 'Thanks for telling us. Somebody at Virgo will look at it.' });
+    else thanks.thank({ name, target, onBlocked });
+  };
+
   const confirmUnblock = () => {
     if (!blockId) return;
     confirm.ask(unblockQuestion(name, () => unblock.mutateAsync(blockId), onUnblocked));
@@ -152,15 +246,9 @@ export function usePersonSafety({
       { ref: target, reason, note, from: source, messages: included && attached ? attached : undefined },
       {
         onSuccess: () => {
-          // Queued, not shown: the sheet is still on screen, and iOS drops an
-          // alert raised while a modal is on its way out.
-          after.current = () =>
-            blockId
-              ? toast({ text: 'Thanks for telling us. We’ll review it.' })
-              : Alert.alert('Thanks for telling us', 'We’ll review it.', [
-                  { text: 'Done' },
-                  { text: `Block ${first}`, style: 'destructive', onPress: confirmBlock },
-                ]);
+          // Queued, not shown: the sheet is still on screen, and iOS drops a
+          // card raised while a modal is on its way out.
+          after.current = thank;
           setReportOpen(false);
         },
         onError: (err) => setReportError(safetyError(err)),
@@ -194,11 +282,13 @@ export function usePersonSafety({
         }}
       />
       {confirm.element}
+      {thanks.element}
     </>
   );
 
   return {
     openReport,
+    thank,
     confirmBlock,
     confirmUnblock,
     sheets,
@@ -215,7 +305,9 @@ interface Subject {
 }
 
 /**
- * The More menu for a person: report, and block or unblock.
+ * The More menu for a person: report, and block or unblock, with Remove
+ * connection above them for somebody you are connected to (`onRemove`, which
+ * asks first).
  *
  * One per screen, fed whichever row was tapped. A list screen clears its
  * selection the moment the menu closes — which is before the report sheet or
@@ -231,6 +323,7 @@ export function PersonSafetySheet({
   blockId,
   onBlocked,
   onUnblocked,
+  onRemove,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -241,6 +334,8 @@ export function PersonSafetySheet({
   blockId?: string | null;
   onBlocked?: (block: BlockedPerson) => void;
   onUnblocked?: () => void;
+  /** Given for a connection. Asks before it removes them. */
+  onRemove?: () => void;
 }) {
   const [held, setHeld] = useState<Subject | null>(null);
   const key = target ? `${JSON.stringify(target)}|${name}|${blockId ?? ''}` : null;
@@ -268,6 +363,7 @@ export function PersonSafetySheet({
         visible={visible && !!target}
         title={subject?.name ?? ''}
         actions={[
+          ...(onRemove ? [{ label: 'Remove connection', onPress: onRemove }] : []),
           { label: `Report ${first}`, onPress: safety.openReport },
           subject?.blockId
             ? { label: `Unblock ${first}`, onPress: safety.confirmUnblock }

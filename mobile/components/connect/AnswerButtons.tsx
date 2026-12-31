@@ -5,14 +5,16 @@ import { Button } from '@/components/Button';
  * The answer to somebody who asked you something: Decline on the left, Accept
  * on the right, the same size.
  *
- * One pair for a connection request and a hire enquiry. The same enquiry had
- * icons on its buttons on one screen and none on the other, and a request was
- * ignored where an enquiry was declined.
+ * One pair for a connection request, a hire enquiry and an invitation. The
+ * same enquiry had icons on its buttons on one screen and none on the other,
+ * and a request was ignored where an enquiry was declined. A Decline waits
+ * with Undo (Declining.tsx), which then stands where these were.
  */
 export function AnswerButtons({
   what,
   answering,
   size,
+  disabled,
   onDecline,
   onAccept,
 }: {
@@ -22,6 +24,8 @@ export function AnswerButtons({
   answering?: 'accept' | 'decline' | null;
   /** Large at the foot of a page that is there to be answered; medium in a list. */
   size?: 'lg' | 'md';
+  /** Nothing to answer with yet. */
+  disabled?: boolean;
   onDecline: () => void;
   onAccept: () => void;
 }) {
@@ -33,7 +37,7 @@ export function AnswerButtons({
         label="Decline"
         accessibilityLabel={`Decline ${what}`}
         busy={answering === 'decline' && 'Declining…'}
-        disabled={!!answering}
+        disabled={disabled || !!answering}
         onPress={onDecline}
         className="flex-1"
       />
@@ -42,7 +46,7 @@ export function AnswerButtons({
         label="Accept"
         accessibilityLabel={`Accept ${what}`}
         busy={answering === 'accept' && 'Accepting…'}
-        disabled={!!answering}
+        disabled={disabled || !!answering}
         onPress={onAccept}
         className="flex-1"
       />

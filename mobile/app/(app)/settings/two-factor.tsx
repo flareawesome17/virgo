@@ -193,7 +193,8 @@ export default function TwoFactorSettingsScreen() {
     };
     if (action === 'disable') {
       disable.mutate(input, {
-        onSuccess: () => router.replace('/sign-in'),
+        // Signed out everywhere: Welcome, as every other way out lands on.
+        onSuccess: () => router.replace('/(auth)/welcome'),
         onError: codeFailed('Couldn’t turn it off'),
       });
       return;

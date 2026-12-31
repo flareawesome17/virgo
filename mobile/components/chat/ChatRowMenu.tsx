@@ -20,7 +20,7 @@ import {
   useMuteChat,
   useSetListState,
 } from '@/src/hooks/useChat';
-import { toast, toastError } from '@/src/lib/toast';
+import { toast, toastError, type ToastInput } from '@/src/lib/toast';
 import { chatError } from './chat-words';
 import { looksUnread, previewLine, RowAvatar } from './ConversationRow';
 import {
@@ -94,7 +94,7 @@ export function useChatRowMenu({
     item: Conversation,
     change: ListStatePatch,
     failed: string,
-    done?: string,
+    done?: string | ToastInput,
   ) =>
     setListState.mutate(
       { conversationId: item.id, patch: change },
@@ -202,7 +202,13 @@ export function useChatRowMenu({
                   item,
                   { archived: true },
                   "Couldn't archive it",
-                  'Archived. It comes back when someone writes.',
+                  {
+                    text: 'Archived. It comes back when someone writes.',
+                    action: {
+                      label: 'Undo',
+                      onPress: () => patch(item, { archived: false }, "Couldn't unarchive it"),
+                    },
+                  },
                 ),
               ),
           },

@@ -4,6 +4,7 @@ import { File, type FileHandle } from 'expo-file-system';
 import {
   AT_ONCE,
   DownloadFailed,
+  DownloadStopped,
   downloadParts,
   mayHaveExpired,
   planParts,
@@ -45,6 +46,8 @@ export interface DownloadOptions {
    * saved copy of it, for longer.
    */
   renew?: () => Promise<string>;
+  /** Stops it: it throws DownloadStopped, and leaves nothing behind. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -54,7 +57,7 @@ export interface DownloadOptions {
 export async function downloadOriginal(
   url: string,
   target: string,
-  { sizeBytes, onProgress, renew }: DownloadOptions = {},
+  { sizeBytes, onProgress, renew, signal }: DownloadOptions = {},
 ): Promise<string> {
   const report = percentReporter(onProgress);
   const size = sizeBytes && sizeBytes > 0 ? sizeBytes : 0;
@@ -62,18 +65,18 @@ export async function downloadOriginal(
   const plan = planParts(size);
   if (plan) {
     try {
-      return await inParts(url, target, size, plan, report, renew);
+      return await inParts(url, target, size, plan, report, renew, signal);
     } catch (error) {
       remove(target);
       // Asked for again already, part by part: whole would fare no better.
-      if (error instanceof DownloadFailed) throw error;
+      if (error instanceof DownloadFailed || error instanceof DownloadStopped) throw error;
       // A storage that ignores ranges, an object replaced between parts, a
       // file that could not be put together: one plain request is still
       // right, only slower.
       report(0, true);
     }
   }
-  return whole(url, target, size, report, renew);
+  return whole(url, target, size, report, renew, signal);
 }
 
 /** The file in one request. */
@@ -83,18 +86,26 @@ async function whole(
   size: number,
   report: ReturnType<typeof percentReporter>,
   renew?: () => Promise<string>,
+  signal?: AbortSignal,
 ): Promise<string> {
+  if (signal?.aborted) throw new DownloadStopped();
   const task = FileSystem.createDownloadResumable(url, target, {}, (data) => {
     const total = data.totalBytesExpectedToWrite > 0 ? data.totalBytesExpectedToWrite : size;
     if (total > 0) report(data.totalBytesWritten / total);
   });
-  const result = await task.downloadAsync();
+  const stop = () => void task.cancelAsync().catch(() => undefined);
+  signal?.addEventListener('abort', stop);
+  const result = await task.downloadAsync().finally(() => signal?.removeEventListener('abort', stop));
+  if (signal?.aborted) {
+    remove(target);
+    throw new DownloadStopped();
+  }
   if (!result || result.status < 200 || result.status >= 300) {
     if (result) remove(result.uri);
     if (result && renew && mayHaveExpired(result.status)) {
       // The refusal arrived in full, and was reported as the whole file.
       report(0, true);
-      return whole(await renew(), target, size, report);
+      return whole(await renew(), target, size, report, undefined, signal);
     }
     throw new DownloadFailed(result?.status);
   }
@@ -109,6 +120,7 @@ async function inParts(
   plan: PartsPlan,
   report: (fraction: number) => void,
   renew?: () => Promise<string>,
+  signal?: AbortSignal,
 ): Promise<string> {
   const fileOf = (index: number) => `${target}.part${index}`;
   let whole: FileHandle | undefined;
@@ -181,6 +193,7 @@ async function inParts(
         // at a time. Android runs every one it is given.
         started: Platform.OS === 'ios' ? plan.count : AT_ONCE,
         onBytes: (bytes) => report((0.99 * bytes) / size),
+        signal,
       },
     );
     whole?.close();

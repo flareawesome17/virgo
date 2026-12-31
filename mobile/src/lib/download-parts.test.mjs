@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AT_ONCE, DownloadFailed, downloadParts, PartsRefused, planParts } from './download-parts.ts';
+import { AT_ONCE, DownloadFailed, DownloadStopped, downloadParts, PartsRefused, planParts } from './download-parts.ts';
 
 const MB = 1024 * 1024;
 
@@ -164,4 +164,23 @@ test('a failure to put a part in place ends it', async () => {
     if (index === 1) throw new Error('no space');
   };
   await assert.rejects(run(160 * MB, w), /no space/);
+});
+
+test('stopping it ends what is running, asks for nothing more, and says so', async () => {
+  const size = 160 * MB;
+  const stop = new AbortController();
+  const w = world(size, (index) => {
+    if (index === 1) stop.abort();
+    return undefined;
+  });
+  await assert.rejects(run(size, w, { signal: stop.signal }), DownloadStopped);
+  const asked = w.seen.ranges.length;
+  assert.ok(w.seen.cancelled > 0);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(w.seen.ranges.length, asked);
+  assert.ok(asked < planParts(size).count);
+
+  const early = world(size);
+  await assert.rejects(run(size, early, { signal: AbortSignal.abort() }), DownloadStopped);
+  assert.equal(early.seen.ranges.length, 0);
 });

@@ -89,12 +89,6 @@ export default function PhoneLoupe() {
       setNote('This photo couldn’t be read.');
     }
   };
-  const hide = () => {
-    if (!asset) return;
-    // Rejected photos are dimmed in the grid; Hide is the same, and moves on.
-    setPhoneMark(asset.id, { flag: 'reject' });
-    setNote('Marked as rejected. Undo with Reject.');
-  };
 
   const data = useMemo(() => list, [list]);
   if (!asset) {
@@ -121,7 +115,6 @@ export default function PhoneLoupe() {
     [DownloadIcon, 'Export', () => setExporting(true)],
     [SlidersHorizontalIcon, 'Edit', edit, true],
     [UploadIcon, 'To an album', () => setPicking(true)],
-    [XIcon, 'Hide', hide],
   ];
 
   return (

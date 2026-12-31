@@ -7,6 +7,7 @@ import { useCreateGroupChat, useOpenDirectChat } from '@/src/hooks';
 import { useAllConnections } from '@/src/hooks/useFriends';
 import { usePageBottom } from '@/src/lib/layout';
 import { goToTab } from '@/src/lib/navigation';
+import { useStepBack } from '@/src/lib/step-back';
 import { toastError } from '@/src/lib/toast';
 import { EmptyState } from '@/components/EmptyState';
 import { FormField, FormFooter, FormInput, FormSaveError } from '@/components/Form';
@@ -84,10 +85,10 @@ export default function NewChatScreen() {
     );
   };
 
-  const leaveGroup = () => {
-    setGroup(false);
-    setSelected([]);
-  };
+  // Back to the people, by any way back. Who was chosen and the name are kept
+  // for "New group" again.
+  const leaveGroup = () => setGroup(false);
+  useStepBack(group, leaveGroup);
 
   const header = (
     <>
@@ -185,7 +186,7 @@ export default function NewChatScreen() {
         title={group ? 'New group' : 'New chat'}
         // From a new group the X goes back to the people, as it goes back a
         // step in New showcase; from the people it leaves.
-        onClose={group ? leaveGroup : () => goBackOr('/(app)/(tabs)/chat')}
+        onClose={group ? leaveGroup : () => goBackOr('/(app)/(tabs)/connect?view=messages')}
       />
       <KeyboardFrame>
         <FlatList

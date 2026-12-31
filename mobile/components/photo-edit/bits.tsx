@@ -238,7 +238,18 @@ export function ChipRow({ children }: { children: ReactNode }) {
   );
 }
 
-export function Segments<T extends string>({ value, options, onChange }: { value: T; options: readonly [T, string][]; onChange: (value: T) => void }) {
+export function Segments<T extends string>({
+  value,
+  options,
+  onChange,
+  tight = false,
+}: {
+  value: T;
+  options: readonly [T, string][];
+  onChange: (value: T) => void;
+  /** Three beside a button, on a narrow phone. */
+  tight?: boolean;
+}) {
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 3, borderRadius: 999, backgroundColor: EDITOR.raised }}>
       {options.map(([key, label]) => {
@@ -251,7 +262,7 @@ export function Segments<T extends string>({ value, options, onChange }: { value
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             hitSlop={{ top: 8, bottom: 8 }}
-            style={{ height: 28, paddingHorizontal: 12, borderRadius: 999, justifyContent: 'center', backgroundColor: on ? '#FFFFFF' : 'transparent' }}
+            style={{ height: 28, paddingHorizontal: tight ? 8 : 12, borderRadius: 999, justifyContent: 'center', backgroundColor: on ? '#FFFFFF' : 'transparent' }}
           >
             <Text style={{ color: on ? EDITOR.panel : EDITOR.soft, fontSize: 13, fontWeight: on ? '700' : '600' }}>{label}</Text>
           </Pressable>

@@ -483,6 +483,17 @@ export const SHOWCASE_REPORT_REASONS = [
 
 export type ShowcaseReportReason = (typeof SHOWCASE_REPORT_REASONS)[number]['value'];
 
+/** What a comment can be reported for: a post's, without whose work it is. */
+export const COMMENT_REPORT_REASONS = [
+  { value: 'spam', label: 'Spam' },
+  { value: 'scam', label: 'Scam or fraud' },
+  { value: 'harassment', label: 'Harassment or bullying' },
+  { value: 'inappropriate', label: 'Inappropriate or explicit' },
+  { value: 'other', label: 'Something else' },
+] as const;
+
+export type CommentReportReason = (typeof COMMENT_REPORT_REASONS)[number]['value'];
+
 export const showcaseReportsApi = {
   report(
     showcaseId: string,
@@ -490,6 +501,19 @@ export const showcaseReportsApi = {
     note?: string,
   ): Promise<{ reported: true }> {
     return api.post(`/showcases/${encodeURIComponent(showcaseId)}/report`, { body: { reason, note } });
+  },
+
+  /** One comment, by what it says. The report keeps the words. */
+  reportComment(
+    showcaseId: string,
+    commentId: string,
+    reason: CommentReportReason,
+    note?: string,
+  ): Promise<{ reported: true }> {
+    return api.post(
+      `/showcases/${encodeURIComponent(showcaseId)}/comments/${encodeURIComponent(commentId)}/report`,
+      { body: { reason, note } },
+    );
   },
 };
 

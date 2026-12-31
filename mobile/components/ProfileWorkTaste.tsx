@@ -42,6 +42,7 @@ import {
   type ShowcaseStatus,
 } from '@/src/api';
 import { CARD_GAP, PAGE_MARGIN } from '@/src/lib/layout';
+import { openHref } from '@/src/lib/navigation';
 
 for (const Icon of [BookmarkIcon, ChevronRightIcon, ImageIcon, LockIcon, PlusIcon]) {
   cssInterop(Icon, { className: { target: 'style', nativeStyleToProp: { color: true } } });
@@ -402,7 +403,7 @@ function Empty({
       icon={icon === 'work' ? ImageIcon : BookmarkIcon}
       title={title}
       body={body}
-      action={action ? { label: action.label, onPress: () => router.push(action.to) } : undefined}
+      action={action ? { label: action.label, onPress: () => openHref(action.to) } : undefined}
     />
   );
 }

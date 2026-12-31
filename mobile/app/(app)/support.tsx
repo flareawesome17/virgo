@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BackHandler, RefreshControl, Text, View } from 'react-native';
+import { RefreshControl, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import { ChevronRightIcon, LifeBuoyIcon } from 'lucide-react-native';
@@ -30,10 +30,12 @@ import {
   useSupportUploads,
 } from '@/components/SupportFiles';
 import { Pill } from '@/components/WorkspaceBits';
+import { askDiscard } from '@/src/lib/ask-discard';
 import { dateAndTime } from '@/src/lib/dates';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { CARD_GAP, PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
 import { sayErrorLine } from '@/src/lib/say-error';
+import { useStepBack } from '@/src/lib/step-back';
 import { toast } from '@/src/lib/toast';
 import { PALETTES } from '@/theme';
 
@@ -59,32 +61,37 @@ const STATUS: Record<TicketStatus, { label: string; tone: 'info' | 'warning' | '
  * request people cannot see the state of gets sent three more times.
  *
  * One screen holding both the list and the open thread, rather than a second
- * route. Going back from a thread — the header's arrow or Android's back
- * button — returns to the list rather than leaving Support. A "support
+ * route. Going back from a thread — the header's arrow, Android's back button
+ * or the iOS swipe — returns to the list rather than leaving Support, and
+ * asks first when a reply is typed and not sent. A "support
  * replied" notification opens straight onto its thread (`?ticket=`).
  */
 export default function SupportScreen() {
   const { ticket } = useLocalSearchParams<{ ticket?: string }>();
   const [openId, setOpenId] = useState<string | null>(ticket ?? null);
 
-  useEffect(() => {
-    if (!openId) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+  // A reply typed in the open thread and not sent.
+  const [written, setWritten] = useState(false);
+
+  const closeThread = () => {
+    const leave = () => {
+      setWritten(false);
       setOpenId(null);
-      return true;
-    });
-    return () => sub.remove();
-  }, [openId]);
+    };
+    if (written) askDiscard(leave, 'Discard this reply?');
+    else leave();
+  };
+  useStepBack(openId !== null, closeThread);
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScreenHeader
         title={openId ? 'Request' : 'Support'}
-        onBack={openId ? () => setOpenId(null) : undefined}
+        onBack={openId ? closeThread : undefined}
       />
       <KeyboardFrame>
         {openId ? (
-          <Thread id={openId} />
+          <Thread id={openId} onWritten={setWritten} />
         ) : (
           <TicketList onOpen={setOpenId} />
         )}
@@ -284,7 +291,7 @@ function Compose({ onDone, onWritten }: { onDone: () => void; onWritten: (writte
   );
 }
 
-function Thread({ id }: { id: string }) {
+function Thread({ id, onWritten }: { id: string; onWritten: (written: boolean) => void }) {
   const { ticket, messages, isLoading, loadFailed, refetch } = useSupportThread(id);
   const reply = useReplyToTicket(id);
   const [body, setBody] = useState('');
@@ -294,6 +301,8 @@ function Thread({ id }: { id: string }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const blocked = reply.isPending || !body.trim() || uploads.busy || uploads.failed;
+  const written = body.trim() !== '' || uploads.ids.length > 0 || uploads.busy;
+  useEffect(() => onWritten(written), [written, onWritten]);
 
   const onRefresh = async () => {
     setRefreshing(true);

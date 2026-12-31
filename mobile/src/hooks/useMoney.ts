@@ -556,6 +556,13 @@ export function useMoveMoneySaving() {
   return useMoneyWrite(({ id, ...input }: MoneySavingMoveInput & { id: string }) => moneyApi.moveSaving(id, input));
 }
 
+/** Puts right one line of a saving's history. */
+export function useUpdateMoneySavingMove() {
+  return useMoneyWrite(({ id, moveId, ...patch }: Partial<MoneySavingMoveInput> & { id: string; moveId: string }) =>
+    moneyApi.updateSavingMove(id, moveId, patch),
+  );
+}
+
 export function useDeleteMoneySavingMove() {
   return useMoneyWrite(({ id, moveId }: { id: string; moveId: string }) => moneyApi.deleteSavingMove(id, moveId));
 }

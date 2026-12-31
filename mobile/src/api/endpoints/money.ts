@@ -807,6 +807,11 @@ export const moneyApi = {
     return api.post(`/money/savings/${encodeURIComponent(id)}/moves`, { body: input });
   },
 
+  /** Puts right one line of a saving's history: what is left out stays as it is. */
+  updateSavingMove(id: string, moveId: string, patch: Partial<MoneySavingMoveInput>): Promise<MoneySaving> {
+    return api.patch(`/money/savings/${encodeURIComponent(id)}/moves/${encodeURIComponent(moveId)}`, { body: patch });
+  },
+
   /** Takes one line out of a saving's history. */
   deleteSavingMove(id: string, moveId: string): Promise<MoneySaving> {
     return api.delete(`/money/savings/${encodeURIComponent(id)}/moves/${encodeURIComponent(moveId)}`);

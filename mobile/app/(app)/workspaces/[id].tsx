@@ -15,9 +15,9 @@ import {
   LayersIcon,
   LockIcon,
   LogOutIcon,
-  MoreHorizontalIcon,
   PlusIcon,
   RefreshCwIcon,
+  SettingsIcon,
   UploadIcon,
   UserPlusIcon,
 } from 'lucide-react-native';
@@ -25,13 +25,11 @@ import {
   useAlbums,
   useAuth,
   useDeleteCollaborator,
-  useDeleteWorkspace,
   useLeaveWorkspace,
   usePlanLimits,
   useResendInvitation,
   useScheduleEvents,
   useTheme,
-  useUpdateWorkspace,
   useWorkspace,
   useWorkspaceMembers,
 } from '@/src/hooks';
@@ -43,7 +41,6 @@ import {
   ACCESS_LABEL,
   ROLE_LABEL,
   accessPhrase,
-  deleteConsequence,
   firstName,
   roleInSentence,
   plural,
@@ -65,7 +62,7 @@ import { DateTile } from '@/components/DateTile';
 import { PersonFace } from '@/components/PersonFace';
 import { WorkspaceCover } from '@/components/WorkspaceCover';
 import { WorkspaceActivity } from '@/components/WorkspaceActivity';
-import { ActionSheet, Pill } from '@/components/WorkspaceBits';
+import { Pill } from '@/components/WorkspaceBits';
 import { AlbumUploadToSheet, useAlbumUploadTo } from '@/components/AlbumUploadToSheet';
 import { ownerLine } from '@/components/WorkspaceCard';
 import { PALETTES } from '@/theme';
@@ -169,12 +166,16 @@ function OnCover({ icon, label, onPress }: { icon: LucideIcon; label: string; on
 function Hero({
   workspace,
   whose,
-  onMore,
+  onSettings,
 }: {
   workspace: Workspace;
   /** "Yours · 3 members", or who shared it and as what. */
   whose: string;
-  onMore?: () => void;
+  /**
+   * The owner's. A gear, not a ⋯: its menu had three rows, two of them already
+   * at the end of the settings the third one opened (board 385).
+   */
+  onSettings?: () => void;
 }) {
   const { width } = useWindowDimensions();
   const holds = [
@@ -194,7 +195,7 @@ function Hero({
         {/* Where a ScreenHeader has them, so Back stays put as the page loads. */}
         <View className="absolute left-5 right-5 top-3 flex-row justify-between">
           <OnCover icon={ArrowLeftIcon} label="Go back" onPress={() => goBackOr('/(app)/(tabs)/workspaces')} />
-          {onMore ? <OnCover icon={MoreHorizontalIcon} label="Workspace options" onPress={onMore} /> : null}
+          {onSettings ? <OnCover icon={SettingsIcon} label="Workspace settings" onPress={onSettings} /> : null}
         </View>
       </View>
       <View className="px-5 pt-4">
@@ -323,7 +324,6 @@ function OwnerView({
   const { guardAlbumCreate } = usePlanLimits();
   const [segment, setSegment] = useState<Segment>(initialSegment);
   const [refreshing, setRefreshing] = useState(false);
-  const [options, setOptions] = useState(false);
 
   const id = workspace.id;
   const albumsQuery = useAlbums({ workspace_id: id, orderBy: 'created_at', direction: 'desc', limit: 100 });
@@ -341,8 +341,6 @@ function OwnerView({
     direction: 'desc',
     limit: 100,
   });
-  const update = useUpdateWorkspace();
-  const remove = useDeleteWorkspace();
   const resend = useResendInvitation();
   const cancelInvite = useDeleteCollaborator();
 
@@ -404,35 +402,6 @@ function OwnerView({
       onConfirm: () => cancelInvite.mutateAsync(member.id!),
     });
 
-  const toggleArchive = () => {
-    const archiving = !workspace.archived_at;
-    update.mutate(
-      { id, archived: archiving },
-      {
-        onSuccess: () => {
-          if (archiving) {
-            toast(`${workspace.name} is archived. Find it under Archived, at the bottom of your workspaces.`);
-            router.back();
-          } else {
-            toast(`${workspace.name} is back in your workspaces`);
-          }
-        },
-        onError: (err: Error) => toastError('Couldn’t change that', err, toggleArchive),
-      },
-    );
-  };
-
-  const confirmDelete = () =>
-    confirm.ask({
-      title: `Delete ${workspace.name}?`,
-      message: deleteConsequence(workspace),
-      onConfirm: () => remove.mutateAsync({ id }),
-      onDone: () => {
-        toast(`${workspace.name} is in Recently deleted`);
-        router.dismissTo('/(app)/(tabs)/workspaces');
-      },
-    });
-
   return (
     <ScrollView
       className="flex-1"
@@ -440,7 +409,7 @@ function OwnerView({
       contentContainerStyle={{ paddingBottom: pageBottom }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />}
     >
-      <Hero workspace={workspace} whose={ownerLine(workspace)} onMore={() => setOptions(true)} />
+      <Hero workspace={workspace} whose={ownerLine(workspace)} onSettings={() => router.push(`/workspaces/${id}/edit`)} />
       <OfflineStrip className="mt-4" />
 
       <View className="px-5 pt-4 gap-4">
@@ -697,17 +666,6 @@ function OwnerView({
         )}
       </View>
 
-      <ActionSheet
-        visible={options}
-        title={workspace.name}
-        onClose={() => setOptions(false)}
-        actions={[
-          // Named as the screen it opens is, and the other two as they are there.
-          { label: 'Workspace settings', onPress: () => router.push(`/workspaces/${id}/edit`) },
-          { label: workspace.archived_at ? 'Bring back from archive' : 'Archive workspace', onPress: toggleArchive },
-          { label: 'Delete workspace', destructive: true, onPress: confirmDelete },
-        ]}
-      />
       <AlbumUploadToSheet
         {...upload.sheet}
         workspaceName={workspace.name}

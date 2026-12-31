@@ -6,7 +6,7 @@ import {
   Pressable,
   Platform,
 } from 'react-native';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { router, useNavigation } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
@@ -19,7 +19,6 @@ import {
   BriefcaseIcon,
   CalendarIcon,
   BanknoteIcon,
-  Undo2Icon,
 } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
 import {
@@ -35,19 +34,20 @@ import {
   useSendFriendRequest,
   useTheme,
 } from '@/src/hooks';
-import { Button, IconButton, TextButton } from '@/components/Button';
+import { Button, IconButton } from '@/components/Button';
 import { useConfirm } from '@/components/ConfirmSheet';
 import { EmptyState } from '@/components/EmptyState';
 import { FormCard } from '@/components/Form';
 import { ListRow } from '@/components/ListRow';
 import { LoadFailed } from '@/components/LoadFailed';
 import { PersonFace } from '@/components/PersonFace';
-import { PersonSafetySheet } from '@/components/PersonSafetySheet';
+import { PersonSafetySheet, removeConnectionQuestion } from '@/components/PersonSafetySheet';
 import { SearchField } from '@/components/SearchField';
 import { SectionHeading } from '@/components/SectionHeading';
 import { CardListSkeleton } from '@/components/Skeleton';
 import { useTabBottomInset } from '@/components/TabScreen';
 import { AnswerButtons } from '@/components/connect/AnswerButtons';
+import { DeclinedUndo, useDecline } from '@/components/connect/Declining';
 import { shortDate } from '@/src/lib/dates';
 import { lastSeenLabel, usePresence } from '@/src/lib/presence-store';
 import { toast, toastError } from '@/src/lib/toast';
@@ -147,7 +147,7 @@ export function PeopleView() {
   const term = search.trim();
   const searching = term.length >= 2;
   const people = usePeopleSearch(settledSearch);
-  /** The incoming request whose More menu is open. */
+  /** Whose More menu is open: a request's, or a connection's, which can also be removed. */
   const [safetyFor, setSafetyFor] = useState<Friend | null>(null);
 
   const onRefresh = async () => {
@@ -182,7 +182,7 @@ export function PeopleView() {
    * Accepting or declining, once. The row leaves the list as soon as it is
    * answered (useRespondToFriendRequest), so it cannot be answered twice.
    */
-  const answer = (row: Friend, accept: boolean): void => {
+  const answer = (row: Friend, accept: boolean): Promise<void> =>
     // Not callbacks handed to `mutate`: those are kept for the last call only,
     // so of two quick answers the first could fail without a word.
     respond.mutateAsync({ id: row.id, accept }).then(
@@ -193,10 +193,9 @@ export function PeopleView() {
         toastError(
           accept ? "Couldn't accept the request" : "Couldn't decline the request",
           err,
-          () => answer(row, accept),
+          () => void answer(row, accept),
         ),
     );
-  };
 
   /**
    * A search result says there is a request, and the list it would be in has
@@ -235,19 +234,15 @@ export function PeopleView() {
   // One function for every row, the same one each render. Each row was given
   // a new arrow of its own, which made a memoised row redraw anyway: every
   // letter typed in the search box drew every connection again.
-  const onMoreFriend = useCallback(
-    (row: Friend) =>
-      ask({
-        title: `Remove ${row.friend_name}?`,
-        // Says what survives: removing a connection does not take them off the
-        // workspaces they were already added to.
-        message:
-          'They will no longer be one of your connections. They stay on any workspace you already added them to — remove them there separately.',
-        confirmLabel: 'Remove',
-        busyLabel: 'Removing…',
-        onConfirm: () => removeRow(row.id),
-      }),
+  const askRemove = useCallback(
+    (row: Friend) => ask(removeConnectionQuestion(row.friend_name, () => removeRow(row.id))),
     [ask, removeRow],
+  );
+  // Somebody added by name, with no account behind them, cannot be reported or
+  // blocked: removing them is the whole menu, so it is asked straight away.
+  const onMoreFriend = useCallback(
+    (row: Friend) => (row.friend_user_id ? setSafetyFor(row) : askRemove(row)),
+    [askRemove],
   );
 
   // ── Search ────────────────────────────────────────────────────────────────
@@ -355,7 +350,7 @@ export function PeopleView() {
                     }
                     onConnect={() => connect(p.id)}
                     onWithdraw={() => (sent ? withdraw(sent) : requestMissing(outgoing))}
-                    onAccept={() => (received ? answer(received, true) : requestMissing(incoming))}
+                    onAccept={() => (received ? void answer(received, true) : requestMissing(incoming))}
                     // The one being answered has left the list of requests.
                     accepting={respond.isPending && !received}
                     waiting={respond.isPending}
@@ -420,15 +415,10 @@ export function PeopleView() {
                 key={req.id}
                 request={req}
                 first={i === 0}
-                answering={
-                  respond.isPending && respond.variables?.id === req.id
-                    ? respond.variables.accept
-                      ? 'accept'
-                      : 'decline'
-                    : null
+                accepting={
+                  respond.isPending && respond.variables?.id === req.id && respond.variables.accept
                 }
-                onAccept={() => answer(req, true)}
-                onDecline={() => answer(req, false)}
+                onAnswer={(accept) => answer(req, accept)}
                 onMore={() => setSafetyFor(req)}
               />
             ))}
@@ -557,7 +547,12 @@ export function PeopleView() {
         onClose={() => setSafetyFor(null)}
         name={safetyFor?.friend_name ?? ''}
         target={safetyFor?.friend_user_id ? { userId: safetyFor.friend_user_id } : null}
-        source="requests"
+        source={safetyFor?.status === 'accepted' ? 'profile' : 'requests'}
+        onRemove={
+          safetyFor?.status === 'accepted'
+            ? () => askRemove(safetyFor)
+            : undefined
+        }
       />
       {confirm.element}
     </View>
@@ -575,19 +570,19 @@ export function PeopleView() {
 const RequestRow = memo(function RequestRow({
   request,
   first,
-  answering,
-  onAccept,
-  onDecline,
+  accepting,
+  onAnswer,
   onMore,
 }: {
   request: Friend;
   first: boolean;
-  answering: 'accept' | 'decline' | null;
-  onAccept: () => void;
-  onDecline: () => void;
+  accepting: boolean;
+  /** Says its own failure: the row leaves the list as it is answered. */
+  onAnswer: (accept: boolean) => Promise<void>;
   onMore: () => void;
 }) {
   const handle = request.friend_handle ?? null;
+  const declining = useDecline(`friend:${request.id}`, () => onAnswer(false));
   return (
     <View className={`p-4 gap-3 ${first ? '' : 'border-t border-border/40'}`}>
       <View className="flex-row items-center gap-3">
@@ -622,12 +617,20 @@ const RequestRow = memo(function RequestRow({
           />
         ) : null}
       </View>
-      <AnswerButtons
-        what={`${request.friend_name}'s request`}
-        answering={answering}
-        onDecline={onDecline}
-        onAccept={onAccept}
-      />
+      {declining.state ? (
+        <DeclinedUndo
+          what={`${request.friend_name}'s request`}
+          state={declining.state}
+          onUndo={declining.undo}
+        />
+      ) : (
+        <AnswerButtons
+          what={`${request.friend_name}'s request`}
+          answering={accepting ? 'accept' : null}
+          onDecline={declining.start}
+          onAccept={() => void onAnswer(true)}
+        />
+      )}
     </View>
   );
 });
@@ -828,75 +831,12 @@ const FriendRow = memo(function FriendRow({
         icon={EllipsisIcon}
         tone="muted"
         label={`More options for ${friend.friend_name}`}
-        accessibilityHint="Remove this connection"
+        accessibilityHint="Opens remove, report and block"
         onPress={() => onMore(friend)}
       />
     </View>
   );
 });
-
-/** How long a declined enquiry waits, with Undo, before it is sent (board 325). */
-const ENQUIRY_UNDO_MS = 5000;
-
-/**
- * Decline that waits a moment with Undo, as declining an applicant already
- * does: one mis-tap turned paid work away for good. Leaving the screen sends a
- * decline still waiting rather than dropping it.
- */
-export function useDelayedDecline(send: () => void) {
-  const [waiting, setWaiting] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sendRef = useRef(send);
-  useEffect(() => {
-    sendRef.current = send;
-  });
-  useEffect(
-    () => () => {
-      if (timer.current) {
-        clearTimeout(timer.current);
-        timer.current = null;
-        sendRef.current();
-      }
-    },
-    [],
-  );
-  const start = useCallback(() => {
-    setWaiting(true);
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      sendRef.current();
-    }, ENQUIRY_UNDO_MS);
-  }, []);
-  const undo = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    setWaiting(false);
-  }, []);
-  /** After the decline has been answered, or failed. */
-  const settle = useCallback(() => setWaiting(false), []);
-  return { waiting, start, undo, settle };
-}
-
-/** The line a declined enquiry shows while Undo is still possible. */
-export function DeclinedUndo({ name, onUndo }: { name: string; onUndo: () => void }) {
-  return (
-    <View
-      accessibilityLiveRegion="polite"
-      className="flex-row items-center gap-3 rounded-[14px] bg-background px-3.5"
-    >
-      <Text className="flex-1 text-foreground text-meta py-3">
-        Declined. It leaves your list in a moment.
-      </Text>
-      <TextButton
-        small
-        icon={Undo2Icon}
-        label="Undo"
-        accessibilityLabel={`Undo declining ${name}'s enquiry`}
-        onPress={onUndo}
-      />
-    </View>
-  );
-}
 
 /**
  * A hire enquiry waiting on you: who, what, when and for how much, with the
@@ -906,7 +846,7 @@ export function DeclinedUndo({ name, onUndo }: { name: string; onUndo: () => voi
 function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
   const answer = useAnswerEnquiry();
   const navigation = useNavigation();
-  const [acting, setActing] = useState<'accept' | 'decline' | null>(null);
+  const [accepting, setAccepting] = useState(false);
 
   /*
    * Awaited, not callbacks handed to `mutate`. This card leaves the list the
@@ -914,7 +854,7 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
    * is gone: the chat never opened, and a refusal said nothing at all.
    */
   const respond = async (accept: boolean) => {
-    setActing(accept ? 'accept' : 'decline');
+    if (accept) setAccepting(true);
     try {
       const result = await answer.mutateAsync({ id: enquiry.id, accept });
       if (accept) tap();
@@ -929,11 +869,10 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
         () => void respond(accept),
       );
     } finally {
-      setActing(null);
-      if (!accept) declining.settle();
+      if (accept) setAccepting(false);
     }
   };
-  const declining = useDelayedDecline(() => void respond(false));
+  const declining = useDecline(`enquiry:${enquiry.id}`, () => respond(false));
 
   const details = [
     enquiry.roleWanted ? { icon: BriefcaseIcon, text: enquiry.roleWanted } : null,
@@ -974,12 +913,16 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
             {enquiry.message}
           </Text>
         </Pressable>
-        {declining.waiting ? (
-          <DeclinedUndo name={enquiry.personName} onUndo={declining.undo} />
+        {declining.state ? (
+          <DeclinedUndo
+            what={`${enquiry.personName}'s enquiry`}
+            state={declining.state}
+            onUndo={declining.undo}
+          />
         ) : (
           <AnswerButtons
             what={`${enquiry.personName}'s enquiry`}
-            answering={acting}
+            answering={accepting ? 'accept' : null}
             onDecline={declining.start}
             onAccept={() => void respond(true)}
           />

@@ -210,6 +210,27 @@ const MIXER_HINTS: Partial<Record<MixerColour, string>> = {
   Green: 'Green is most leaves and grass.',
 };
 
+const COLOUR_PARTS: Record<ColourMode, string> = { balance: 'the balance', mixer: 'the mixer', grading: 'the grading' };
+const COLOUR_KEYS = COLOUR_SLIDERS.map((spec) => spec.key);
+
+function colourUntouched(edit: EditApi, mode: ColourMode): boolean {
+  return mode === 'balance'
+    ? !edit.recipe.mono && COLOUR_KEYS.every((key) => edit.recipe[key] === 0)
+    : !Object.keys(edit.recipe.crs).some((name) => crsGroup(name) === mode);
+}
+
+/** The part that is open, in one step to undo: Colour was the only tool without a Reset (board 386). */
+function resetColour(edit: EditApi, mode: ColourMode) {
+  const next = { ...edit.recipe, crs: { ...edit.recipe.crs } };
+  if (mode === 'balance') {
+    for (const key of COLOUR_KEYS) (next as Record<SliderKey, number>)[key] = 0;
+    next.mono = false;
+  } else {
+    for (const name of Object.keys(next.crs)) if (crsGroup(name) === mode) delete next.crs[name];
+  }
+  edit.change(next, `Reset ${mode}`);
+}
+
 export function ColourPanel({
   edit,
   mode,
@@ -240,6 +261,7 @@ export function ColourPanel({
     <View>
       <PanelHead title="Colour">
         <Segments
+          tight
           value={mode}
           options={[
             ['balance', 'Balance'],
@@ -248,7 +270,12 @@ export function ColourPanel({
           ]}
           onChange={onMode}
         />
-        <TipsButton />
+        <SmallButton
+          label="Reset"
+          disabled={colourUntouched(edit, mode)}
+          onPress={() => resetColour(edit, mode)}
+          accessibilityLabel={`Reset ${COLOUR_PARTS[mode]}`}
+        />
       </PanelHead>
       {mode === 'grading' ? (
         <GradingSection edit={edit} onHint={onHint} />
@@ -262,6 +289,8 @@ export function ColourPanel({
                 {balance === 'custom' && <Chip label="Custom" on onPress={() => {}} />}
               </ChipRow>
             </View>
+            {/* Here and not in the head, which Reset filled. It shows the tips of all three parts. */}
+            <TipsButton />
             <RoundToggle icon={PipetteIcon} on={picking} label="Tap something grey in the photo" onPress={() => onPicking(!picking)} />
           </View>
           {COLOUR_SLIDERS.map((spec) => (

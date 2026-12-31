@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { CalendarCheckIcon, CalendarXIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
+import { router } from 'expo-router';
 import {
   myPlanAnswer,
   planBadge,
@@ -55,6 +56,9 @@ function tallyWords(plan: Plan, people: ChatPeople, organiser: boolean): { going
  * coming. Somebody invited answers on the card — Going puts it on their
  * Schedule — and can change their mind. The organiser, and anyone the
  * organiser is not connected with (who was not invited), see the count.
+ *
+ * For the organiser and anyone going, the event itself is one press away
+ * (board 388): it was on their Schedule, to be found by its day.
  */
 export function DateCard({
   message,
@@ -211,6 +215,17 @@ export function DateCard({
           </Text>
         </View>
       )}
+
+      {organiser || mineAnswer === 'accepted' ? (
+        <Button
+          tone="quiet"
+          label="Open in Schedule"
+          accessibilityLabel={`Open ${plan.title} in Schedule`}
+          onPress={() => router.push(`/schedule/${plan.eventId}`)}
+          onLongPress={onHold}
+          className="mt-3"
+        />
+      ) : null}
     </CardFrame>
   );
 }

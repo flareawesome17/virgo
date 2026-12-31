@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, RefreshControl, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -13,30 +13,26 @@ import {
 import {
   formatMoney,
   payMethodName,
-  todayIso,
-  type MoneyEntry,
 } from '@/src/api';
 import {
-  useAuth,
   useDeleteMoneyPackage,
   useMoneyPackage,
   useMoneyPayMethods,
-  useShareMoneyPackage,
   useTheme,
   useUnshareMoneyPackage,
-  useUpdateMoneyEntry,
 } from '@/src/hooks';
 import { Button, IconButton, TextButton } from '@/components/Button';
 import { useConfirm } from '@/components/ConfirmSheet';
 import { DetailFallback } from '@/components/DetailFallback';
 import { FormCard } from '@/components/Form';
 import { ListRow } from '@/components/ListRow';
+import { useMarkPaid } from '@/components/money/MarkPaid';
 import { dayInLine, moneyDay, MoneyRow, rowOf } from '@/components/money/MoneyRow';
 import { packageProgress } from '@/components/money/PackageRow';
 import { goBackOr, ScreenHeader } from '@/components/ScreenHeader';
 import { SectionHeading } from '@/components/SectionHeading';
 import { CARD_GAP, PAGE_MARGIN, SECTION_GAP, usePageBottom } from '@/src/lib/layout';
-import { toastError } from '@/src/lib/toast';
+import { useShareStatement } from '@/src/lib/share-statement';
 import { PALETTES } from '@/theme';
 
 /**
@@ -52,11 +48,10 @@ export default function MoneyPackageScreen() {
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const { pkg, entries, error, loadFailed, refetch } = useMoneyPackage(id);
   const { payMethods, data: savedMethods, refetch: refetchMethods } = useMoneyPayMethods();
-  const { profile } = useAuth();
-  const share = useShareMoneyPackage();
+  const statement = useShareStatement();
   const unshare = useUnshareMoneyPackage();
   const remove = useDeleteMoneyPackage();
-  const update = useUpdateMoneyEntry();
+  const { markPaid, element: paidWhen } = useMarkPaid();
   const confirm = useConfirm();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -95,16 +90,7 @@ export default function MoneyPackageScreen() {
   };
 
   const sendStatement = () => {
-    const go = () =>
-      share.mutate(pkg.id, {
-        onSuccess: ({ url }) => {
-          const from = profile?.displayName?.trim();
-          void Share.share({
-            message: `${pkg.title} — statement${from ? ` from ${from}` : ''}: what's paid, what's left, and how to pay.\n${url}`,
-          });
-        },
-        onError: (err) => toastError('Couldn’t share it', err, go),
-      });
+    const go = () => void statement.share(pkg);
     if (noMethods && !pkg.paidInFull) {
       Alert.alert(
         'Add how they can pay you?',
@@ -138,12 +124,6 @@ export default function MoneyPackageScreen() {
       onConfirm: () => remove.mutateAsync(pkg.id),
       onDone: () => goBackOr('/money'),
     });
-
-  const markPaid = (entry: MoneyEntry) =>
-    update.mutate(
-      { id: entry.id, paidOn: todayIso() },
-      { onError: (err) => toastError('Couldn’t mark it paid', err, () => markPaid(entry)) },
-    );
 
   const addUnscheduled = (
     <EndRow
@@ -253,7 +233,7 @@ export default function MoneyPackageScreen() {
               tone="quiet"
               label={pkg.shareUrl ? 'Send statement' : 'Share statement'}
               onPress={sendStatement}
-              busy={share.isPending && 'Sharing…'}
+              busy={statement.sharing !== null && 'Sharing…'}
               className="flex-1"
             />
             <Button
@@ -354,6 +334,7 @@ export default function MoneyPackageScreen() {
 
         <TextButton tone="danger" label="Delete package" onPress={confirmDelete} />
       </ScrollView>
+      {paidWhen}
       {confirm.element}
     </SafeAreaView>
   );

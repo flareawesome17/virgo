@@ -287,6 +287,7 @@ export {
   useDeleteMoneySaving,
   useMoveMoneySaving,
   useDeleteMoneySavingMove,
+  useUpdateMoneySavingMove,
   useUpdateMoneyRecurring,
   useStopMoneyRecurring,
 } from './useMoney';

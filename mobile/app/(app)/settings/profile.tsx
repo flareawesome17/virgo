@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraIcon } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -353,13 +354,20 @@ export default function ProfileSettingsScreen() {
             />
           </FormField>
 
-          {/* Read-only: the address somebody signs in with is changed under
-              Account & security, where it asks for the password and sends a
-              link to the new one. */}
+          {/* Not typed here: the address somebody signs in with is changed on
+              a page of its own, which asks for the password and sends a link
+              to the new one. This opens it. It looked like a field that took
+              no typing, and never said where the change is made. */}
           <FormField label="Email">
-            <View className="min-h-[52px] px-4 rounded-[14px] bg-card border border-input justify-center">
-              <Text className="text-muted-foreground text-control">{user?.email ?? ''}</Text>
-            </View>
+            <Pressable
+              onPress={() => router.push('/settings/email')}
+              accessibilityRole="button"
+              accessibilityLabel={`Change your email, ${user?.email ?? ''}`}
+              className="min-h-[52px] px-4 py-3 rounded-[14px] bg-muted flex-row items-center gap-3 active:opacity-60"
+            >
+              <Text className="flex-1 text-foreground text-control">{user?.email ?? ''}</Text>
+              <Text className="text-primary text-meta font-semibold">Change</Text>
+            </Pressable>
           </FormField>
 
           <FormField label="Phone">
