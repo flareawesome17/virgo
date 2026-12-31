@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import type { DownloadAllowanceService } from '../../quota/download-allowance.service';
 import type { DownloadCacheService } from '../../storage/download-cache.service';
+import { DownloadSlotsService } from '../../storage/download-slots.service';
 import type { ZipCacheService } from '../../storage/zip-cache.service';
 import type { VisitsService } from '../../visits/visits.service';
 import { PublicAlbumController } from './album-share.controller';
@@ -83,6 +84,7 @@ describe('a client who leaves a single download', () => {
         recordSent,
         recordDelivered: jest.fn(async () => undefined),
       } as unknown as DownloadAllowanceService,
+      new DownloadSlotsService(),
     );
     const app = express();
     app.get('/file', (req, res) => {
@@ -165,6 +167,8 @@ describe('a client who leaves a single download', () => {
     response.resume();
 
     expect(response.statusCode).toBe(503);
+    // Storage's trouble, not a place in line: this does use up a try.
+    expect(response.headers['x-in-line']).toBeUndefined();
     expect(response.headers.location).toBeUndefined();
     expect(downloadLocation).not.toHaveBeenCalled();
     expect(recordSent).not.toHaveBeenCalled();

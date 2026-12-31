@@ -2093,7 +2093,7 @@ export class StorageService {
    */
   async redeemZipTicket(
     token: string,
-  ): Promise<{ zipName: string; files: { key: string; name: string }[] }> {
+  ): Promise<{ userId: string; zipName: string; files: { key: string; name: string }[] }> {
     const ticket = await this.quota.zipTicket(token);
     if (!ticket) throw new NotFoundException('This download has expired');
     const access = await this.quota.accessForAlbum(ticket.user_id, ticket.album_id);
@@ -2104,6 +2104,7 @@ export class StorageService {
     const names = uniqueNames(rows.map((row) => storedDisplayName(row.original_name, row.key)));
     const count = `${rows.length} file${rows.length === 1 ? '' : 's'}`;
     return {
+      userId: ticket.user_id,
       zipName: `${safeFileStem(ticket.album_name)} - ${count}.zip`,
       files: rows.map((row, i) => ({ key: row.key, name: names[i] })),
     };

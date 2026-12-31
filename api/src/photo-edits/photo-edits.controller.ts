@@ -4,6 +4,8 @@ import {
   Delete,
   Get,
   HttpCode,
+  HttpException,
+  HttpStatus,
   Logger,
   Param,
   ParseUUIDPipe,
@@ -32,9 +34,13 @@ import {
 import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { clientGone } from '../storage/client-gone';
+import { DownloadSlotsService, TOO_MANY_DOWNLOADS_MESSAGE } from '../storage/download-slots.service';
 import { MAX_LOOKUP_KEYS, MAX_PASTE, PhotoEditsService } from './photo-edits.service';
 import { FINDER_MODELS } from './finder/finder-models';
 import { MAX_LOCAL_BYTES, PhotoFindService } from './finder/photo-find.service';
+
+/** How long the editor waits for one of its account's other downloads to finish. */
+const SOURCE_WAITS_MS = 25_000;
 
 class PhotoKeyQuery {
   @IsString() @MaxLength(1024) key!: string;
@@ -138,6 +144,7 @@ export class PhotoEditsController {
   constructor(
     private readonly edits: PhotoEditsService,
     private readonly finding: PhotoFindService,
+    private readonly slots: DownloadSlotsService,
   ) {}
 
   @Get()
@@ -285,6 +292,13 @@ export class PhotoEditsController {
     // Before storage is asked: moving on to the next photo while this one is
     // still opening is ordinary, and left its read open behind it.
     const gone = clientGone(res);
+    const release = await this.slots.take(`user:${userId}`, { waitMs: SOURCE_WAITS_MS, signal: gone });
+    if (gone.aborted) {
+      release?.();
+      return;
+    }
+    if (!release) throw new HttpException(TOO_MANY_DOWNLOADS_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
+    gone.addEventListener('abort', release);
     let source: Awaited<ReturnType<PhotoEditsService['source']>>;
     try {
       source = await this.edits.source(userId, query.key, gone);

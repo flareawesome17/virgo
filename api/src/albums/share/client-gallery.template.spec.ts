@@ -54,6 +54,12 @@ describe('client gallery template', () => {
     expect(html).not.toContain('href = file.downloadUrl');
   });
 
+  it('knows a place in line from a file that failed', () => {
+    // The header downloadOne answers with; without it, somebody else's films
+    // on the same Wi-Fi used up a photograph's three tries.
+    expect(renderClientGallery(view, 'token-value', 'nonce-value')).toContain("xhr.getResponseHeader('X-In-Line') === '1'");
+  });
+
   it('warns clients in an in-app browser that downloads need the real one', () => {
     expect(renderClientGallery(view, 'token-value', 'nonce-value', true)).toContain('Open in Safari');
     expect(renderClientGallery(view, 'token-value', 'nonce-value')).not.toContain('Open in Safari');
