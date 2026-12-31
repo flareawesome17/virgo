@@ -38,7 +38,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 
-const KINDS: CaseKind[] = ['user', 'job', 'showcase'];
+const KINDS: CaseKind[] = ['user', 'job', 'showcase', 'comment'];
 
 /**
  * One case: what was reported and every report about it on the left; who it
@@ -50,7 +50,12 @@ export default function CasePage() {
   const { data, isLoading, isError, refetch } = useModerationCase(kind, params.id);
   const open = data?.reports.filter((r) => r.status === 'open').length ?? 0;
   const title =
-    data && (kind === 'user' ? data.subject.name : (data.target?.title ?? 'Untitled'));
+    data &&
+    (kind === 'user'
+      ? data.subject.name
+      : kind === 'comment'
+        ? `Comment on “${data.target?.title ?? 'a post'}”`
+        : (data.target?.title ?? 'Untitled'));
 
   useRecordTab({ href: `/moderation/${kind}/${params.id}`, kind: 'case', title: title ?? undefined });
   // Two people deciding one case at once would warn somebody twice.
@@ -95,7 +100,12 @@ export default function CasePage() {
 
               <PresenceBar others={others} />
 
-              {data.target && <Target kind={kind} target={data.target} />}
+              {data.target &&
+                (kind === 'comment' ? (
+                  <CommentTarget target={data.target} />
+                ) : (
+                  <Target kind={kind} target={data.target} />
+                ))}
 
               <Panel title={`Reports (${data.reports.length})`} bodyClassName="divide-y p-0">
                 {data.reports.map((r) => (
@@ -191,6 +201,34 @@ function Target({ kind, target }: { kind: CaseKind; target: NonNullable<Moderati
   );
 }
 
+/**
+ * What was said, as it was when it was reported. The report keeps the words,
+ * so they are here even after its author deleted the comment.
+ */
+function CommentTarget({ target }: { target: NonNullable<ModerationCaseDetail['target']> }) {
+  return (
+    <Panel
+      title="The comment"
+      action={
+        target.removed ? (
+          <Badge variant="secondary" className="gap-1">
+            <EyeOff className="size-3" />
+            No longer in the app
+          </Badge>
+        ) : undefined
+      }
+    >
+      <blockquote className="rounded-md border-l-2 bg-muted/50 px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere">
+        {target.body}
+      </blockquote>
+      <div className="mt-3 grid gap-x-6 sm:grid-cols-2">
+        <Field label="Written" value={when(target.created_at)} />
+        <Field label="On the post" value={target.showcase_id ? (target.title ?? 'Untitled') : 'Deleted since'} />
+      </div>
+    </Panel>
+  );
+}
+
 function ReportRow({ report: r }: { report: CaseReport }) {
   const { can } = useMe();
   return (
@@ -239,7 +277,7 @@ function SubjectPanel({ data }: { data: ModerationCaseDetail }) {
   const g = data.signals;
   return (
     <Panel
-      title={data.kind === 'user' ? 'The person' : 'Who posted it'}
+      title={data.kind === 'user' ? 'The person' : data.kind === 'comment' ? 'Who wrote it' : 'Who posted it'}
       action={
         s.id ? (
           <Link href={`/virgo-users/${s.id}`} className="text-xs text-primary hover:underline">
@@ -287,6 +325,15 @@ const ACTION_HINT: Record<CaseAction, string> = {
   suspend: 'Signs them out everywhere and keeps them out until it is lifted.',
 };
 
+/** A comment is taken out rather than hidden, and nothing puts it back. */
+const actionLabel = (kind: CaseKind, action: CaseAction) =>
+  kind === 'comment' && action === 'hide' ? 'Remove it' : ACTION_LABEL[action];
+
+const actionHint = (kind: CaseKind, action: CaseAction) =>
+  kind === 'comment' && action === 'hide'
+    ? 'Takes it out of the post for good, with any replies to it. Write a message to tell them why.'
+    : ACTION_HINT[action];
+
 /** The decision: one action, what to tell them, and a note for staff. */
 function Decide({
   kind,
@@ -315,7 +362,7 @@ function Decide({
 
   const actions: CaseAction[] = [
     'dismiss',
-    ...(kind !== 'user' && !data.target?.hidden_at ? (['hide'] as const) : []),
+    ...(kind !== 'user' && !data.target?.hidden_at && !data.target?.removed ? (['hide'] as const) : []),
     'warn',
     ...(can('users.disable') && data.subject.id && !data.subject.suspended_at ? (['suspend'] as const) : []),
   ];
@@ -357,11 +404,11 @@ function Decide({
               a === 'suspend' && 'text-destructive',
             )}
           >
-            {ACTION_LABEL[a]}
+            {actionLabel(kind, a)}
           </button>
         ))}
       </div>
-      {action && <p className="text-xs text-muted-foreground">{ACTION_HINT[action]}</p>}
+      {action && <p className="text-xs text-muted-foreground">{actionHint(kind, action)}</p>}
 
       {takesMessage && (
         <div className="space-y-1.5">
@@ -403,19 +450,21 @@ function Decide({
           } else submit();
         }}
       >
-        {action ? `${ACTION_LABEL[action]}${open > 0 ? ` and close ${open}` : ''}` : 'Choose a decision'}
+        {action ? `${actionLabel(kind, action)}${open > 0 ? ` and close ${open}` : ''}` : 'Choose a decision'}
       </Button>
 
       <Dialog open={confirming} onOpenChange={(o: boolean) => !resolve.isPending && setConfirming(o)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {asked.action === 'suspend' ? `Suspend ${data.subject.name}?` : 'Take it off the app?'}
+              {asked.action === 'suspend' ? `Suspend ${data.subject.name}?` : kind === 'comment' ? 'Remove this comment?' : 'Take it off the app?'}
             </DialogTitle>
             <DialogDescription>
               {asked.action === 'suspend'
                 ? 'They are signed out everywhere at once and cannot sign in until someone lifts it from their account page.'
-                : 'Nobody but its author will see it until someone puts it back.'}
+                : kind === 'comment'
+                  ? 'It disappears from the post for everyone, and nothing puts it back. Its words stay in their record.'
+                  : 'Nobody but its author will see it until someone puts it back.'}
               {asked.warns ? ' They will get your message.' : ''}
             </DialogDescription>
           </DialogHeader>
@@ -428,7 +477,7 @@ function Decide({
               disabled={resolve.isPending}
               onClick={submit}
             >
-              {ACTION_LABEL[asked.action]}
+              {actionLabel(kind, asked.action)}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -9,7 +9,7 @@ import { AdminCustomersService } from './admin-customers.service';
 import { AdminService } from './admin.service';
 import { SupportService } from './support.service';
 
-export const CASE_KINDS = ['user', 'job', 'showcase'] as const;
+export const CASE_KINDS = ['user', 'job', 'showcase', 'comment'] as const;
 export type CaseKind = (typeof CASE_KINDS)[number];
 
 export const CASE_ACTIONS = ['dismiss', 'hide', 'warn', 'suspend'] as const;
@@ -28,11 +28,13 @@ const REPORTS: Record<CaseKind, { table: string; target: string }> = {
   user: { table: 'user_reports', target: 'target_id' },
   job: { table: 'hiring_post_reports', target: 'post_id' },
   showcase: { table: 'showcase_reports', target: 'showcase_id' },
+  comment: { table: 'comment_reports', target: 'comment_id' },
 };
 
 /**
- * Every report, of all three kinds, as one shape: what it is about, whose that
- * is (the subject — the person, or the post's author), and where it stands.
+ * Every report, of all four kinds, as one shape: what it is about, whose that
+ * is (the subject — the person, or whoever posted or said it), and where it
+ * stands. A comment's report stands without the comment: it keeps the words.
  */
 const ALL_REPORTS = `
   select 'user'::text as kind, r.id, r.target_id, r.target_id as subject_id,
@@ -48,7 +50,12 @@ const ALL_REPORTS = `
   select 'showcase', r.id, r.showcase_id, s.user_id,
          r.reporter_id, r.reason, r.note, null, r.created_at,
          r.status, r.resolution, r.resolved_at, r.resolved_by, r.resolution_note
-    from showcase_reports r join showcases s on s.id = r.showcase_id`;
+    from showcase_reports r join showcases s on s.id = r.showcase_id
+  union all
+  select 'comment', r.id, r.comment_id, r.author_id,
+         r.reporter_id, r.reason, r.note, null, r.created_at,
+         r.status, r.resolution, r.resolved_at, r.resolved_by, r.resolution_note
+    from comment_reports r`;
 
 /** A showcase's first picture or poster frame, for a moderator to look at. */
 const SHOWCASE_THUMB = `
@@ -68,8 +75,8 @@ interface Staff {
 }
 
 /**
- * The moderation queue: reports of people, job posts and showcases, reviewed
- * together.
+ * The moderation queue: reports of people, job posts, showcases and comments,
+ * reviewed together.
  *
  * Grouped by what was reported. Five people reporting one account is one
  * case with five reports, and a decision closes all of them — so the person
@@ -136,7 +143,9 @@ export class ModerationService {
        select c.*,
               ${NAME('u')} as subject_name, u.email as subject_email, u.handle as subject_handle,
               u.suspended_at as subject_suspended_at,
-              case c.kind when 'job' then p.title when 'showcase' then s.title end as title,
+              -- A comment is known by what it said.
+              case c.kind when 'job' then p.title when 'showcase' then s.title
+                          when 'comment' then said.body end as title,
               case c.kind when 'job' then p.hidden_at when 'showcase' then s.hidden_at end as hidden_at,
               case when c.kind = 'showcase' then ${SHOWCASE_THUMB} end as thumb_key,
               (select count(*) from user_blocks b where b.blocked_id = c.subject_id)::int as blocked_by,
@@ -150,8 +159,13 @@ export class ModerationService {
          left join users u on u.id = c.subject_id
          left join hiring_posts p on c.kind = 'job' and p.id = c.target_id
          left join showcases s on c.kind = 'showcase' and s.id = c.target_id
+         left join lateral (
+           select cr.body from comment_reports cr
+            where c.kind = 'comment' and cr.comment_id = c.target_id
+            limit 1
+         ) said on true
         where ($3::text is null or u.email ilike $3 or u.display_name ilike $3
-               or u.handle ilike $3 or p.title ilike $3 or s.title ilike $3)
+               or u.handle ilike $3 or p.title ilike $3 or s.title ilike $3 or said.body ilike $3)
         order by
           -- Open: the most reported first, then whoever has waited longest.
           -- Closed: the latest decision first.
@@ -250,7 +264,8 @@ export class ModerationService {
    * Decides a case and closes every open report on it.
    *
    * dismiss  nothing was wrong
-   * hide     takes the post or job off the app (not for a person)
+   * hide     takes the post or job off the app, or a comment out of its
+   *          thread, which is for good (not for a person)
    * warn     a message from the safety team, in their support inbox and by email
    * suspend  the account, as the account page does
    *
@@ -276,8 +291,22 @@ export class ModerationService {
       throw new BadRequestException('A dismissal tells nobody anything.');
     }
 
+    // A comment is not hidden but taken out, which is what the Comments list
+    // does: one way to do it, one record of it.
+    if (input.action === 'hide' && kind === 'comment') {
+      const removed = await this.removeComment(targetId, staff, input);
+      return {
+        action: input.action,
+        closed: removed.closed,
+        ticketId: removed.ticketId,
+        emailed: false,
+        subjectId: removed.subjectId,
+      };
+    }
+
     const subject = await this.subjectOf(kind, targetId);
-    const label = kind === 'user' ? subject.name : ((await this.targetOf(kind, targetId)) as { title: string | null }).title;
+    const about = kind === 'user' ? null : await this.targetOf(kind, targetId);
+    const label = kind === 'user' ? subject.name : ((about?.title as string | null | undefined) ?? null);
 
     if (input.action === 'hide') {
       const table = kind === 'job' ? 'hiring_posts' : 'showcases';
@@ -317,8 +346,8 @@ export class ModerationService {
     await this.db.query(
       `insert into moderation_actions
          (subject_user_id, action, target_type, target_id, target_label, reports, message, note,
-          ticket_id, admin_id, admin_name)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          ticket_id, admin_id, admin_name, snapshot)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         subject.id,
         input.action,
@@ -331,6 +360,11 @@ export class ModerationService {
         ticketId,
         staff.id,
         staff.name,
+        // What the decision was about, in their record: the title alone says
+        // which post, not which words.
+        kind === 'comment' && about
+          ? JSON.stringify({ body: about.body, showcaseId: about.showcase_id, writtenAt: about.created_at })
+          : null,
       ],
     );
 
@@ -371,8 +405,9 @@ export class ModerationService {
 
   /**
    * Removes a comment, keeping what it said in moderation_actions — the
-   * comment itself is gone from the app, and the record is the only place
-   * its words survive. A message warns its author as well.
+   * comment itself is gone from the app, and the record is where its words
+   * survive. A message warns its author as well, and every open report of it
+   * closes: what they asked for has been done.
    */
   async removeComment(commentId: string, staff: Staff, input: { message?: string; note?: string }) {
     const comment = await this.db.queryOne<{
@@ -403,12 +438,20 @@ export class ModerationService {
     const ticketId = message
       ? await this.warn(comment.user_id, 'comment', comment.showcase_title, message, staff)
       : null;
+    const closed = await this.db.query<{ id: string }>(
+      `update comment_reports
+          set status = 'actioned', resolution = 'removed', resolved_by = $2, resolved_at = now(),
+              resolution_note = $3
+        where comment_id = $1 and status = 'open'
+        returning id`,
+      [commentId, staff.id, input.note?.trim() || null],
+    );
 
     await this.db.query(
       `insert into moderation_actions
          (subject_user_id, action, target_type, target_id, target_label, message, note, snapshot,
-          ticket_id, admin_id, admin_name)
-       values ($1, 'remove_comment', 'comment', $2, $3, $4, $5, $6, $7, $8, $9)`,
+          ticket_id, admin_id, admin_name, reports)
+       values ($1, 'remove_comment', 'comment', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         comment.user_id,
         commentId,
@@ -426,9 +469,10 @@ export class ModerationService {
         ticketId,
         staff.id,
         staff.name,
+        closed.length,
       ],
     );
-    return { removed: true, ticketId, subjectId: comment.user_id };
+    return { removed: true, ticketId, subjectId: comment.user_id, closed: closed.length };
   }
 
   // -------------------------------------------------------------- helpers
@@ -443,7 +487,7 @@ export class ModerationService {
    */
   private async warn(
     userId: string,
-    kind: CaseKind | 'comment',
+    kind: CaseKind,
     label: string | null,
     message: string,
     staff: Staff,
@@ -480,12 +524,13 @@ export class ModerationService {
     return ticketId;
   }
 
-  /** Whose case this is: the person, or whoever posted the job or showcase. */
+  /** Whose case this is: the person, or whoever posted the job or showcase, or said it. */
   private async subjectOf(kind: CaseKind, targetId: string) {
     const sql = {
       user: 'select u.id from users u where u.id = $1',
       job: 'select p.user_id as id from hiring_posts p where p.id = $1',
       showcase: 'select s.user_id as id from showcases s where s.id = $1',
+      comment: 'select r.author_id as id from comment_reports r where r.comment_id = $1 limit 1',
     }[kind];
     const owner = await this.db.queryOne<{ id: string | null }>(sql, [targetId]);
     if (!owner) throw new NotFoundException('That is gone');
@@ -506,6 +551,22 @@ export class ModerationService {
       return this.db.queryOne(
         `select p.id, p.title, p.slug, p.description, p.status, p.hidden_at, p.created_at
            from hiring_posts p where p.id = $1`,
+        [targetId],
+      );
+    }
+    if (kind === 'comment') {
+      // From the report, which has the words whether or not the comment is
+      // still there. `removed` says it is not: its author deleted it, or
+      // somebody already took it out.
+      return this.db.queryOne(
+        `select r.comment_id as id, r.body, r.written_at as created_at, r.showcase_id,
+                s.title, null::timestamptz as hidden_at,
+                not exists (select 1 from showcase_comments c where c.id = r.comment_id) as removed
+           from comment_reports r
+           left join showcases s on s.id = r.showcase_id
+          where r.comment_id = $1
+          order by r.created_at desc
+          limit 1`,
         [targetId],
       );
     }

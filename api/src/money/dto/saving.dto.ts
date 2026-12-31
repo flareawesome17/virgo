@@ -102,6 +102,26 @@ export class CreateSavingMoveDto {
   movedOn?: string;
 }
 
+/** What was wrong with a line, put right. A line keeps its direction unless the amount's sign changes. */
+export class UpdateSavingMoveDto {
+  @IsOptional()
+  @IsInt()
+  @NotEquals(0)
+  @Min(-MAX_SAVING_MINOR)
+  @Max(MAX_SAVING_MINOR)
+  amountMinor?: number;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(200)
+  note?: string | null;
+
+  @IsOptional()
+  @IsCalendarDate()
+  movedOn?: string;
+}
+
 export class ListSavingsDto {
   /** The month "added this month" is counted over, YYYY-MM; this month when left out. */
   @IsOptional()

@@ -152,7 +152,9 @@ export interface Overview {
     userReports?: number;
     /** Open showcase reports. Absent from an API older than moderation. */
     showcaseReports?: number;
-    /** Everything waiting in the moderation queue, all three kinds. */
+    /** Open reports of comments. Absent from an API older than those. */
+    commentReports?: number;
+    /** Everything waiting in the moderation queue, of every kind. */
     openReports?: number;
   };
   signups: { day: string; count: number }[];
@@ -292,7 +294,7 @@ export interface AppUpdateRow {
 }
 
 /** What a report can be about. */
-export type CaseKind = 'user' | 'job' | 'showcase';
+export type CaseKind = 'user' | 'job' | 'showcase' | 'comment';
 export type CaseAction = 'dismiss' | 'hide' | 'warn' | 'suspend';
 
 /** One row of the moderation queue: everything reported about one thing. */
@@ -317,7 +319,7 @@ export interface ModerationCase {
   subject_email: string | null;
   subject_handle: string | null;
   subject_suspended_at: string | null;
-  /** A post's or job's title; null for a person. */
+  /** A post's or job's title, or what a comment said; null for a person. */
   title: string | null;
   hidden_at: string | null;
   thumb_url: string | null;
@@ -331,7 +333,7 @@ export interface ModerationCase {
 export interface ModerationAction {
   id: string;
   action: CaseAction | 'remove_comment';
-  target_type: CaseKind | 'comment';
+  target_type: CaseKind;
   target_id: string;
   target_label: string | null;
   reports: number;
@@ -376,7 +378,7 @@ export interface ModerationCaseDetail {
     suspended_at?: string | null;
     avatar_url?: string | null;
   };
-  /** The job or showcase; null for a person. */
+  /** The job, showcase or comment; null for a person. */
   target: {
     id: string;
     title: string | null;
@@ -390,6 +392,12 @@ export interface ModerationCaseDetail {
     comment_count?: number;
     pieces?: string[];
     comments?: { id: string; body: string; created_at: string; author_id: string; author_name: string }[];
+    /** A comment's words, as they were when it was reported. `title` is its post's. */
+    body?: string;
+    /** The post it is on; null once that is deleted. */
+    showcase_id?: string | null;
+    /** The comment is no longer in the app: deleted, or already taken out. */
+    removed?: boolean;
   } | null;
   reports: CaseReport[];
   history: ModerationAction[];
@@ -821,6 +829,8 @@ export interface CustomerSafety {
     blocking: number;
     post_reports: number;
     job_reports: number;
+    /** Absent from an API older than reports of comments. */
+    comment_reports?: number;
     hidden_posts: number;
     hidden_jobs: number;
     /** Decisions against them, dismissals aside. */

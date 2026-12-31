@@ -287,6 +287,54 @@ export class MoneySavingsService {
     return this.one(userId, id);
   }
 
+  /**
+   * Puts right one line of the history: how much, what for, which day.
+   *
+   * Checked as the others are, with the saving's row locked: what is left once
+   * the line is changed cannot be less than nothing.
+   */
+  async updateMove(
+    userId: string,
+    id: string,
+    moveId: string,
+    patch: { amountMinor?: number; note?: string | null; movedOn?: string },
+  ): Promise<MoneySaving> {
+    await this.db.transaction(async (tx) => {
+      const owned = await tx.query<{ id: string }>(
+        'select id from money_savings where id = $1 and user_id = $2 for update',
+        [id, userId],
+      );
+      if (owned.rows.length === 0) throw new NotFoundException('Saving not found');
+      const move = await tx.query<{ amount_minor: string }>(
+        'select amount_minor::text from money_saving_moves where id = $1 and saving_id = $2',
+        [moveId, id],
+      );
+      if (move.rows.length === 0) throw new NotFoundException('That line is not in this saving.');
+      const was = Number(move.rows[0].amount_minor);
+      const now = patch.amountMinor ?? was;
+      if (now < was) {
+        const held = await tx.query<{ balance: string }>(
+          'select coalesce(sum(amount_minor), 0)::text as balance from money_saving_moves where saving_id = $1',
+          [id],
+        );
+        if (Number(held.rows[0].balance) - was + now < 0) {
+          throw new BadRequestException(
+            now < 0 ? 'That is more than this saving holds.' : 'Money taken out since then depends on it.',
+          );
+        }
+      }
+      await tx.query(
+        `update money_saving_moves
+            set amount_minor = $3,
+                note = case when $4 then $5 else note end,
+                moved_on = coalesce($6::date, moved_on)
+          where id = $1 and saving_id = $2`,
+        [moveId, id, now, patch.note !== undefined, text(patch.note), patch.movedOn ?? null],
+      );
+    });
+    return this.one(userId, id);
+  }
+
   /** Takes one line out of the history: a move recorded by mistake. */
   async removeMove(userId: string, id: string, moveId: string): Promise<MoneySaving> {
     await this.db.transaction(async (tx) => {

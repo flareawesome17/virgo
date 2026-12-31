@@ -369,7 +369,11 @@ export function SafetyTab({ id }: { id: string }) {
             items={[
               { label: 'Reports against them', value: num(data.against.length), tone: data.against.length ? 'warn' : 'default' },
               { label: 'Blocked by', value: num(data.counts.blocked_by), hint: `they block ${num(data.counts.blocking)}` },
-              { label: 'Reports on their posts', value: num(data.counts.post_reports + data.counts.job_reports), hint: `${num(data.counts.post_reports)} posts · ${num(data.counts.job_reports)} jobs` },
+              {
+                label: 'Reports on what they post',
+                value: num(data.counts.post_reports + data.counts.job_reports + (data.counts.comment_reports ?? 0)),
+                hint: `${num(data.counts.post_reports)} posts · ${num(data.counts.job_reports)} jobs · ${num(data.counts.comment_reports ?? 0)} comments`,
+              },
               { label: 'Taken down', value: num(data.counts.hidden_posts + data.counts.hidden_jobs), hint: `${num(data.counts.hidden_posts)} posts · ${num(data.counts.hidden_jobs)} jobs` },
               { label: 'Strikes', value: num(data.counts.strikes ?? 0), tone: data.counts.strikes ? 'danger' : 'default', hint: 'decisions against them' },
             ]}

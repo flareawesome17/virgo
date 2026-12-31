@@ -4,9 +4,10 @@ export const KIND_LABEL: Record<CaseKind, string> = {
   user: 'Person',
   job: 'Job post',
   showcase: 'Post',
+  comment: 'Comment',
 };
 
-/** Reasons across all three kinds of report, as the apps word them. */
+/** Reasons across every kind of report, as the apps word them. */
 export const REASON_LABEL: Record<string, string> = {
   spam: 'Spam',
   scam: 'Scam or fraud',
@@ -37,6 +38,7 @@ export const RESOLUTION_LABEL: Record<string, string> = {
   hidden: 'Hidden',
   warned: 'Warned',
   suspended: 'Suspended',
+  removed: 'Removed',
   dismiss: 'Dismissed',
   hide: 'Hidden',
   warn: 'Warned',

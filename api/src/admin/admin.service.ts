@@ -96,7 +96,8 @@ export class AdminService {
          (select count(*) from support_tickets where status in ('open','pending'))::text as tickets_open,
          (select count(*) from hiring_post_reports where status = 'open')::text as reports,
          (select count(*) from user_reports where status = 'open')::text      as user_reports,
-         (select count(*) from showcase_reports where status = 'open')::text  as showcase_reports`,
+         (select count(*) from showcase_reports where status = 'open')::text  as showcase_reports,
+         (select count(*) from comment_reports where status = 'open')::text   as comment_reports`,
       [String(days)],
     );
 
@@ -147,10 +148,12 @@ export class AdminService {
         reports: Number(counts?.reports ?? 0),
         userReports: Number(counts?.user_reports ?? 0),
         showcaseReports: Number(counts?.showcase_reports ?? 0),
+        commentReports: Number(counts?.comment_reports ?? 0),
         openReports:
           Number(counts?.reports ?? 0) +
           Number(counts?.user_reports ?? 0) +
-          Number(counts?.showcase_reports ?? 0),
+          Number(counts?.showcase_reports ?? 0) +
+          Number(counts?.comment_reports ?? 0),
       },
       signups,
       uploads,

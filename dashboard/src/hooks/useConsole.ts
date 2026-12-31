@@ -243,7 +243,7 @@ export function useResolveCase(kind: CaseKind, id: string) {
     mutationFn: (input: { action: CaseAction; message?: string; note?: string; notify?: boolean }) =>
       console_.resolveCase(kind, id, input),
     onSuccess: (result) => {
-      toast.success(DECIDED[result.action]);
+      toast.success(kind === 'comment' && result.action === 'hide' ? 'Comment removed' : DECIDED[result.action]);
       for (const key of [['moderation'], ['overview'], ['user'], ['users'], ['customerSafety'], ['tickets'], ['audit']]) {
         void qc.invalidateQueries({ queryKey: key });
       }
@@ -264,7 +264,7 @@ export function useRemoveComment() {
   return useConsoleMutation(
     ({ id, message, note }: { id: string; message?: string; note?: string }) =>
       console_.removeComment(id, { message, note }),
-    { success: 'Comment removed', invalidate: [['moderation'], ['customerSafety'], ['tickets']] },
+    { success: 'Comment removed', invalidate: [['moderation'], ['overview'], ['customerSafety'], ['tickets']] },
   );
 }
 
