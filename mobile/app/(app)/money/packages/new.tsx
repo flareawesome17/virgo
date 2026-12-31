@@ -25,7 +25,7 @@ import { DetailFallback } from '@/components/DetailFallback';
 import { usePlaceholderColor } from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { CARD_SHADOW, Label, FormSaveBar } from '@/components/money/FormBits';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { useKeyboardAwareScroll } from '@/src/lib/keyboard';
@@ -61,7 +61,7 @@ function MoneyInput({
         placeholder="0"
         placeholderTextColor={placeholder}
         keyboardType="decimal-pad"
-        inputAccessoryViewID={KEYBOARD_DONE}
+        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
         autoFocus={autoFocus}
         onFocus={onFocus}
         accessibilityLabel={label}

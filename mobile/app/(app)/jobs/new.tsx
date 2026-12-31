@@ -2,7 +2,7 @@ import {
   View, Text, Alert, Share,
   ActivityIndicator, } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { PALETTES } from '@/theme';
 import { InsetFrame } from '@/components/InsetFrame';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -321,7 +321,7 @@ export default function NewJobScreen() {
                         onChangeText={(v) => setRoleBudget(role, 'min', v)}
                         placeholder="30,000"
                         keyboardType="numeric"
-                        inputAccessoryViewID={KEYBOARD_DONE}
+                        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                         accessibilityLabel={`${role}, from, in pesos`}
                         wrong={budgetBackwards || budgetTooHigh}
                         lead={<Text className="text-muted-foreground text-control">₱</Text>}
@@ -334,7 +334,7 @@ export default function NewJobScreen() {
                         onChangeText={(v) => setRoleBudget(role, 'max', v)}
                         placeholder="45,000"
                         keyboardType="numeric"
-                        inputAccessoryViewID={KEYBOARD_DONE}
+                        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                         accessibilityLabel={`${role}, up to, in pesos`}
                         wrong={budgetBackwards || budgetTooHigh}
                         lead={<Text className="text-muted-foreground text-control">₱</Text>}

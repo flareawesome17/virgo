@@ -39,7 +39,7 @@ import { DateTimeField } from '@/components';
 import { DetailFallback } from '@/components/DetailFallback';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { categoryIcon } from '@/components/money/icons';
 import { Choice, Label, FormSaveBar } from '@/components/money/FormBits';
@@ -488,7 +488,7 @@ export default function MoneyEntryScreen() {
                 placeholder="0"
                 placeholderTextColor={placeholder}
                 keyboardType="decimal-pad"
-                inputAccessoryViewID={KEYBOARD_DONE}
+                inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                 autoFocus={!isEdit}
                 accessibilityLabel="Amount in pesos"
                 className="flex-1 min-w-0 text-foreground text-display font-bold py-2"
@@ -645,7 +645,7 @@ export default function MoneyEntryScreen() {
                   placeholder="0"
                   placeholderTextColor={placeholder}
                   keyboardType="decimal-pad"
-                  inputAccessoryViewID={KEYBOARD_DONE}
+                  inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                   accessibilityLabel="Tax withheld in pesos"
                   className="flex-1 min-w-0 text-foreground text-control py-3"
                 />

@@ -23,7 +23,7 @@ import {
 import { useMoneyRecurring, useStopMoneyRecurring, useTheme, useUpdateMoneyRecurring } from '@/src/hooks';
 import { CardListSkeleton, EmptyState, ScreenHeader } from '@/components';
 import { LoadFailed } from '@/components/LoadFailed';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { categoryIcon } from '@/components/money/icons';
 import { useKeyboardAwareScroll } from '@/src/lib/keyboard';
 import { signedAmount } from '@/components/money/MoneyRow';
@@ -136,7 +136,7 @@ function RecurringRow({
                 onChangeText={setAmount}
                 onFocus={onFieldFocus}
                 keyboardType="decimal-pad"
-                inputAccessoryViewID={KEYBOARD_DONE}
+                inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                 accessibilityLabel="Amount each month, in pesos"
                 className="flex-1 min-w-0 text-foreground text-control py-2.5"
               />
