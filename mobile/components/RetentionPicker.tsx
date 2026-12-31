@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { useKeyboardReveal } from '@/components/KeyboardForm';
 import { ChevronLeftIcon, ChevronRightIcon, MinusIcon, PlusIcon } from 'lucide-react-native';
 import { cssInterop } from 'nativewind';
@@ -193,7 +193,7 @@ function DaysField({ days, onChange }: { days: number; onChange: (days: number) 
               }}
               keyboardType="number-pad"
               onFocus={reveal.onFocus}
-              inputAccessoryViewID={KEYBOARD_DONE}
+              inputAccessoryViewButtonLabel={KEYBOARD_DONE}
               accessibilityLabel="Days after each upload"
               className={`flex-1 h-11 rounded-xl border px-3 text-center text-foreground text-heading font-semibold ${problem ? 'border-destructive' : 'border-input'}`}
             />

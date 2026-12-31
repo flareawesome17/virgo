@@ -21,7 +21,6 @@ import { wireQueryFocusToAppState } from "@/src/lib/query-focus";
 import { wireOtaUpdates } from "@/src/lib/ota-updates";
 import { reportInstall } from "@/src/lib/install-ping";
 import { UploadProvider } from "@/src/providers/UploadProvider";
-import { KeyboardDoneBar } from '@/components/KeyboardDoneBar';
 import { guardDoublePush } from '@/src/lib/navigation';
 import { CrashScreen } from "@/components/CrashScreen";
 import { ToastHost } from "@/components/ToastHost";
@@ -143,7 +142,6 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <KeyboardDoneBar />
           <QueryProvider>
             {/* Inside QueryProvider, because the queue invalidates album and
                 usage queries as files land — and above the navigator, so an

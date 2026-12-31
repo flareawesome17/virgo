@@ -11,7 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
   SearchIcon,
@@ -974,30 +974,34 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
   const { isDark } = useTheme();
   const palette = isDark ? PALETTES.dark : PALETTES.light;
   const answer = useAnswerEnquiry();
+  const navigation = useNavigation();
   const [acting, setActing] = useState<'accept' | 'decline' | null>(null);
 
-  const respond = (accept: boolean) => {
+  /*
+   * Awaited, not callbacks handed to `mutate`. This card leaves the list the
+   * moment it is answered, and React Query drops those callbacks once the card
+   * is gone: the chat never opened, and a refusal said nothing at all.
+   */
+  const respond = async (accept: boolean) => {
     setActing(accept ? 'accept' : 'decline');
-    answer.mutate(
-      { id: enquiry.id, accept },
-      {
-        onSuccess: (result) => {
-          if (accept) tap();
-          if (accept && result.conversationId) router.push(`/chat/${result.conversationId}`);
-        },
-        onError: (err) =>
-          Alert.alert(
-            accept ? "Couldn't accept the enquiry" : "Couldn't decline the enquiry",
-            profileActionMessage(err, 'enquiry'),
-          ),
-        onSettled: () => {
-          setActing(null);
-          if (!accept) declining.settle();
-        },
-      },
-    );
+    try {
+      const result = await answer.mutateAsync({ id: enquiry.id, accept });
+      if (accept) tap();
+      // Unless they have already gone somewhere else themselves.
+      if (accept && result.conversationId && navigation.isFocused()) {
+        router.push(`/chat/${result.conversationId}`);
+      }
+    } catch (err) {
+      Alert.alert(
+        accept ? "Couldn't accept the enquiry" : "Couldn't decline the enquiry",
+        profileActionMessage(err, 'enquiry'),
+      );
+    } finally {
+      setActing(null);
+      if (!accept) declining.settle();
+    }
   };
-  const declining = useDelayedDecline(() => respond(false));
+  const declining = useDelayedDecline(() => void respond(false));
 
   const details = [
     enquiry.roleWanted ? { icon: BriefcaseIcon, text: enquiry.roleWanted } : null,
@@ -1057,7 +1061,7 @@ function EnquiryCard({ enquiry }: { enquiry: HireEnquiry }) {
           )}
         </Pressable>
         <Pressable
-          onPress={() => respond(true)}
+          onPress={() => void respond(true)}
           disabled={answer.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Accept ${enquiry.personName}'s enquiry`}

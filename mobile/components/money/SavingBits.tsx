@@ -24,7 +24,7 @@ import {
 import { useMoveMoneySaving } from '@/src/hooks';
 import { BottomSheet } from '@/components/BottomSheet';
 import { ChoiceChip, usePlaceholderColor } from '@/components/Form';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { errorLine } from '@/src/lib/say-error';
 
 for (const Icon of [
@@ -110,7 +110,7 @@ function AmountField({
         placeholder="0"
         placeholderTextColor={placeholder}
         keyboardType="decimal-pad"
-        inputAccessoryViewID={KEYBOARD_DONE}
+        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
         autoFocus={autoFocus}
         accessibilityLabel={label}
         className="flex-1 min-w-0 text-foreground text-display font-bold"

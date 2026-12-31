@@ -284,8 +284,10 @@ export function RenameSheet({ preset, onSave, onClose }: { preset: Preset | null
 /** A choice of the person's groups, or a new one typed in. */
 function GroupPicker({ groups, value, onChange }: { groups: readonly string[]; value: string; onChange: (group: string) => void }) {
   const palette = usePalette();
-  const typed = !groups.includes(value);
-  const [writing, setWriting] = useState(typed);
+  // Only where it starts. After that the person says which it is: working it
+  // out from the text again blanked "Wedding" at "Wed" for anyone with a group
+  // called Wed.
+  const [writing, setWriting] = useState(!groups.includes(value));
   return (
     <View className="gap-1">
       {groups.map((group) => {
@@ -312,7 +314,7 @@ function GroupPicker({ groups, value, onChange }: { groups: readonly string[]; v
       })}
       {writing ? (
         <TextInput
-          value={typed ? value : ''}
+          value={value}
           onChangeText={onChange}
           autoFocus
           maxLength={GROUP_MAX}
@@ -351,11 +353,16 @@ export function MoveSheet({
   const [group, setGroup] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    if (!preset) return;
-    setGroup(preset.group);
-    setProblem(null);
-  }, [preset]);
+  // While drawing, not after: the picker decides once, as it appears, whether
+  // the group is one of the person's own, so it has to be the right one by then.
+  const [opened, setOpened] = useState<Preset | null>(null);
+  if (preset !== opened) {
+    setOpened(preset);
+    if (preset) {
+      setGroup(preset.group);
+      setProblem(null);
+    }
+  }
   const ready = !!preset && group.trim().length > 0 && group.trim() !== preset.group;
   const submit = () => preset && ready && void attempt(() => onMove(preset, group.trim()), setBusy, setProblem, onClose);
   return (
@@ -420,10 +427,15 @@ export function NewPresetSheet({
   const changed = new Set(changedGroups(recipe));
   const has = (choice: CarryChoice) => choice.groups.some((key) => changed.has(key));
 
+  // The group as it opens, while drawing: see MoveSheet.
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) setGroup(defaultGroup);
+  }
   useEffect(() => {
     if (!visible) return;
     setName('');
-    setGroup(defaultGroup);
     setProblem(null);
     setChosen(new Set(CARRY.filter((choice) => choice.usual && choice.groups.some((key) => changed.has(key))).map((choice) => choice.key)));
     // Only when it opens: the edit doesn't change while it is up.

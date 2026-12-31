@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { AppSwitch } from '@/components/AppSwitch';
 import { KeyboardFrame, KeyboardScroll, useFooterInset } from '@/components/KeyboardForm';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { RemoteImage } from '@/components/RemoteImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
@@ -639,7 +639,7 @@ function FieldRow({
           className="text-foreground text-body flex-1"
           keyboardType={keyboardType as any}
           // The phone and number pads have no return key on iOS.
-          inputAccessoryViewID={keyboardType === 'number-pad' || keyboardType === 'phone-pad' ? KEYBOARD_DONE : undefined}
+          inputAccessoryViewButtonLabel={keyboardType === 'number-pad' || keyboardType === 'phone-pad' ? KEYBOARD_DONE : undefined}
           maxLength={maxLength}
           autoCapitalize={autoCapitalize}
           onFocus={onFocus}

@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useNavigation } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -402,7 +402,7 @@ function EmailSetup({
         onChangeText={onCodeChange}
         onSubmitEditing={onConfirm}
         keyboardType="number-pad"
-        inputAccessoryViewID={KEYBOARD_DONE}
+        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
         textContentType="oneTimeCode"
         placeholder="000000"
         placeholderTextColor={placeholder}
