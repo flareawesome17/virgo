@@ -383,12 +383,31 @@ describe('multipart upload', () => {
       expect(sent.some((c) => c instanceof DeleteObjectsCommand)).toBe(true);
     });
 
-    it('turns a B2 rejection of the parts into a retryable 400, not a 500', async () => {
+    it('answers the same when it is asked again after the file was assembled', async () => {
       respond = (c) => {
         if (c instanceof CompleteMultipartUploadCommand) {
-          throw Object.assign(new Error('InvalidPart'), { $metadata: { httpStatusCode: 400 } });
+          throw Object.assign(new Error('NoSuchUpload'), { $metadata: { httpStatusCode: 404 } });
         }
-        return {};
+        return c instanceof HeadObjectCommand ? { ContentLength: 20 * MB } : {};
+      };
+      const { storage, quota } = setup();
+      const again = () => storage.completeMultipart(ME, { key, uploadId: 'up-1', parts });
+
+      quota.isRecorded.mockResolvedValueOnce(false);
+      await expect(again()).resolves.toEqual({ key, size: 20 * MB });
+      expect(quota.assertCanStore).toHaveBeenCalledTimes(1);
+
+      // Confirmed meanwhile, so it is in the storage used. Held to what is
+      // left of it, the file would be refused and deleted.
+      quota.assertCanStore.mockRejectedValue(new Error('Storage full'));
+      await expect(again()).resolves.toEqual({ key, size: 20 * MB });
+      expect(sent.some((c) => c instanceof DeleteObjectsCommand)).toBe(false);
+    });
+
+    it('turns a B2 rejection of the parts into a retryable 400, not a 500', async () => {
+      respond = (c) => {
+        const status = c instanceof CompleteMultipartUploadCommand ? 400 : 404;
+        throw Object.assign(new Error('InvalidPart'), { $metadata: { httpStatusCode: status } });
       };
       const { storage } = setup();
       await expect(

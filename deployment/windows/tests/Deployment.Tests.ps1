@@ -72,7 +72,7 @@ function New-TestAdapter {
     [switch]$TargetHealthFailure,
     [switch]$PreviousImagesGone,
     [switch]$Workers,
-    # 'media-worker' or 'download-worker': that one does not start.
+    # 'media-worker', 'upload-worker' or 'download-worker': that one does not start.
     [string]$WorkerFailure = '',
     # Tags whose dashboard image turns out, once pulled, not to be the marker's.
     [string[]]$MovedTags = @()
@@ -143,7 +143,7 @@ function New-TestAdapter {
 
     if ($joined -like 'compose * config --services') {
       $names = @('postgres', 'api', 'web', 'dashboard')
-      if ($behavior.Workers) { $names += @('media-worker', 'download-worker', 'downloads') }
+      if ($behavior.Workers) { $names += @('media-worker', 'download-worker', 'downloads', 'upload-worker', 'uploads') }
       return [pscustomobject]@{ ExitCode = 0; Output = $names }
     }
     if ($behavior.WorkerFailure -and $joined -like "compose * up * $($behavior.WorkerFailure)") { return [pscustomobject]@{ ExitCode = 1; Output = @('simulated worker failure') } }
@@ -413,15 +413,17 @@ Invoke-Test 'workers are recreated last, after the smoke tests' {
     Assert-True ($result.Status -eq 'healthy') 'deployment must succeed'
     $trace = @($mock.Behavior.Trace)
     $media = [array]::IndexOf($trace, (@($trace | Where-Object { $_ -like '*--force-recreate media-worker' })[0]))
+    $uploads = [array]::IndexOf($trace, (@($trace | Where-Object { $_ -like '*--force-recreate upload-worker' })[0]))
     $downloads = [array]::IndexOf($trace, (@($trace | Where-Object { $_ -like '*--force-recreate download-worker' })[0]))
     $smoke = [array]::IndexOf($trace, (@($trace | Where-Object { $_ -like '*exec virgo-dashboard node*' })[0]))
     Assert-True ($media -gt $smoke -and $smoke -ge 0) 'workers must start after the smoke tests'
-    Assert-True ($downloads -gt $media) 'download workers must be last: they take the longest to stop'
-    Assert-True (@($trace | Where-Object { $_ -match ' up .* downloads$' }).Count -eq 0) 'the load balancer must be left running'
+    Assert-True ($uploads -gt $media) 'upload workers must be started too'
+    Assert-True ($downloads -gt $uploads) 'download workers must be last: they take the longest to stop'
+    Assert-True (@($trace | Where-Object { $_ -match ' up .* (downloads|uploads)$' }).Count -eq 0) 'the load balancers must be left running'
   } finally { Remove-TestRoot $root }
 }
 
-foreach ($broken in @('media-worker', 'download-worker')) {
+foreach ($broken in @('media-worker', 'upload-worker', 'download-worker')) {
   Invoke-Test "a $broken that does not start never fails or rolls back a release" {
     $root = New-TestRoot
     try {
@@ -429,7 +431,7 @@ foreach ($broken in @('media-worker', 'download-worker')) {
       $result = Invoke-VirgoDeployment -Tag 'v1.0.2' -RootPath $root -Adapter $mock.Adapter
       Assert-True ($result.Status -eq 'healthy') 'deployment must still succeed'
       Assert-True ((Read-VirgoEnv (Join-Path $root '.env')).Values.IMAGE_TAG -eq 'v1.0.2') 'tag must be the new release'
-      Assert-True (($mock.Behavior.Trace -join ' ') -like '*--force-recreate download-worker*') 'the other kind must still be started'
+      Assert-True (($mock.Behavior.Trace -join ' ') -like '*--force-recreate download-worker*') 'the other kinds must still be started'
     } finally { Remove-TestRoot $root }
   }
 }

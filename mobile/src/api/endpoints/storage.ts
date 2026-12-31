@@ -1237,7 +1237,7 @@ async function putPartFromDevice(
 }
 
 /**
- * The server half of a multipart upload (api/src/storage/storage.controller.ts)
+ * The server half of a multipart upload (api/src/storage/uploads.controller.ts)
  * and the device half above.
  *
  * `onTicket` hears the key as soon as the upload is started, before any part

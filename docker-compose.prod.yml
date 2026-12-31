@@ -112,8 +112,9 @@ services:
       TRUST_PROXY: 'true'
       # How many media workers there should be, for the alert when one is gone.
       MEDIA_WORKERS: ${MEDIA_WORKERS:-2}
-      # And how many download workers.
+      # And how many download workers, and upload workers.
       DOWNLOAD_WORKERS: ${DOWNLOAD_WORKERS:-2}
+      UPLOAD_WORKERS: ${UPLOAD_WORKERS:-2}
       # Blanked here because env_file above hands the API all of .env, and
       # these belong to other containers: the tunnel's token, the database
       # console's login, and the Postgres superuser password (the API has its
@@ -273,6 +274,69 @@ services:
       # The folder, so that nginx sees a file that was replaced. It reads only
       # the .conf in it.
       - ./deployment/downloads:/etc/nginx/conf.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1/healthz || exit 1']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Signs where each upload goes and records it once it is there, makes profile
+  # photos and covers ready, and saves edits over photos. The files themselves
+  # go from the device straight to storage. The API's own image with another
+  # command, like the other workers.
+  #
+  # Requests reach these through `uploads` below. While none is running it
+  # sends them to the API, which answers the same. See docs/UPLOAD_WORKERS.md.
+  upload-worker:
+    <<: *hardening
+    image: ghcr.io/flareawesome17/virgo-api:${IMAGE_TAG:?set IMAGE_TAG in .env, e.g. IMAGE_TAG=v1.0.0}
+    command: ['node', 'dist/upload-worker.js']
+    restart: unless-stopped
+    deploy:
+      # Two, so that one restarting or going down leaves one.
+      replicas: ${UPLOAD_WORKERS:-2}
+    # Below the API and Postgres when the CPU is short, above the films.
+    cpu_shares: 512
+    # Saving an edit opens the photo at its full size.
+    mem_limit: 2g
+    init: true
+    # A worker told to stop takes nothing new and finishes what it is
+    # answering, for up to 45 seconds.
+    stop_grace_period: 1m
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_POOL_MAX: '8'
+      NODE_ENV: production
+      TRUST_PROXY: 'true'
+      <<: *no-secrets
+      # The one it does need: it checks who is asking, as the API does.
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
+    expose:
+      - '3000'
+    volumes:
+      # A saved edit has its display copies made again here, and drops the old
+      # photo from the download cache.
+      - virgo_media:/srv/media
+      - virgo_dlcache:/srv/dlcache
+    # The health check is the image's own: it asks /health.
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # The load balancer in front of the upload workers. The tunnel sends it the
+  # upload addresses of api.virgo.ph, and nothing else. Like `downloads`, a
+  # release does not touch it.
+  uploads:
+    <<: *hardening
+    image: nginx:1.27-alpine
+    container_name: virgo-uploads
+    restart: unless-stopped
+    expose:
+      - '80'
+    volumes:
+      - ./deployment/uploads:/etc/nginx/conf.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1/healthz || exit 1']
       interval: 30s

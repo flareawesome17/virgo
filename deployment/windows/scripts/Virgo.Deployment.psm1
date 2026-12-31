@@ -766,8 +766,8 @@ function Invoke-VirgoApplicationStart {
 }
 
 function Start-VirgoWorkers {
-  # Recreates the media and download workers on the release just started. Never
-  # fails the deployment: while none of a kind is running the API does its work
+  # Recreates the media, upload and download workers on the release just started.
+  # Never fails the deployment: while none of a kind is running the API does its work
   # itself, and emails the owners about it.
   #
   # A compose file from before the workers has no such services, and an older
@@ -784,7 +784,7 @@ function Start-VirgoWorkers {
   } catch {
     Write-VirgoLog $Context "The workers could not be listed: $($_.Exception.Message)" 'WARN'
   }
-  foreach ($worker in @('media-worker', 'download-worker')) {
+  foreach ($worker in @('media-worker', 'upload-worker', 'download-worker')) {
     if ($services -notcontains $worker) { continue }
     $problem = $null
     try {
