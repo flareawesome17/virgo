@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { blurDataUrl } from './blur';
 import { scaleLongEdge } from './frame-scale';
@@ -38,6 +37,9 @@ export const MAX_POSTER_ATTEMPTS = 3;
 
 /** Films given a poster per backfill run; one at a time, every two minutes. */
 const BACKFILL_BATCH = 10;
+
+/** How long a run holds the films it took. Ten frames take a minute or two. */
+const BACKFILL_LEASE_MINUTES = 15;
 
 /** Longest edge of a poster. The same as the 720p proxy's. */
 const POSTER_EDGE = 1280;
@@ -208,22 +210,30 @@ export class FilmPosterService {
    * frame failed fewer than MAX_POSTER_ATTEMPTS times. Each is a single seek
    * and decode, so it runs beside the media worker rather than waiting on it.
    */
-  @Cron('30 */2 * * * *')
   async backfill(): Promise<void> {
     if (this.backfilling) return;
     this.backfilling = true;
     let made = 0;
     try {
+      // Claimed, so two processes never take the same films. One that fails
+      // waits out the lease before it is tried again.
       const films = await this.db.query<{ key: string }>(
-        `select key
-           from user_files
-          where poster_key is null
-            and processing_status = 'ready'
-            and content_type like 'video/%'
-            and poster_attempts < $2
-          order by created_at desc, key
-          limit $1`,
-        [BACKFILL_BATCH, MAX_POSTER_ATTEMPTS],
+        `update user_files
+            set poster_next_at = now() + ($3 * interval '1 minute')
+          where key in (
+                  select key
+                    from user_files
+                   where poster_key is null
+                     and processing_status = 'ready'
+                     and content_type like 'video/%'
+                     and poster_attempts < $2
+                     and coalesce(poster_next_at, '-infinity') <= now()
+                   order by created_at desc, key
+                   for update skip locked
+                   limit $1
+                )
+          returning key`,
+        [BACKFILL_BATCH, MAX_POSTER_ATTEMPTS, BACKFILL_LEASE_MINUTES],
       );
       for (const film of films) {
         if (await this.ensure(film.key)) made++;

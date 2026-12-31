@@ -1041,3 +1041,14 @@ export function clientDownloadsAlert(options: {
     text: [heading, '', intro, '', outro, '', `See your usage: ${options.url}`].join('\n'),
   };
 }
+
+/** Something on the server needs the console's owners, or no longer does. */
+export function ownerAlert(options: { heading: string; detail: string }): RenderedEmail {
+  const { heading, detail } = options;
+  const outro = 'Sent to the owners of the Virgo console.';
+  return {
+    subject: `Virgo: ${heading}`,
+    html: layout({ heading, intro: detail, outro }),
+    text: [heading, '', detail, '', outro].join('\n'),
+  };
+}

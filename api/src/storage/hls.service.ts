@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { scaleShortEdge } from './frame-scale';
 import { MediaLinkService, hlsPrefixFor } from './media-link.service';
@@ -249,7 +248,6 @@ export class HlsService {
     return rows.length;
   }
 
-  @Cron(CronExpression.EVERY_MINUTE)
   async processPending(): Promise<void> {
     if (this.running || !this.mediaLink.isConfigured) return;
     this.running = true;

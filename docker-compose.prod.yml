@@ -88,6 +88,8 @@ services:
       # an inconvenience.
       RUN_MIGRATIONS_ON_BOOT: 'false'
       TRUST_PROXY: 'true'
+      # How many media workers there should be, for the alert when one is gone.
+      MEDIA_WORKERS: ${MEDIA_WORKERS:-2}
       # Blanked here because env_file above hands the API all of .env, and
       # these belong to other containers: the tunnel's token, the database
       # console's login, and the Postgres superuser password (the API has its
@@ -102,8 +104,9 @@ services:
     ports:
       - '127.0.0.1:${API_PORT:-3001}:3000'
     volumes:
-      # Renditions, read-write: the media worker is the only writer and the
-      # nginx container mounts this same volume read-only.
+      # Renditions, read-write: written by the media workers below, and by the
+      # API while none of them is running. nginx mounts this same volume
+      # read-only.
       #
       # MEDIA_HOST, MEDIA_LINK_SECRET and MEDIA_ROOT arrive through env_file
       # above, so they are not repeated here.
@@ -119,6 +122,83 @@ services:
       # later ones are served from this host's own uplink (no B2 egress).
       # Capped by DOWNLOAD_CACHE_MAX_GB (default 40); safe to lose.
       - virgo_dlcache:/srv/dlcache
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Makes everything the apps show of an upload: photo previews, films'
+  # playback copies and posters, streaming ladders. The API's own image with
+  # another command, so a release updates both and nothing more is pulled.
+  #
+  # Each worker takes the next file from the queue in Postgres when it is
+  # free, so the work spreads itself and there is nothing to balance in front
+  # of them. While none is running the API does this work itself.
+  # See docs/MEDIA_WORKERS.md.
+  #
+  # No container_name: there are several, numbered by Compose.
+  media-worker:
+    <<: *hardening
+    image: ghcr.io/flareawesome17/virgo-api:${IMAGE_TAG:?set IMAGE_TAG in .env, e.g. IMAGE_TAG=v1.0.0}
+    command: ['node', 'dist/media-worker.js']
+    restart: unless-stopped
+    deploy:
+      # Two. This machine has 6 CPUs, and two films at once already fill them;
+      # a third worker only helps photographs, and takes memory from the rest.
+      replicas: ${MEDIA_WORKERS:-2}
+    # A quarter of everybody else's turn at the CPU when there is not enough
+    # of it, so a film never slows the API or Postgres. Not a hard `cpus` cap:
+    # that would slow films on an idle machine too, until long ones ran out of
+    # time.
+    cpu_shares: 256
+    # What is over this is killed here, rather than something picked from the
+    # whole machine. A 4K film takes about 900 MB.
+    mem_limit: 3g
+    # Passes the stop on and lets node leave as soon as it is done. As the
+    # container's first process it would ignore its own exit signal and be
+    # killed at the end of the grace period, every release.
+    init: true
+    # Long enough to hand back the files it holds, also when the database is
+    # slow to answer. Must stay under the photo queue's HAND_BACK_SECONDS.
+    stop_grace_period: 20s
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_POOL_MAX: '5'
+      NODE_ENV: production
+      # This is the process that opens files strangers uploaded, so it is given
+      # none of the secrets it has no use for. The same way as the API above,
+      # and the API's own secrets besides.
+      CLOUDFLARE_TUNNEL_TOKEN: ''
+      PGADMIN_EMAIL: ''
+      PGADMIN_PASSWORD: ''
+      POSTGRES_PASSWORD: ''
+      JWT_ACCESS_SECRET: ''
+      JWT_REFRESH_SECRET: ''
+      ADMIN_JWT_SECRET: ''
+      TWO_FACTOR_ENCRYPTION_KEY: ''
+      SMTP_USER: ''
+      SMTP_PASSWORD: ''
+      PAYMONGO_SECRET_KEY: ''
+      PAYMONGO_WEBHOOK_SECRET: ''
+      APPLE_IAP_KEY: ''
+      APPLE_SIGNIN_KEY: ''
+      GOOGLE_OAUTH_CLIENT_SECRET: ''
+      APP_UPDATES_TOKEN: ''
+      GITHUB_DOWNLOADS_TOKEN: ''
+    volumes:
+      # The same renditions and download cache as the API: a worker writes the
+      # first, and drops a photo from the second when it replaces it.
+      - virgo_media:/srv/media
+      - virgo_dlcache:/srv/dlcache
+    healthcheck:
+      # It listens on nothing. It touches this file each time it reports in to
+      # the database, every 10 s.
+      test: ['CMD-SHELL', 'test -n "$$(find /tmp/media-worker.alive -mmin -2)"']
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
     depends_on:
       postgres:
         condition: service_healthy

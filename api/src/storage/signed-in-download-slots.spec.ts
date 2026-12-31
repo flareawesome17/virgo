@@ -11,6 +11,7 @@ import { DOWNLOADS_PER_VISITOR, DownloadSlotsService } from './download-slots.se
 import type { StorageConfig } from './storage.config';
 import { StorageController } from './storage.controller';
 import type { StorageService } from './storage.service';
+import type { ThumbnailQueueService } from './thumbnail-queue.service';
 import type { ThumbnailsService } from './thumbnails.service';
 import type { UploadHandoffService } from './upload-handoff.service';
 import { streamZip } from './zip';
@@ -50,6 +51,7 @@ describe('signed-in downloads through this server', () => {
       {} as unknown as UploadHandoffService,
       {} as unknown as PhotoReplaceService,
       slots,
+      {} as unknown as ThumbnailQueueService,
     );
     const editor = new PhotoEditsController(
       {

@@ -146,13 +146,13 @@ const STILL_DECODE_TIMEOUT_MS = 15_000;
 const heavyDecodes = new Semaphore(2);
 
 /**
- * How many confirm-time thumbnails may read their original out of B2 at once.
- * Each one downloads the whole photograph; unbounded, a bulk upload saturated
- * the server's link and starved the HEAD that confirms each file, which then
- * failed as "Could not reach storage". The rest queue, and a retry of a
- * queued key still joins the run already waiting (see generateOnce).
+ * How many new uploads may read their original out of B2 at once in one
+ * process. Each one downloads the whole photograph; unbounded, a bulk upload
+ * saturated the server's link and starved the HEAD that confirms each file,
+ * which then failed as "Could not reach storage". The rest wait in the
+ * database (ThumbnailQueueService), where another process can take them.
  */
-const confirmThumbnails = new Semaphore(3);
+export const PHOTO_SLOTS = 3;
 
 /**
  * Where a HEIC is unpacked, and how old a folder must be to be somebody's
@@ -436,7 +436,7 @@ export class ThumbnailsService implements OnModuleInit {
   }
 
   /**
-   * Whether a confirm is making a thumbnail in this process right now.
+   * Whether a new upload's previews are being made in this process right now.
    *
    * The backfill waits while one is: somebody is watching that upload, and
    * nobody is waiting on the backfill.
@@ -446,27 +446,25 @@ export class ThumbnailsService implements OnModuleInit {
   }
 
   /**
-   * `generate` for a confirm, which a client may send more than once.
+   * `generate` for a new upload, which may be asked for more than once.
    *
-   * A confirm starts the thumbnail in the background, and a client that
-   * retries its confirm would otherwise have the same original read out of
-   * B2, decoded and re-encoded a second time — which is how a retry loop
-   * turns into a queue of decodes. A file already processed with its
-   * thumbnail is left alone, and a second request for one being made right
-   * now joins that run instead of repeating it.
+   * A file already processed with its thumbnail is left alone, and a second
+   * request for one being made right now joins that run instead of reading
+   * the same original out of B2, decoding and re-encoding it again.
    *
-   * Only the confirm path. The backfill and the portfolio say for themselves
+   * Only the upload queue. The backfill and the portfolio say for themselves
    * what a file already has.
    */
   generateOnce(
     key: string,
     contentType: string | null,
     sizeBytes: number,
+    options: GenerateOptions = {},
   ): Promise<string | null> {
     const running = this.inFlight.get(key);
     if (running) return running;
 
-    const made = confirmThumbnails.run(() => this.generateUnlessDone(key, contentType, sizeBytes)).finally(() => {
+    const made = this.generateUnlessDone(key, contentType, sizeBytes, options).finally(() => {
       this.inFlight.delete(key);
     });
     this.inFlight.set(key, made);
@@ -477,6 +475,7 @@ export class ThumbnailsService implements OnModuleInit {
     key: string,
     contentType: string | null,
     sizeBytes: number,
+    options: GenerateOptions,
   ): Promise<string | null> {
     // A read that fails is not an answer, so it falls through to generating,
     // which is what this did before there was a check at all.
@@ -488,7 +487,7 @@ export class ThumbnailsService implements OnModuleInit {
       .catch(() => null);
     if (row?.thumb_key && row.processing_status === 'ready') return row.thumb_key;
 
-    return this.generate(key, contentType, sizeBytes);
+    return this.generate(key, contentType, sizeBytes, {}, options);
   }
 
   /**

@@ -46,7 +46,9 @@ single containers reconnects the same names without recreating the tunnel.
 Postgres and pgAdmin are also excluded from normal application upgrades.
 
 The API remains a single instance. Scheduled jobs run inside it; Phase 2 never
-starts a second API replica.
+starts a second API replica. The media workers use the API's image but run none
+of its scheduled jobs. They are recreated last, when the compose file has them,
+and never fail a release. See [MEDIA_WORKERS.md](MEDIA_WORKERS.md).
 
 ## Production files
 
@@ -216,8 +218,9 @@ For a new deployable release, the shared pipeline is:
 8. recreate API and wait for API/Postgres health and readiness;
 9. recreate web and dashboard;
 10. wait for all required Docker health checks;
-11. run local and public smoke tests; and
-12. atomically mark the release successful.
+11. run local and public smoke tests;
+12. recreate the media workers, if the compose file has them; and
+13. atomically mark the release successful.
 
 No normal upgrade command contains `docker compose down`. No worker command
 uses `down -v`, removes a Docker volume, resets the database, or recreates

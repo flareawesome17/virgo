@@ -36,6 +36,7 @@ import {
 import { StorageConfig } from './storage.config';
 import { PhotoReplaceService } from './photo-replace.service';
 import { StorageService } from './storage.service';
+import { ThumbnailQueueService } from './thumbnail-queue.service';
 import { ThumbnailsService } from './thumbnails.service';
 import { UploadHandoffService } from './upload-handoff.service';
 import { streamZip } from './zip';
@@ -63,6 +64,7 @@ export class StorageController {
     private readonly handoffs: UploadHandoffService,
     private readonly replacer: PhotoReplaceService,
     private readonly slots: DownloadSlotsService,
+    private readonly previews: ThumbnailQueueService,
   ) {}
 
   /**
@@ -285,27 +287,12 @@ export class StorageController {
       return { ...result, ...resized };
     }
 
-    this.thumbnailInBackground(dto.key, result.contentType ?? null, result.size);
+    // Recording it put it in the queue; this asks again for one confirmed
+    // before whose previews were never made. Not waited for.
+    this.previews.ask(dto.key);
     // A handed-over file the phone confirmed itself: the job need not look.
     void this.handoffs.markFiled(userId, dto.key);
     return result;
-  }
-
-  /**
-   * Starts the album thumbnail and returns without waiting for it.
-   *
-   * Once per file: a client that sends the same confirm again joins the run
-   * already in flight (`generateOnce`). Every failure, synchronous or not, is
-   * logged here, so nothing becomes an unhandled rejection.
-   */
-  private thumbnailInBackground(key: string, contentType: string | null, size: number): void {
-    const failed = (err: unknown) =>
-      this.logger.error(`Background thumbnail failed for ${key}: ${String(err)}`);
-    try {
-      this.thumbs.generateOnce(key, contentType, size).catch(failed);
-    } catch (err) {
-      failed(err);
-    }
   }
 
   /**

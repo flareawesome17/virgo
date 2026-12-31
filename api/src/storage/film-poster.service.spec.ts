@@ -47,7 +47,7 @@ function make(row: Row | null, backlog: { key: string }[] = []) {
     queryOne: jest.fn(async () => row),
     query: jest.fn(async (sql: string, params: unknown[]) => {
       writes.push({ sql, params });
-      return /^\s*select key/.test(sql) ? backlog : [];
+      return /set poster_next_at/.test(sql) ? backlog : [];
     }),
   } as unknown as DatabaseService;
   const storage = {
@@ -208,12 +208,14 @@ describe('FilmPosterService.backfill', () => {
   it('asks for films without a poster that have not failed too often, newest first', async () => {
     const { service, writes } = make(film(), []);
     await service.backfill();
-    const select = writes.find((w) => /^\s*select key/.test(w.sql));
+    const select = writes.find((w) => /set poster_next_at/.test(w.sql));
     expect(select?.sql).toContain('poster_key is null');
     expect(select?.sql).toContain("processing_status = 'ready'");
     expect(select?.sql).toContain("content_type like 'video/%'");
     expect(select?.sql).toContain('order by created_at desc');
-    expect(select?.params).toEqual([10, MAX_POSTER_ATTEMPTS]);
+    expect(select?.params).toEqual([10, MAX_POSTER_ATTEMPTS, 15]);
+    // Claimed, so two media workers never make the same poster.
+    expect(select?.sql).toContain('for update skip locked');
   });
 
   it('gives each of them a poster, one at a time', async () => {
@@ -236,7 +238,7 @@ describe('FilmPosterService.backfill', () => {
   it('does not run twice at once', async () => {
     const { service, db } = make(film(), [{ key: 'users/u/a.mp4' }]);
     await Promise.all([service.backfill(), service.backfill()]);
-    const selects = (db.query as jest.Mock).mock.calls.filter(([sql]) => /^\s*select key/.test(sql));
+    const selects = (db.query as jest.Mock).mock.calls.filter(([sql]) => /set poster_next_at/.test(sql));
     expect(selects).toHaveLength(1);
   });
 });
