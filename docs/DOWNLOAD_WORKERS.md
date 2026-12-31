@@ -39,7 +39,7 @@ on the real nginx image with `deployment/downloads/test.mjs`.
 | | |
 | --- | --- |
 | A release, or a worker told to stop | Downloads under way have 100 seconds to finish. New ones go elsewhere at once |
-| A worker crashes | Downloads it was sending break. A zip, or a file already kept on this server, carries on where it was when the browser resumes it |
+| A worker crashes | Downloads it was sending break. A zip, or a file already kept on this server, carries on where it was when the browser resumes it. New ones go elsewhere, in the first seconds up to 3 s late |
 | No worker is running | The API sends the files and builds the zips itself, within a minute. This is also what happens in development, and on a server whose compose file has no workers yet |
 
 ## How many

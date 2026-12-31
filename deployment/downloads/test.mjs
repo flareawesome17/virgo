@@ -180,10 +180,16 @@ const tests = {
 
   async 'fails no new download when a worker dies'() {
     docker('kill', 'virgo-lbtest-w1');
-    for (let i = 0; i < 30; i++) {
-      const { status, who } = await ask(FILE);
-      assert.deepEqual([status, who], [200, 'w2']);
+    // One waits 3 s for the dead worker, and the list of workers is read again
+    // every 5 s. Asking all through that has some of them wait while it changes.
+    const asked = [];
+    for (let i = 0; i < 40; i++) {
+      asked.push(ask(FILE).then(async (r) => `${r.status} ${await r.body}`));
+      await sleep(200);
     }
+    assert.deepEqual([...new Set(await Promise.all(asked))], ['200 ok']);
+    // And the one that is left takes them again.
+    for (let i = 0; i < 5; i++) assert.equal(await servedBy(), 'w2');
   },
 
   async 'falls back to the API when both are gone, and returns to them'() {
