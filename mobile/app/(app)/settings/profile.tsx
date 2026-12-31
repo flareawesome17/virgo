@@ -64,7 +64,9 @@ export default function ProfileSettingsScreen() {
   // Seeded from the real profile once it loads. Every field was previously
   // hardcoded and Save only raised an alert — nothing persisted.
   const [name, setName] = useState('');
-  const [title, setTitle] = useState('');
+  // What somebody typed. The field shows `title`, worked out below, which is
+  // this unless the title is still following the roles.
+  const [ownTitle, setOwnTitle] = useState('');
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
   const [bio, setBio] = useState('');
@@ -94,7 +96,7 @@ export default function ProfileSettingsScreen() {
   useEffect(() => {
     if (!profile || hydrated) return;
     setName(profile.displayName ?? '');
-    setTitle(profile.title ?? '');
+    setOwnTitle(profile.title ?? '');
     setPhone(profile.phone ?? '');
     setWebsite(profile.website ?? '');
     setBio(profile.bio ?? '');
@@ -134,11 +136,16 @@ export default function ProfileSettingsScreen() {
   const hadRoles = (profile?.roles ?? []).length + (profile?.customRoles ?? []).length > 0;
   const rolesEmptied = noRoles && hadRoles;
 
-  // Keeps Title in step with the roles until somebody writes their own.
-  useEffect(() => {
-    if (!titleFollowsRoles) return;
-    setTitle((current) => (current === derivedTitle ? current : derivedTitle));
-  }, [derivedTitle, titleFollowsRoles]);
+  /*
+   * Keeps Title in step with the roles until somebody writes their own.
+   *
+   * Worked out here, as on the web, and never copied into the field by an
+   * effect. An effect did that until December 2026, and it ran in the same
+   * pass that filled the form in, while it still believed the title followed
+   * the roles: every title somebody had written opened as an empty field, and
+   * Save then removed it from the account.
+   */
+  const title = titleFollowsRoles ? derivedTitle : ownTitle;
 
   const [saved, setSaved] = useState(false);
   // The switches save as they move, so they are not changes to lose. A title
@@ -371,7 +378,7 @@ export default function ProfileSettingsScreen() {
             value={title}
             onChange={(v) => {
               setTitleFollowsRoles(false);
-              setTitle(v);
+              setOwnTitle(v);
             }}
             placeholder={derivedTitle || 'Wedding photographer'}
             color={palette.accent}
