@@ -21,6 +21,7 @@ import { SettingsList } from '@/components/SettingsList';
 import { ProfileAbout } from '@/components/you/ProfileAbout';
 import { OfflineStrip } from '@/components/OfflineStrip';
 import { YouHeader } from '@/components/you/YouHeader';
+import { YearRow } from '@/components/year/YearRow';
 import { useAuth, useProfileSettings, usePromoOffers, useTheme } from '@/src/hooks';
 import { profileUrl } from '@/src/api';
 import { usePageBottom } from '@/src/lib/layout';
@@ -156,14 +157,17 @@ export default function YouScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
         }
       >
-        <YouHeader
-          onPosts={() => show('posts')}
+        {/* One child, whatever is in it: the tabs under it are the one that sticks. */}
+        <View
           onLayout={(event) => {
             const height = event.nativeEvent.layout.height;
             headHeight.value = height;
             setStickAt(height);
           }}
-        />
+        >
+          <YouHeader onPosts={() => show('posts')} />
+          <YearRow />
+        </View>
 
         <PageTabs<YouTab>
           equal

@@ -31,8 +31,9 @@ ENV NODE_ENV=production
 # ffprobe extracts duration/dimensions/tags; ffmpeg generates lightweight
 # poster frames for film tiles. Media bytes still move directly between B2
 # and the client during normal viewing.
+# fonts-inter is the face the shared year picture is written in (src/year-wrap).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+  && apt-get install -y --no-install-recommends ffmpeg ca-certificates fonts-inter \
   && rm -rf /var/lib/apt/lists/*
 
 # The release this image was built from, for GET /version. Runtime env

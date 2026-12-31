@@ -44,11 +44,13 @@ import { VisitsModule } from './visits/visits.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { PromosModule } from './promos/promos.module';
 import { MoneyModule } from './money/money.module';
+import { YearWrapModule } from './year-wrap/year-wrap.module';
 
 @Module({
   imports: [
     BookingsModule,
     MoneyModule,
+    YearWrapModule,
     AdminModule,
     VisitsModule,
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),

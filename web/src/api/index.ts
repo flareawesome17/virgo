@@ -238,6 +238,12 @@ export {
   type FirstSteps,
 } from './endpoints/usage';
 export {
+  yearWrapApi,
+  YEAR_PICKS,
+  type YearPhoto,
+  type YearWrap,
+} from './endpoints/yearWrap';
+export {
   profilesApi,
   portfolioApi,
   profileUrl,

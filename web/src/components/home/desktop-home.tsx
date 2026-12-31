@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/states';
 import { Skeleton } from '@/components/ui/skeleton';
 import { summarize } from '@/components/upload/upload-dock-state';
 import { useUploadQueue } from '@/components/upload/upload-provider';
+import { YearCard } from '@/components/year/year-card';
 import { revealInFolder } from '@/lib/desktop';
 import { cn } from '@/lib/utils';
 import { ComingUpRows, MoneyGlance, NeedsRows, NextUp, WorkspaceTile } from './parts';
@@ -57,6 +58,7 @@ export function DesktopHome({ home }: { home: HomeData }) {
         <p className="text-muted-foreground">{home.dateLine}</p>
       </div>
 
+      <YearCard dense />
       <FinishSetupBanner />
 
       <div className="grid items-start gap-5 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">

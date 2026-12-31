@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, ListSkeleton } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { FinishSetupBanner } from '@/components/finish-setup';
 import { Skeleton } from '@/components/ui/skeleton';
+import { YearCard } from '@/components/year/year-card';
 import { cn } from '@/lib/utils';
 import {
   CARD,
@@ -39,6 +40,7 @@ export function WebHome({ home }: { home: HomeData }) {
         <h1 className="mt-0.5 text-[28px] font-bold leading-9 tracking-tight">{home.greeting}</h1>
       </div>
 
+      <YearCard />
       <FinishSetupBanner />
 
       <div className="flex flex-wrap items-start gap-7">

@@ -207,6 +207,11 @@ export function DesktopTitleBar({
       data-tauri-drag-region
       onDoubleClick={IS_WINDOWS ? toggle : undefined}
       className={
+        // A dialog stops the page under it from being clicked. One that sits
+        // below this strip and says so (data-under-title-bar) leaves it
+        // working, or the window could not be moved or closed until the dialog
+        // was. Not the field in the middle, which would open over the dialog.
+        '[body:has([data-under-title-bar])_&]:pointer-events-auto ' +
         (frame
           ? // Drawn on the window's dark frame in either theme, so it takes
             // the dark palette's colours and has no ground or rule of its own.
@@ -268,7 +273,10 @@ export function DesktopTitleBar({
 
       {/* The middle still drags the window around whatever sits in it: the
           field stops the event, the space beside it does not. */}
-      <div data-tauri-drag-region className="flex min-w-0 flex-1 justify-center px-3">
+      <div
+        data-tauri-drag-region
+        className="flex min-w-0 flex-1 justify-center px-3 [body:has([data-under-title-bar])_&>*]:pointer-events-none"
+      >
         {center}
       </div>
 
