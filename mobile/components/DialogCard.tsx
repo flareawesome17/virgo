@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useShade } from '@/components/BottomSheet';
 import { ToastInModal } from '@/components/ToastHost';
+import { useModalKeyboard } from '@/src/lib/keyboard';
 import { useWindowInsets } from '@/src/lib/window-insets';
 
 /**
@@ -37,6 +38,7 @@ export function DialogCard({
   const insets = useWindowInsets();
   const { height } = useWindowDimensions();
   const shade = useShade();
+  useModalKeyboard(visible);
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View className="flex-1">

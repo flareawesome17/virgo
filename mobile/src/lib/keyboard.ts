@@ -6,6 +6,7 @@ import {
   Platform,
   TextInput,
   type KeyboardEvent,
+  type KeyboardTypeOptions,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollView,
@@ -32,6 +33,58 @@ export function useKeyboardUp(): boolean {
     };
   }, []);
   return up;
+}
+
+/**
+ * Which keyboard a field brings up. Android's number pad is shorter than its
+ * letters, by the row of suggestions above them.
+ */
+type KeySort = 'digits' | 'letters';
+
+/** About that row, for a phone whose letters have not been seen yet. */
+const SUGGESTIONS = 48;
+
+/** How tall each was when it was last up. */
+const heights: Partial<Record<KeySort, number>> = {};
+/** The keyboard of the field being typed in; null when that is not known. */
+let sort: KeySort | null = null;
+let lastSort: KeySort = 'letters';
+const sortListeners = new Set<() => void>();
+
+/** Said by the shared fields as they take focus. */
+export function fieldFocused(keyboardType?: KeyboardTypeOptions) {
+  sort = /^(number-pad|decimal-pad|numeric|phone-pad)$/.test(keyboardType ?? '') ? 'digits' : 'letters';
+  if (sort === lastSort) return;
+  lastSort = sort;
+  for (const listener of sortListeners) listener();
+}
+
+export function fieldBlurred() {
+  sort = null;
+}
+
+/** Typing has moved from a number to words, or back. */
+export function onKeySort(listener: () => void): () => void {
+  sortListeners.add(listener);
+  return () => {
+    sortListeners.delete(listener);
+  };
+}
+
+/** The keyboard is this tall, for the field that has it. */
+export function rememberKeyboardHeight(height: number) {
+  if (sort && height > 0) heights[sort] = height;
+}
+
+/**
+ * How tall the keyboard has become, for a sheet on Android, when it was `now`
+ * and the sort of field has changed. The system tells the app only when the
+ * keyboard opens and closes, and a sheet is a window of its own, where
+ * AndroidKeyboardHeight hears nothing either. So it is what that keyboard was
+ * last, or a fair guess: a little too high rather than a button under it.
+ */
+export function heightAfterSort(now: number): number {
+  return heights[lastSort] ?? (lastSort === 'letters' ? now + SUGGESTIONS : now);
 }
 
 /** Anything on screen that can say where it is. */
@@ -97,7 +150,38 @@ export function measureScreenTop(node: unknown, done: (top: number) => void) {
 /** The field being typed in: the host input on iOS and Android, the DOM node on the web. */
 function focusedInput(): Measurable | null {
   const state = TextInput.State as { currentlyFocusedInput?: () => unknown; currentlyFocusedField?: () => unknown };
-  return measurable(state?.currentlyFocusedInput?.()) ?? measurable(state?.currentlyFocusedField?.());
+  // The web knows only the second. The phones answer it too, with a complaint
+  // each time, and this is asked five times a second while the keyboard is up.
+  return measurable(Platform.OS === 'web' ? state?.currentlyFocusedField?.() : state?.currentlyFocusedInput?.());
+}
+
+/** How long after a modal opens to look whether its field has its keyboard. */
+const MODAL_LOOKS = [350, 800];
+
+/**
+ * Android: brings up the keyboard for the field a sheet or dialog opens on.
+ *
+ * `autoFocus` asks for it as the field is attached, when the modal's window may
+ * not be the one in front yet, and Android then ignores the asking: the cursor
+ * was in Add money's amount and no keyboard came. It went either way from one
+ * opening to the next. So a moment later, a field focused since the modal
+ * opened that still has no keyboard is focused again.
+ */
+export function useModalKeyboard(open: boolean) {
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !open) return;
+    const before = focusedInput();
+    const timers = MODAL_LOOKS.map((wait) =>
+      setTimeout(() => {
+        const input = focusedInput() as (Measurable & { blur?: () => void; focus?: () => void }) | null;
+        // The page's own field, under the modal, is not to be typed in now.
+        if (!input || input === before || Keyboard.isVisible()) return;
+        input.blur?.();
+        input.focus?.();
+      }, wait),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [open]);
 }
 
 /** Moves the next layout with the keyboard, as KeyboardAvoidingView did on iOS. */
@@ -148,6 +232,8 @@ export function useKeyboardAwareScroll(options?: {
   const frameRef = useRef<View>(null);
   const offset = useRef(0);
   const keyboardTop = useRef<number | null>(null);
+  /** Android: the keyboard's foot, and what measureInWindow leaves out (see windowOffset). */
+  const shownAt = useRef<{ foot: number; offset: number } | null>(null);
   const lastFocused = useRef<Measurable | null>(null);
   const [room, setRoom] = useState(0);
   const [lift, setLift] = useState(0);
@@ -226,8 +312,10 @@ export function useKeyboardAwareScroll(options?: {
       windowOffset(node, (offset) => {
         if (thisShowing !== showing) return;
         keyboardTop.current = screenY > 0 ? screenY - offset : Dimensions.get('window').height - height;
+        shownAt.current = screenY > 0 ? { foot: screenY + height, offset } : null;
         if (lifts) measureLift(event);
       });
+      rememberKeyboardHeight(height);
       if (!lifts) setRoom(height);
       // Once the room is laid out, so the scroll can reach it; on iOS, once
       // the keyboard has finished rising.
@@ -248,6 +336,7 @@ export function useKeyboardAwareScroll(options?: {
       showing++;
       stopWatching();
       keyboardTop.current = null;
+      shownAt.current = null;
       setRoom(0);
       if (lifts && liftRef.current !== 0) {
         liftRef.current = 0;
@@ -285,6 +374,37 @@ export function useKeyboardAwareScroll(options?: {
     if (keyboardTop.current !== null) measureLift();
   }, [measureLift]);
 
+  /**
+   * The scrolling part changed size with the keyboard up: it has just been
+   * lifted. Only now can the form scroll as far as it has to. The reveal timed
+   * from the keyboard's event could come before this, and the Notes on a new
+   * event, last on the form, stayed behind the button until a letter was typed.
+   */
+  const onViewportLayout = useCallback(() => {
+    if (keyboardTop.current !== null) setTimeout(reveal, 0);
+  }, [reveal]);
+
+  /**
+   * Android: the keyboard has become this tall while it is up, the number pad
+   * giving way to letters or the emoji to a search. `bar` is the navigation bar
+   * it covers. No keyboard event says so (see AndroidKeyboardHeight), and the
+   * button at the foot of a form stayed where the shorter one had left it.
+   */
+  const onKeyboardHeight = useCallback(
+    (height: number, bar: number) => {
+      rememberKeyboardHeight(height - bar);
+      const at = shownAt.current;
+      if (!at || keyboardTop.current === null) return;
+      const top = at.foot + bar - height - at.offset;
+      // Whole points against parts of one: the same height, said twice.
+      if (Math.abs(top - keyboardTop.current) < 1.5) return;
+      keyboardTop.current = top;
+      if (lifts) measureLift();
+      setTimeout(reveal, 140);
+    },
+    [lifts, measureLift, reveal],
+  );
+
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     offset.current = event.nativeEvent.contentOffset.y;
   }, []);
@@ -298,6 +418,8 @@ export function useKeyboardAwareScroll(options?: {
     onFocus,
     onGrow,
     onFrameLayout,
+    onViewportLayout,
+    onKeyboardHeight,
     room,
     lift,
   };

@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/Button';
 import { FormField, FormInput, FormSaveError } from '@/components/Form';
 import { SheetHeader } from '@/components/SheetHeader';
+import { askDiscard } from '@/src/lib/ask-discard';
 import { CARD_GAP, PAGE_MARGIN } from '@/src/lib/layout';
 
 /**
@@ -50,12 +51,8 @@ export function AlbumDetailsSheet({
       onClose();
       return;
     }
-    // The forms' own question (useDiscardGuard), and an alert as theirs is: a
-    // card over this sheet would still be leaving as the sheet left under it.
-    Alert.alert('Discard your changes?', 'What you have typed here will be lost.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: onClose },
-    ]);
+    // The forms' own question (useDiscardGuard).
+    askDiscard(onClose);
   };
 
   return (

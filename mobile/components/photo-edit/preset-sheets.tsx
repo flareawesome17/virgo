@@ -5,7 +5,7 @@
  * carries, as Lightroom's Create Preset does.
  */
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import {
   DownloadIcon,
   EyeIcon,
@@ -27,6 +27,7 @@ import { PickRow } from '@/components/PickRow';
 import { SheetHeader } from '@/components/SheetHeader';
 import { useTheme } from '@/src/hooks';
 import { PALETTES } from '@/theme';
+import { askDiscard } from '@/src/lib/ask-discard';
 import { changedGroups, type GroupKey, type Preset } from '@/src/lib/photo-edit/presets';
 import type { PresetGroup } from '@/src/lib/photo-edit/preset-groups';
 import type { Recipe } from '@/src/lib/photo-edit/recipe';
@@ -348,10 +349,7 @@ export function NewPresetSheet({
       onClose();
       return;
     }
-    Alert.alert('Discard this preset?', 'What you have typed here will be lost.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: onClose },
-    ]);
+    askDiscard(onClose, 'Discard this preset?');
   };
 
   return (
