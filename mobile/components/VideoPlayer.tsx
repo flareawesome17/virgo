@@ -23,6 +23,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { canSaveToPhotos } from '@/src/lib/photo-permission';
 import { downloadOriginal } from '@/src/lib/download-original';
+import { safeFileName } from '@/src/lib/safe-file-name';
 import { markSavedToDevice, useSavedToDevice } from '@/src/lib/saved-to-device';
 import { pauseAlbumAudio } from '@/src/providers/AlbumAudioProvider';
 import { registerDockedPause } from '@/src/providers/VideoPlayerProvider';
@@ -54,7 +55,7 @@ import { ViewerBar } from '@/components/ViewerBar';
 import { shortDate } from '@/src/lib/dates';
 import { clock } from '@/src/lib/media-grid';
 import { toast } from '@/src/lib/toast';
-import { type StoredFile } from '@/src/api';
+import { storageApi, type StoredFile } from '@/src/api';
 import { PALETTES, SCRIM } from '@/theme';
 
 for (const Icon of [
@@ -351,18 +352,17 @@ export function VideoPlayer({
     // A folder of its own, under the file's own name (Photos names the film
     // after it), so a save from the album grid cannot overwrite or delete
     // this one mid-way.
-    const safeName = file.originalName.replace(/[^a-z0-9._-]/gi, '_');
+    // Never `..`: after the folder that is the cache itself (safe-file-name.ts).
+    const safeName = safeFileName(file.originalName, file.contentType);
     const folder = `${FileSystem.cacheDirectory}save-${Date.now()}/`;
     const target = `${folder}${safeName}`;
     try {
       if (!(await canSaveToPhotos('this video'))) return;
       await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
       setFetched(0);
-      // Whole, not in parts: joining parts runs through JavaScript, and a
-      // film is too big for that (see download-original.ts). It shows how far
-      // it has got, which is most of what a long wait needs.
       await downloadOriginal(source, target, {
         sizeBytes: file.sizeBytes,
+        renew: () => storageApi.downloadUrl(key),
         onProgress: setFetched,
       });
       setFetched(null);

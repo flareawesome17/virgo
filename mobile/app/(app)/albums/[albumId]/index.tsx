@@ -93,6 +93,7 @@ import {
   longEdgeToCover,
   retentionBadge,
   retentionOf,
+  storageApi,
   THUMBNAIL_EDGE,
   type ShareMediaKind,
   type ShareLink,
@@ -728,8 +729,10 @@ export default function AlbumScreen() {
   /**
    * Saves the selection to the phone's photo library, one file at a time.
    *
-   * Sequential on purpose: these are originals, often tens of megabytes, on
-   * mobile data. Running them in parallel is how every one of them times out.
+   * One at a time on purpose: these are originals, often tens of megabytes, on
+   * mobile data, and each is already fetched in parts side by side
+   * (download-original.ts). Several files at once would only share the same
+   * four connections between them.
    */
   const saveSelection = async () => {
     const downloadable = selectedFiles.filter(
@@ -768,8 +771,7 @@ export default function AlbumScreen() {
       try {
         await downloadOriginal((file.downloadUrl ?? file.url) as string, target, {
           sizeBytes: file.sizeBytes,
-          // Photographs in parts; a film whole (see download-original.ts).
-          split: Boolean(file.contentType?.startsWith('image/')),
+          renew: () => storageApi.downloadUrl(file.key),
           onProgress: (percent) =>
             setSaving({ done: tried, total: targets.length, percent }),
         });

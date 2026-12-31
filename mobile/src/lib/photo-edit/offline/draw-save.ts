@@ -1,6 +1,6 @@
 import { File } from 'expo-file-system';
 import { Skia, type SkImage } from '@shopify/react-native-skia';
-import type { StoredFile } from '@/src/api';
+import { storageApi, type StoredFile } from '@/src/api';
 import { downloadOriginal } from '@/src/lib/download-original';
 import { cameraDetails, withCameraDetails } from '../exif';
 import { uprightOriginal } from '../orientation';
@@ -47,7 +47,7 @@ export async function drawSavedJpeg({
   engine: PhotoEngine;
   /** The original's address. */
   source: string;
-  file: Pick<StoredFile, 'sizeBytes'>;
+  file: Pick<StoredFile, 'key' | 'sizeBytes'>;
   recipe: Recipe;
   /** The display copy, upright: which way up the original is drawn. */
   preview: SkImage;
@@ -59,7 +59,7 @@ export async function drawSavedJpeg({
   onProgress({ label: 'Getting the original', share: 0 });
   await downloadOriginal(source, originalPath, {
     sizeBytes: file.sizeBytes,
-    split: true,
+    renew: () => storageApi.downloadUrl(file.key),
     onProgress: (share) => onProgress({ label: 'Getting the original', share }),
   });
   try {
