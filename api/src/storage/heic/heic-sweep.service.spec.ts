@@ -1,6 +1,7 @@
 import type { ConfigService } from '@nestjs/config';
 import type { DatabaseService } from '../../database/database.service';
 import type { DownloadCacheService } from '../download-cache.service';
+import { isStorageUnreachable } from '../storage-outage';
 import type { StorageConfig } from '../storage.config';
 import type { StorageService } from '../storage.service';
 import type { ThumbnailsService } from '../thumbnails.service';
@@ -35,19 +36,20 @@ function harness({
   const queryOne = jest.fn(async (sql: string) => (sql === HEIC_CLAIM_SQL ? (queue.shift() ?? null) : null));
   const convertStored = jest.fn().mockResolvedValue(true);
   const fail = jest.fn().mockResolvedValue(undefined);
+  const failed = jest.fn(async (_key: string, _attempts: number, error: unknown) => isStorageUnreachable(error));
   const deleteVersion = jest.fn().mockResolvedValue(true);
   const cachedSize = jest.fn().mockResolvedValue(null);
   const forget = jest.fn().mockResolvedValue(undefined);
   const sweep = new HeicSweepService(
     { query, queryOne } as unknown as DatabaseService,
     { convertStored, busy } as unknown as ThumbnailsService,
-    { enabled, fail } as unknown as HeicConverter,
+    { enabled, fail, failed } as unknown as HeicConverter,
     { deleteVersion } as unknown as StorageService,
     { cachedSize, forget } as unknown as DownloadCacheService,
     { isConfigured: true, isPublicKey: (k: string) => k.includes('/avatars/') } as unknown as StorageConfig,
     { get: () => perMinute } as unknown as ConfigService,
   );
-  return { sweep, query, queryOne, convertStored, fail, deleteVersion, cachedSize, forget };
+  return { sweep, query, queryOne, convertStored, fail, failed, deleteVersion, cachedSize, forget };
 }
 
 describe('HeicSweepService.tick', () => {
@@ -65,8 +67,15 @@ describe('HeicSweepService.tick', () => {
     const h = harness({ claims: [row('users/u/albums/a.heic', 3), row('users/u/albums/b.heic')] });
     h.convertStored.mockRejectedValueOnce(new Error('libheif could not decode it'));
     await h.sweep.tick();
-    expect(h.fail).toHaveBeenCalledWith('users/u/albums/a.heic', 3, 'libheif could not decode it');
+    expect(h.failed).toHaveBeenCalledWith('users/u/albums/a.heic', 3, new Error('libheif could not decode it'));
     expect(h.convertStored).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops for the minute when storage cannot be reached', async () => {
+    const h = harness({ claims: [row('users/u/albums/a.heic', 3), row('users/u/albums/b.heic')] });
+    h.convertStored.mockRejectedValue(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }));
+    await h.sweep.tick();
+    expect(h.convertStored).toHaveBeenCalledTimes(1);
   });
 
   it('never converts a public key, and gives it up at once', async () => {

@@ -434,9 +434,10 @@ export class PhotoEditsService {
   async source(
     userId: string,
     key: string,
+    signal?: AbortSignal,
   ): Promise<{ stream: Readable; contentType: string; size?: number }> {
     const file = await this.assertPhoto(userId, key, 'download');
-    const { stream, size } = await this.storage.readStreamWithSize(key);
+    const { stream, size } = await this.storage.readStreamWithSize(key, 0, { forDownload: true, signal });
     return {
       stream,
       contentType: file.content_type ?? 'application/octet-stream',

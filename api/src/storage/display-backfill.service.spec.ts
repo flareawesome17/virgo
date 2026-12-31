@@ -215,6 +215,22 @@ describe('DisplayBackfillService.refreshPending', () => {
     expect(sql).toContain('display_next_at = case when $2 then null');
   });
 
+  it('hands the try back when storage could not be reached, and leaves the rest for later', async () => {
+    const refresh = jest
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('did not establish a connection'), { name: 'TimeoutError' }));
+    const { service, query } = harness({ claims: [row('a.jpg', 3), row('b.jpg', 3)], refresh });
+
+    await service.refreshPending();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledTimes(1);
+    const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('greatest(display_attempts - 1, 0)');
+    expect(sql).not.toContain('display_version');
+    expect(params).toEqual(['a.jpg', 30]);
+  });
+
   it('carries on with the next file after one fails', async () => {
     const refresh = jest
       .fn()

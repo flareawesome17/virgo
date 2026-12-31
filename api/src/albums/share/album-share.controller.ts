@@ -50,6 +50,7 @@ import {
   type ZipFile,
 } from '../../storage/zip-cache.service';
 import { contentDisposition } from '../../storage/download-names';
+import { clientGone } from '../../storage/client-gone';
 import { VisitsService } from '../../visits/visits.service';
 import {
   DownloadAllowanceService,
@@ -368,6 +369,9 @@ export class PublicAlbumController {
       this.downloadsPaused(res);
       return;
     }
+    // Left while that was looked up. Their 'close' has been and gone, so
+    // nothing below that waits for it (the hold on the zip) would be let go.
+    if (res.destroyed) return;
     const open = (key: string) => this.cacheStream(key);
     const reopen = (key: string, from: number) => this.cacheStreamFrom(key, from);
     if (!this.zips.enabled) {
@@ -457,6 +461,12 @@ export class PublicAlbumController {
    * The gallery asks before it follows the link, so a paused month is a line of
    * text over the photo rather than a page in place of the gallery. Nothing is
    * sent and nothing is counted.
+   *
+   * `?page` is the gallery's own script fetching the bytes, to hand a phone's
+   * photos to its share sheet. It cannot follow a redirect to storage: the
+   * page may fetch only from its own address, and the bucket answers no script
+   * from there. So where a browser is sent on to storage, the script is told
+   * to try again (503), which it does.
    */
   @Public()
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
@@ -492,6 +502,18 @@ export class PublicAlbumController {
           ranged,
         )
       ) {
+        return;
+      }
+      // They left while storage was being asked: there is nobody to answer,
+      // and nothing was sent to charge for.
+      if (res.destroyed) return;
+      if ((req.query as Record<string, unknown> | undefined)?.page !== undefined) {
+        res
+          .status(503)
+          .setHeader('Retry-After', '5')
+          .setHeader('Cache-Control', 'no-store')
+          .type('text/plain')
+          .send('Please try again in a moment.');
         return;
       }
       // Cache off or failed before any byte: B2's own signed link still works.
@@ -537,22 +559,19 @@ export class PublicAlbumController {
       .send(renderDownloadsPaused());
   }
 
-  /** Zip entries come through the host's disk cache, falling back to B2 itself. */
+  /**
+   * Zip entries come through the host's disk cache, which reads B2 itself when
+   * it has no copy or cannot keep one. It fails only when B2 does, so there is
+   * nothing to fall back to: asking B2 a second time here doubled the wait for
+   * every file of an outage, past the point where the zip is stopped as stuck.
+   */
   private async cacheStream(key: string) {
-    try {
-      return (await this.cache.open(key)).stream;
-    } catch {
-      return this.share.streamFor(key);
-    }
+    return (await this.cache.open(key)).stream;
   }
 
   /** The rest of a zip entry whose read broke part way, from byte `from`. */
-  private async cacheStreamFrom(key: string, from: number) {
-    try {
-      return await this.cache.openFrom(key, from);
-    } catch {
-      return this.share.streamFor(key, from);
-    }
+  private cacheStreamFrom(key: string, from: number) {
+    return this.cache.openFrom(key, from);
   }
 
   /**
@@ -578,6 +597,7 @@ export class PublicAlbumController {
     };
     try {
       const hit = await this.cache.lookup(key);
+      if (res.destroyed) return true;
       if (hit) {
         this.allowance.meter(ownerId, res, delivered);
         await new Promise<void>((resolve) =>
@@ -589,14 +609,23 @@ export class PublicAlbumController {
       // Range. Storage's own signed link can, so hand ranged requests to it
       // rather than answer 200 with the whole file to a resume.
       if (ranged) return false;
-      const { stream, size } = await this.cache.open(key);
+      // Listened for from here, before storage is asked. It can take most of a
+      // minute to answer, and a phone that has given up by then has already
+      // said so; see clientGone.
+      const gone = clientGone(res);
+      const { stream, size } = await this.cache.open(key, { signal: gone });
+      if (gone.aborted) {
+        stream.destroy();
+        return true;
+      }
       this.allowance.meter(ownerId, res, delivered);
       res.set(headers);
       res.type('application/octet-stream');
       if (size !== undefined) res.setHeader('Content-Length', String(size));
       stream.on('error', () => res.destroy());
+      const closed = new Promise<void>((resolve) => gone.addEventListener('abort', () => resolve()));
       stream.pipe(res);
-      await new Promise<void>((resolve) => res.on('close', () => resolve()));
+      await closed;
       // The client left part way (a phone dropping a download that went quiet
       // asks again at once). pipe() only stops feeding a closed response; the
       // read from storage stayed open behind it, paused, holding one of the
@@ -605,7 +634,8 @@ export class PublicAlbumController {
       if (!stream.readableEnded && !stream.destroyed) stream.destroy();
       return true;
     } catch (err) {
-      if (res.headersSent) return true;
+      // Sent already, or nobody left to send it to.
+      if (res.headersSent || res.destroyed) return true;
       this.logger.warn(`Host download failed, falling back to storage link: ${String(err)}`);
       return false;
     }

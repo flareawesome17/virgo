@@ -31,6 +31,7 @@ import {
 } from 'class-validator';
 import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { clientGone } from '../storage/client-gone';
 import { MAX_LOOKUP_KEYS, MAX_PASTE, PhotoEditsService } from './photo-edits.service';
 import { FINDER_MODELS } from './finder/finder-models';
 import { MAX_LOCAL_BYTES, PhotoFindService } from './finder/photo-find.service';
@@ -281,7 +282,21 @@ export class PhotoEditsController {
     @Query() query: PhotoKeyQuery,
     @Res() res: Response,
   ): Promise<void> {
-    const { stream, contentType, size } = await this.edits.source(userId, query.key);
+    // Before storage is asked: moving on to the next photo while this one is
+    // still opening is ordinary, and left its read open behind it.
+    const gone = clientGone(res);
+    let source: Awaited<ReturnType<PhotoEditsService['source']>>;
+    try {
+      source = await this.edits.source(userId, query.key, gone);
+    } catch (err) {
+      if (gone.aborted) return;
+      throw err;
+    }
+    const { stream, contentType, size } = source;
+    if (gone.aborted) {
+      stream.destroy();
+      return;
+    }
     res.status(200);
     res.setHeader('Content-Type', contentType);
     if (size) res.setHeader('Content-Length', String(size));
@@ -291,7 +306,7 @@ export class PhotoEditsController {
       this.logger.warn(`Reading ${query.key} for the editor failed: ${String(err)}`);
       res.destroy(err);
     });
-    res.on('close', () => stream.destroy());
+    gone.addEventListener('abort', () => stream.destroy());
     stream.pipe(res);
   }
 }

@@ -87,10 +87,12 @@ describe('PhotoEditsService', () => {
 
   it('streams the original with its type and size', async () => {
     const { service, storage } = setup();
-    const source = await service.source('owner', KEY);
+    const gone = new AbortController().signal;
+    const source = await service.source('owner', KEY, gone);
     expect(source.contentType).toBe('image/jpeg');
     expect(source.size).toBe(4);
-    expect(storage.readStreamWithSize).toHaveBeenCalledWith(KEY);
+    // With the signal that stops it when the editor moves on to another photo.
+    expect(storage.readStreamWithSize).toHaveBeenCalledWith(KEY, 0, { forDownload: true, signal: gone });
   });
 
   it('resets by deleting the row', async () => {

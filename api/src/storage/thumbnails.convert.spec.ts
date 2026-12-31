@@ -85,7 +85,7 @@ function harness(heic: Partial<HeicConverter>, stored: Buffer = HEIC) {
     wants: jest.fn(() => true),
     claim: jest.fn().mockResolvedValue({ attempts: 1 }),
     convert: jest.fn(),
-    fail: jest.fn().mockResolvedValue(undefined),
+    failed: jest.fn().mockResolvedValue(false),
     ...heic,
   };
   const service = new ThumbnailsService(
@@ -135,7 +135,7 @@ describe('ThumbnailsService.generate and a HEIC it converts', () => {
     // refused every iPhone photo, and nothing would have been claimed.
     expect(h.converter.claim).toHaveBeenCalledWith(KEY);
     expect(h.converter.convert).toHaveBeenCalled();
-    expect(h.converter.fail).not.toHaveBeenCalled();
+    expect(h.converter.failed).not.toHaveBeenCalled();
   });
 
   it('leaves a HEIC whose header cannot be read to the usual failure, unclaimed', async () => {
@@ -163,7 +163,7 @@ describe('ThumbnailsService.generate and a HEIC it converts', () => {
     const h = harness({ convert: jest.fn().mockRejectedValue(new Error('libheif could not decode it')) });
 
     await expect(h.service.generate(KEY, 'image/heic', 2_000_000)).resolves.toBe(thumbKeyFor(KEY));
-    expect(h.converter.fail).toHaveBeenCalledWith(KEY, 1, 'libheif could not decode it');
+    expect(h.converter.failed).toHaveBeenCalledWith(KEY, 1, new Error('libheif could not decode it'));
     expect(mockFfmpeg).toHaveBeenCalled();
     expect(h.putDerived).toHaveBeenCalled();
   });

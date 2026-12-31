@@ -270,6 +270,21 @@ describe('HeicConverter.claim and fail', () => {
     h.query.mockRejectedValueOnce(new Error('db down'));
     await expect(h.converter.fail(KEY, 2, 'z')).resolves.toBeUndefined();
   });
+
+  it('hands the try back when storage could not be reached, even on the last one', async () => {
+    const h = harness();
+    const timeout = Object.assign(new Error('did not establish a connection'), { name: 'TimeoutError' });
+    expect(await h.converter.failed(KEY, MAX_HEIC_ATTEMPTS, timeout)).toBe(true);
+    const [sql, params] = h.query.mock.calls.at(-1) as unknown as [string, unknown[]];
+    expect(sql).toContain('greatest(heic_attempts - 1, 0)');
+    expect(params).toEqual([KEY, 10, 'did not establish a connection']);
+  });
+
+  it('counts any other failure', async () => {
+    const h = harness();
+    expect(await h.converter.failed(KEY, MAX_HEIC_ATTEMPTS, new Error('bad hvcC'))).toBe(false);
+    expect((h.query.mock.calls.at(-1) as unknown as [string, unknown[]])[1]).toEqual([KEY, true, 10240 / 4, 'bad hvcC']);
+  });
 });
 
 describe('isWholePicture', () => {
