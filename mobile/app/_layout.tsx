@@ -1,4 +1,4 @@
-import { Stack, type ErrorBoundaryProps } from "expo-router";
+import { Stack, useNavigationContainerRef, type ErrorBoundaryProps } from "expo-router";
 import {
   DarkTheme,
   DefaultTheme,
@@ -21,7 +21,7 @@ import { wireQueryFocusToAppState } from "@/src/lib/query-focus";
 import { wireOtaUpdates } from "@/src/lib/ota-updates";
 import { reportInstall } from "@/src/lib/install-ping";
 import { UploadProvider } from "@/src/providers/UploadProvider";
-import { guardDoublePush } from '@/src/lib/navigation';
+import { followNavigation, guardDoublePush } from '@/src/lib/navigation';
 import { CrashScreen } from "@/components/CrashScreen";
 import { ToastHost } from "@/components/ToastHost";
 
@@ -70,6 +70,10 @@ function RootLayoutNav() {
   // current, not about its data. A no-op in Expo Go and development builds,
   // where the bundle comes from Metro.
   useEffect(() => wireOtaUpdates(), []);
+
+  // So a link to a tab knows whether to switch to it or go back to it.
+  const navigation = useNavigationContainerRef();
+  useEffect(() => followNavigation(navigation), [navigation]);
 
   // Counts this installed copy for the console, once a day at most, signed in
   // or not.

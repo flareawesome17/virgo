@@ -1,4 +1,13 @@
-import { router, type Href } from 'expo-router';
+import { router, type Href, type useNavigationContainerRef } from 'expo-router';
+import { tabsInFront } from '@/src/lib/tabs-in-front';
+
+type Navigation = ReturnType<typeof useNavigationContainerRef>;
+let navigation: Navigation | null = null;
+
+/** Lets goToTab see what is on screen. The root layout hands it over once. */
+export function followNavigation(ref: Navigation): void {
+  navigation = ref;
+}
 
 /**
  * Opens one of the tabs from anywhere — a pushed screen, a modal, or a
@@ -8,14 +17,18 @@ import { router, type Href } from 'expo-router';
  * route from a pushed screen does not go back: it pushes a whole second copy
  * of the tabs on top of the stack. Back then returned to the old screen, and
  * every notification tap piled up another copy. `dismissTo` pops to the
- * existing tabs and hands them the tab to show, which they switch to; from a
- * tab it is a plain switch.
+ * existing tabs and hands them the tab to show, which they switch to.
+ *
+ * On a tab there is nothing to pop, and the tabs ignore `dismissTo`: every
+ * link to another tab on Home did nothing. There, `navigate` is the plain
+ * switch.
  *
  * For tab destinations only. A detail screen — a thread, an event, a job — is
  * still a push.
  */
 export function goToTab(href: Href): void {
-  router.dismissTo(href);
+  if (navigation?.isReady() && tabsInFront(navigation.getRootState())) router.navigate(href);
+  else router.dismissTo(href);
 }
 
 /** The routes that are tabs, by path, without groups or a query. */
