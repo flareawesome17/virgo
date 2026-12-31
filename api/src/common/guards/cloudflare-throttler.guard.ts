@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
+import { clientAddress } from '../client-address';
 
 /**
  * Rate-limit tracker that survives being behind a proxy.
@@ -39,38 +40,6 @@ export class CloudflareThrottlerGuard extends ThrottlerGuard {
     const userId = (req?.user as { id?: string } | undefined)?.id;
     if (typeof userId === 'string' && userId) return `user:${userId}`;
 
-    const headers = req?.headers as
-      | Record<string, string | string[] | undefined>
-      | undefined;
-
-    /*
-     * Only trust the header when the app is configured to be behind a proxy.
-     *
-     * `CF-Connecting-IP` is unforgeable *because* Cloudflare overwrites it —
-     * which holds only while Cloudflare is the sole path in. Development now
-     * publishes this port on the LAN so a phone can reach it, and there a
-     * client sets that header itself: read unconditionally, anyone could send
-     * a fresh value per request and never hit a limit.
-     *
-     * `trust proxy` is set in main.ts from TRUST_PROXY, so this follows the
-     * same switch rather than inventing a second one. Production is behind the
-     * tunnel and trusts it; development is not and does not.
-     */
-    const behindProxy = Boolean(
-      (req?.app as { get?: (k: string) => unknown } | undefined)?.get?.(
-        'trust proxy',
-      ),
-    );
-
-    if (behindProxy) {
-      const cfConnectingIp = headers?.['cf-connecting-ip'];
-      if (typeof cfConnectingIp === 'string' && cfConnectingIp.trim()) {
-        return cfConnectingIp.trim();
-      }
-    }
-
-    // Direct access — local development, or the LAN.
-    const ip = req?.ip;
-    return typeof ip === 'string' && ip ? ip : 'unknown';
+    return clientAddress(req);
   }
 }

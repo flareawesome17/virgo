@@ -39,6 +39,8 @@ import { StorageService } from './storage.service';
 import { ThumbnailsService } from './thumbnails.service';
 import { UploadHandoffService } from './upload-handoff.service';
 import { streamZip } from './zip';
+import { clientGone } from './client-gone';
+import { DownloadSlotsService, TOO_MANY_DOWNLOADS_MESSAGE } from './download-slots.service';
 
 /**
  * Object storage (Backblaze B2).
@@ -60,6 +62,7 @@ export class StorageController {
     private readonly config: StorageConfig,
     private readonly handoffs: UploadHandoffService,
     private readonly replacer: PhotoReplaceService,
+    private readonly slots: DownloadSlotsService,
   ) {}
 
   /**
@@ -490,6 +493,19 @@ export class StorageController {
       res.status(404).type('text/plain').send('This download has expired. Start it again from the album.');
       return;
     }
+    // Held until the response closes: the zip has been handed over well
+    // before a slow client has read the end of it.
+    const gone = clientGone(res);
+    const release = await this.slots.take(`user:${download.userId}`, { signal: gone });
+    if (gone.aborted) {
+      release?.();
+      return;
+    }
+    if (!release) {
+      res.status(429).type('text/plain').send(TOO_MANY_DOWNLOADS_MESSAGE);
+      return;
+    }
+    gone.addEventListener('abort', release);
     await streamZip(
       res,
       download.zipName,

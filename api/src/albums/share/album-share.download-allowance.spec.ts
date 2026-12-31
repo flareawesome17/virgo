@@ -5,6 +5,7 @@ import {
   type DownloadAllowanceService,
 } from '../../quota/download-allowance.service';
 import type { DownloadCacheService } from '../../storage/download-cache.service';
+import { DownloadSlotsService } from '../../storage/download-slots.service';
 import type { ZipCacheService } from '../../storage/zip-cache.service';
 import { streamZip } from '../../storage/zip';
 import type { VisitsService } from '../../visits/visits.service';
@@ -108,6 +109,7 @@ function routes({
     cache as unknown as DownloadCacheService,
     zips as unknown as ZipCacheService,
     allowance as unknown as DownloadAllowanceService,
+    new DownloadSlotsService(),
   );
   return { controller, share, cache, allowance };
 }

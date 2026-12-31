@@ -51,6 +51,8 @@ import {
 } from '../../storage/zip-cache.service';
 import { contentDisposition } from '../../storage/download-names';
 import { clientGone } from '../../storage/client-gone';
+import { DownloadSlotsService, type ReleaseSlot } from '../../storage/download-slots.service';
+import { visitorOf } from '../../common/client-address';
 import { VisitsService } from '../../visits/visits.service';
 import {
   DownloadAllowanceService,
@@ -76,6 +78,23 @@ function isInAppBrowser(userAgent: string | undefined): boolean {
     userAgent ?? '',
   );
 }
+
+/**
+ * How long the gallery's own script is kept waiting for one of its visitor's
+ * other downloads to finish.
+ *
+ * It gives up on a file it has heard nothing of for 45 seconds (FIRST_MS in
+ * the template). This leaves twenty of them, which is how long one try at
+ * storage may take.
+ */
+const PAGE_WAITS_MS = 25_000;
+
+/**
+ * What became of a file the host was asked to send: 'sent' (or nobody was
+ * left to send it to), 'unsent' when it could not, and 'busy' when its
+ * visitor has as many running as they may.
+ */
+type Served = 'sent' | 'unsent' | 'busy';
 
 /**
  * Which media the link should expose. Omitted means everything, so a client
@@ -220,6 +239,7 @@ export class PublicAlbumController {
     private readonly cache: DownloadCacheService,
     private readonly zips: ZipCacheService,
     private readonly allowance: DownloadAllowanceService,
+    private readonly slots: DownloadSlotsService,
   ) {}
 
   @Public()
@@ -467,6 +487,12 @@ export class PublicAlbumController {
    * page may fetch only from its own address, and the bucket answers no script
    * from there. So where a browser is sent on to storage, the script is told
    * to try again (503), which it does.
+   *
+   * A visitor with as many downloads running as they may have (see
+   * DownloadSlotsService) is one such case: the browser goes to storage at
+   * once, and the script waits a while for its turn before it is told that.
+   * X-In-Line tells it that is all it was, so that somebody else's films on
+   * the same Wi-Fi do not use up its tries and lose the file.
    */
   @Public()
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
@@ -478,6 +504,8 @@ export class PublicAlbumController {
     @Res() res: Response,
   ) {
     let url: string;
+    const query = (req.query ?? {}) as Record<string, unknown>;
+    const fromPage = query.page !== undefined;
     try {
       const target = await this.share.downloadTarget(token, fileId);
       // A resume of a download already under way is never refused; see
@@ -486,28 +514,22 @@ export class PublicAlbumController {
         this.downloadsPaused(res);
         return;
       }
-      if ((req.query as Record<string, unknown> | undefined)?.check !== undefined) {
+      if (query.check !== undefined) {
         res.setHeader('Cache-Control', 'no-store');
         res.status(204).send();
         return;
       }
-      const ranged = typeof req.headers.range === 'string';
-      if (
-        await this.serveFromHost(
-          target.key,
-          target.name,
-          target.sizeBytes,
-          target.ownerId,
-          res,
-          ranged,
-        )
-      ) {
-        return;
-      }
+      const served = await this.serveFromHost(target, res, {
+        ranged: typeof req.headers.range === 'string',
+        visitor: visitorOf(req),
+        waitMs: fromPage ? PAGE_WAITS_MS : 0,
+      });
+      if (served === 'sent') return;
       // They left while storage was being asked: there is nobody to answer,
       // and nothing was sent to charge for.
       if (res.destroyed) return;
-      if ((req.query as Record<string, unknown> | undefined)?.page !== undefined) {
+      if (fromPage) {
+        if (served === 'busy') res.setHeader('X-In-Line', '1');
         res
           .status(503)
           .setHeader('Retry-After', '5')
@@ -516,7 +538,8 @@ export class PublicAlbumController {
           .send('Please try again in a moment.');
         return;
       }
-      // Cache off or failed before any byte: B2's own signed link still works.
+      // Cache off, failed before any byte, or no place for one more of this
+      // visitor's: B2's own signed link still works.
       url = await this.share.downloadLocation(token, fileId);
       // Storage serves those bytes, so nothing passes through to be measured;
       // the whole file is charged when the link is handed out.
@@ -576,18 +599,22 @@ export class PublicAlbumController {
 
   /**
    * Sends one file from this host's disk (filling the cache from B2 on the
-   * first request). Returns false, with nothing written, if it could not.
+   * first request). Writes nothing unless it answers 'sent'. 'busy' is
+   * `visitor` having as many reads from storage running as they may, and none
+   * of them finishing within `waitMs`.
    * A cache hit is a plain file send, so Range and resume work for free.
    */
   private async serveFromHost(
-    key: string,
-    name: string,
-    sizeBytes: number,
-    ownerId: string,
+    {
+      key,
+      name,
+      sizeBytes,
+      ownerId,
+    }: { key: string; name: string; sizeBytes: number; ownerId: string },
     res: Response,
-    ranged = false,
-  ): Promise<boolean> {
-    if (!this.cache.enabled) return false;
+    { ranged, visitor, waitMs }: { ranged: boolean; visitor: string; waitMs: number },
+  ): Promise<Served> {
+    if (!this.cache.enabled) return 'unsent';
     // Any of it going out delivers the file.
     const delivered = (sent: number) => (sent > 0 ? [{ key, bytes: sizeBytes }] : []);
     const headers = {
@@ -595,28 +622,32 @@ export class PublicAlbumController {
       'Cache-Control': 'private, no-store',
       'X-Robots-Tag': 'noindex, nofollow',
     };
+    let release: ReleaseSlot | null = null;
     try {
       const hit = await this.cache.lookup(key);
-      if (res.destroyed) return true;
+      if (res.destroyed) return 'sent';
       if (hit) {
         this.allowance.meter(ownerId, res, delivered);
         await new Promise<void>((resolve) =>
           res.sendFile(hit.path, { headers, dotfiles: 'allow' }, () => resolve()),
         );
-        return true;
+        return 'sent';
       }
       // A first, uncached download is piped from storage and cannot honour a
       // Range. Storage's own signed link can, so hand ranged requests to it
       // rather than answer 200 with the whole file to a resume.
-      if (ranged) return false;
+      if (ranged) return 'unsent';
       // Listened for from here, before storage is asked. It can take most of a
       // minute to answer, and a phone that has given up by then has already
       // said so; see clientGone.
       const gone = clientGone(res);
+      release = await this.slots.take(visitor, { waitMs, signal: gone });
+      if (gone.aborted) return 'sent';
+      if (!release) return 'busy';
       const { stream, size } = await this.cache.open(key, { signal: gone });
       if (gone.aborted) {
         stream.destroy();
-        return true;
+        return 'sent';
       }
       this.allowance.meter(ownerId, res, delivered);
       res.set(headers);
@@ -632,12 +663,14 @@ export class PublicAlbumController {
       // storage client's connections and a half-written cache file until
       // storage itself gave up on it. Closing it lets go of both.
       if (!stream.readableEnded && !stream.destroyed) stream.destroy();
-      return true;
+      return 'sent';
     } catch (err) {
       // Sent already, or nobody left to send it to.
-      if (res.headersSent || res.destroyed) return true;
+      if (res.headersSent || res.destroyed) return 'sent';
       this.logger.warn(`Host download failed, falling back to storage link: ${String(err)}`);
-      return false;
+      return 'unsent';
+    } finally {
+      release?.();
     }
   }
 

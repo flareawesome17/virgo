@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { DownloadAllowanceService } from '../../quota/download-allowance.service';
 import type { DownloadCacheService } from '../../storage/download-cache.service';
+import { DownloadSlotsService } from '../../storage/download-slots.service';
 import type { ZipCacheService, ZipEntry, ZipProgress } from '../../storage/zip-cache.service';
 import type { VisitsService } from '../../visits/visits.service';
 import { PublicAlbumController } from './album-share.controller';
@@ -90,6 +91,7 @@ function routes(entry: Partial<ZipEntry>, progress: Partial<ZipProgress> = {}) {
     { enabled: true } as unknown as DownloadCacheService,
     zips as unknown as ZipCacheService,
     allowance as unknown as DownloadAllowanceService,
+    new DownloadSlotsService(),
   );
   return { controller, zips };
 }

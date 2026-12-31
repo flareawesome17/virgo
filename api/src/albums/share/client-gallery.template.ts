@@ -1190,7 +1190,10 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
       // Nothing is waited on for ever, either: a request with no answer within
       // FIRST_MS, or a download gone quiet for QUIET_MS (a dropped signal, a
       // phone that was put away), is dropped and asked for again.
-      const AT_ONCE = 3, FIRST_MS = 45000, QUIET_MS = 30000;
+      // The exception is a place in line: the host lets one visitor have only so
+      // many at once, and on a shared connection somebody else's films may hold
+      // them all. It is asked again for TURNS answers of up to 25 s each.
+      const AT_ONCE = 3, FIRST_MS = 45000, QUIET_MS = 30000, TURNS = 40;
       const saver = el('saver'), go = el('saverGo'), stop = el('saverStop');
       let job = null, before = null;
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1242,6 +1245,7 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
       // Chrome saves the first file, then asks once whether this site may
       // download several; the rest wait on that answer, so the page says so.
       const KEEP = 'Keep this page open until it finishes.' + (ios ? '' : ' If your browser asks to download multiple files, tap Allow.');
+      const IN_LINE = 'Waiting for other downloads on this connection to finish…';
       const pausing = async () => { hint('Taking a short pause, then carrying on…'); await wait(20000); hint(KEEP); };
 
       // One page of the list. A limit (the page's own, or the photographer's
@@ -1285,19 +1289,27 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
         const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => xhr.abort(), ms); };
         const end = (settle, value) => { clearTimeout(timer); current.pulls.delete(xhr); settle(value); };
         xhr.open('GET', fileDownload(file) + '?page=1'); xhr.responseType = 'blob';
-        xhr.onreadystatechange = () => { if (xhr.readyState === 2) arm(QUIET_MS); };
+        xhr.onreadystatechange = () => {
+          if (xhr.readyState !== 2) return;
+          arm(QUIET_MS);
+          // Its turn has come: the page is not waiting any more.
+          if (xhr.status === 200 && el('saverHint').textContent === IN_LINE) hint(KEEP);
+        };
         xhr.onprogress = (event) => { arm(QUIET_MS); onBytes(event.loaded - got); got = event.loaded; };
-        xhr.onload = () => end(resolve, { status: xhr.status, blob: xhr.response });
+        xhr.onload = () => end(resolve, { status: xhr.status, blob: xhr.response, inLine: xhr.getResponseHeader('X-In-Line') === '1' });
         xhr.onerror = xhr.onabort = () => end(reject, new Error('cut'));
         current.pulls.add(xhr); arm(FIRST_MS); xhr.send();
       });
       // The original, asked for up to three times. onBytes hears every byte
       // as it arrives, and hears them taken back when a try is thrown away.
       async function original(file, current, onBytes) {
-        for (let tries = 0; ; tries++) {
+        for (let tries = 0, turns = 0; ; tries++) {
+          if (current.stopped) throw new Error('cut');
           let counted = 0, got = null;
           const count = (bytes) => { counted += bytes; if (onBytes) onBytes(bytes); };
           try { got = await pull(file, current, count); } catch (error) { got = null; }
+          // Nothing is wrong with the file, so this costs it no try.
+          if (got && got.inLine && turns < TURNS) { turns++; tries--; if (onBytes) onBytes(-counted); hint(IN_LINE); await wait(1500); continue; }
           if (got && got.status >= 200 && got.status < 300) {
             // The host sends the bytes as octet-stream; Photos needs the real type.
             return new File([got.blob], saveName(file), { type: file.contentType || got.blob.type || 'application/octet-stream' });

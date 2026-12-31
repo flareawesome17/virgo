@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { WipeStorageDto } from './dto/storage.dto';
+import { DownloadSlotsService } from './download-slots.service';
 import { StorageConfig } from './storage.config';
 import { StorageController } from './storage.controller';
 import type { PhotoReplaceService } from './photo-replace.service';
@@ -73,6 +74,7 @@ function controllerOver({
     config,
     handoffs as unknown as UploadHandoffService,
     {} as unknown as PhotoReplaceService,
+    new DownloadSlotsService(),
   );
   return { controller, storage, thumbs, handoffs };
 }

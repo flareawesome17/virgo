@@ -1,4 +1,5 @@
 import { DownloadCacheService } from '../../storage/download-cache.service';
+import { DownloadSlotsService } from '../../storage/download-slots.service';
 import type { ZipCacheService } from '../../storage/zip-cache.service';
 import type { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
@@ -312,6 +313,7 @@ describe('The zip behind a share link', () => {
       {} as unknown as DownloadCacheService,
       {} as unknown as ZipCacheService,
       {} as unknown as DownloadAllowanceService,
+      new DownloadSlotsService(),
     );
     const res = response();
     await controller.downloadAll('token', { headers: {} } as unknown as Request, res as unknown as Response);

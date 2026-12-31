@@ -3,6 +3,7 @@ import { StorageConfig } from './storage.config';
 import { StorageController } from './storage.controller';
 import { StorageService } from './storage.service';
 import { DownloadCacheService } from './download-cache.service';
+import { DownloadSlotsService } from './download-slots.service';
 import { ZipCacheService } from './zip-cache.service';
 import { ThumbnailsService } from './thumbnails.service';
 import { HlsService } from './hls.service';
@@ -33,6 +34,7 @@ import { PhotoReplaceService } from './photo-replace.service';
     StorageConfig,
     StorageService,
     DownloadCacheService,
+    DownloadSlotsService,
     ZipCacheService,
     ThumbnailsService,
     MediaLinkService,
@@ -61,6 +63,7 @@ import { PhotoReplaceService } from './photo-replace.service';
   exports: [
     StorageService,
     DownloadCacheService,
+    DownloadSlotsService,
     ZipCacheService,
     StorageConfig,
     ThumbnailsService,
