@@ -13,7 +13,7 @@
 
 /** 1x1 PNG, #EFE4DC — the muted surface tone. Stretches to any size. */
 export const PLACEHOLDER_IMAGE =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAABubagXAAAAEklEQVR4nGP8//8/AzbAhE0QAFdcAxAcHmMYAAAAAElFTkSuQmCC';
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4/+QOAAV1ArC9QcI9AAAAAElFTkSuQmCC';
 
 /**
  * The same two blocks for dark mode (#2A2522 and #231F1C). The light ones sat
@@ -24,6 +24,6 @@ export const PLACEHOLDER_IMAGE_DARK =
 export const PLACEHOLDER_COVER_DARK =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQlpcBAADHAF+UnWZSAAAAAElFTkSuQmCC';
 
-/** Slightly darker block for album/media covers so they read as a surface. */
+/** Slightly darker block (#E6D8CD) for album/media covers so they read as a surface. */
 export const PLACEHOLDER_COVER =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAABubagXAAAAEklEQVR4nGP89+HDfwYcgAmXBABvXwX4XSSCcQAAAABJRU5ErkJggg==';
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4duMsAAUzAowljkuKAAAAAElFTkSuQmCC';

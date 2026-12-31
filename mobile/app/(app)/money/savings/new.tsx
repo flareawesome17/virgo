@@ -29,7 +29,7 @@ import {
 } from '@/components/Form';
 import { FormHeader } from '@/components/FormHeader';
 import { InsetFrame } from '@/components/InsetFrame';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { SAVING_STARTS, savingGlyph } from '@/components/money/SavingBits';
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { errorLine } from '@/src/lib/say-error';
@@ -230,7 +230,7 @@ export default function SavingFormScreen() {
               onChangeText={setGoal}
               placeholder="0"
               keyboardType="decimal-pad"
-              inputAccessoryViewID={KEYBOARD_DONE}
+              inputAccessoryViewButtonLabel={KEYBOARD_DONE}
               lead={<Peso />}
               wrong={goalWrong}
               accessibilityLabel="Goal in pesos"
@@ -267,7 +267,7 @@ export default function SavingFormScreen() {
                 onChangeText={setStarting}
                 placeholder="0"
                 keyboardType="decimal-pad"
-                inputAccessoryViewID={KEYBOARD_DONE}
+                inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                 lead={<Peso />}
                 wrong={startingWrong}
                 accessibilityLabel="Already put aside, in pesos"

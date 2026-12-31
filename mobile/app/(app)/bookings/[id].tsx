@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
-import { KEYBOARD_DONE } from '@/components/KeyboardDoneBar';
+import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useWindowInsets } from '@/src/lib/window-insets';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -448,7 +448,7 @@ function Field({
         onChangeText={onChange}
         multiline={multiline}
         keyboardType={keyboardType}
-        inputAccessoryViewID={keyboardType ? KEYBOARD_DONE : undefined}
+        inputAccessoryViewButtonLabel={keyboardType ? KEYBOARD_DONE : undefined}
         accessibilityLabel={label}
         className={`text-foreground rounded-lg border px-3 py-3 text-body ${error ? 'border-destructive' : 'border-input'}`}
         style={multiline ? { minHeight: 90, textAlignVertical: 'top' } : undefined}

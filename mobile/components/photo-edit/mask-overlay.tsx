@@ -57,6 +57,8 @@ export interface BrushSettings {
 const STROKE_POINTS = 2800;
 /** How near a finger has to land to take a handle, in points. */
 const REACH = 30;
+/** How far a finger may slip and still have tapped, in points. */
+const TAP_SLOP = 12;
 const TWO_PI = Math.PI * 2;
 
 type Drag =
@@ -190,9 +192,19 @@ export function MaskOverlay({
       nextFrame();
     };
 
+    /**
+     * Whether the drag under way may still count as a tap on a colour or a
+     * light: one finger, never more than TAP_SLOP from where it landed.
+     *
+     * The drag starts at the first movement, however small, and cancels the
+     * tap beside it. While picking it had nothing of its own to do, so a tap
+     * from a finger that was not perfectly still was simply lost.
+     */
+    let mayPick = false;
+
     const tap = Gesture.Tap()
       .runOnJS(true)
-      .maxDistance(12)
+      .maxDistance(TAP_SLOP)
       .onEnd((event, success) => {
         const { picking: picks, display: d } = latest.current;
         if (success && picks) latest.current.onPick(event.x / Math.max(1, d.width), event.y / Math.max(1, d.height));
@@ -205,6 +217,7 @@ export function MaskOverlay({
         const { part: chosen, creating: made, brush: b, painting: paints, picking: picks, linearAt: line, radialAt: ring, W: w, H: h } = latest.current;
         drag.current = null;
         drafted.current = null;
+        mayPick = picks;
         if (picks) return;
         const [px, py] = sourcePx(event.x, event.y);
         const point: [number, number] = [px / w, py / h];
@@ -276,6 +289,7 @@ export function MaskOverlay({
         }
       })
       .onUpdate((event) => {
+        if (event.numberOfPointers > 1 || Math.hypot(event.translationX, event.translationY) > TAP_SLOP) mayPick = false;
         const d = drag.current;
         if (!d) return;
         const { W: w, H: h, long: l, scale: s } = latest.current;
@@ -373,6 +387,10 @@ export function MaskOverlay({
             return;
           }
         }
+      })
+      .onEnd((event, success) => {
+        const { picking: picks, display: d } = latest.current;
+        if (success && picks && mayPick) latest.current.onPick(event.x / Math.max(1, d.width), event.y / Math.max(1, d.height));
       })
       .onFinalize(() => {
         const d = drag.current;
