@@ -9,6 +9,7 @@ import type { StorageService } from '../../storage/storage.service';
 import type { WorkspaceActivityService } from '../../workspaces/workspace-activity.service';
 import { AlbumShareController } from './album-share.controller';
 import { AlbumShareService, MAX_LINK_FILES } from './album-share.service';
+import { ShareDownloadsService } from './share-downloads.service';
 
 // The controller module imports the zip streamer, and archiver ships as ESM.
 jest.mock('archiver', () => ({ ZipArchive: class {} }));
@@ -56,9 +57,14 @@ function service(scope: 'album' | 'section' | 'files' = 'album', inAlbum = 2) {
     calls.push({ sql, params });
     return [];
   });
+  const db = { queryOne, query } as unknown as DatabaseService;
+  const storage = {
+    mediaUrls: async (k: unknown[]) => k.map(() => null),
+  } as unknown as StorageService;
+  const downloads = new ShareDownloadsService(db, storage);
   const svc = new AlbumShareService(
-    { queryOne, query } as unknown as DatabaseService,
-    { mediaUrls: async (k: unknown[]) => k.map(() => null) } as unknown as StorageService,
+    db,
+    storage,
     { displaySources: () => [], url: () => null, hlsUrl: () => null } as unknown as MediaLinkService,
     { enqueueAlbum: jest.fn(async () => undefined) } as unknown as HlsService,
     { get: (_k: string, d?: string) => d } as unknown as ConfigService,
@@ -69,8 +75,10 @@ function service(scope: 'album' | 'section' | 'files' = 'album', inAlbum = 2) {
       albumOwner: async () => OWNER,
     } as unknown as QuotaService,
   );
-  return { svc, calls };
+  return { svc, downloads, calls };
 }
+
+type Routes = ReturnType<typeof service>;
 
 /** Every query that read user_files through the link. */
 const fileQueries = (calls: { sql: string; params: unknown[] }[]) =>
@@ -81,14 +89,15 @@ describe.each([
   ['a selection', 'files' as const, /album_share_link_files lf\s+where lf\.link_id = \$\d+/, LINK_ID],
 ])('every route through a link to %s keeps to it', (_label, scope, clause, param) => {
   it.each([
-    ['the page', (s: AlbumShareService) => s.resolve('t')],
-    ['the zip', (s: AlbumShareService) => s.filesForDownload('t')],
-    ['the picks zip', (s: AlbumShareService) => s.picksForDownload('t')],
-    ['a single download', (s: AlbumShareService) => s.downloadTarget('t', 'file-id')],
-    ['a pick', (s: AlbumShareService) => s.setPick('t', 'file-id', true)],
+    ['the page', ({ svc }: Routes) => svc.resolve('t')],
+    ['the zip', ({ downloads }: Routes) => downloads.filesForDownload('t')],
+    ['the picks zip', ({ downloads }: Routes) => downloads.picksForDownload('t')],
+    ['a single download', ({ downloads }: Routes) => downloads.downloadTarget('t', 'file-id')],
+    ['a pick', ({ svc }: Routes) => svc.setPick('t', 'file-id', true)],
   ])('%s', async (_route, run) => {
-    const { svc, calls } = service(scope);
-    await run(svc).catch(() => undefined);
+    const routes = service(scope);
+    const { calls } = routes;
+    await run(routes).catch(() => undefined);
     const reads = fileQueries(calls);
     expect(reads.length).toBeGreaterThan(0);
     for (const c of reads) {
@@ -100,8 +109,8 @@ describe.each([
 
 describe('a link to a whole album', () => {
   it('adds no part condition', async () => {
-    const { svc, calls } = service('album');
-    await svc.filesForDownload('t');
+    const { downloads, calls } = service('album');
+    await downloads.filesForDownload('t');
     for (const c of fileQueries(calls)) expect(c.sql).not.toMatch(/album_share_link_files|section_id = \$/);
   });
 });

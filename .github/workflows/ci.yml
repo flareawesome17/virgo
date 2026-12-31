@@ -51,6 +51,22 @@ jobs:
   api:
     name: api — typecheck and tests
     runs-on: ubuntu-latest
+    # For the tests that need the real thing: rows several workers claim at
+    # once cannot be tried on a stand-in. Same image as production's.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: virgo
+          POSTGRES_DB: virgo_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U virgo -d virgo_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -78,6 +94,24 @@ jobs:
       - name: Tests
         run: npm test -- --ci
         working-directory: api
+        env:
+          TEST_DATABASE_URL: postgres://virgo@127.0.0.1:5432/virgo_test
+
+  # ── the download balancer ───────────────────────────────────────────────────
+  # deployment/downloads/nginx.conf on the image production runs, with
+  # stand-ins for the API and the workers: that it starts, who gets what, and
+  # what clients see when a worker dies.
+  downloads-balancer:
+    name: downloads — load balancer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - run: node deployment/downloads/test.mjs
 
   # ── the three client packages ───────────────────────────────────────────────
   # No tests to run, so this is a typecheck, plus lint for web. The typecheck

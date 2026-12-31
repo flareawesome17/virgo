@@ -1,10 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Response } from 'express';
 import { DatabaseService } from '../database/database.service';
-import { MailConfig } from '../mail/mail.config';
-import { clientDownloadsAlert } from '../mail/mail.templates';
-import { NotifyService } from '../notifications/notify.service';
-import { limitsFor, PLAN_LIMITS, toJsonLimit } from './quota.config';
+import { limitsFor, toJsonLimit } from './quota.config';
 
 /** What the owner's usage screen shows for client downloads. */
 export interface DownloadUsage {
@@ -50,9 +47,6 @@ export const DOWNLOADS_PAUSED_MESSAGE =
 /** How often a long download reports what it has sent so far. */
 const FLUSH_EVERY_MS = 30_000;
 
-/** The share of the allowance at which the photographer is warned. */
-export const WARN_AT = 0.8;
-
 /**
  * How far past the allowance a month's raw bytes may go before downloads
  * pause anyway.
@@ -64,20 +58,6 @@ export const WARN_AT = 0.8;
  * well short of a link handed round in public.
  */
 export const FAIR_USE_MULTIPLE = 10;
-
-/** The smallest allowance any plan has. */
-const SMALLEST_ALLOWANCE = Math.min(
-  ...Object.values(PLAN_LIMITS)
-    .map((limits) => limits.downloadBytesPerMonth)
-    .filter((bytes) => Number.isFinite(bytes) && bytes > 0),
-);
-
-/**
- * Below these no plan is near a line, so a download is recorded without
- * looking the owner's plan up.
- */
-const NO_ALERT_BELOW = WARN_AT * SMALLEST_ALLOWANCE;
-const NO_FAIR_USE_BELOW = FAIR_USE_MULTIPLE * SMALLEST_ALLOWANCE;
 
 /**
  * Roughly what a zip spends on each entry besides its bytes: the local
@@ -192,7 +172,7 @@ export function filesReached(
 }
 
 /** The month's figures for one owner, as the checks read them. */
-interface Month {
+export interface Month {
   plan: string | null;
   name: string | null;
   delivered: number;
@@ -205,7 +185,7 @@ interface Month {
  * ceiling above it, and whether new downloads are paused. An unlimited plan
  * has neither line.
  */
-function standing(month: Month): {
+export function standing(month: Month): {
   limit: number | null;
   ceiling: number | null;
   paused: boolean;
@@ -236,18 +216,20 @@ function standing(month: Month): {
  * Fails open everywhere. A broken counter must cost the photographer some
  * accuracy, never their client's delivery: any database error here is logged
  * and the download goes ahead.
+ *
+ * It only counts. This runs wherever downloads are served, the download
+ * workers included, and telling the owner takes email and notifications, which
+ * those are not given: DownloadAlertsService does that, in the API.
  */
 @Injectable()
 export class DownloadAllowanceService {
   private readonly logger = new Logger(DownloadAllowanceService.name);
+  /** One for each response being metered, resolved once all of it is written down. */
+  private readonly metering = new Set<Promise<void>>();
 
-  constructor(
-    private readonly db: DatabaseService,
-    private readonly notifier: NotifyService,
-    private readonly mailConfig: MailConfig,
-  ) {}
+  constructor(private readonly db: DatabaseService) {}
 
-  private async month(ownerId: string, now: Date): Promise<Month> {
+  async month(ownerId: string, now: Date): Promise<Month> {
     const row = await this.db.queryOne<{
       plan: string | null;
       name: string | null;
@@ -345,30 +327,22 @@ export class DownloadAllowanceService {
    * Adds `bytes` sent to the owner's month — the fair-use count. Never throws.
    *
    * An upsert, so concurrent downloads add to the same row rather than each
-   * reading a total and writing back their own. It hands back the new total,
-   * so the ceiling check costs nothing until the month is near it.
+   * reading a total and writing back their own.
    */
   async recordSent(ownerId: string, bytes: number, now = new Date()): Promise<void> {
     const amount = Math.floor(bytes);
     if (!Number.isFinite(amount) || amount <= 0) return;
-    let month: { sent: string; paused: boolean } | undefined;
     try {
-      const rows = await this.db.query<{ sent: string; paused: boolean }>(
+      await this.db.query(
         `insert into download_usage (user_id, month, bytes)
          values ($1, $2::date, $3)
          on conflict (user_id, month)
          do update set bytes = download_usage.bytes + excluded.bytes,
-                       updated_at = now()
-         returning bytes::text as sent, paused_at is not null as paused`,
+                       updated_at = now()`,
         [ownerId, monthKey(now), amount],
       );
-      month = rows[0];
     } catch (err) {
       this.logger.warn(`Download of ${amount} bytes not metered: ${String(err)}`);
-      return;
-    }
-    if (month && !month.paused && Number(month.sent) >= NO_FAIR_USE_BELOW) {
-      await this.alertIfCrossed(ownerId, now);
     }
   }
 
@@ -392,9 +366,8 @@ export class DownloadAllowanceService {
       if (file.key && Number.isFinite(bytes) && bytes >= 0) unique.set(file.key, bytes);
     }
     if (unique.size === 0) return;
-    let month: { delivered: string; paused: boolean } | undefined;
     try {
-      const rows = await this.db.query<{ delivered: string; paused: boolean }>(
+      await this.db.query(
         `with fresh as (
            insert into download_deliveries (user_id, month, file_key, bytes)
            select $1, $2::date, f.key, f.bytes
@@ -408,18 +381,11 @@ export class DownloadAllowanceService {
          select $1, $2::date, added.bytes from added where added.bytes > 0
          on conflict (user_id, month)
          do update set delivered_bytes = download_usage.delivered_bytes + excluded.delivered_bytes,
-                       updated_at = now()
-         returning delivered_bytes::text as delivered, paused_at is not null as paused`,
+                       updated_at = now()`,
         [ownerId, monthKey(now), [...unique.keys()], [...unique.values()]],
       );
-      month = rows[0];
     } catch (err) {
       this.logger.warn(`Delivery of ${unique.size} files not counted: ${String(err)}`);
-      return;
-    }
-    // No row: everything here was delivered already this month.
-    if (month && !month.paused && Number(month.delivered) >= NO_ALERT_BELOW) {
-      await this.alertIfCrossed(ownerId, now);
     }
   }
 
@@ -444,77 +410,6 @@ export class DownloadAllowanceService {
       [ownerId, monthKey(now), amount, staffId],
     );
     return this.usage(ownerId, now);
-  }
-
-  /**
-   * Tells the owner their client links have delivered most of the month's
-   * allowance, all of it, or so much more than delivering takes that the
-   * fair-use ceiling was reached. Never throws.
-   *
-   * Each alert is claimed before it is sent, by stamping the month's row where
-   * the stamp is still empty: whichever download crosses the line first sends
-   * it, and one arriving a moment later finds the stamp set and sends nothing.
-   * Pausing stamps both, so a jump from under 80% to past the line sends only
-   * the pause.
-   *
-   * The owner is the photographer — the album's owner, whose plan pays for
-   * the egress — never the client, who is told nothing about any of this.
-   */
-  private async alertIfCrossed(ownerId: string, now: Date): Promise<void> {
-    try {
-      const month = await this.month(ownerId, now);
-      const { limit, paused, reason } = standing(month);
-      if (limit === null || limit <= 0) return;
-
-      const state = paused ? 'paused' : month.delivered >= limit * WARN_AT ? 'warning' : null;
-      if (!state) return;
-
-      const claimed = await this.db.query(
-        state === 'paused'
-          ? `update download_usage
-                set paused_at = now(), warned_at = coalesce(warned_at, now())
-              where user_id = $1 and month = $2::date and paused_at is null
-              returning 1`
-          : `update download_usage
-                set warned_at = now()
-              where user_id = $1 and month = $2::date and warned_at is null and paused_at is null
-              returning 1`,
-        [ownerId, monthKey(now)],
-      );
-      if (claimed.length === 0) return;
-
-      const used = formatGb(month.delivered);
-      const allowance = formatGb(limit);
-      const sent = formatGb(month.sent);
-      const reset = resetsOn(now);
-      const fairUse = reason === 'fair-use';
-      await this.notifier.notify([ownerId], {
-        topic: 'billing',
-        title:
-          state === 'paused' ? 'Client downloads are paused' : 'Most of this month’s client downloads are used',
-        body: fairUse
-          ? `Your client links have sent ${sent} this month, far more than delivering your galleries takes, so new downloads are paused until ${reset}. If that is expected, contact support.`
-          : state === 'paused'
-            ? `Your client links have delivered your ${allowance} for this month, so new downloads are paused until ${reset}. Downloads already under way will finish.`
-            : `Your client links have delivered ${used} of your ${allowance} this month. At ${allowance}, new downloads pause until ${reset}.`,
-        // `billing` rather than a topic of its own: phones still on an older
-        // bundle know it, and open their plan screen for it. Newer ones read
-        // `type` and open Storage, where the month's downloads are.
-        data: { type: 'downloads', state, reason, month: monthKey(now) },
-        email: clientDownloadsAlert({
-          state,
-          reason: fairUse ? 'fair-use' : 'allowance',
-          name: month.name?.trim() || 'there',
-          used,
-          limit: allowance,
-          sent,
-          resetsOn: reset,
-          url: `${this.mailConfig.appUrl}/settings/storage`,
-        }),
-      });
-    } catch (err) {
-      this.logger.warn(`Client download alert not sent: ${String(err)}`);
-    }
   }
 
   /**
@@ -549,22 +444,37 @@ export class DownloadAllowanceService {
     const start = socket.bytesWritten;
     let counted = 0;
     const reported = new Set<string>();
+    let written: Promise<unknown> = Promise.resolve();
     const flush = () => {
       const sent = Math.max(0, socket.bytesWritten - start);
       const delta = sent - counted;
       counted = sent;
-      if (delta > 0) void this.recordSent(ownerId, delta);
+      if (delta > 0) written = Promise.all([written, this.recordSent(ownerId, delta)]);
       if (delivered && sent > 0) {
         const fresh = delivered(sent).filter((file) => !reported.has(file.key));
         for (const file of fresh) reported.add(file.key);
-        if (fresh.length > 0) void this.recordDelivered(ownerId, fresh);
+        if (fresh.length > 0) written = Promise.all([written, this.recordDelivered(ownerId, fresh)]);
       }
     };
     const timer = setInterval(flush, FLUSH_EVERY_MS);
     timer.unref?.();
-    res.once('close', () => {
-      clearInterval(timer);
-      flush();
-    });
+    const settled = new Promise<void>((resolve) =>
+      res.once('close', () => {
+        clearInterval(timer);
+        flush();
+        // Neither of the two that write ever throws.
+        void written.then(() => resolve());
+      }),
+    );
+    this.metering.add(settled);
+    void settled.then(() => this.metering.delete(settled));
+  }
+
+  /**
+   * When everything sent so far has been written down: for a process about to
+   * exit, once its responses are over. One still going keeps this waiting.
+   */
+  async settled(): Promise<void> {
+    await Promise.all(this.metering);
   }
 }

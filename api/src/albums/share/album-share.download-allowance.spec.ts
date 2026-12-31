@@ -8,9 +8,8 @@ import type { DownloadCacheService } from '../../storage/download-cache.service'
 import { DownloadSlotsService } from '../../storage/download-slots.service';
 import type { ZipCacheService } from '../../storage/zip-cache.service';
 import { streamZip } from '../../storage/zip';
-import type { VisitsService } from '../../visits/visits.service';
-import { PublicAlbumController } from './album-share.controller';
-import type { AlbumShareService } from './album-share.service';
+import { PublicDownloadsController } from './public-downloads.controller';
+import type { ShareDownloadsService } from './share-downloads.service';
 
 // archiver ships as ESM, which this jest setup does not transform; the zip
 // itself is not what is under test.
@@ -103,9 +102,8 @@ function routes({
     recordSent: jest.fn(async () => undefined),
     recordDelivered: jest.fn(async () => undefined),
   };
-  const controller = new PublicAlbumController(
-    share as unknown as AlbumShareService,
-    {} as unknown as VisitsService,
+  const controller = new PublicDownloadsController(
+    share as unknown as ShareDownloadsService,
     cache as unknown as DownloadCacheService,
     zips as unknown as ZipCacheService,
     allowance as unknown as DownloadAllowanceService,

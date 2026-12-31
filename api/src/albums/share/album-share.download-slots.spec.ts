@@ -9,9 +9,8 @@ import type { DownloadAllowanceService } from '../../quota/download-allowance.se
 import type { DownloadCacheService } from '../../storage/download-cache.service';
 import { DOWNLOADS_PER_VISITOR, DownloadSlotsService } from '../../storage/download-slots.service';
 import type { ZipCacheService } from '../../storage/zip-cache.service';
-import type { VisitsService } from '../../visits/visits.service';
-import { PublicAlbumController } from './album-share.controller';
-import type { AlbumShareService } from './album-share.service';
+import { PublicDownloadsController } from './public-downloads.controller';
+import type { ShareDownloadsService } from './share-downloads.service';
 
 // archiver ships as ESM, which this jest setup does not transform; no zip is
 // built here.
@@ -47,7 +46,7 @@ describe('single downloads from one visitor', () => {
     slots = new DownloadSlotsService();
     dir = await mkdtemp(join(tmpdir(), 'virgo-slots-'));
     await writeFile(join(dir, 'cached'), 'from disk');
-    const controller = new PublicAlbumController(
+    const controller = new PublicDownloadsController(
       {
         downloadTarget: async (_token: string, id: string) => ({
           key: `users/u/albums/${id}.jpg`,
@@ -56,8 +55,7 @@ describe('single downloads from one visitor', () => {
           sizeBytes: 6_000_000,
         }),
         downloadLocation: async () => 'https://b2.test/signed',
-      } as unknown as AlbumShareService,
-      {} as unknown as VisitsService,
+      } as unknown as ShareDownloadsService,
       {
         enabled: true,
         lookup: async (key: string) =>
@@ -195,12 +193,11 @@ describe('single downloads from one visitor', () => {
     const open = jest.fn(async () => {
       throw new Error('storage timed out');
     });
-    const controller = new PublicAlbumController(
+    const controller = new PublicDownloadsController(
       {
         downloadTarget: async () => ({ key: 'k', name: 'n.jpg', ownerId: 'owner', sizeBytes: 1 }),
         downloadLocation: async () => 'https://b2.test/signed',
-      } as unknown as AlbumShareService,
-      {} as unknown as VisitsService,
+      } as unknown as ShareDownloadsService,
       { enabled: true, lookup: async () => null, open } as unknown as DownloadCacheService,
       { enabled: false } as unknown as ZipCacheService,
       {

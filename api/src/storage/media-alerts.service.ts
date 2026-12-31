@@ -4,7 +4,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { MailService } from '../mail/mail.service';
 import { ownerAlert } from '../mail/mail.templates';
-import { LIVE_WORKERS_SQL, WORKER_GONE_SECONDS } from './media-duty.service';
+import { liveWorkersSql, WORKER_GONE_SECONDS, type WorkerTable } from './worker-duty';
 
 /** A photo is made in seconds. One still waiting after this is a problem. */
 const PHOTO_LATE_MINUTES = 15;
@@ -28,6 +28,13 @@ const WORKERS_KNOWN_DAYS = 3;
 /** This many photos failed in an hour, and at least this share of them all. */
 const FAILURES = 5;
 const FAILURE_SHARE = 0.25;
+
+/**
+ * The same for downloads. Fewer, because far fewer are made; a larger share,
+ * because one album with a missing file fails every time it is asked for.
+ */
+const ZIP_FAILURES = 3;
+const ZIP_FAILURE_SHARE = 0.5;
 
 /**
  * How many checks running, five minutes apart, a problem is there or gone
@@ -89,6 +96,26 @@ export const MEDIA_HEALTH_SQL = `select
  where processing_status = 'pending'
     or processed_at > now() - interval '1 hour'`;
 
+/** Zips finished in the last hour, whole or not. */
+export const ZIP_HEALTH_SQL = `select
+    count(*) filter (where state = 'failed')::int as zips_failed,
+    count(*)::int as zips_done
+  from download_zips
+ where state in ('ready', 'failed') and finished_at > now() - interval '1 hour'`;
+
+export const knownWorkersSql = (table: WorkerTable) => `select count(*)::int as known
+   from ${table}
+  where seen_at > now() - ($1 * interval '1 day')`;
+
+/** One kind of worker: how many there are, and how many there should be. */
+export interface Workers {
+  /** Seen in the last WORKER_GONE_SECONDS, and in the last few days. */
+  live: number;
+  known: number;
+  /** MEDIA_WORKERS or DOWNLOAD_WORKERS. Null when it is not set. */
+  expected: number | null;
+}
+
 export interface MediaHealth {
   photos_late: number;
   films_late: number;
@@ -99,23 +126,41 @@ export interface MediaHealth {
   films_moving: number;
   photos_failed: number;
   photos_done: number;
-  /** Workers seen in the last WORKER_GONE_SECONDS, and in the last few days. */
-  live: number;
-  known: number;
-  /** How many there should be: MEDIA_WORKERS. Null when it is not set. */
-  expected: number | null;
+  zips_failed: number;
+  zips_done: number;
+  media: Workers;
+  downloads: Workers;
 }
 
-export type MediaProblem = 'photos-late' | 'films-late' | 'photos-failing' | 'workers-down';
+export type MediaProblem =
+  | 'photos-late'
+  | 'films-late'
+  | 'photos-failing'
+  | 'workers-down'
+  | 'zips-failing'
+  | 'download-workers-down';
 
 const PROBLEMS: Record<MediaProblem, string> = {
   'photos-late': 'Photos are waiting too long for their thumbnails',
   'films-late': 'Films are waiting too long to be prepared',
   'photos-failing': 'Many new photos are failing to get a thumbnail',
   'workers-down': 'A media worker has stopped',
+  'zips-failing': 'Album downloads are failing',
+  'download-workers-down': 'A download worker has stopped',
 };
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * "1 of 2" when there are fewer workers than there should be, else null.
+ *
+ * Not set: this server has workers if any were here lately. Set to 0, or not
+ * seen for days: they were taken away on purpose.
+ */
+function missing({ live, known, expected }: Workers): string | null {
+  const wanted = expected ?? (known > 0 ? 1 : 0);
+  return live < wanted ? `${live} of ${wanted}` : null;
+}
 
 /** What is wrong, in words for an owner. Empty when nothing is. */
 export function problemsIn(health: MediaHealth): Map<MediaProblem, string> {
@@ -141,15 +186,31 @@ export function problemsIn(health: MediaHealth): Map<MediaProblem, string> {
       `${health.photos_failed} of the ${health.photos_done} new photos handled in the last hour could not be given a thumbnail. They are tried again by themselves, and the uploads are safe. The API or media worker log says why each one failed.`,
     );
   }
-  // Not set: this server has workers if any were here lately. Set to 0, or
-  // not seen for days: they were taken away on purpose.
-  const wanted = health.expected ?? (health.known > 0 ? 1 : 0);
-  if (health.live < wanted) {
+  const media = missing(health.media);
+  if (media) {
     problems.set(
       'workers-down',
-      health.live === 0
+      health.media.live === 0
         ? 'No media worker is running. The API is making thumbnails and films itself for now, so uploads are still finished, but a busy day will slow the whole app down.'
-        : `Only ${health.live} of ${wanted} media workers ${health.live === 1 ? 'is' : 'are'} running. Uploads are still finished, but more slowly.`,
+        : `Only ${media} media workers ${health.media.live === 1 ? 'is' : 'are'} running. Uploads are still finished, but more slowly.`,
+    );
+  }
+  if (
+    health.zips_failed >= ZIP_FAILURES &&
+    health.zips_failed >= health.zips_done * ZIP_FAILURE_SHARE
+  ) {
+    problems.set(
+      'zips-failing',
+      `${health.zips_failed} of the ${health.zips_done} "Download all" zips prepared in the last hour failed. Clients see a page that asks them to try again. The download worker log says why each one failed.`,
+    );
+  }
+  const downloads = missing(health.downloads);
+  if (downloads) {
+    problems.set(
+      'download-workers-down',
+      health.downloads.live === 0
+        ? 'No download worker is running. The API is sending client downloads itself for now, so they still work, but several big ones at once will slow the whole app down.'
+        : `Only ${downloads} download workers ${health.downloads.live === 1 ? 'is' : 'are'} running. Downloads still work, but more of them share one worker.`,
     );
   }
   return problems;
@@ -163,7 +224,7 @@ interface OpenAlert {
 
 /**
  * Emails the console's owners when uploaded photos and films stop being
- * finished, and again when it is over.
+ * finished, or client downloads stop working, and again when it is over.
  *
  * From 27 to 31 December 2026 no thumbnail could be made, and the only sign
  * was a line in the log for each photo. This runs in the API alone: it is
@@ -172,7 +233,7 @@ interface OpenAlert {
 @Injectable()
 export class MediaAlertsService {
   private readonly logger = new Logger(MediaAlertsService.name);
-  private readonly expected: number | null;
+  private readonly expected: Record<WorkerTable, number | null>;
   private readonly seen = new Map<string, number>();
   private readonly gone = new Map<string, number>();
   private running = false;
@@ -182,9 +243,15 @@ export class MediaAlertsService {
     private readonly mail: MailService,
     config: ConfigService,
   ) {
-    const setting = config.get<string>('MEDIA_WORKERS')?.trim();
-    const workers = Number(setting);
-    this.expected = setting && Number.isInteger(workers) && workers >= 0 ? workers : null;
+    const expected = (name: string) => {
+      const setting = config.get<string>(name)?.trim();
+      const workers = Number(setting);
+      return setting && Number.isInteger(workers) && workers >= 0 ? workers : null;
+    };
+    this.expected = {
+      media_workers: expected('MEDIA_WORKERS'),
+      download_workers: expected('DOWNLOAD_WORKERS'),
+    };
   }
 
   @Cron(CronExpression.EVERY_5_MINUTES)
@@ -216,7 +283,9 @@ export class MediaAlertsService {
   }
 
   private async health(): Promise<MediaHealth> {
-    const queue = await this.db.queryOne<Omit<MediaHealth, 'live' | 'known' | 'expected'>>(
+    const queue = await this.db.queryOne<
+      Omit<MediaHealth, 'zips_failed' | 'zips_done' | 'media' | 'downloads'>
+    >(
       MEDIA_HEALTH_SQL,
       [
         PHOTO_LATE_MINUTES,
@@ -227,11 +296,8 @@ export class MediaAlertsService {
         FILM_TOO_LATE_HOURS,
       ],
     );
-    const live = await this.db.queryOne<{ live: number }>(LIVE_WORKERS_SQL, [WORKER_GONE_SECONDS]);
-    const known = await this.db.queryOne<{ known: number }>(
-      `select count(*)::int as known from media_workers
-        where seen_at > now() - ($1 * interval '1 day')`,
-      [WORKERS_KNOWN_DAYS],
+    const zips = await this.db.queryOne<Pick<MediaHealth, 'zips_failed' | 'zips_done'>>(
+      ZIP_HEALTH_SQL,
     );
     return {
       photos_late: queue?.photos_late ?? 0,
@@ -242,9 +308,24 @@ export class MediaAlertsService {
       films_moving: queue?.films_moving ?? 0,
       photos_failed: queue?.photos_failed ?? 0,
       photos_done: queue?.photos_done ?? 0,
+      zips_failed: zips?.zips_failed ?? 0,
+      zips_done: zips?.zips_done ?? 0,
+      media: await this.workers('media_workers'),
+      downloads: await this.workers('download_workers'),
+    };
+  }
+
+  private async workers(table: WorkerTable): Promise<Workers> {
+    const live = await this.db.queryOne<{ live: number }>(liveWorkersSql(table), [
+      WORKER_GONE_SECONDS,
+    ]);
+    const known = await this.db.queryOne<{ known: number }>(knownWorkersSql(table), [
+      WORKERS_KNOWN_DAYS,
+    ]);
+    return {
       live: live?.live ?? 0,
       known: known?.known ?? 0,
-      expected: this.expected,
+      expected: this.expected[table],
     };
   }
 

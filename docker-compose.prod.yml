@@ -28,6 +28,28 @@ x-hardening: &hardening
       max-size: '10m'
       max-file: '5'
 
+# What a worker is not given. env_file hands a container all of .env, and
+# `environment` is applied after it, so this blanks the secrets a worker has no
+# use for, the way the API below blanks the ones that are not its own.
+x-no-secrets: &no-secrets
+  CLOUDFLARE_TUNNEL_TOKEN: ''
+  PGADMIN_EMAIL: ''
+  PGADMIN_PASSWORD: ''
+  POSTGRES_PASSWORD: ''
+  JWT_ACCESS_SECRET: ''
+  JWT_REFRESH_SECRET: ''
+  ADMIN_JWT_SECRET: ''
+  TWO_FACTOR_ENCRYPTION_KEY: ''
+  SMTP_USER: ''
+  SMTP_PASSWORD: ''
+  PAYMONGO_SECRET_KEY: ''
+  PAYMONGO_WEBHOOK_SECRET: ''
+  APPLE_IAP_KEY: ''
+  APPLE_SIGNIN_KEY: ''
+  GOOGLE_OAUTH_CLIENT_SECRET: ''
+  APP_UPDATES_TOKEN: ''
+  GITHUB_DOWNLOADS_TOKEN: ''
+
 services:
   # ── data ───────────────────────────────────────────────────────────────────
   # Infrastructure, not application: pinned to its own upstream version and
@@ -90,6 +112,8 @@ services:
       TRUST_PROXY: 'true'
       # How many media workers there should be, for the alert when one is gone.
       MEDIA_WORKERS: ${MEDIA_WORKERS:-2}
+      # And how many download workers.
+      DOWNLOAD_WORKERS: ${DOWNLOAD_WORKERS:-2}
       # Blanked here because env_file above hands the API all of .env, and
       # these belong to other containers: the tunnel's token, the database
       # console's login, and the Postgres superuser password (the API has its
@@ -121,6 +145,7 @@ services:
       # Download cache: first client download of a file is copied here from B2,
       # later ones are served from this host's own uplink (no B2 egress).
       # Capped by DOWNLOAD_CACHE_MAX_GB (default 40); safe to lose.
+      # The download workers use the same one, and keep the zips they build in it.
       - virgo_dlcache:/srv/dlcache
     depends_on:
       postgres:
@@ -166,26 +191,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       DATABASE_POOL_MAX: '5'
       NODE_ENV: production
-      # This is the process that opens files strangers uploaded, so it is given
-      # none of the secrets it has no use for. The same way as the API above,
-      # and the API's own secrets besides.
-      CLOUDFLARE_TUNNEL_TOKEN: ''
-      PGADMIN_EMAIL: ''
-      PGADMIN_PASSWORD: ''
-      POSTGRES_PASSWORD: ''
-      JWT_ACCESS_SECRET: ''
-      JWT_REFRESH_SECRET: ''
-      ADMIN_JWT_SECRET: ''
-      TWO_FACTOR_ENCRYPTION_KEY: ''
-      SMTP_USER: ''
-      SMTP_PASSWORD: ''
-      PAYMONGO_SECRET_KEY: ''
-      PAYMONGO_WEBHOOK_SECRET: ''
-      APPLE_IAP_KEY: ''
-      APPLE_SIGNIN_KEY: ''
-      GOOGLE_OAUTH_CLIENT_SECRET: ''
-      APP_UPDATES_TOKEN: ''
-      GITHUB_DOWNLOADS_TOKEN: ''
+      # This is the process that opens files strangers uploaded.
+      <<: *no-secrets
     volumes:
       # The same renditions and download cache as the API: a worker writes the
       # first, and drops a photo from the second when it replaces it.
@@ -202,6 +209,75 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  # Sends everything clients download, and builds the "Download all" zips. The
+  # API's own image with another command, like the media workers.
+  #
+  # Requests reach these through `downloads` below, which sends each new
+  # download to the worker with the fewest. While none is running it sends them
+  # to the API, which then builds the zips too. See docs/DOWNLOAD_WORKERS.md.
+  download-worker:
+    <<: *hardening
+    image: ghcr.io/flareawesome17/virgo-api:${IMAGE_TAG:?set IMAGE_TAG in .env, e.g. IMAGE_TAG=v1.0.0}
+    command: ['node', 'dist/download-worker.js']
+    restart: unless-stopped
+    deploy:
+      # Two, so that one restarting or going down leaves one. Sending files
+      # takes little CPU: more of these do not make downloads faster, the
+      # uplink is shared by all of them.
+      replicas: ${DOWNLOAD_WORKERS:-2}
+    # Below the API and Postgres when the CPU is short, above the films.
+    cpu_shares: 512
+    mem_limit: 1g
+    init: true
+    # A worker told to stop takes nothing new and lets the downloads it is
+    # sending finish, for up to 100 seconds.
+    stop_grace_period: 2m
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_POOL_MAX: '5'
+      NODE_ENV: production
+      TRUST_PROXY: 'true'
+      # Zips built at once, in each worker.
+      DOWNLOAD_ZIP_BUILDS_MAX: ${DOWNLOAD_WORKER_ZIPS:-2}
+      <<: *no-secrets
+      # Playback links are the API's to sign.
+      MEDIA_HOST: ''
+      MEDIA_LINK_SECRET: ''
+    expose:
+      - '3000'
+    volumes:
+      # Shared by every worker and the API: a zip one of them built is sent by
+      # whichever is asked for it.
+      - virgo_dlcache:/srv/dlcache
+    # The health check is the image's own: it asks /health.
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # The load balancer in front of the download workers. client.virgo.ph comes
+  # in here: downloads go to the workers, everything else to the API.
+  #
+  # The same image as `media`, so there is nothing more to pull. A release does
+  # not touch it; docs/DOWNLOAD_WORKERS.md says how to change its nginx.conf.
+  downloads:
+    <<: *hardening
+    image: nginx:1.27-alpine
+    container_name: virgo-downloads
+    restart: unless-stopped
+    expose:
+      - '80'
+    volumes:
+      # The folder, so that nginx sees a file that was replaced. It reads only
+      # the .conf in it.
+      - ./deployment/downloads:/etc/nginx/conf.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1/healthz || exit 1']
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   web:
     <<: *hardening
@@ -326,7 +402,7 @@ services:
   #   www.virgo.ph     -> http://web:3000        alias (or a redirect rule)
   #   web.virgo.ph     -> http://web:3000        the authenticated browser app
   #   api.virgo.ph     -> http://api:3000        REST + WebSocket
-  #   client.virgo.ph  -> http://api:3000        public delivery, /s/<token>
+  #   client.virgo.ph  -> http://downloads:80    public delivery, /s/<token>
   #   console.virgo.ph -> http://dashboard:3002
   #   db.virgo.ph      -> http://pgadmin:80      put Cloudflare Access on this
   #   media.virgo.ph   -> http://media:80        renditions, signature-gated
@@ -336,7 +412,10 @@ services:
   # must be no redirect between them: email links need the app host, profile
   # and job links need to be readable signed-out.
   #
-  # client.virgo.ph shares the API container. No route here may point at 5432.
+  # client.virgo.ph goes through the `downloads` load balancer, which sends the
+  # downloads to the download workers and the rest to the API. Pointing it at
+  # http://api:3000 instead also works: that is how to go back.
+  # No route here may point at 5432.
   #
   # dev.virgo.ph is NOT part of this stack. It is the Expo bundler tunnel on a
   # developer's machine — see docs/DOMAINS.md.

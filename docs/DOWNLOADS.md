@@ -44,3 +44,8 @@ the host's own uplink with Range/resume support and no B2 egress. Partial copies
 atomic rename), LRU eviction keeps it under the cap, and any cache failure falls back to the signed B2 link, so
 the cache can only help. Cost: $0 (disk and uplink already owned). Bytes still ride the existing Cloudflare
 tunnel, exactly as zips already did.
+
+## Download workers (Dec 2026)
+
+Downloads and zips moved out of the API process into workers of their own, behind a load balancer, and the
+list of zips moved from the API's memory to Postgres. See [DOWNLOAD_WORKERS.md](DOWNLOAD_WORKERS.md).

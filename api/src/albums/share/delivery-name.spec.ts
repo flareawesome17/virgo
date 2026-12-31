@@ -1,4 +1,4 @@
-import { deliveryName } from './album-share.service';
+import { deliveryName } from './share-link';
 
 describe('deliveryName', () => {
   it('numbers a delivery from one, keeping the file\'s own extension', () => {

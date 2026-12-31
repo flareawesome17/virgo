@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
 import { StorageController } from './storage.controller';
+import { DownloadDutyService } from './download-duty.service';
 import { DownloadSlotsService } from './download-slots.service';
 import { ZipCacheService } from './zip-cache.service';
+import { ZipStore } from './zip-store';
+import { ZipTicketController } from './zip-ticket.controller';
 import { MediaAlertsService } from './media-alerts.service';
 import { MediaModule } from './media.module';
 import { MediaSweepService } from './media-sweep.service';
@@ -16,12 +19,14 @@ import { PhotoReplaceService } from './photo-replace.service';
 // the API alone.
 @Module({
   imports: [MediaModule],
-  controllers: [StorageController],
+  controllers: [StorageController, ZipTicketController],
   providers: [
     UploadHandoffService,
     UploadReservationSweepService,
     PhotoReplaceService,
     DownloadSlotsService,
+    DownloadDutyService,
+    ZipStore,
     ZipCacheService,
     MediaSweepService,
     MediaAlertsService,

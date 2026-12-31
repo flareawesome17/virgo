@@ -761,27 +761,37 @@ function Invoke-VirgoApplicationStart {
     }
   }
   if ($failed.Count -gt 0) { throw "Smoke tests failed: $((@($failed | ForEach-Object { $_.Name + '=' + $_.Detail })) -join '; ')" }
-  Start-VirgoMediaWorkers $Context
+  Start-VirgoWorkers $Context
   return [pscustomobject]@{ Health = $health.Results; Smoke = $smoke }
 }
 
-function Start-VirgoMediaWorkers {
-  # Recreates the media workers on the release just started. Never fails the
-  # deployment: while no worker is running the API makes the previews and
-  # films itself, and emails the owners about it.
+function Start-VirgoWorkers {
+  # Recreates the media and download workers on the release just started. Never
+  # fails the deployment: while none of a kind is running the API does its work
+  # itself, and emails the owners about it.
   #
-  # A compose file from before the workers has no such service, and an older
-  # release rolled back to has no such program in its image: its workers then
+  # A compose file from before the workers has no such services, and an older
+  # release rolled back to has no such programs in its image: its workers then
   # restart over and over while its API does the work, as it always did.
+  #
+  # Download workers last: they let downloads finish before they stop, which
+  # can take two minutes. New downloads go to the API meanwhile.
   param([Parameter(Mandatory = $true)]$Context)
+  $services = @()
   try {
     $listed = Invoke-VirgoCommand $Context 'docker' @('compose', '-f', $Context.ComposePath, 'config', '--services') -AllowFailure
-    $services = @(@($listed.Output) | ForEach-Object { ([string]$_).Trim() })
-    if ($listed.ExitCode -ne 0 -or $services -notcontains 'media-worker') { return }
-    $started = Invoke-VirgoCommand $Context 'docker' @('compose', '-f', $Context.ComposePath, 'up', '-d', '--no-deps', '--force-recreate', 'media-worker') -AllowFailure
-    if ($started.ExitCode -ne 0) { Write-VirgoLog $Context 'The media workers could not be recreated on this release. Any still running are from the last one; with none running, the API makes previews and films.' 'WARN' }
+    if ($listed.ExitCode -eq 0) { $services = @(@($listed.Output) | ForEach-Object { ([string]$_).Trim() }) }
   } catch {
-    Write-VirgoLog $Context "The media workers could not be recreated on this release: $($_.Exception.Message)" 'WARN'
+    Write-VirgoLog $Context "The workers could not be listed: $($_.Exception.Message)" 'WARN'
+  }
+  foreach ($worker in @('media-worker', 'download-worker')) {
+    if ($services -notcontains $worker) { continue }
+    $problem = $null
+    try {
+      $started = Invoke-VirgoCommand $Context 'docker' @('compose', '-f', $Context.ComposePath, 'up', '-d', '--no-deps', '--force-recreate', $worker) -AllowFailure
+      if ($started.ExitCode -ne 0) { $problem = "exit code $($started.ExitCode)" }
+    } catch { $problem = $_.Exception.Message }
+    if ($problem) { Write-VirgoLog $Context "The $worker containers could not be recreated on this release ($problem). Any still running are from the last one; with none running, the API does their work." 'WARN' }
   }
 }
 

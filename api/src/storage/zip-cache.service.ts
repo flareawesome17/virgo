@@ -1,32 +1,21 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, type WriteStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Readable, Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
-import { ZIPS_SUBDIR } from './download-cache.service';
+import { DownloadCacheService, ZIPS_SUBDIR } from './download-cache.service';
+import { DownloadDutyService } from './download-duty.service';
 import { zipInto } from './zip';
+import { placeInLine } from './zip-line';
+import { type ClaimedZip, type ZipFile, type ZipRow, ZipStore } from './zip-store';
 
-/** One file for a zip; `size` in bytes, 0 or absent when not known. */
-export type ZipFile = { key: string; name: string; size?: number };
+export type { ZipFile } from './zip-store';
 
-export interface ZipEntry {
-  id: string;
-  /** Whose album it is: whose zips a full cache drops first. */
-  owner: string;
-  state: 'queued' | 'building' | 'ready' | 'failed';
+/** A zip as it was when it was asked for. */
+export interface ZipEntry extends ZipRow {
   path: string;
-  size: number;
-  /** Entries fully written. */
-  done: number;
-  total: number;
-  /** The files' bytes together, when every size is known. */
-  totalBytes?: number;
-  lastUsed: number;
-  inUse: number;
-  failedAt?: number;
 }
 
 /** What the waiting page tells a client about a zip that is not ready yet. */
@@ -41,20 +30,14 @@ export interface ZipProgress {
   etaSeconds?: number;
 }
 
-/** What the scheduler tracks beyond what a client is told about a zip. */
-interface Job {
-  entry: ZipEntry;
-  owner: string;
-  zipName: string;
-  files: readonly ZipFile[];
-  open: (key: string) => Promise<Readable>;
-  reopen?: (key: string, from: number) => Promise<Readable>;
-  queuedAt: number;
-  startedAt: number;
-  /** Last time a client asked for this zip; nobody asking means nobody waiting. */
-  lastPolled: number;
-  out?: Writable;
-  abandoned: boolean;
+/** A build going on in this process. */
+interface Build {
+  zip: ClaimedZip;
+  out?: WriteStream;
+  /** Entries fully written. */
+  done: number;
+  /** Set when it was stopped on purpose, and why. */
+  stopped?: 'nobody waiting' | 'not ours' | 'closing';
   storageFailed: boolean;
   /** Last time the build moved: a file finished or bytes were written. */
   progressAt: number;
@@ -62,47 +45,34 @@ interface Job {
 }
 
 /**
- * A queued job nobody has asked about for this long is dropped, and a build
- * is stopped, saving storage egress. Generous on purpose: the waiting page is
+ * A queued zip nobody has asked about for this long is dropped, and a build is
+ * stopped, saving storage egress. Generous on purpose: the waiting page is
  * what asks, and a phone stops refreshing a page left in the background, so a
  * client who goes to Messenger while a big album is prepared must still have
  * their place when they come back.
  */
-const QUEUED_ABANDON_MS = 30 * 60_000;
-const BUILDING_ABANDON_MS = 30 * 60_000;
+const ABANDONED_SECONDS = 30 * 60;
 /** A build that has written nothing and finished no file for this long is stuck on storage. */
 const STALL_MS = 3 * 60_000;
-/** After waiting this long a job goes ahead of smaller, newer ones. */
-const AGING_MS = 10 * 60_000;
+/** How often a build says how far it is, and hears whether to go on. */
+const REPORT_EVERY_MS = 2_000;
+/** How often to look for a zip somebody asked another process for. */
+const LOOK_EVERY_MS = 1_000;
+/** How often a zip being sent is kept from being removed. Well inside HELD_SECONDS. */
+const HOLD_EVERY_MS = 60_000;
 /**
  * Zips one owner may have waiting to start, and all owners together. Every
  * selection and part link is its own zip, so without a cap one link could
- * queue builds without end, each held in memory and each a full read of the
- * files from storage.
+ * queue builds without end, each a full read of the files from storage.
  */
 const MAX_WAITING_PER_OWNER = 10;
 const MAX_WAITING = 200;
-/**
- * Another owner's zip used this recently is not dropped to make room: it was
- * just built, or is being downloaded in parts, and its client is coming back.
- */
-const OTHERS_KEPT_MS = 30 * 60_000;
 
 /** Thrown by request when no more builds can wait; the client tries again later. */
 export class ZipQueueFullError extends Error {
   constructor() {
     super('Too many downloads are being prepared');
   }
-}
-
-/**
- * Where in `order` the next build to start is. An owner who already has a
- * build running waits for others first; if nobody else is waiting they are
- * free to use every worker.
- */
-function nextIndex(order: readonly Job[], busy: (owner: string) => boolean): number {
-  const i = order.findIndex((j) => !busy(j.owner));
-  return i < 0 ? 0 : i;
 }
 
 /**
@@ -113,49 +83,55 @@ function nextIndex(order: readonly Job[], busy: (owner: string) => boolean): num
  * zip on disk is an ordinary file: it has a length, it honours Range, a
  * download manager can split it and Chrome's Resume works.
  *
+ * The list of them is in Postgres (ZipStore), and the files are on a volume
+ * every process here shares. So whichever process a client reaches can tell
+ * them how their zip is getting on and send it when it is ready, whoever built
+ * it; the waiting ones are taken by whichever builder is free, in the order
+ * zip-line.ts gives; and a restart loses neither the list nor the files.
+ *
  * Bounded so it can never be what fills the disk: a total cap, a lifetime
  * after the last download, one copy per distinct album and file set, and a
  * zip that is being downloaded is never evicted. A zip with any unreadable
  * entry is thrown away rather than cached, so a client is never handed a
  * quietly incomplete album.
  *
- * Builds are scheduled rather than simply queued, because every one of them
- * reads from a distant, slow storage link:
- * - Fair: while others are waiting, one owner runs one build at a time, so a
- *   photographer with ten albums cannot take every worker.
- * - Short first: smaller zips go ahead of big ones, since a small album
- *   finishing in a minute should not wait behind a 10 GB one. Anything that has
- *   waited ten minutes goes first regardless, so a big one is never starved.
- * - Adaptive: the number of builds at once rises while builds succeed and
- *   drops when storage starts failing or the disk runs low, within
+ * - Adaptive: the number of builds at once in this process rises while builds
+ *   succeed and drops when storage starts failing or the disk runs low, within
  *   DOWNLOAD_ZIP_BUILDS_MIN..MAX.
  * - No wasted work: a build whose client has gone (nobody has opened the link
  *   for half an hour) is dropped, and a running one is stopped.
+ * - A builder that stops hands its zips back; one that dies is found out by
+ *   its lease, and another builds them.
  */
 @Injectable()
-export class ZipCacheService implements OnModuleInit, OnModuleDestroy {
+export class ZipCacheService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(ZipCacheService.name);
   private readonly dir: string;
   private readonly maxBytes: number;
   private readonly minFreeBytes: number;
-  private readonly ttlMs: number;
+  private readonly ttlSeconds: number;
   private readonly retryDelayMs: number;
   private readonly minBuilds: number;
   private readonly maxBuilds: number;
   private limit: number;
   private cleanStreak = 0;
-  private readonly entries = new Map<string, ZipEntry>();
-  private readonly jobs = new Map<string, Job>();
-  private readonly pending: Job[] = [];
-  private readonly running = new Set<Job>();
-  private timer?: NodeJS.Timeout;
-  private watchdog?: NodeJS.Timeout;
+  private readonly builds = new Map<string, Build>();
+  private readonly building = new Set<Promise<void>>();
+  private readonly timers: NodeJS.Timeout[] = [];
+  private filling = false;
+  private reporting = false;
+  private closing = false;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private readonly store: ZipStore,
+    private readonly cache: DownloadCacheService,
+    private readonly duty: DownloadDutyService,
+  ) {
     this.dir = join(config.get<string>('DOWNLOAD_CACHE_DIR', '/srv/dlcache'), ZIPS_SUBDIR);
     this.maxBytes = Number(config.get('DOWNLOAD_ZIP_MAX_GB', '30')) * 1024 ** 3;
     this.minFreeBytes = Number(config.get('DOWNLOAD_ZIP_MIN_FREE_GB', '15')) * 1024 ** 3;
-    this.ttlMs = Number(config.get('DOWNLOAD_ZIP_TTL_HOURS', '6')) * 3_600_000;
+    this.ttlSeconds = Number(config.get('DOWNLOAD_ZIP_TTL_HOURS', '6')) * 3_600;
     this.retryDelayMs = Number(config.get('DOWNLOAD_ZIP_RETRY_DELAY_MS', '1500'));
     this.minBuilds = Math.max(1, Number(config.get('DOWNLOAD_ZIP_BUILDS_MIN', '1')));
     this.maxBuilds = Math.max(
@@ -169,7 +145,7 @@ export class ZipCacheService implements OnModuleInit, OnModuleDestroy {
     return this.maxBytes > 0;
   }
 
-  /** How many builds may run at once right now. */
+  /** How many builds this process may run at once right now. */
   get concurrency(): number {
     return this.limit;
   }
@@ -188,193 +164,294 @@ export class ZipCacheService implements OnModuleInit, OnModuleDestroy {
     return h.digest('hex').slice(0, 40);
   }
 
-  async onModuleInit(): Promise<void> {
+  onApplicationBootstrap(): void {
     if (!this.enabled) return;
-    // Anything on disk from a previous run is unindexed and possibly partial.
-    await rm(this.dir, { recursive: true, force: true }).catch(() => undefined);
-    await mkdir(this.dir, { recursive: true }).catch(() => undefined);
-    this.timer = setInterval(() => void this.sweep(), 600_000);
-    this.timer.unref();
-    this.watchdog = setInterval(() => this.dropAbandoned(), 60_000);
-    this.watchdog.unref();
+    const every = (ms: number, run: () => Promise<unknown>) => {
+      const timer = setInterval(() => void run(), ms);
+      timer.unref();
+      this.timers.push(timer);
+    };
+    every(LOOK_EVERY_MS, () => this.fill());
+    every(REPORT_EVERY_MS, () => this.reportBuilds());
+    every(60_000, () => this.dropStale());
+    every(600_000, () => this.sweep());
   }
 
-  onModuleDestroy(): void {
-    if (this.timer) clearInterval(this.timer);
-    if (this.watchdog) clearInterval(this.watchdog);
+  /** Hands back what it was building. Safe to call more than once. */
+  async close(): Promise<void> {
+    this.closing = true;
+    this.timers.splice(0).forEach(clearInterval);
+    for (const build of this.builds.values()) this.stop(build, 'closing');
+    await Promise.all(this.building);
   }
 
-  /** How many builds are waiting behind the ones running. */
-  get queued(): number {
-    return this.pending.length;
+  onModuleDestroy(): Promise<void> {
+    return this.close();
   }
 
-  /**
-   * 1 for the next to start; 0 when the zip is not waiting.
-   *
-   * Replays the scheduler's picks rather than reading the sort order, since
-   * fairness reorders it: while o1 has a build running, o2's zip goes ahead of
-   * o1's smaller ones. Each pick waits for a build to finish, and which one
-   * finishes first decides whose builds are still running. That is not known
-   * (sizes are often missing, and the storage link's pace varies), so this
-   * assumes builds finish in the order they started: the oldest has had the
-   * longest to work. When the guess is wrong the place shown changes on the
-   * page's next refresh, as it does when a smaller zip joins the queue.
-   */
-  queuePosition(entry: ZipEntry): number {
-    if (!this.pending.some((j) => j.entry === entry)) return 0;
-    const order = this.ordered(this.pending, Date.now());
-    // Owners of the running builds, oldest first.
-    const running = [...this.running].map((j) => j.owner);
-    for (let position = 1; ; position++) {
-      // Wait for a worker: the oldest builds finish until one is free.
-      while (running.length >= this.limit) running.shift();
-      const [job] = order.splice(nextIndex(order, (owner) => running.includes(owner)), 1);
-      if (job.entry === entry) return position;
-      running.push(job.owner);
-    }
+  private pathOf(id: string): string {
+    return join(this.dir, `${id}.zip`);
   }
 
-  /** Bytes of the zip written so far by a running build. */
-  private bytesOf(job: Job): number {
-    return (job.out as { bytesWritten?: number } | undefined)?.bytesWritten ?? 0;
+  private entry(row: ZipRow): ZipEntry {
+    return { ...row, path: this.pathOf(row.id) };
   }
 
   /**
-   * Rough seconds left for a running build, from its own pace; undefined until
-   * known. By bytes when the album's sizes are known: one film can be most of
-   * an album, so a count of files says little about the time left.
+   * This zip, put in line if there is none. A recent failure is returned as it
+   * is for a minute so a client's refresh loop does not hammer a broken
+   * storage link; after that the next request tries again. `owner` is whose
+   * album it is, for taking turns.
    */
-  etaSeconds(entry: ZipEntry): number | undefined {
-    const job = this.jobs.get(entry.id);
-    if (!job || entry.state !== 'building') return undefined;
-    const elapsed = (Date.now() - job.startedAt) / 1000;
-    const bytes = this.bytesOf(job);
-    if (entry.totalBytes) {
-      if (elapsed < 5 || bytes < 1024 ** 2) return undefined;
-      return Math.round((elapsed / bytes) * Math.max(0, entry.totalBytes - bytes));
+  async request(owner: string, zipName: string, files: readonly ZipFile[]): Promise<ZipEntry> {
+    const id = ZipCacheService.idFor(zipName, files);
+    // Twice, for when somebody else queues the same zip in between.
+    for (let tries = 0; ; tries++) {
+      const known = await this.store.ask(id);
+      const fileGone = known?.state === 'ready' && !(await this.onDisk(known));
+      if (known && !fileGone) return this.entry(known);
+      if (fileGone) this.logger.warn(`Zip "${zipName}" is no longer on disk; building it again`);
+
+      const waiting = await this.store.waiting(owner);
+      if (waiting.all >= MAX_WAITING || waiting.owners >= MAX_WAITING_PER_OWNER) {
+        throw new ZipQueueFullError();
+      }
+      const sized = files.every((f) => (f.size ?? 0) > 0);
+      const queued = await this.store.queue(
+        {
+          id,
+          owner,
+          zipName,
+          files,
+          totalBytes: sized ? files.reduce((sum, f) => sum + (f.size ?? 0), 0) : null,
+        },
+        fileGone,
+      );
+      if (queued) {
+        void this.fill();
+        return this.entry(queued);
+      }
+      if (tries > 0) throw new Error(`Zip "${zipName}" could not be put in line`);
     }
-    if (entry.done < 2) return undefined;
-    return Math.round((elapsed / entry.done) * (entry.total - entry.done));
+  }
+
+  private async onDisk(zip: ZipRow): Promise<boolean> {
+    try {
+      return (await stat(this.pathOf(zip.id))).size === zip.bytes;
+    } catch {
+      return false;
+    }
   }
 
   /** Everything the waiting page says about a zip that is not ready. */
-  progress(entry: ZipEntry): ZipProgress {
-    const job = this.jobs.get(entry.id);
+  async progress(entry: ZipEntry): Promise<ZipProgress> {
+    let position = 0;
+    if (entry.state === 'queued') {
+      const { waiting, running } = await this.store.line();
+      position = placeInLine(entry.id, waiting, running);
+    }
     return {
       done: entry.done,
       total: entry.total,
-      bytes: job && entry.state === 'building' ? this.bytesOf(job) : 0,
-      totalBytes: entry.totalBytes,
-      position: entry.state === 'queued' ? this.queuePosition(entry) : 0,
-      etaSeconds: this.etaSeconds(entry),
+      bytes: entry.state === 'building' ? entry.bytes : 0,
+      totalBytes: entry.totalBytes ?? undefined,
+      position,
+      etaSeconds: etaSeconds(entry),
     };
-  }
-
-  /**
-   * The entry for this zip, starting a build if there is none. A recent
-   * failure is returned as is for a minute so a client's refresh loop does not
-   * hammer a broken storage link; after that the next request tries again.
-   * `owner` is whose album it is, for fair scheduling. `reopen` reads an
-   * object from a byte offset, so a read that breaks part way carries on.
-   */
-  request(
-    owner: string,
-    zipName: string,
-    files: readonly ZipFile[],
-    open: (key: string) => Promise<Readable>,
-    reopen?: (key: string, from: number) => Promise<Readable>,
-  ): ZipEntry {
-    const id = ZipCacheService.idFor(zipName, files);
-    const now = Date.now();
-    const existing = this.entries.get(id);
-    if (existing && !(existing.state === 'failed' && now - (existing.failedAt ?? 0) > 60_000)) {
-      existing.lastUsed = now;
-      const job = this.jobs.get(id);
-      if (job) job.lastPolled = now;
-      return existing;
-    }
-    const waiting = this.pending.filter((j) => j.entry.state === 'queued');
-    if (
-      waiting.length >= MAX_WAITING ||
-      waiting.filter((j) => j.owner === owner).length >= MAX_WAITING_PER_OWNER
-    ) {
-      throw new ZipQueueFullError();
-    }
-    const entry: ZipEntry = {
-      id,
-      owner,
-      state: 'queued',
-      path: join(this.dir, `${id}.zip`),
-      size: 0,
-      done: 0,
-      total: files.length,
-      totalBytes: files.every((f) => (f.size ?? 0) > 0)
-        ? files.reduce((sum, f) => sum + (f.size ?? 0), 0)
-        : undefined,
-      lastUsed: now,
-      inUse: 0,
-    };
-    const job: Job = {
-      entry,
-      owner,
-      zipName,
-      files,
-      open,
-      reopen,
-      queuedAt: now,
-      startedAt: 0,
-      lastPolled: now,
-      abandoned: false,
-      storageFailed: false,
-      progressAt: now,
-      lastBytes: 0,
-    };
-    this.entries.set(id, entry);
-    this.jobs.set(id, job);
-    this.pending.push(job);
-    this.schedule();
-    return entry;
   }
 
   /** Marks a zip as being sent; call the returned function when the response closes. */
   hold(entry: ZipEntry): () => void {
-    entry.inUse += 1;
-    entry.lastUsed = Date.now();
+    const keep = () =>
+      void this.store
+        .hold(entry.id)
+        .catch((err) => this.logger.warn(`Zip being sent not marked so: ${String(err)}`));
+    // Asking for it held it already; see ZipStore.ask.
+    const timer = setInterval(keep, HOLD_EVERY_MS);
+    timer.unref();
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      entry.inUse -= 1;
-      entry.lastUsed = Date.now();
+      clearInterval(timer);
+      keep();
     };
   }
 
-  /** The order waiting jobs would start in. */
-  private ordered(jobs: readonly Job[], now: number): Job[] {
-    return [...jobs].sort((a, b) => {
-      const aged = (j: Job) => (now - j.queuedAt > AGING_MS ? 0 : 1);
-      return aged(a) - aged(b) || a.files.length - b.files.length || a.queuedAt - b.queuedAt;
-    });
+  /** Takes the next zips in line while there is room for one more here. */
+  async fill(): Promise<void> {
+    if (this.filling) return;
+    this.filling = true;
+    try {
+      while (!this.closing && this.duty.mine && this.builds.size < this.limit) {
+        const zip = await this.store.claim(this.duty.id, [...this.builds.keys()], this.maxBytes);
+        if (!zip) return;
+        this.start(zip);
+      }
+    } catch (err) {
+      this.logger.warn(`Could not look for zips to build: ${String(err)}`);
+    } finally {
+      this.filling = false;
+    }
   }
 
-  private pickNext(now: number): Job | undefined {
-    const order = this.ordered(this.pending, now);
-    const busyOwners = new Set([...this.running].map((j) => j.owner));
-    return order[nextIndex(order, (owner) => busyOwners.has(owner))];
-  }
-
-  private schedule(): void {
-    while (this.running.size < this.limit && this.pending.length > 0) {
-      const job = this.pickNext(Date.now());
-      if (!job) return;
-      this.pending.splice(this.pending.indexOf(job), 1);
-      this.running.add(job);
-      void this.build(job).finally(() => {
-        this.running.delete(job);
-        this.adapt(job);
-        this.schedule();
+  private start(zip: ClaimedZip): void {
+    const build: Build = {
+      zip,
+      done: 0,
+      storageFailed: false,
+      progressAt: Date.now(),
+      lastBytes: 0,
+    };
+    // Claimed while this process was being told to stop.
+    if (this.closing) build.stopped = 'closing';
+    this.builds.set(zip.id, build);
+    const run = this.build(build)
+      .catch((err) => this.logger.error(`Zip "${zip.zipName}" ended badly: ${String(err)}`))
+      .finally(() => {
+        this.builds.delete(zip.id);
+        this.building.delete(run);
+        void this.fill();
       });
+    this.building.add(run);
+  }
+
+  private stop(build: Build, why: NonNullable<Build['stopped']>): void {
+    build.stopped ??= why;
+    build.out?.destroy(new Error(why));
+  }
+
+  private async build(build: Build): Promise<void> {
+    const { zip } = build;
+    const part = `${this.pathOf(zip.id)}.${this.duty.id}.part`;
+    let why: string | undefined;
+    try {
+      await mkdir(this.dir, { recursive: true });
+      if ((await this.freeBytes()) < this.minFreeBytes) {
+        this.limit = this.minBuilds;
+        void this.sweep();
+        throw new Error('host disk is below the free-space floor');
+      }
+      // Told to stop before there was anything to stop.
+      if (build.stopped) throw new Error(build.stopped);
+      const out = createWriteStream(part);
+      // Every way a build is stopped (the stall and abandon checks, a full
+      // cache, a storage failure in zipInto) destroys this stream with an
+      // error, often before finished(out) below is listening. An 'error' event
+      // nobody listens for is an uncaught exception: it ended the whole API,
+      // and every download in flight with it. finished(out) still rejects
+      // with the error, so the failure is handled there as before.
+      out.on('error', () => undefined);
+      build.out = out;
+      const skipped = await zipInto(
+        out,
+        zip.zipName,
+        zip.files,
+        async (key) => (await this.cache.open(key)).stream,
+        this.logger,
+        {
+          retry: { attempts: 3, delayMs: this.retryDelayMs },
+          onProgress: (done) => {
+            build.done = done;
+            build.progressAt = Date.now();
+          },
+          reopen: (key, from) => this.cache.openFrom(key, from),
+        },
+      );
+      await finished(out);
+      if (skipped > 0) {
+        build.storageFailed = true;
+        throw new Error(`${skipped} entr${skipped === 1 ? 'y' : 'ies'} unreadable`);
+      }
+      const kept = await this.store.finish(zip.id, this.duty.id, async () => {
+        await rename(part, this.pathOf(zip.id));
+        return (await stat(this.pathOf(zip.id))).size;
+      });
+      if (!kept) build.stopped ??= 'not ours';
+    } catch (err) {
+      // A storage outage aborts the zip with this message (see zipInto).
+      if (String(err).includes('Storage unavailable')) build.storageFailed = true;
+      why = String(err);
+    }
+
+    if (why === undefined && !build.stopped) {
+      this.logger.log(`Zip "${zip.zipName}" ready: ${gb(build.out?.bytesWritten ?? 0)}`);
+      this.adapt(true);
+      await this.store.makeRoom(zip, this.maxBytes, this.remove);
+      return;
+    }
+    await rm(part, { force: true }).catch(() => undefined);
+    switch (build.stopped) {
+      case 'closing':
+        return this.store.handBack(zip.id, this.duty.id);
+      case 'nobody waiting':
+        return this.store.forget(zip.id, this.duty.id);
+      case 'not ours':
+        this.logger.warn(`Zip "${zip.zipName}" was taken over by another builder`);
+        return;
+      default:
+        this.logger.error(`Zip "${zip.zipName}" not built: ${why}`);
+        if (build.storageFailed) this.adapt(false);
+        return this.store.fail(zip.id, this.duty.id, why ?? 'unknown');
+    }
+  }
+
+  private readonly remove = async (id: string): Promise<void> => {
+    await rm(this.pathOf(id), { force: true }).catch(() => undefined);
+  };
+
+  /** Has every build going on here report in. */
+  async reportBuilds(): Promise<void> {
+    if (this.reporting) return;
+    this.reporting = true;
+    try {
+      await Promise.all([...this.builds.values()].map((build) => this.report(build)));
+    } finally {
+      this.reporting = false;
+    }
+  }
+
+  /**
+   * Says how far a build is and hears what it should know: whether it is still
+   * this process's, whether anybody is waiting, and whether it all fits. Stops
+   * the build when not, or when it has stopped moving. Never throws: while the
+   * database is away the build goes on, and is somebody else's if that lasts
+   * longer than its lease.
+   */
+  private async report(build: Build): Promise<void> {
+    const { zip, out } = build;
+    const bytes = out?.bytesWritten ?? 0;
+    if (bytes !== build.lastBytes) {
+      build.lastBytes = bytes;
+      build.progressAt = Date.now();
+    }
+    if (Date.now() - build.progressAt > STALL_MS) {
+      // Storage is not answering: free the slot so the queue moves and the
+      // client gets a clear "try again" instead of waiting in line for ever.
+      build.storageFailed = true;
+      build.progressAt = Date.now();
+      this.logger.warn(`Stopped stalled zip "${zip.zipName}": no progress for 3 minutes`);
+      out?.destroy(new Error('Storage unavailable: build stalled'));
+      return;
+    }
+    try {
+      const news = await this.store.report(zip.id, this.duty.id, build.done, bytes);
+      if (!news) {
+        // Finished meanwhile, or somebody else's now. A build that is done
+        // no longer minds being stopped.
+        if (!out?.writableFinished) this.stop(build, 'not ours');
+      } else if (news.idleSeconds > ABANDONED_SECONDS) {
+        this.logger.log(`Stopped building zip "${zip.zipName}": nobody waiting`);
+        this.stop(build, 'nobody waiting');
+      } else if (
+        news.usedBytes > this.maxBytes &&
+        !(await this.store.makeRoom(zip, this.maxBytes, this.remove))
+      ) {
+        // The final size is not known ahead of time, so this is checked as it grows.
+        out?.destroy(new Error('zip cache is full'));
+      }
+    } catch (err) {
+      this.logger.warn(`Zip "${zip.zipName}" could not report in: ${String(err)}`);
     }
   }
 
@@ -383,95 +460,32 @@ export class ZipCacheService implements OnModuleInit, OnModuleDestroy {
    * it at once when storage fails or the disk is short: more workers on a
    * struggling link only make every build slower and likelier to time out.
    */
-  private adapt(job: Job): void {
-    if (job.abandoned) return;
-    if (job.entry.state === 'failed' && job.storageFailed) {
+  private adapt(built: boolean): void {
+    if (!built) {
       this.cleanStreak = 0;
       if (this.limit > this.minBuilds) {
         this.limit -= 1;
         this.logger.warn(`Zip builds cut to ${this.limit} at once after a storage failure`);
       }
-    } else if (job.entry.state === 'ready') {
-      if (++this.cleanStreak >= 3 && this.limit < this.maxBuilds && this.pending.length > 0) {
-        this.limit += 1;
-        this.cleanStreak = 0;
-        this.logger.log(`Zip builds raised to ${this.limit} at once`);
-      }
+      return;
+    }
+    // Only when every place was taken: otherwise one more would sit empty.
+    if (++this.cleanStreak >= 3 && this.limit < this.maxBuilds && this.builds.size >= this.limit) {
+      this.limit += 1;
+      this.cleanStreak = 0;
+      this.logger.log(`Zip builds raised to ${this.limit} at once`);
     }
   }
 
-  /** Forgets builds nobody is waiting for any more. */
-  dropAbandoned(): void {
-    const now = Date.now();
-    for (const job of [...this.pending]) {
-      if (now - job.lastPolled > QUEUED_ABANDON_MS) {
-        this.pending.splice(this.pending.indexOf(job), 1);
-        this.entries.delete(job.entry.id);
-        this.jobs.delete(job.entry.id);
-        this.logger.log(`Dropped queued zip "${job.zipName}": nobody waiting`);
-      }
+  /** Forgets zips nobody is waiting for any more. */
+  async dropStale(): Promise<void> {
+    if (!this.duty.mine) return;
+    try {
+      const dropped = await this.store.dropStale(ABANDONED_SECONDS);
+      if (dropped > 0) this.logger.log(`Dropped ${dropped} queued zip(s): nobody waiting`);
+    } catch (err) {
+      this.logger.warn(`Zip queue not tidied: ${String(err)}`);
     }
-    for (const job of this.running) {
-      const bytes = (job.out as { bytesWritten?: number } | undefined)?.bytesWritten ?? 0;
-      if (bytes !== job.lastBytes) {
-        job.lastBytes = bytes;
-        job.progressAt = now;
-      }
-      if (!job.abandoned && job.startedAt > 0 && now - job.progressAt > STALL_MS) {
-        // Storage is not answering: free the slot so the queue moves and the
-        // client gets a clear "try again" instead of waiting in line for ever.
-        job.storageFailed = true;
-        job.progressAt = now;
-        job.out?.destroy(new Error('Storage unavailable: build stalled'));
-        this.logger.warn(`Stopped stalled zip "${job.zipName}": no progress for 3 minutes`);
-      }
-      if (!job.abandoned && now - job.lastPolled > BUILDING_ABANDON_MS) {
-        job.abandoned = true;
-        job.out?.destroy(new Error('nobody waiting'));
-        this.logger.log(`Stopped building zip "${job.zipName}": nobody waiting`);
-      }
-    }
-  }
-
-  private othersBytes(except: ZipEntry): number {
-    let total = 0;
-    for (const e of this.entries.values()) {
-      if (e !== except && e.state === 'ready') total += e.size;
-    }
-    return total;
-  }
-
-  /**
-   * Drops idle ready zips until `need` fits: the same owner's first, least
-   * recently used first, then other owners' that nobody has used for a while.
-   * One photographer's big albums never push out a zip another photographer's
-   * client was just sent the link to.
-   */
-  private async makeRoom(except: ZipEntry, need: number): Promise<boolean> {
-    const now = Date.now();
-    const own = (e: ZipEntry) => (e.owner === except.owner ? 0 : 1);
-    const idle = [...this.entries.values()]
-      .filter(
-        (e) =>
-          e !== except &&
-          e.state === 'ready' &&
-          e.inUse === 0 &&
-          (e.owner === except.owner || now - e.lastUsed > OTHERS_KEPT_MS),
-      )
-      .sort((a, b) => own(a) - own(b) || a.lastUsed - b.lastUsed);
-    let used = this.othersBytes(except);
-    for (const e of idle) {
-      if (used + need <= this.maxBytes) break;
-      await this.drop(e);
-      used -= e.size;
-    }
-    return used + need <= this.maxBytes;
-  }
-
-  private async drop(e: ZipEntry): Promise<void> {
-    this.entries.delete(e.id);
-    this.jobs.delete(e.id);
-    await rm(e.path, { force: true }).catch(() => undefined);
   }
 
   private async freeBytes(): Promise<number> {
@@ -483,91 +497,46 @@ export class ZipCacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async build(job: Job): Promise<void> {
-    const { entry, zipName, files, open, reopen } = job;
-    const part = `${entry.path}.${Date.now()}.part`;
-    const fail = async (why: string) => {
-      await rm(part, { force: true }).catch(() => undefined);
-      if (job.abandoned) {
-        // Nobody asked for this any more; leave no trace so a later visit starts fresh.
-        this.entries.delete(entry.id);
-        this.jobs.delete(entry.id);
-        return;
-      }
-      this.logger.error(`Zip "${zipName}" not built: ${why}`);
-      entry.state = 'failed';
-      entry.failedAt = Date.now();
-    };
-    try {
-      await mkdir(this.dir, { recursive: true });
-      if ((await this.freeBytes()) < this.minFreeBytes) {
-        this.limit = this.minBuilds;
-        this.sweep().catch(() => undefined);
-        return await fail('host disk is below the free-space floor');
-      }
-      entry.state = 'building';
-      job.startedAt = Date.now();
-      const out = createWriteStream(part);
-      // Every way a build is stopped (the stall and abandon checks, a full
-      // cache, a storage failure in zipInto) destroys this stream with an
-      // error, often before finished(out) below is listening. An 'error' event
-      // nobody listens for is an uncaught exception: it ended the whole API,
-      // and every download in flight with it. finished(out) still rejects
-      // with the error, so the failure is handled there as before.
-      out.on('error', () => undefined);
-      job.out = out;
-      const guard = (done: number) => {
-        entry.done = done;
-        job.progressAt = Date.now();
-        // The final size is not known ahead of time, so check as it grows.
-        if (this.othersBytes(entry) + out.bytesWritten > this.maxBytes) {
-          void this.makeRoom(entry, out.bytesWritten).then((ok) => {
-            if (!ok) out.destroy(new Error('zip cache is full'));
-          });
-        }
-      };
-      const skipped = await zipInto(out, zipName, files, open, this.logger, {
-        retry: { attempts: 3, delayMs: this.retryDelayMs },
-        onProgress: guard,
-        reopen,
-      });
-      await finished(out);
-      if (skipped > 0) {
-        job.storageFailed = true;
-        return await fail(`${skipped} entr${skipped === 1 ? 'y' : 'ies'} unreadable`);
-      }
-      await rename(part, entry.path);
-      entry.size = (await stat(entry.path)).size;
-      entry.done = entry.total;
-      entry.state = 'ready';
-      entry.lastUsed = Date.now();
-      this.jobs.delete(entry.id);
-      this.logger.log(`Zip "${zipName}" ready: ${(entry.size / 1024 ** 3).toFixed(2)} GB`);
-      if (this.othersBytes(entry) + entry.size > this.maxBytes) {
-        await this.makeRoom(entry, entry.size);
-      }
-    } catch (err) {
-      // A storage outage aborts the zip with this message (see zipInto).
-      if (String(err).includes('Storage unavailable')) job.storageFailed = true;
-      await fail(String(err));
-    }
-  }
-
-  /** Removes zips nobody has downloaded for a while, and stray partials. */
+  /** Removes zips nobody has downloaded for a while, and files with no row. */
   async sweep(): Promise<void> {
-    const now = Date.now();
-    for (const e of [...this.entries.values()]) {
-      if (e.state === 'ready' && e.inUse === 0 && now - e.lastUsed > this.ttlMs) {
-        await this.drop(e);
-      } else if (e.state === 'failed' && now - (e.failedAt ?? 0) > 600_000) {
-        this.entries.delete(e.id);
-        this.jobs.delete(e.id);
+    if (!this.duty.mine) return;
+    try {
+      await this.store.dropExpired(this.ttlSeconds, this.remove);
+      const age = async (name: string) => {
+        const info = await stat(join(this.dir, name)).catch(() => null);
+        return info ? Date.now() - info.mtimeMs : 0;
+      };
+      const zips: { id: string; old: boolean }[] = [];
+      for (const name of await readdir(this.dir)) {
+        if (name.endsWith('.part')) {
+          // A build that is going on writes to its own all the time.
+          if ((await age(name)) > 3_600_000) await rm(join(this.dir, name), { force: true });
+        } else if (name.endsWith('.zip')) {
+          zips.push({ id: name.slice(0, -'.zip'.length), old: (await age(name)) > 600_000 });
+        }
       }
-    }
-    for (const name of await readdir(this.dir).catch(() => [] as string[])) {
-      if (!name.endsWith('.part')) continue;
-      const info = await stat(join(this.dir, name)).catch(() => null);
-      if (info && now - info.mtimeMs > 3_600_000) await rm(join(this.dir, name), { force: true });
+      for (const id of await this.store.reconcile(zips)) await this.remove(id);
+    } catch (err) {
+      this.logger.warn(`Zips not swept: ${String(err)}`);
     }
   }
+}
+
+const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+
+/**
+ * Rough seconds left for a running build, from its own pace; undefined until
+ * known. By bytes when the album's sizes are known: one film can be most of
+ * an album, so a count of files says little about the time left.
+ */
+export function etaSeconds(
+  zip: Pick<ZipRow, 'state' | 'buildingSeconds' | 'bytes' | 'totalBytes' | 'done' | 'total'>,
+): number | undefined {
+  if (zip.state !== 'building' || zip.buildingSeconds === null) return undefined;
+  if (zip.totalBytes) {
+    if (zip.buildingSeconds < 5 || zip.bytes < 1024 ** 2) return undefined;
+    return Math.round((zip.buildingSeconds / zip.bytes) * Math.max(0, zip.totalBytes - zip.bytes));
+  }
+  if (zip.done < 2) return undefined;
+  return Math.round((zip.buildingSeconds / zip.done) * (zip.total - zip.done));
 }
