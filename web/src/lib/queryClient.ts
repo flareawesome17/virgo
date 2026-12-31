@@ -129,6 +129,8 @@ function isPerishable(queryKey: readonly unknown[]): boolean {
 
   if (root === 'plans' || root === 'billing') return true;
   if (root === 'me' && second === 'usage') return true;
+  // The year clip: signed links that lapse, and a half-megabyte picture.
+  if (root === 'me' && second === 'year-wrap') return true;
   // Everyone's feed is the one worth opening to. Each kind of work, person and
   // "since" is a key of its own, and nobody comes back to those tomorrow.
   if (root === 'feed' && second === 'pages') {

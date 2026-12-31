@@ -122,6 +122,8 @@ const SHARED_LIB = [
   // brings presets in too: one reader, or a pack imports differently on each.
   'photo-edit/lightroom.ts',
   'photo-edit/lightroom-masks.ts',
+  // The year clip: what each scene says and where its photographs lie.
+  'year-wrap.ts',
 ];
 
 function walk(dir, base = dir, out = []) {
