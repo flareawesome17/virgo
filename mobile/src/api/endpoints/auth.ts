@@ -154,12 +154,14 @@ export const authApi = {
   /**
    * Signs in with a token Apple signed. `nonce` is the one-time value in the
    * clear; Apple was given its SHA-256. `displayName` only on the first
-   * sign-in, which is the only time Apple passes a name on.
+   * sign-in, which is the only time Apple passes a name on. A pause of the
+   * person's own refuses it until `unpause` is asked, as with a password.
    */
   async apple(proof: {
     identityToken: string;
     nonce: string;
     displayName?: string;
+    unpause?: boolean;
   }): Promise<AppleSignInResult> {
     const result = await api.post<AppleSignInResult>('/auth/apple', {
       body: proof,

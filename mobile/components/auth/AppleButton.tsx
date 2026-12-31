@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Alert, Platform, View } from 'react-native';
 import { router } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { CircleAlertIcon } from 'lucide-react-native';
 import { useAuth, useTheme } from '@/src/hooks';
 import { FormNotice } from '@/components/Form';
 import { authErrorLine } from '@/components/auth/auth-error';
-import { appleSignInAvailable, askApple } from '@/src/lib/apple-sign-in';
+import { appleSignInAvailable, askApple, type AppleProof } from '@/src/lib/apple-sign-in';
 
 /**
  * "Continue with Apple".
@@ -42,14 +42,9 @@ export function AppleButton() {
 
   const busy = asking || signInWithApple.isPending;
 
-  const press = async () => {
-    if (busy) return;
-    setError('');
-    setAsking(true);
+  /** The session for Apple's answer; a pause is offered back, as Google's button does. */
+  const enter = async (proof: AppleProof & { unpause?: boolean }) => {
     try {
-      const proof = await askApple();
-      // Closed Apple's sheet: nothing to say.
-      if (!proof) return;
       const result = await signInWithApple.mutateAsync(proof);
       if ('twoFactorRequired' in result) {
         router.push({
@@ -59,6 +54,33 @@ export function AppleButton() {
       }
       // Otherwise the session is set and the signed-out screens redirect on
       // their own; a new account is sent on to "Almost there" by the layout.
+    } catch (err: any) {
+      // The pause screen says signing in again asks this. With Apple it was
+      // only refused.
+      if (err?.code === 'ACCOUNT_DISABLED' && !proof.unpause) {
+        Alert.alert(
+          'This account is paused',
+          `${err?.reason || 'You paused this account.'} Unpause it now and sign in?`,
+          [
+            { text: 'Not now', style: 'cancel' },
+            { text: 'Unpause and sign in', onPress: () => void enter({ ...proof, unpause: true }) },
+          ],
+        );
+        return;
+      }
+      setError(authErrorLine(err));
+    }
+  };
+
+  const press = async () => {
+    if (busy) return;
+    setError('');
+    setAsking(true);
+    try {
+      const proof = await askApple();
+      // Closed Apple's sheet: nothing to say.
+      if (!proof) return;
+      await enter(proof);
     } catch (err) {
       setError(authErrorLine(err));
     } finally {

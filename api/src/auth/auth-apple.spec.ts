@@ -141,3 +141,82 @@ describe('AuthService.appleAccount', () => {
     expect(await bcrypt.compare(PASSWORD, hash)).toBe(false);
   });
 });
+
+/**
+ * Signing in with Apple on the phone, once Apple has vouched for the person.
+ * The pause screen says that signing in again asks whether to unpause, which
+ * a password and Google did and Apple could not.
+ */
+describe('AuthService.signInWithApple, on a paused account', () => {
+  const PAUSED = { apple_sub: APPLE.sub, disabled_until: new Date(Date.now() + 30 * 86_400_000) };
+
+  function pausedService(user: UserRow) {
+    const users = {
+      findByAppleSub: jest.fn(async (_sub: string) => user),
+      enable: jest.fn(async (id: string) => userWith({ id, apple_sub: APPLE.sub, disabled_until: null })),
+      storeRefreshToken: jest.fn(async () => undefined),
+    };
+    const twoFactor = {
+      createLoginChallenge: jest.fn(async () => ({
+        challengeToken: 'challenge',
+        expiresIn: '10m' as const,
+        email: 'mika@icloud.com',
+      })),
+    };
+    const apple = { verify: jest.fn(async (_token: string, _nonce: string) => APPLE) };
+    const service = new AuthService(
+      users as unknown as UsersRepository,
+      { signAsync: jest.fn(async () => 'access-token') } as unknown as JwtService,
+      {
+        get: jest.fn((key: string, fallback?: string) => (key === 'BCRYPT_ROUNDS' ? '4' : fallback)),
+        getOrThrow: jest.fn(() => 'a-test-secret-that-is-long-enough-to-sign-with'),
+      } as unknown as ConfigService,
+      {} as unknown as StorageService,
+      {} as unknown as PromosService,
+      twoFactor as unknown as TwoFactorService,
+      { alertNewSignIn: jest.fn(async () => undefined) } as unknown as SessionsService,
+      apple as never,
+    );
+    return { service, users, twoFactor, apple };
+  }
+
+  it('refuses it, and the same answer from Apple lifts it once asked', async () => {
+    const { service, users, apple } = pausedService(userWith(PAUSED));
+
+    await expect(service.signInWithApple('token', 'nonce', undefined)).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'ACCOUNT_DISABLED' }),
+    });
+    expect(users.enable).not.toHaveBeenCalled();
+
+    const result = await service.signInWithApple('token', 'nonce', undefined, { unpause: true });
+    expect(users.enable).toHaveBeenCalledWith('user-1');
+    expect(result).toMatchObject({ accessToken: 'access-token', isNew: false });
+    // Asked again with what the phone already has, not another trip to Apple.
+    expect(apple.verify.mock.calls).toEqual([
+      ['token', 'nonce'],
+      ['token', 'nonce'],
+    ]);
+  });
+
+  it('leaves the pause until the code, with two-step sign-in on', async () => {
+    const { service, users, twoFactor } = pausedService(
+      userWith({ ...PAUSED, two_factor_enabled_at: new Date('2026-02-01T00:00:00Z') }),
+    );
+
+    const result = await service.signInWithApple('token', 'nonce', undefined, { unpause: true });
+    expect(result).toMatchObject({ twoFactorRequired: true, challengeToken: 'challenge' });
+    expect(twoFactor.createLoginChallenge).toHaveBeenCalled();
+    expect(users.enable).not.toHaveBeenCalled();
+  });
+
+  it('never lifts a suspension', async () => {
+    const { service, users } = pausedService(
+      userWith({ ...PAUSED, suspended_at: new Date('2026-09-01T00:00:00Z') }),
+    );
+
+    await expect(
+      service.signInWithApple('token', 'nonce', undefined, { unpause: true }),
+    ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'ACCOUNT_SUSPENDED' }) });
+    expect(users.enable).not.toHaveBeenCalled();
+  });
+});

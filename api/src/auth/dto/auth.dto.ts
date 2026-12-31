@@ -614,6 +614,11 @@ export class AppleSignInDto {
   @IsString()
   @MaxLength(120)
   displayName?: string;
+
+  /** Lifts a pause of the person's own, as signing in with a password can. */
+  @IsOptional()
+  @IsBoolean()
+  unpause?: boolean;
 }
 
 /** A sign-in with Apple begun in a browser: the web app or the desktop app. */
