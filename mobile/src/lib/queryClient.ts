@@ -239,6 +239,8 @@ function isPerishable(queryKey: readonly unknown[]): boolean {
   if (root === 'plans' || root === 'billing') return true
   // ['me', 'usage'] — the plan and its limits.
   if (root === 'me' && second === 'usage') return true
+  // The year clip: signed links that lapse, and a half-megabyte picture.
+  if (root === 'me' && second === 'year-wrap') return true
   // A client link opens an album to whoever holds it, so it is asked for each
   // time and never left on the disk.
   if (root === 'albums' && second === 'share') return true

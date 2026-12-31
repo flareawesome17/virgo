@@ -28,6 +28,8 @@ export interface YearPhoto {
 /** GET /me/year-wrap/2026. Mirrored in the apps' endpoints/yearWrap.ts. */
 export interface YearWrap {
   year: number;
+  /** Set only for somebody who joined in December: the clip welcomes them instead of looking back. */
+  joinedMonth: number | null;
   photos: number;
   films: number;
   albumsSent: number;
@@ -218,9 +220,15 @@ export class YearWrapService {
     const pictures = top ? await this.monthPictures(userId, top.month) : [];
     const albums = await this.albums(userId);
     const people = await this.people(userId);
+    const [newcomer] = await this.db.query<{ joined: boolean }>(
+      `select created_at >= timestamptz '${YEAR}-12-01 00:00+08' and created_at < ${UNTIL} as joined
+         from users where id = $1`,
+      [userId],
+    );
 
     return {
       year: YEAR,
+      joinedMonth: newcomer?.joined ? 12 : null,
       photos,
       films,
       albumsSent: albums.sent,

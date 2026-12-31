@@ -226,6 +226,8 @@ export default function AppLayout() {
                 ))}
                 {/* A chat photo, full screen: it fades up over the thread and back. */}
                 <Stack.Screen name="chat/[id]/photo" options={PHOTO_VIEWER_OPTIONS} />
+                {/* "Your 2026": the clip, over whatever it was opened from. */}
+                <Stack.Screen name="year" options={PHOTO_VIEWER_OPTIONS} />
               </Stack>
               </AudioDock>
             </VideoSurface>

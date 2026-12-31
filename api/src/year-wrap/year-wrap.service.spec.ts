@@ -47,6 +47,7 @@ describe('YearWrapService', () => {
 
     await expect(service.get('user-1', IN_SEASON)).resolves.toEqual({
       year: 2026,
+      joinedMonth: null,
       photos: 0,
       films: 0,
       albumsSent: 0,
@@ -71,6 +72,12 @@ describe('YearWrapService', () => {
     const wrap = await service.get('user-1', IN_SEASON);
 
     expect(wrap).toMatchObject({ photos: 950, films: 3, topMonth: { month: 10, photos: 40 } });
+  });
+
+  it('knows somebody who joined in December, to welcome them instead', async () => {
+    const { service } = serviceWith((sql) => (sql.includes('as joined') ? [{ joined: true }] : []));
+
+    expect((await service.get('user-1', IN_SEASON)).joinedMonth).toBe(12);
   });
 
   it('names no biggest month when there was only one', async () => {

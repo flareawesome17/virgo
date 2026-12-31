@@ -200,13 +200,16 @@ export function yearScenes(wrap: YearWrap, name: string, picked: YearPhoto[]): Y
   const photos = [...picked, ...wrap.choices.filter((p) => !pickedKeys.has(p.fileKey))];
   const scenes: YearScene[] = [];
 
-  const hello = name ? [`${name},`, 'here’s your 2026'] : ['Here’s your 2026'];
+  // Somebody a few weeks in has not had a year here yet, and is not told so.
+  const joined = wrap.joinedMonth ? MONTHS[wrap.joinedMonth - 1] : null;
+  const what = joined ? 'welcome to Virgo' : 'here’s your 2026';
+  const hello = name ? [`${name},`, what] : [what[0].toUpperCase() + what.slice(1)];
   scenes.push({
     kind: 'open',
     ground: 'peach',
     headline: hello,
     headlineSize: fit(hello, 43),
-    sub: 'A look back at the year you had on Virgo.',
+    sub: joined ? `You joined in ${joined}. Here’s what you’ve added so far.` : 'A look back at the year you had on Virgo.',
     prints: lay(photos, [spot(34, 326, 322, 398, -2.5, 12)]),
   });
 

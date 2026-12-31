@@ -315,3 +315,4 @@ export {
   useCommentActions,
   useCommentLike,
 } from './useShowcases';
+export { useYearWrap, useYearPicture, useShareYear, yearWrapQueryKey } from './useYearWrap';

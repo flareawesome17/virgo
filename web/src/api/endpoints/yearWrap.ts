@@ -19,6 +19,8 @@ export interface YearPhoto {
  */
 export interface YearWrap {
   year: number;
+  /** The month they joined, for somebody who joined in the year's last month; else null. */
+  joinedMonth: number | null;
   photos: number;
   films: number;
   /** Albums with at least one client link made this year. */

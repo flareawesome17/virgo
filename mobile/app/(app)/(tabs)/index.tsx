@@ -32,6 +32,7 @@ import { WaitingOnYou } from '@/components/home/WaitingOnYou';
 import { WorkNearYou } from '@/components/home/WorkNearYou';
 import { YourWeek } from '@/components/home/YourWeek';
 import { UpdateBanner } from '@/components/UpdateBanner';
+import { YearCard } from '@/components/year/YearCard';
 import { useBarHeight, useChrome, useChromeScroll, useTabTop } from '@/src/providers/ChromeProvider';
 
 /** Room under the last panel, over the tab bar. */
@@ -135,6 +136,9 @@ export default function HomeScreen() {
         <View className="flex-1 bg-background" style={{ paddingBottom: tabBarHeight + CLEARANCE }}>
           <OfflineStrip className="mt-4" />
           <UpdateBanner />
+          {/* "Your 2026", and from midnight the New Year greeting. It takes
+              Home's own clock, which ticks at midnight, so it turns by itself. */}
+          <YearCard now={now} />
           {/* Above everything of the day, for a new account: what the job
               board and Nearby need, then the steps to a first delivery. */}
           <FinishSetupBanner />
