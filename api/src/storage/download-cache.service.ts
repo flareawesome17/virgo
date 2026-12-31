@@ -91,8 +91,10 @@ export class DownloadCacheService {
     try {
       const info = await stat(path);
       if (!info.isFile()) return null;
-      const now = new Date();
-      utimes(path, now, now).catch(() => undefined);
+      // When it was last used, for what goes first when there is no room. Not
+      // the modified time: that is sent as Last-Modified, and a browser picking
+      // a download back up starts over when it has changed.
+      utimes(path, new Date(), info.mtime).catch(() => undefined);
       return { path, size: info.size };
     } catch {
       return null;
@@ -241,7 +243,7 @@ export class DownloadCacheService {
           if (Date.now() - info.mtimeMs > 3_600_000) await rm(path, { force: true });
           continue;
         }
-        entries.push({ path, size: info.size, at: info.mtimeMs });
+        entries.push({ path, size: info.size, at: info.atimeMs });
         total += info.size;
       }
     }

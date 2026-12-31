@@ -91,6 +91,21 @@ describe('DownloadCacheService', () => {
     await expect(svc.open('k')).rejects.toThrow('B2 down');
   });
 
+  // Sent as Last-Modified: a browser resuming a download starts over when it changed.
+  it('notes when a file was last used without changing when it was made', async () => {
+    const { svc } = make(base());
+    await drain((await svc.open('k')).stream);
+    await settle();
+    const path = svc.pathFor('k');
+    const made = new Date(Date.now() - 3_600_000);
+    await utimes(path, made, made);
+    await svc.lookup('k');
+    await settle();
+    const now = await stat(path);
+    expect(now.mtimeMs).toBeCloseTo(made.getTime(), -1);
+    expect(now.atimeMs).toBeGreaterThan(Date.now() - 60_000);
+  });
+
   it('evicts the least recently read objects first', async () => {
     const { svc } = make({ DOWNLOAD_CACHE_DIR: dir, DOWNLOAD_CACHE_MAX_GB: String(15 / 1024 ** 3), DOWNLOAD_CACHE_MIN_FREE_GB: '0' });
     for (const [k, age] of [['old', 300], ['mid', 200], ['new', 100]] as const) {
