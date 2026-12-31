@@ -7,7 +7,7 @@ import { CardKindLabel } from '@/components/chat/cards/CardFrame';
 import { LoadFailed } from '@/components/LoadFailed';
 import { Skeleton } from '@/components/Skeleton';
 import { useBooking, useConfirmBooking } from '@/src/hooks';
-import { rateLabel, type Booking, type JobAcceptedContext } from '@/src/api';
+import { ApiError, rateLabel, type Booking, type JobAcceptedContext } from '@/src/api';
 import { shortDate } from '@/src/lib/dates';
 import { toastError } from '@/src/lib/toast';
 
@@ -47,9 +47,14 @@ export function JobAcceptedCard({ context }: { context: JobAcceptedContext }) {
   const confirm = useConfirmBooking(context.bookingId);
   const rate = booking ? rateLabel(booking.rateMinor, booking.currency) : null;
 
+  // The terms this card is showing, so ones changed since are refused rather
+  // than agreed to unseen, as on the booking's own screen.
   const agree = () =>
-    confirm.mutate(undefined, {
-      onError: (e: Error) => toastError('Couldn’t confirm', e, agree),
+    confirm.mutate(booking?.updatedAt, {
+      onError: (e: Error) =>
+        // Changed since: the new terms are on their way to this card, and
+        // trying again would only send the old ones.
+        toastError('Couldn’t confirm', e, e instanceof ApiError && e.status === 409 ? undefined : agree),
     });
 
   return (

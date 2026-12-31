@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ensurePermissions } from '@/src/lib/notifications';
 import { combineDateAndTime } from '@/src/lib/calendar';
 import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { AlarmClockIcon, BellIcon, ClockAlertIcon } from 'lucide-react-native';
 import { DateTimeField } from '@/components';
 
@@ -84,6 +85,8 @@ async function explainExactAlarms(): Promise<void> {
 }
 
 export default function CreateReminderScreen() {
+  // A form half filled is not restarted under: see useHoldUpdates.
+  useHoldUpdates();
   /*
    * New, for an event (?eventId=) or on its own; or editing one (?edit=).
    *
@@ -193,13 +196,17 @@ export default function CreateReminderScreen() {
     setSaveError(null);
     setTimePassed(false);
 
-    // A reminder for a moment already gone never alerts anybody.
-    if (when.getTime() <= Date.now()) {
+    // A reminder for a moment already gone never alerts anybody. One that has
+    // gone by and is only being reworded keeps its time: it was refused, with
+    // nothing wrong in what had been changed.
+    const passed = when.getTime() <= Date.now();
+    const timeKept = !!existing && when.getTime() === Date.parse(existing.reminder_time);
+    if (passed && !timeKept) {
       setTimePassed(true);
       return;
     }
 
-    if (alarmEnabled || pushEnabled) {
+    if (!passed && (alarmEnabled || pushEnabled)) {
       // Denied notifications made an alerting reminder silent, and nothing
       // said so: it simply never went off.
       //

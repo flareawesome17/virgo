@@ -24,7 +24,7 @@ import {
   useTwoFactorStatus,
   useTheme,
 } from '@/src/hooks';
-import type { TwoFactorSetup } from '@/src/api';
+import { ApiError, type TwoFactorSetup } from '@/src/api';
 import { Button, TextButton } from '@/components/Button';
 import { FormCard, FormField, FormFooter, FormInput, FormNotice } from '@/components/Form';
 import { KeyboardFrame, KeyboardScroll } from '@/components/KeyboardForm';
@@ -49,6 +49,17 @@ type SecurityAction = 'disable' | 'regenerate' | null;
 interface Failure {
   title: string;
   body: string;
+}
+
+/**
+ * True when the emailed code can no longer be used at all: its ten minutes
+ * are up, or it was spent. Asking for another says so with a 401, which
+ * everywhere else means the session has ended.
+ */
+function codeIsOver(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  const code = (err.body as { code?: unknown } | undefined)?.code;
+  return code === 'CODE_EXPIRED' || code === 'CODE_USED' || (err.status === 401 && /expired\. start again/i.test(err.message));
 }
 
 export default function TwoFactorSettingsScreen() {
@@ -79,6 +90,21 @@ export default function TwoFactorSettingsScreen() {
 
   /** An onError that says `title` over the reason. */
   const failed = (title: string) => (err: unknown) => setError({ title, body: errorLine(err) });
+
+  /**
+   * The same, for what is sent with an emailed code. One that has run out
+   * cannot be sent again or tried again: only the password gets another, so
+   * it goes back to that step. It stayed on the code, and said you had been
+   * signed out.
+   */
+  const codeFailed = (title: string) => (err: unknown) => {
+    if (!codeIsOver(err)) return failed(title)(err);
+    setSetup(null);
+    setActionChallenge(null);
+    setCode('');
+    setNotice('');
+    setError({ title: 'That code expired', body: 'Enter your password to get a new one.' });
+  };
 
   // New codes are shown once. The back arrow, Android's back and the swipe
   // all used to drop them without a word, and they could not be shown again.
@@ -120,18 +146,18 @@ export default function TwoFactorSettingsScreen() {
           setCode('');
           setSetup(null);
         },
-        onError: failed('Couldn’t turn it on'),
+        onError: codeFailed('Couldn’t turn it on'),
       },
     );
   };
 
-  const resendSetupCode = () => {
-    if (!setup) return;
+  const resendCode = (challengeToken: string | undefined) => {
+    if (!challengeToken) return;
     setError(null);
     setNotice('');
-    resend.mutate(setup.challengeToken, {
+    resend.mutate(challengeToken, {
       onSuccess: () => setNotice('A fresh code is on its way.'),
-      onError: failed('Couldn’t send a new code'),
+      onError: codeFailed('Couldn’t send a new code'),
     });
   };
 
@@ -168,7 +194,7 @@ export default function TwoFactorSettingsScreen() {
     if (action === 'disable') {
       disable.mutate(input, {
         onSuccess: () => router.replace('/sign-in'),
-        onError: failed('Couldn’t turn it off'),
+        onError: codeFailed('Couldn’t turn it off'),
       });
       return;
     }
@@ -180,7 +206,7 @@ export default function TwoFactorSettingsScreen() {
         setPassword('');
         setCode('');
       },
-      onError: failed('Couldn’t replace the codes'),
+      onError: codeFailed('Couldn’t replace the codes'),
     });
   };
 
@@ -229,7 +255,7 @@ export default function TwoFactorSettingsScreen() {
                   setNotice('');
                 }}
                 onConfirm={confirm}
-                onResend={resendSetupCode}
+                onResend={() => resendCode(setup.challengeToken)}
                 notice={notice}
                 resending={resend.isPending}
               />
@@ -252,13 +278,7 @@ export default function TwoFactorSettingsScreen() {
                 onPasswordChange={setPassword}
                 onCodeChange={(value) => setCode(value.toUpperCase())}
                 onSubmit={runSecurityAction}
-                onResend={() => {
-                  if (!actionChallenge) return;
-                  resend.mutate(actionChallenge.challengeToken, {
-                    onSuccess: () => setNotice('A fresh code is on its way.'),
-                    onError: failed('Couldn’t send a new code'),
-                  });
-                }}
+                onResend={() => resendCode(actionChallenge?.challengeToken)}
                 pending={
                   beginSecurityAction.isPending ||
                   disable.isPending ||

@@ -55,6 +55,7 @@ import { ReceiptField, draftOf, receiptBusy, type ReceiptDraft } from '@/compone
 import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { queueMoneyEntry } from '@/src/lib/money-outbox';
 import { setAsidePrompt } from '@/src/lib/set-aside-prompt';
 import { newClientId } from '@/src/lib/outbox';
@@ -81,6 +82,8 @@ type WrongField = 'amount' | 'category' | 'paid' | 'withheld' | 'receipt';
  * made for it here, so it can never be saved twice.
  */
 export default function MoneyEntryScreen() {
+  // A form half filled is not restarted under: see useHoldUpdates.
+  useHoldUpdates();
   const {
     kind: kindParam,
     edit: editId,

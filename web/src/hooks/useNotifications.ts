@@ -17,6 +17,7 @@ import {
   type NotificationChannel,
   type NotificationSetting,
 } from '@/api';
+import { restoreCached, type CachedSnapshot } from './optimistic';
 
 type ListPage = { data: AppNotification[]; unread: number };
 
@@ -124,12 +125,21 @@ function cachedItems(queryClient: QueryClient): AppNotification[] {
  * Rewrites notifications in every cached list at once — so a row changes on
  * the tap, not on the refetch after it. `ids` null means all of them; a
  * change that returns null drops the row.
+ *
+ * Gives back the lists as they were, for `restoreCached` when the server says
+ * no. Only the refetch after it put a row back, so with no connection to
+ * refetch over, one that was never deleted stayed gone.
  */
-function patchCached(
+async function patchCached(
   queryClient: QueryClient,
   ids: ReadonlySet<string> | null,
   change: (n: AppNotification) => AppNotification | null,
-): void {
+): Promise<CachedSnapshot> {
+  // An answer that left before the tap would land on top of it.
+  await queryClient.cancelQueries({ queryKey: queryKeys.notifications.all });
+  const before = queryClient
+    .getQueriesData<unknown>({ queryKey: queryKeys.notifications.all })
+    .filter(([, data]) => data !== undefined);
   const apply = (items: AppNotification[]) =>
     items.flatMap((n) => {
       if (ids && !ids.has(n.id)) return [n];
@@ -153,6 +163,7 @@ function patchCached(
       return data;
     },
   );
+  return before;
 }
 
 /**
@@ -225,13 +236,15 @@ export function useMarkNotificationsRead() {
         : target
           ? notificationsApi.markRead(undefined, target.category)
           : notificationsApi.markRead(),
-    onMutate: (target) => {
+    onMutate: async (target) => {
       const at = new Date().toISOString();
       const category = target && !Array.isArray(target) ? target.category : null;
-      patchCached(queryClient, Array.isArray(target) ? new Set(target) : null, (n) =>
+      const before = await patchCached(queryClient, Array.isArray(target) ? new Set(target) : null, (n) =>
         n.readAt || (category && CATEGORY_OF_TOPIC[n.topic] !== category) ? n : { ...n, readAt: at },
       );
+      return { before };
     },
+    onError: (_error, _target, context) => restoreCached(queryClient, context?.before),
     onSuccess: (result) => {
       queryClient.setQueryData(
         queryKeys.notifications.unread,
@@ -250,9 +263,10 @@ export function useMarkNotificationsUnread() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (ids: string[]) => notificationsApi.markUnread(ids),
-    onMutate: (ids) => {
-      patchCached(queryClient, new Set(ids), (n) => ({ ...n, readAt: null }));
-    },
+    onMutate: async (ids) => ({
+      before: await patchCached(queryClient, new Set(ids), (n) => ({ ...n, readAt: null })),
+    }),
+    onError: (_error, _ids, context) => restoreCached(queryClient, context?.before),
     onSuccess: (result) => {
       queryClient.setQueryData(
         queryKeys.notifications.unread,
@@ -275,9 +289,8 @@ export function useDeleteNotifications() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (ids: string[]) => notificationsApi.remove(ids),
-    onMutate: (ids) => {
-      patchCached(queryClient, new Set(ids), () => null);
-    },
+    onMutate: async (ids) => ({ before: await patchCached(queryClient, new Set(ids), () => null) }),
+    onError: (_error, _ids, context) => restoreCached(queryClient, context?.before),
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all }),
   });

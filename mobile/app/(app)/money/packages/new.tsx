@@ -24,6 +24,7 @@ import { useDiscardGuard } from '@/src/lib/discard-guard';
 import { joinBlockers } from '@/src/lib/job-form';
 import { KEYBOARD_DONE } from '@/src/lib/keyboard-done';
 import { PAGE_MARGIN, SECTION_GAP } from '@/src/lib/layout';
+import { useHoldUpdates } from '@/src/lib/ota-updates';
 import { newClientId } from '@/src/lib/outbox';
 
 /** Where the form closes to when nothing is behind it. */
@@ -41,6 +42,8 @@ const Peso = () => <Text className="text-muted-foreground text-control font-semi
  * changed one by one on its screen.
  */
 export default function MoneyPackageForm() {
+  // A form half filled is not restarted under: see useHoldUpdates.
+  useHoldUpdates();
   const { edit: editId } = useLocalSearchParams<{ edit?: string }>();
   const isEdit = Boolean(editId);
   const { pkg: existing, error, loadFailed, refetch } = useMoneyPackage(editId);

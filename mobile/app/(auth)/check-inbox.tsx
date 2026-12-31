@@ -11,7 +11,7 @@ import { goBackOr } from '@/components/ScreenHeader';
 import { SheetHeader } from '@/components/SheetHeader';
 import { FormCard, FormField, FormHint, FormInput, FormNotice } from '@/components/Form';
 import { announce } from '@/src/lib/announce';
-import { errorLine, sayError, sayErrorLine } from '@/src/lib/say-error';
+import { sayErrorLine } from '@/src/lib/say-error';
 import {
   forgetSignupCredentials,
   heldSignupCredentials,
@@ -20,6 +20,7 @@ import {
 import { toast } from '@/src/lib/toast';
 import { AuthFooter, AuthFrame, AuthTitle } from '@/components/auth/AuthFrame';
 import { clock, useCountdown } from '@/components/auth/AuthFields';
+import { authErrorLine } from '@/components/auth/auth-error';
 
 /** How long before the link can be sent again. */
 const RESEND_WAIT = 60;
@@ -197,7 +198,12 @@ export default function CheckInboxScreen() {
             body="Open the link in the email from Virgo first, then tap again. It can take a minute to arrive."
           />
         ) : notice ? (
-          <FormNotice tone="error" icon={CircleAlertIcon} {...said(notice.error)} />
+          <FormNotice
+            tone="error"
+            icon={CircleAlertIcon}
+            title="Couldn’t sign you in"
+            body={authErrorLine(notice.error)}
+          />
         ) : null}
       </View>
 
@@ -217,11 +223,6 @@ export default function CheckInboxScreen() {
     </AuthFrame>
   );
 }
-
-const said = (error: unknown) => {
-  const { title, message } = sayError(error, 'Couldn’t sign you in');
-  return { title, body: message };
-};
 
 /**
  * "Wrong address? Change it" (board 277): only the address, in a sheet over
@@ -271,7 +272,7 @@ function ChangeAddressSheet({
         note="Everything else you filled in stays as it is."
       />
       <View className="px-5 pb-3 gap-5">
-        <FormField label="Email" hint={move.isError ? errorLine(move.error) : undefined} wrong={move.isError}>
+        <FormField label="Email" hint={move.isError ? authErrorLine(move.error) : undefined} wrong={move.isError}>
           <FormInput
             value={value}
             onChangeText={(v) => {

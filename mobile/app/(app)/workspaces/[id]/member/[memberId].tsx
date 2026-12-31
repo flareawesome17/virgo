@@ -87,6 +87,10 @@ export default function MemberAccessScreen() {
   const [choosing, setChoosing] = useState<{ albumId: string | null } | null>(null);
   // Why the last Save failed, said above the button.
   const [saveError, setSaveError] = useState<unknown>(null);
+  // Save is two steps, the role and then the albums. The role that has gone
+  // through already, so a second try sends only what is left, and what is said
+  // about a failure is true: it said nothing was saved.
+  const [savedRole, setSavedRole] = useState<CollaboratorRole | null>(null);
   // A role or an album's access changed and not saved: Back asks first
   // (board 333). Null until something is tapped, so looking asks nothing.
   const { allowLeave } = useDiscardGuard({ picked, role, later });
@@ -125,7 +129,7 @@ export default function MemberAccessScreen() {
   }
 
   const name = firstName(member.name);
-  const currentRole = member.role;
+  const currentRole = savedRole ?? member.role;
   const currentLater: Level = member.access?.new_albums ?? 'none';
   const roleNow = role ?? currentRole;
   const laterNow = later ?? currentLater;
@@ -137,7 +141,10 @@ export default function MemberAccessScreen() {
   const save = async () => {
     setSaveError(null);
     try {
-      if (roleNow !== currentRole) await updateRole.mutateAsync({ id: member.id!, role: roleNow });
+      if (roleNow !== currentRole) {
+        await updateRole.mutateAsync({ id: member.id!, role: roleNow });
+        setSavedRole(roleNow);
+      }
       if (albumsChanged || laterNow !== currentLater) {
         await saveAlbums.mutateAsync({
           id: member.id!,
@@ -268,7 +275,15 @@ export default function MemberAccessScreen() {
         onPress={() => void save()}
         disabled={!ready}
         busy={saving}
-        notice={saveError ? <FormSaveError error={saveError} title="Couldn’t save" /> : undefined}
+        notice={
+          saveError ? (
+            <FormSaveError
+              error={saveError}
+              title="Couldn’t save"
+              partly={savedRole && savedRole === roleNow ? 'The role was saved, but not the albums.' : undefined}
+            />
+          ) : undefined
+        }
       />
 
       <ChoiceSheet<Level>

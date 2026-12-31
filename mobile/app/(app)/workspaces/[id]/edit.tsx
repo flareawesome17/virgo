@@ -112,23 +112,38 @@ export default function EditWorkspaceScreen() {
     );
   };
 
-  const toggleArchive = () =>
+  const leaveArchived = () => {
+    allowLeave();
+    router.dismissTo('/(app)/(tabs)/workspaces');
+    toast(`${workspace.name} is archived. Find it under Archived, at the bottom of your workspaces.`);
+  };
+  const toggleArchive = () => {
+    // Archiving leaves this screen, and took what was typed here with it
+    // without a word. Bringing it back stays, so it has nothing to ask.
+    if (!archived && dirty) {
+      confirm.ask({
+        title: `Archive ${workspace.name} without saving?`,
+        message: 'What you changed here will be lost.',
+        cancelLabel: 'Keep editing',
+        confirmLabel: 'Archive',
+        busyLabel: 'Archiving…',
+        onConfirm: () => update.mutateAsync({ id: workspace.id, archived: true }),
+        onDone: leaveArchived,
+      });
+      return;
+    }
     update.mutate(
       { id: workspace.id, archived: !archived },
       {
         onSuccess: () => {
-          if (archived) {
-            toast(`${workspace.name} is back in your workspaces`);
-            return;
-          }
-          allowLeave();
-          router.dismissTo('/(app)/(tabs)/workspaces');
-          toast(`${workspace.name} is archived. Find it under Archived, at the bottom of your workspaces.`);
+          if (archived) toast(`${workspace.name} is back in your workspaces`);
+          else leaveArchived();
         },
         onError: (err: Error) =>
           toastError(archived ? 'Couldn’t bring it back' : 'Couldn’t archive it', err, toggleArchive),
       },
     );
+  };
 
   const confirmDelete = () =>
     confirm.ask({
