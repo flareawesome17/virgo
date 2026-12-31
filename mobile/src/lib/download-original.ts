@@ -81,7 +81,7 @@ async function whole(
   url: string,
   target: string,
   size: number,
-  report: (fraction: number) => void,
+  report: ReturnType<typeof percentReporter>,
   renew?: () => Promise<string>,
 ): Promise<string> {
   const task = FileSystem.createDownloadResumable(url, target, {}, (data) => {
@@ -91,7 +91,11 @@ async function whole(
   const result = await task.downloadAsync();
   if (!result || result.status < 200 || result.status >= 300) {
     if (result) remove(result.uri);
-    if (result && renew && mayHaveExpired(result.status)) return whole(await renew(), target, size, report);
+    if (result && renew && mayHaveExpired(result.status)) {
+      // The refusal arrived in full, and was reported as the whole file.
+      report(0, true);
+      return whole(await renew(), target, size, report);
+    }
     throw new DownloadFailed(result?.status);
   }
   report(1);
