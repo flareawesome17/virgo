@@ -759,7 +759,7 @@ export default function PhotoViewerScreen() {
     try {
       await downloadOriginal(source, local, {
         sizeBytes: photo.sizeBytes,
-        split: true,
+        renew: () => storageApi.downloadUrl(photo.key),
         onProgress: setFetched,
       });
       setFetched(null);
@@ -807,7 +807,7 @@ export default function PhotoViewerScreen() {
       setFetched(0);
       await downloadOriginal(source, target, {
         sizeBytes: photo.sizeBytes,
-        split: true,
+        renew: () => storageApi.downloadUrl(photo.key),
         onProgress: setFetched,
       });
       setFetched(null);

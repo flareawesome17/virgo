@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { MediaLinkService } from './media-link.service';
+import { isStorageUnreachable } from './storage-outage';
 import { StorageConfig } from './storage.config';
 import { ThumbnailsService } from './thumbnails.service';
 
@@ -30,7 +31,10 @@ import { ThumbnailsService } from './thumbnails.service';
  * - a few files a minute, one at a time, inside TICK_BUDGET_MS;
  * - later each time (`retryDelayMinutes`), and given up on after
  *   MAX_PREVIEW_ATTEMPTS, counted in `processing_attempts`, which nothing
- *   else reads for a failed photograph.
+ *   else reads for a failed photograph;
+ * - a try that never reached storage is not counted at all, and ends the
+ *   minute's work: the next file would only find the same. Counting them is
+ *   how the outage of 2026-12-27 gave up on 176 good photographs for good.
  *
  * Claims are leased under `for update skip locked`, like the display
  * backfill's, so two API processes never take the same file.
@@ -111,6 +115,15 @@ export const PREVIEW_RETRY_LATER_SQL = `update user_files
   where key = $1 and processing_status = 'failed'
   returning processing_attempts`;
 
+/**
+ * After a try that never reached storage: the same wait as a first failure,
+ * and the try handed back.
+ */
+export const PREVIEW_RETRY_REFUND_SQL = `update user_files
+    set processing_attempts = greatest(processing_attempts - 1, 0),
+        next_processing_at = now() + ($2 * interval '1 minute')
+  where key = $1 and processing_status = 'failed'`;
+
 /** Minutes before the next try: a quarter of an hour, then four times longer each time. */
 export function retryDelayMinutes(attempts: number): number {
   return 15 * 4 ** Math.max(0, attempts - 1);
@@ -152,7 +165,7 @@ export class PreviewRetryService {
           FIRST_RETRY_MINUTES,
         ]);
         if (!file) break;
-        await this.retryOne(file);
+        if ((await this.retryOne(file)) === 'unreachable') break;
       }
     } catch (error) {
       // The claim itself failed — the database, most likely. Next minute.
@@ -164,7 +177,9 @@ export class PreviewRetryService {
     }
   }
 
-  private async retryOne(file: PreviewRetryRow): Promise<void> {
+  /** `unreachable` when storage could not be reached, so no other file is worth trying now. */
+  private async retryOne(file: PreviewRetryRow): Promise<'done' | 'unreachable'> {
+    let unreachable = false;
     // Never throws: a failure is written to the row as `failed` again.
     await this.thumbs.generate(
       file.key,
@@ -175,10 +190,20 @@ export class PreviewRetryService {
         displayWidths: file.display_widths,
         blurDataUrl: file.blur_data_url,
       },
-      { stillDecodeTimeoutMs: STILL_DECODE_TIMEOUT_MS },
+      {
+        stillDecodeTimeoutMs: STILL_DECODE_TIMEOUT_MS,
+        onError: (error) => {
+          unreachable = isStorageUnreachable(error);
+        },
+      },
     );
 
     try {
+      if (unreachable) {
+        await this.db.query(PREVIEW_RETRY_REFUND_SQL, [file.key, FIRST_RETRY_MINUTES]);
+        this.logger.warn(`Previews will retry for ${file.key}: storage could not be reached`);
+        return 'unreachable';
+      }
       const still = await this.db.queryOne<{ processing_attempts: number }>(
         PREVIEW_RETRY_LATER_SQL,
         [file.key, retryDelayMinutes(file.processing_attempts), MAX_PREVIEW_ATTEMPTS],
@@ -195,5 +220,6 @@ export class PreviewRetryService {
         `Could not schedule the next preview try for ${file.key}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+    return unreachable ? 'unreachable' : 'done';
   }
 }

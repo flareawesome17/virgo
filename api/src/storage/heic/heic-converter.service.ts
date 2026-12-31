@@ -4,6 +4,7 @@ import sharp, { type Metadata } from 'sharp';
 import { DatabaseService } from '../../database/database.service';
 import { DownloadCacheService } from '../download-cache.service';
 import { Semaphore } from '../semaphore';
+import { isStorageUnreachable } from '../storage-outage';
 import { StorageConfig } from '../storage.config';
 import { StorageService } from '../storage.service';
 import { decodeHeic, type DecodedHeic } from './heic-decoder';
@@ -293,6 +294,35 @@ export class HeicConverter {
   }
 
   /**
+   * Records why a try failed, whatever that was: `fail` when it says
+   * something about the file, and not counted at all when storage could not
+   * be reached. Returns whether that was it, for the sweep to stop there.
+   */
+  async failed(key: string, attempts: number, error: unknown): Promise<boolean> {
+    const detail = error instanceof Error ? error.message : String(error);
+    if (!isStorageUnreachable(error)) {
+      await this.fail(key, attempts, detail);
+      return false;
+    }
+    try {
+      await this.db.query(
+        `update user_files
+            set heic_attempts = greatest(heic_attempts - 1, 0),
+                heic_next_at = now() + ($2 * interval '1 minute'),
+                heic_error = $3
+          where key = $1`,
+        [key, heicRetryDelayMinutes(1), detail.slice(0, 500)],
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Could not put off the conversion of ${key}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    this.logger.warn(`HEIC to JPEG will retry for ${key}: storage could not be reached: ${detail.slice(0, 240)}`);
+    return true;
+  }
+
+  /**
    * Records a failed conversion: tried again later, or given up on after
    * MAX_HEIC_ATTEMPTS. Either way the file stays the HEIC it was, with the
    * previews it has. Never throws; a lease that is not released runs out.
@@ -318,8 +348,8 @@ export class HeicConverter {
 
 /**
  * Minutes before a failed conversion is tried again: ten, then forty, then
- * about two and a half hours, then ten. Long enough that a B2 outage does
- * not use up every file's tries while it lasts.
+ * about two and a half hours, then ten. A try that never reached storage is
+ * not one of these; see `failed`.
  */
 export function heicRetryDelayMinutes(attempts: number): number {
   return 10 * 4 ** Math.max(0, attempts - 1);

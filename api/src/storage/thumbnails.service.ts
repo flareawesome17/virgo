@@ -272,6 +272,12 @@ export interface GenerateOptions {
    * was just replaced by. Read from the bucket when omitted.
    */
   source?: Buffer;
+  /**
+   * Told why the previews could not be made, since `generate` never throws.
+   * For the retry, which counts a photograph that cannot be decoded and not
+   * one that could not be reached.
+   */
+  onError?: (error: unknown) => void;
 }
 
 /**
@@ -617,6 +623,7 @@ export class ThumbnailsService implements OnModuleInit {
       this.logger.warn(
         `Thumbnail failed for ${key}: ${err instanceof Error ? err.message : String(err)}`,
       );
+      options.onError?.(err);
       return null;
     }
   }
@@ -656,7 +663,7 @@ export class ThumbnailsService implements OnModuleInit {
       if (!converted) return { ...unchanged, source, gone: true };
       return { source: converted.jpeg, contentType: 'image/jpeg', sizeBytes: converted.jpeg.length };
     } catch (err) {
-      await this.heic.fail(key, claimed.attempts, err instanceof Error ? err.message : String(err));
+      await this.heic.failed(key, claimed.attempts, err);
       return { ...unchanged, source };
     }
   }

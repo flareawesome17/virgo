@@ -6,6 +6,7 @@ import {
   MAX_PREVIEW_ATTEMPTS,
   PREVIEW_RETRY_CLAIM_SQL,
   PREVIEW_RETRY_LATER_SQL,
+  PREVIEW_RETRY_REFUND_SQL,
   PreviewRetryService,
   retryDelayMinutes,
   type PreviewRetryRow,
@@ -54,8 +55,9 @@ function harness({
     return key in stillFailed ? { processing_attempts: stillFailed[key] } : null;
   });
   const thumbs = { generate, busy };
+  const query = jest.fn().mockResolvedValue([]);
   const service = new PreviewRetryService(
-    { queryOne } as unknown as DatabaseService,
+    { queryOne, query } as unknown as DatabaseService,
     thumbs as unknown as ThumbnailsService,
     { isConfigured: mediaHost } as unknown as MediaLinkService,
     { isConfigured: true } as unknown as StorageConfig,
@@ -64,7 +66,7 @@ function harness({
         key === 'PREVIEW_RETRY_PER_MINUTE' && perMinute !== undefined ? perMinute : fallback,
     } as unknown as ConfigService,
   );
-  return { service, queryOne, generate, thumbs, later };
+  return { service, queryOne, query, generate, thumbs, later };
 }
 
 describe('the preview retry claim', () => {
@@ -86,6 +88,11 @@ describe('the preview retry claim', () => {
   it('puts back the wait only on a row that is still failed', () => {
     expect(PREVIEW_RETRY_LATER_SQL).toContain("where key = $1 and processing_status = 'failed'");
     expect(PREVIEW_RETRY_LATER_SQL).toContain('when processing_attempts >= $3 then null');
+  });
+
+  it('gives back a try only on a row that is still failed, and never below none', () => {
+    expect(PREVIEW_RETRY_REFUND_SQL).toContain('greatest(processing_attempts - 1, 0)');
+    expect(PREVIEW_RETRY_REFUND_SQL).toContain("where key = $1 and processing_status = 'failed'");
   });
 
   it('passes the lease, the try limit and the first wait', async () => {
@@ -120,8 +127,51 @@ describe('PreviewRetryService.retryFailed', () => {
       'image/heic',
       7_236_626,
       { thumbKey: 't.webp', displayWidths: null, blurDataUrl: null },
-      { stillDecodeTimeoutMs: 60_000 },
+      { stillDecodeTimeoutMs: 60_000, onError: expect.any(Function) },
     );
+  });
+
+  /** `generate`, failing for every file with `error` the way the real one does. */
+  const failingWith = (error: unknown) =>
+    jest.fn(async (...args: Parameters<ThumbnailsService['generate']>) => {
+      args[4]?.onError?.(error);
+      return null;
+    });
+
+  it('hands the try back when storage could not be reached, and leaves the rest for later', async () => {
+    const { service, generate, query, later } = harness({
+      claims: [row('users/u/albums/2026/12/a.jpg', 5), row('users/u/albums/2026/12/b.jpg', 5)],
+      stillFailed: { 'users/u/albums/2026/12/a.jpg': 5, 'users/u/albums/2026/12/b.jpg': 5 },
+      generate: failingWith(
+        Object.assign(
+          new Error('@smithy/node-http-handler - the request socket did not establish a connection with the server'),
+          { name: 'TimeoutError' },
+        ),
+      ),
+    });
+
+    await service.retryFailed();
+
+    expect(query).toHaveBeenCalledWith(PREVIEW_RETRY_REFUND_SQL, [
+      'users/u/albums/2026/12/a.jpg',
+      FIRST_RETRY_MINUTES,
+    ]);
+    expect(later).toEqual([]);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('still counts a try at a photograph that cannot be decoded, and goes on to the next', async () => {
+    const { service, generate, query, later } = harness({
+      claims: [row('users/u/albums/2026/12/a.jpg', 5), row('users/u/albums/2026/12/b.jpg', 1)],
+      stillFailed: { 'users/u/albums/2026/12/a.jpg': 5, 'users/u/albums/2026/12/b.jpg': 1 },
+      generate: failingWith(new Error('Input buffer contains unsupported image format')),
+    });
+
+    await service.retryFailed();
+
+    expect(query).not.toHaveBeenCalled();
+    expect(later.map(([key]) => key)).toEqual(['users/u/albums/2026/12/a.jpg', 'users/u/albums/2026/12/b.jpg']);
+    expect(generate).toHaveBeenCalledTimes(2);
   });
 
   it('reschedules a file that failed again, later by its try count', async () => {

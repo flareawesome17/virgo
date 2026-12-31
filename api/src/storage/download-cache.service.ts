@@ -99,12 +99,20 @@ export class DownloadCacheService {
     }
   }
 
-  /** Cached bytes, or a pass-through of B2 that fills the cache as it goes. */
-  async open(key: string): Promise<CachedObject> {
+  /**
+   * Cached bytes, or a pass-through of B2 that fills the cache as it goes.
+   *
+   * `signal` is whoever asked going away. It stops a read B2 has not answered
+   * yet, which otherwise went on being waited for on their behalf.
+   */
+  async open(key: string, { signal }: { signal?: AbortSignal } = {}): Promise<CachedObject> {
     const hit = await this.lookup(key);
     if (hit) return { stream: createReadStream(hit.path), size: hit.size, hit: true };
 
-    const { stream: source, size } = await this.storage.readStreamWithSize(key);
+    const { stream: source, size } = await this.storage.readStreamWithSize(key, 0, {
+      forDownload: true,
+      signal,
+    });
     if (!this.enabled || (size !== undefined && size > this.maxObjectBytes)) {
       return { stream: source, size, hit: false };
     }
@@ -125,7 +133,7 @@ export class DownloadCacheService {
     if (from <= 0) return (await this.open(key)).stream;
     const hit = await this.lookup(key);
     if (hit) return createReadStream(hit.path, { start: from });
-    return (await this.storage.readStreamWithSize(key, from)).stream;
+    return (await this.storage.readStreamWithSize(key, from, { forDownload: true })).stream;
   }
 
   private async hasRoom(incoming: number): Promise<boolean> {
@@ -195,6 +203,13 @@ export class DownloadCacheService {
         source.destroy();
       }
     });
+    // Cut off while the copy's file was being made, before anything here was
+    // listening: neither 'end' nor 'error' will come now.
+    if (source.destroyed && !source.readableEnded) {
+      abandon();
+      out.destroy(source.errored ?? new Error('Storage closed the connection'));
+      return out;
+    }
     source.pipe(out);
     return out;
   }

@@ -131,7 +131,7 @@ export class HeicSweepService {
           MAX_SOURCE_BYTES,
         ]);
         if (!file) break;
-        await this.convertOne(file);
+        if ((await this.convertOne(file)) === 'unreachable') break;
       }
     } catch (error) {
       // The claim itself failed — the database, most likely. Next minute.
@@ -143,12 +143,13 @@ export class HeicSweepService {
     }
   }
 
-  private async convertOne(file: HeicSweepRow): Promise<void> {
+  /** `unreachable` when storage could not be reached, so no other file is worth trying now. */
+  private async convertOne(file: HeicSweepRow): Promise<'done' | 'unreachable'> {
     // The claim's pattern copies the bucket rule; a public prefix added to
     // one and not the other must not be converted. Given up on at once.
     if (this.storageConfig.isPublicKey(file.key)) {
       await this.heic.fail(file.key, MAX_HEIC_ATTEMPTS, 'a public key');
-      return;
+      return 'done';
     }
     try {
       await this.thumbs.convertStored(
@@ -161,12 +162,9 @@ export class HeicSweepService {
         },
         SWEEP_DECODE_TIMEOUT_MS,
       );
+      return 'done';
     } catch (error) {
-      await this.heic.fail(
-        file.key,
-        file.heic_attempts,
-        error instanceof Error ? error.message : String(error),
-      );
+      return (await this.heic.failed(file.key, file.heic_attempts, error)) ? 'unreachable' : 'done';
     }
   }
 

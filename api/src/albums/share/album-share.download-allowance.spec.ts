@@ -160,6 +160,18 @@ describe.each([
     expect(deliveredAfter(allowance, 1_000)).toEqual([FILES[0].key]);
     expect(streamZip).toHaveBeenCalledTimes(1);
   });
+
+  // Their 'close' has already been said, so what waits for it would never end.
+  it('starts nothing for a client who left while the allowance was looked up', async () => {
+    const { controller, allowance } = routes();
+    const res = response();
+    Object.assign(res, { destroyed: true });
+
+    await controller[route]('token', request(), res);
+
+    expect(allowance.meter).not.toHaveBeenCalled();
+    expect(streamZip).not.toHaveBeenCalled();
+  });
 });
 
 describe('a single file', () => {
@@ -194,11 +206,12 @@ describe('a single file', () => {
     const stream = new PassThrough();
     cache.open.mockResolvedValue({ stream, size: 6_000_000, hit: false });
     const res = response();
-    const listeners: Record<string, () => void> = {};
+    const wire = new PassThrough();
     Object.assign(res, {
-      on: (event: string, fn: () => void) => ((listeners[event] = fn), res),
-      once: (event: string, fn: () => void) => ((listeners[event] = fn), res),
-      emit: () => true,
+      on: wire.on.bind(wire),
+      once: wire.once.bind(wire),
+      removeListener: wire.removeListener.bind(wire),
+      emit: wire.emit.bind(wire),
       write: () => true,
       end: () => res,
     });
@@ -206,7 +219,7 @@ describe('a single file', () => {
     const sent = controller.downloadOne('token', 'file-id', request(), res);
     await new Promise((resolve) => setImmediate(resolve));
     expect(stream.destroyed).toBe(false);
-    listeners.close();
+    wire.destroy();
     await sent;
 
     expect(stream.destroyed).toBe(true);

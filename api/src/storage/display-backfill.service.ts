@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseService } from '../database/database.service';
 import { MediaLinkService } from './media-link.service';
+import { isStorageUnreachable } from './storage-outage';
 import { StorageConfig } from './storage.config';
 import { MAX_SOURCE_BYTES, ThumbnailsService } from './thumbnails.service';
 
@@ -28,7 +29,8 @@ import { MAX_SOURCE_BYTES, ThumbnailsService } from './thumbnails.service';
  * a file deleted while it is worked on is noticed when its row is written,
  * and what was made for it is removed (see refreshDisplayCopies); and a
  * file that fails is retried twice, later each time, and then left with
- * `display_version = -1` rather than read again every minute for ever.
+ * `display_version = -1` rather than read again every minute for ever. A
+ * try that never reached storage is not one of the three.
  */
 
 /** How long a claim is held before another tick may take the file again. */
@@ -111,12 +113,7 @@ export const CLAIM_SQL = `update user_files f
   returning f.key, f.content_type, f.size_bytes, f.thumb_key, f.display_widths,
             f.blur_data_url, f.display_attempts`;
 
-/**
- * Minutes before a failed file is tried again: half an hour, then two.
- *
- * Long enough that a B2 outage does not use up every file's tries in the
- * three minutes it lasts.
- */
+/** Minutes before a failed file is tried again: half an hour, then two hours. */
 export function retryDelayMinutes(attempts: number): number {
   return 30 * 4 ** Math.max(0, attempts - 1);
 }
@@ -154,7 +151,7 @@ export class DisplayBackfillService {
         if (this.thumbs.busy) break;
         const file = await this.claimNext();
         if (!file) break;
-        await this.refreshOne(file);
+        if ((await this.refreshOne(file)) === 'unreachable') break;
       }
     } catch (error) {
       // The claim itself failed — the database, most likely. Next minute.
@@ -174,13 +171,14 @@ export class DisplayBackfillService {
     ]);
   }
 
-  private async refreshOne(file: DisplayBackfillRow): Promise<void> {
+  /** `unreachable` when storage could not be reached, so no other file is worth trying now. */
+  private async refreshOne(file: DisplayBackfillRow): Promise<'done' | 'unreachable'> {
     // The claim's pattern is a copy of the bucket rule, and a public prefix
     // added to one and not the other must not get copies made for it. Given
     // up on at once: trying again would only choose it again.
     if (this.storageConfig.isPublicKey(file.key)) {
       await this.fail({ ...file, display_attempts: MAX_DISPLAY_ATTEMPTS }, 'a public key');
-      return;
+      return 'done';
     }
     try {
       // Null is a file deleted while it was read, which is nobody's failure.
@@ -196,8 +194,32 @@ export class DisplayBackfillService {
         { stillDecodeTimeoutMs: STILL_DECODE_TIMEOUT_MS },
       );
     } catch (error) {
+      if (isStorageUnreachable(error)) {
+        await this.putOff(file.key);
+        return 'unreachable';
+      }
       await this.fail(file, error instanceof Error ? error.message : String(error));
     }
+    return 'done';
+  }
+
+  /** After a try that never reached storage: the first wait again, and the try handed back. */
+  private async putOff(key: string): Promise<void> {
+    try {
+      await this.db.query(
+        `update user_files
+            set display_attempts = greatest(display_attempts - 1, 0),
+                display_next_at = now() + ($2 * interval '1 minute')
+          where key = $1`,
+        [key, retryDelayMinutes(1)],
+      );
+    } catch (error) {
+      // The lease runs out by itself, so the file comes round again anyway.
+      this.logger.warn(
+        `Could not put off the display copies of ${key}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    this.logger.warn(`Display copies will retry for ${key}: storage could not be reached`);
   }
 
   /**

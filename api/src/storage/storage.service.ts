@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises';
 import { Agent as HttpsAgent } from 'node:https';
 import type { Readable } from 'node:stream';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
+import { closeWhenIdle } from './idle-read';
 import {
   BadRequestException,
   ForbiddenException,
@@ -214,6 +215,34 @@ const DELETE_CHUNK_FILES = 100;
  */
 const SERVER_KEY = /^(support|receipts|chat)\/\d{4}\/\d{2}\/[0-9a-f-]{36}(-t)?\.[a-z0-9]{2,5}$/;
 
+/**
+ * How long an open read may go without a byte moving before it is closed.
+ *
+ * Long enough for somebody who pauses a download in their browser and comes
+ * back to it; a download cut later than that resumes by Range.
+ */
+const DOWNLOAD_IDLE_MS = 5 * 60_000;
+
+/** The same for work in the background, which reads as fast as it is sent to. */
+const BACKGROUND_IDLE_MS = 60_000;
+
+/**
+ * How long storage may take to start answering a read, tries and all.
+ *
+ * The main client's own limits do not add up to one: its request timeout only
+ * writes to the log, so a read storage accepted and never answered waited for
+ * good, with its connection.
+ */
+const OPEN_TIMEOUT_MS = 90_000;
+
+/** How an object is read; see readStreamWithSize. */
+export interface ReadOptions {
+  /** Somebody is waiting for it: use the connections kept for downloads. */
+  forDownload?: boolean;
+  /** Stops the read, whether or not storage has answered yet. */
+  signal?: AbortSignal;
+}
+
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
@@ -225,6 +254,20 @@ export class StorageService {
    * on large batches.
    */
   private readonly metaClient: S3Client | null;
+  /**
+   * Reads somebody is waiting for in front of a screen: client-link downloads
+   * and zips.
+   *
+   * On connections of their own, so that nothing done in the background can
+   * use them up. They shared the main client's fifty, and when those ran out
+   * the thumbnails and the downloads went down together.
+   *
+   * It gives up sooner, too. The main client waits a minute and more for a
+   * connection, which is right for work nobody is watching; a phone drops a
+   * download it has heard nothing of for 45 seconds and asks again. Two tries
+   * of twenty seconds answer inside that, one way or the other.
+   */
+  private readonly downloadClient: S3Client | null;
 
   constructor(
     private readonly config: StorageConfig,
@@ -283,6 +326,26 @@ export class StorageService {
             httpsAgent: new HttpsAgent({ keepAlive: true, maxSockets: 12 }),
           }),
           maxAttempts: 4,
+        })
+      : null;
+    this.downloadClient = config.isConfigured
+      ? new S3Client({
+          endpoint: config.endpoint,
+          region: config.region,
+          credentials: {
+            accessKeyId: config.keyId,
+            secretAccessKey: config.applicationKey,
+          },
+          forcePathStyle: config.forcePathStyle,
+          requestHandler: new NodeHttpHandler({
+            connectionTimeout: 10_000,
+            requestTimeout: 20_000,
+            // Without this the handler only logs that the time is up, and
+            // goes on waiting for an answer that may never come.
+            throwOnRequestTimeout: true,
+            httpsAgent: new HttpsAgent({ keepAlive: true, maxSockets: 64 }),
+          }),
+          maxAttempts: 2,
         })
       : null;
     if (this.client) sendContentMd5OnBulkDelete(this.client);
@@ -1327,16 +1390,23 @@ export class StorageService {
     const source = await client.send(
       new GetObjectCommand({ Bucket: this.config.bucketForKey(fromKey), Key: fromKey }),
     );
-    await client.send(
-      new PutObjectCommand({
-        Bucket: this.config.bucketForKey(toKey),
-        Key: toKey,
-        Body: source.Body as Readable,
-        ContentLength: source.ContentLength,
-        ContentType: source.ContentType,
-        CacheControl: IMMUTABLE_CACHE_CONTROL,
-      }),
-    );
+    const body = source.Body as Readable;
+    try {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: this.config.bucketForKey(toKey),
+          Key: toKey,
+          Body: body,
+          ContentLength: source.ContentLength,
+          ContentType: source.ContentType,
+          CacheControl: IMMUTABLE_CACHE_CONTROL,
+        }),
+      );
+    } finally {
+      // Read to its end when the write went through; left part way, holding
+      // its connection, when it did not.
+      body.destroy();
+    }
   }
 
   /**
@@ -1470,29 +1540,50 @@ export class StorageService {
    * the token has already been resolved to this album's files. Adding a user
    * check here would mean inventing a user for an anonymous client.
    */
-  async readStream(key: string, from = 0): Promise<Readable> {
-    return (await this.readStreamWithSize(key, from)).stream;
+  async readStream(key: string, from = 0, options: ReadOptions = {}): Promise<Readable> {
+    return (await this.readStreamWithSize(key, from, options)).stream;
   }
 
   /**
    * As `readStream`, plus how many bytes the stream will deliver when storage
    * reports it. `from` skips that many bytes, so a zip whose read of an
    * object broke part way can carry on from there.
+   *
+   * The stream holds a connection to storage until it is read to its end or
+   * destroyed, and there are only so many. Whoever asks for one must do one or
+   * the other; see closeWhenIdle for what happens to one that is forgotten.
    */
   async readStreamWithSize(
     key: string,
     from = 0,
+    { forDownload = false, signal }: ReadOptions = {},
   ): Promise<{ stream: Readable; size?: number }> {
-    const client = this.requireClient();
+    const main = this.requireClient();
+    const client = forDownload ? (this.downloadClient ?? main) : main;
     this.assertSafeKey(key);
-    const res = await client.send(
-      new GetObjectCommand({
-        Bucket: this.config.bucketForKey(key),
-        Key: key,
-        ...(from > 0 ? { Range: `bytes=${from}-` } : {}),
-      }),
+    // Only until storage answers: the body that follows has closeWhenIdle.
+    const opening = new AbortController();
+    const slow = setTimeout(() => opening.abort(), OPEN_TIMEOUT_MS);
+    const res = await client
+      .send(
+        new GetObjectCommand({
+          Bucket: this.config.bucketForKey(key),
+          Key: key,
+          ...(from > 0 ? { Range: `bytes=${from}-` } : {}),
+        }),
+        { abortSignal: signal ? AbortSignal.any([signal, opening.signal]) : opening.signal },
+      )
+      .finally(() => clearTimeout(slow));
+    const stream = res.Body as Readable;
+    // A connection cut while the stream waits for its reader is not an error
+    // nobody heard, which would end the process: the reader finds the stream
+    // broken when it gets there.
+    stream.on('error', () => undefined);
+    const idleMs = forDownload ? DOWNLOAD_IDLE_MS : BACKGROUND_IDLE_MS;
+    closeWhenIdle(stream, idleMs, () =>
+      this.logger.warn(`Closed a read of ${key}: nothing moved on it for ${idleMs / 1000} seconds`),
     );
-    return { stream: res.Body as Readable, size: res.ContentLength };
+    return { stream, size: res.ContentLength };
   }
 
   /**

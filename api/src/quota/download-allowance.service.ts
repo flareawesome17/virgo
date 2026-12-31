@@ -543,7 +543,9 @@ export class DownloadAllowanceService {
    */
   meter(ownerId: string, res: Response, delivered?: (sent: number) => DeliveredFile[]): void {
     const socket = res.socket;
-    if (!socket) return;
+    // Closed already: nothing more will be sent, and 'close', which is what
+    // stops the timer below, has been said.
+    if (!socket || res.destroyed) return;
     const start = socket.bytesWritten;
     let counted = 0;
     const reported = new Set<string>();

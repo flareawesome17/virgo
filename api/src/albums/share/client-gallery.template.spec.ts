@@ -143,6 +143,19 @@ describe('client gallery template', () => {
   });
 });
 
+describe('fetching a delivery for the share sheet', () => {
+  const html = renderClientGallery(view, 'token-value', 'nonce-value');
+
+  it('says it is the page asking, so it is never sent on to storage it cannot read', () => {
+    expect(html).toContain("xhr.open('GET', fileDownload(file) + '?page=1')");
+  });
+
+  it('asks again when the host is having trouble, and waits out only a limit', () => {
+    expect(html).toContain("if (got && !limited && got.status < 500) throw new Error('file');");
+    expect(html).toContain("throw new Error(limited ? 'paused' : 'cut');");
+  });
+});
+
 describe('share page favicon', () => {
   it('carries the Virgo icon as an inline data URI', () => {
     const html = renderClientGallery(view, 'token-value', 'nonce-value');

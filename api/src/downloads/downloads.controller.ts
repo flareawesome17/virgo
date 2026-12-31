@@ -151,6 +151,12 @@ export class DownloadsController {
       if (!res.writableEnded) asset.body.destroy();
     });
 
+    // They left while GitHub was being asked, so 'close' has been and gone.
+    if (res.destroyed) {
+      asset.body.destroy();
+      return;
+    }
+
     asset.body.pipe(res);
   }
 }

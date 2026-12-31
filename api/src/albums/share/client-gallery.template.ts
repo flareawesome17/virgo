@@ -1284,7 +1284,7 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
         let timer = 0, got = 0;
         const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => xhr.abort(), ms); };
         const end = (settle, value) => { clearTimeout(timer); current.pulls.delete(xhr); settle(value); };
-        xhr.open('GET', fileDownload(file)); xhr.responseType = 'blob';
+        xhr.open('GET', fileDownload(file) + '?page=1'); xhr.responseType = 'blob';
         xhr.onreadystatechange = () => { if (xhr.readyState === 2) arm(QUIET_MS); };
         xhr.onprogress = (event) => { arm(QUIET_MS); onBytes(event.loaded - got); got = event.loaded; };
         xhr.onload = () => end(resolve, { status: xhr.status, blob: xhr.response });
@@ -1303,9 +1303,13 @@ ${inAppBrowser && view.downloads ? `<div class="inapp" role="note">${IN_APP_NOTE
             return new File([got.blob], saveName(file), { type: file.contentType || got.blob.type || 'application/octet-stream' });
           }
           if (onBytes && counted) onBytes(-counted);
-          if (got && got.status !== 429) throw new Error('file');
-          if (current.stopped || tries >= 2) throw new Error(got ? 'paused' : 'cut');
-          if (got) await pausing(); else await wait(1500);
+          // 429 is a limit, waited out. 5xx is the host or its storage having
+          // a bad moment, the same as no answer: asked for again. Anything
+          // else is about this file, and asking again would not change it.
+          const limited = !!got && got.status === 429;
+          if (got && !limited && got.status < 500) throw new Error('file');
+          if (current.stopped || tries >= 2) throw new Error(limited ? 'paused' : 'cut');
+          if (limited) await pausing(); else await wait(1500);
         }
       }
       const handOver = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; a.hidden = true; document.body.append(a); a.click(); a.remove(); };

@@ -494,9 +494,9 @@ export class StorageController {
       res,
       download.zipName,
       download.files,
-      (key) => this.storage.readStream(key),
+      (key) => this.storage.readStream(key, 0, { forDownload: true }),
       this.logger,
-      { reopen: (key, from) => this.storage.readStream(key, from) },
+      { reopen: (key, from) => this.storage.readStream(key, from, { forDownload: true }) },
     );
   }
 }

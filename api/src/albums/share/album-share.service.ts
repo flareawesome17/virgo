@@ -1292,11 +1292,6 @@ export class AlbumShareService {
     };
   }
 
-  /** Raw bytes of one object, for the zip to append; `from` skips that many. */
-  streamFor(key: string, from = 0) {
-    return this.storage.readStream(key, from);
-  }
-
   /**
    * The same files a share page shows, as keys — for the zip.
    *
