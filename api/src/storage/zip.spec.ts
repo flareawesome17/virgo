@@ -142,6 +142,30 @@ describe('zipInto', () => {
     expect(String(await failed)).toContain('Storage unavailable');
   });
 
+  // The archive never says it is over once it was aborted. Waiting for it to
+  // kept a zip "being prepared", and its builder busy, until the next restart.
+  it.each([
+    ['is stopped', (_last: PassThrough, out: PassThrough) => out.destroy(new Error('stopped'))],
+    ['cannot be read on', (last: PassThrough) => last.destroy(new Error('reset'))],
+  ])('ends when its last file %s', async (_what, end) => {
+    const sources: Record<string, PassThrough> = {};
+    const out = res();
+    out.on('error', () => undefined);
+    out.resume();
+    const run = zipInto(out, 'x.zip', three, async (key) => (sources[key] = held()), logger, {
+      retry: { attempts: 1, delayMs: 0 },
+    });
+    await new Promise(setImmediate);
+    sources.a.end();
+    await new Promise((r) => setTimeout(r, 20));
+    sources.b.end();
+    await new Promise((r) => setTimeout(r, 20));
+    end(sources.c, out);
+    await run;
+    expect(out.destroyed).toBe(true);
+    expect(out.writableFinished).toBe(false);
+  });
+
   it('closes every stream it opened when the zip ends early', async () => {
     const sources: PassThrough[] = [];
     const open = async () => {

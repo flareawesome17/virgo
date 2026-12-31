@@ -21,9 +21,9 @@ import { ThumbnailsService } from './thumbnails.service';
  * that needs. Loaded by the API (through StorageModule) and by a media worker
  * (MediaWorkerModule).
  *
- * Nothing belongs here that must run in one process only. ZipCacheService is
- * the example: it empties its folder as it starts, which in a worker would
- * delete the zips the API is serving.
+ * Nothing belongs here that must run in one process only, or that a media
+ * worker should not be doing: it would take zips to build if ZipCacheService
+ * were here.
  */
 @Module({
   providers: [

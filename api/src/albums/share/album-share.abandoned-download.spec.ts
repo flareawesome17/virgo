@@ -6,9 +6,8 @@ import type { DownloadAllowanceService } from '../../quota/download-allowance.se
 import type { DownloadCacheService } from '../../storage/download-cache.service';
 import { DownloadSlotsService } from '../../storage/download-slots.service';
 import type { ZipCacheService } from '../../storage/zip-cache.service';
-import type { VisitsService } from '../../visits/visits.service';
-import { PublicAlbumController } from './album-share.controller';
-import type { AlbumShareService } from './album-share.service';
+import { PublicDownloadsController } from './public-downloads.controller';
+import type { ShareDownloadsService } from './share-downloads.service';
 
 // archiver ships as ESM, which this jest setup does not transform; no zip is
 // built here.
@@ -54,7 +53,7 @@ describe('a client who leaves a single download', () => {
     settled = 0;
     recordSent = jest.fn(async () => undefined);
     downloadLocation = jest.fn(async () => 'https://b2.test/signed');
-    const controller = new PublicAlbumController(
+    const controller = new PublicDownloadsController(
       {
         downloadTarget: async () => ({
           key: 'users/u/albums/a.jpg',
@@ -63,8 +62,7 @@ describe('a client who leaves a single download', () => {
           sizeBytes: 6_000_000,
         }),
         downloadLocation,
-      } as unknown as AlbumShareService,
-      {} as unknown as VisitsService,
+      } as unknown as ShareDownloadsService,
       {
         enabled: true,
         lookup: async () => null,

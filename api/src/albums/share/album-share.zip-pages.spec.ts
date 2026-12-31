@@ -3,9 +3,8 @@ import type { DownloadAllowanceService } from '../../quota/download-allowance.se
 import type { DownloadCacheService } from '../../storage/download-cache.service';
 import { DownloadSlotsService } from '../../storage/download-slots.service';
 import type { ZipCacheService, ZipEntry, ZipProgress } from '../../storage/zip-cache.service';
-import type { VisitsService } from '../../visits/visits.service';
-import { PublicAlbumController } from './album-share.controller';
-import type { AlbumShareService } from './album-share.service';
+import { PublicDownloadsController } from './public-downloads.controller';
+import type { ShareDownloadsService } from './share-downloads.service';
 
 // archiver ships as ESM, which this jest setup does not transform; the zip
 // itself is not what is under test.
@@ -66,18 +65,18 @@ function routes(entry: Partial<ZipEntry>, progress: Partial<ZipProgress> = {}) {
     owner: 'owner-1',
     state: 'building',
     path: '/srv/dlcache/_zips/z.zip',
-    size: 0,
     done: 0,
     total: 1,
-    lastUsed: 0,
-    inUse: 0,
+    bytes: 0,
+    totalBytes: null,
+    buildingSeconds: null,
     ...entry,
   };
   const zips = {
     enabled: true,
-    request: jest.fn(() => full),
+    request: jest.fn(async () => full),
     hold: jest.fn(() => () => undefined),
-    progress: jest.fn(() => ({ done: 0, total: 1, bytes: 0, position: 0, ...progress })),
+    progress: jest.fn(async () => ({ done: 0, total: 1, bytes: 0, position: 0, ...progress })),
   };
   const allowance = {
     allows: jest.fn(async () => true),
@@ -85,9 +84,8 @@ function routes(entry: Partial<ZipEntry>, progress: Partial<ZipProgress> = {}) {
     meter: jest.fn(),
     record: jest.fn(),
   };
-  const controller = new PublicAlbumController(
-    share as unknown as AlbumShareService,
-    {} as unknown as VisitsService,
+  const controller = new PublicDownloadsController(
+    share as unknown as ShareDownloadsService,
     { enabled: true } as unknown as DownloadCacheService,
     zips as unknown as ZipCacheService,
     allowance as unknown as DownloadAllowanceService,
@@ -166,7 +164,7 @@ describe('the zip waiting page', () => {
     });
 
     it('closes the ring on the ready page, from where the last page left it', async () => {
-      const { controller } = routes({ state: 'ready', size: 1_073_818_239 });
+      const { controller } = routes({ state: 'ready', bytes: 1_073_818_239 });
       const res = response();
       await controller.downloadAll('token', request({ wait: '1', p: '99' }), res);
       const html = String(res.body);
@@ -191,7 +189,7 @@ describe('the zip waiting page', () => {
   });
 
   it('turns into a Download button when the zip is ready, instead of a silent download', async () => {
-    const { controller, zips } = routes({ state: 'ready', size: 1_073_818_239 });
+    const { controller, zips } = routes({ state: 'ready', bytes: 1_073_818_239 });
     const res = response();
     await controller.downloadAll('token', request({ wait: '1' }), res);
     const html = String(res.body);
@@ -205,7 +203,7 @@ describe('the zip waiting page', () => {
 
   it('sends the file itself to the button, the gallery link and a resume', async () => {
     for (const req of [request(), request({}, { range: 'bytes=5000-' }), request({ wait: '1' }, { accept: '*/*' })]) {
-      const { controller } = routes({ state: 'ready', size: 1_073_818_239 });
+      const { controller } = routes({ state: 'ready', bytes: 1_073_818_239 });
       const res = response();
       await controller.downloadAll('token', req, res);
       expect(res.sendFile).toHaveBeenCalledTimes(1);
@@ -231,12 +229,21 @@ describe('the zip waiting page', () => {
     await controller.downloadAll('token', request({ wait: '1', try: '2' }), res);
     expect(String(res.body)).toContain('content="3;url=zip?wait=1&amp;try=2"');
   });
+});
 
-  it('builds with a way to carry on a broken read', async () => {
-    const { controller, zips } = routes({ state: 'building' });
-    await controller.downloadAll('token', request(), response());
-    const call = zips.request.mock.calls[0] as unknown[];
-    expect(typeof call[4]).toBe('function');
+describe('a client who leaves while the zip is looked for', () => {
+  it('does not keep it on disk for good', async () => {
+    const { controller, zips } = routes({ state: 'ready', bytes: 5 });
+    const res = response();
+    const found = await zips.request();
+    zips.request.mockImplementation(async () => {
+      Object.assign(res, { destroyed: true });
+      return found;
+    });
+    await controller.downloadAll('token', request({}, { accept: '*/*' }), res);
+    // Their 'close' has been and gone, so nothing would ever let go of it.
+    expect(zips.hold).not.toHaveBeenCalled();
+    expect(res.sendFile).not.toHaveBeenCalled();
   });
 });
 

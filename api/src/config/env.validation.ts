@@ -100,3 +100,9 @@ export function validateEnv(
 
   return config;
 }
+
+/** For a worker. Only the database is checked for: it is not given the API's secrets. */
+export function validateWorkerEnv(config: Record<string, unknown>): Record<string, unknown> {
+  if (!config.DATABASE_URL) throw new Error('Missing required environment variable: DATABASE_URL');
+  return config;
+}

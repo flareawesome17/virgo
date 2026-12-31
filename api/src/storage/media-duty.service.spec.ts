@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { DatabaseService } from '../database/database.service';
-import { BEAT_SQL, MediaDutyService } from './media-duty.service';
+import { MediaDutyService } from './media-duty.service';
+import { beatSql } from './worker-duty';
 
 function duty(live: (number | Error)[], isWorker = false) {
   const db = {
@@ -54,7 +55,7 @@ describe('MediaDutyService', () => {
     await service.look();
     expect(service.mine).toBe(true);
     await service.look();
-    expect(db.query.mock.calls.filter(([sql]) => sql === BEAT_SQL)).toHaveLength(2);
+    expect(db.query.mock.calls.filter(([sql]) => sql === beatSql('media_workers'))).toHaveLength(2);
     expect(db.queryOne).not.toHaveBeenCalled();
   });
 

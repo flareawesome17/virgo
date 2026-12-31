@@ -1,4 +1,4 @@
-import { DownloadCacheService } from '../../storage/download-cache.service';
+import type { DownloadCacheService } from '../../storage/download-cache.service';
 import { DownloadSlotsService } from '../../storage/download-slots.service';
 import type { ZipCacheService } from '../../storage/zip-cache.service';
 import type { ConfigService } from '@nestjs/config';
@@ -9,11 +9,11 @@ import type { NotifyService } from '../../notifications/notify.service';
 import type { HlsService } from '../../storage/hls.service';
 import { MediaLinkService } from '../../storage/media-link.service';
 import type { StorageService } from '../../storage/storage.service';
-import type { VisitsService } from '../../visits/visits.service';
 import type { WorkspaceActivityService } from '../../workspaces/workspace-activity.service';
 import type { QuotaService } from '../../quota/quota.service';
-import { PublicAlbumController } from './album-share.controller';
 import { AlbumShareService, type SharePurpose } from './album-share.service';
+import { PublicDownloadsController } from './public-downloads.controller';
+import { ShareDownloadsService } from './share-downloads.service';
 
 // The controller streams zips, and archiver ships as ESM, which this jest
 // setup does not transform. Nothing here gets as far as zipping.
@@ -125,9 +125,12 @@ function galleryOver(purpose: SharePurpose) {
     get: (key: string, fallback?: string) => values[key] ?? fallback,
   } as unknown as ConfigService;
 
+  const db = { queryOne, query } as unknown as DatabaseService;
+  const storage = { mediaUrls, readStream: jest.fn() } as unknown as StorageService;
+  const downloads = new ShareDownloadsService(db, storage);
   const service = new AlbumShareService(
-    { queryOne, query } as unknown as DatabaseService,
-    { mediaUrls, readStream: jest.fn() } as unknown as StorageService,
+    db,
+    storage,
     new MediaLinkService(config),
     { enqueueAlbum: jest.fn(async () => undefined) } as unknown as HlsService,
     config,
@@ -135,7 +138,7 @@ function galleryOver(purpose: SharePurpose) {
     {} as unknown as WorkspaceActivityService,
     {} as unknown as QuotaService,
   );
-  return { service, signed, query, queryOne };
+  return { service, downloads, signed, query, queryOne };
 }
 
 describe('AlbumShareService.resolve on a portfolio link', () => {
@@ -242,26 +245,21 @@ describe('A single download from a client link', () => {
     const mediaUrl = jest.fn(
       async (key: string, _ttl: number, name?: string) => `https://b2.test/${key}?as=${name}`,
     );
-    const queryOne = jest.fn(async () => row);
-    const service = new AlbumShareService(
+    const queryOne = jest.fn(async (sql: string) =>
+      /from album_share_links l\s+join albums a/.test(sql)
+        ? {
+            user_id: 'u',
+            album_id: 'a',
+            name: "Ana's (Wedding)",
+            purpose,
+            media_kinds: ['image', 'video'],
+          }
+        : row,
+    );
+    const service = new ShareDownloadsService(
       { queryOne, query: jest.fn() } as unknown as DatabaseService,
       { mediaUrl } as unknown as StorageService,
-      {} as unknown as MediaLinkService,
-      {} as unknown as HlsService,
-      { get: () => '' } as unknown as ConfigService,
-      {} as unknown as NotifyService,
-      {} as unknown as WorkspaceActivityService,
-      {} as unknown as QuotaService,
     );
-    jest
-      .spyOn(service as unknown as { linkFor: () => Promise<unknown> }, 'linkFor')
-      .mockResolvedValue({
-        user_id: 'u',
-        album_id: 'a',
-        name: "Ana's (Wedding)",
-        purpose,
-        media_kinds: ['image', 'video'],
-      });
     return { service, mediaUrl };
   }
 
@@ -299,17 +297,16 @@ describe('The zip behind a share link', () => {
   }
 
   it('has nothing to download on a portfolio link', async () => {
-    const { service } = galleryOver('portfolio');
+    const { downloads } = galleryOver('portfolio');
 
-    await expect(service.filesForDownload('token')).resolves.toEqual({
+    await expect(downloads.filesForDownload('token')).resolves.toEqual({
       albumName: 'Wedding',
       files: [],
       ownerId: OWNER,
     });
 
-    const controller = new PublicAlbumController(
-      service,
-      {} as unknown as VisitsService,
+    const controller = new PublicDownloadsController(
+      downloads,
       {} as unknown as DownloadCacheService,
       {} as unknown as ZipCacheService,
       {} as unknown as DownloadAllowanceService,
@@ -322,9 +319,9 @@ describe('The zip behind a share link', () => {
   });
 
   it('still lists every file on a client link', async () => {
-    const { service } = galleryOver('client');
+    const { downloads } = galleryOver('client');
 
-    const zip = await service.filesForDownload('token');
+    const zip = await downloads.filesForDownload('token');
 
     expect(zip.files.map((f) => f.name)).toEqual([
       'Wedding - 001.jpg',

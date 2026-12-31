@@ -2,8 +2,17 @@ import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { DatabaseService } from '../database/database.service';
 import type { MailService } from '../mail/mail.service';
-import { MEDIA_HEALTH_SQL, MediaAlertsService, type MediaHealth, problemsIn } from './media-alerts.service';
-import { LIVE_WORKERS_SQL } from './media-duty.service';
+import {
+  MEDIA_HEALTH_SQL,
+  MediaAlertsService,
+  type MediaHealth,
+  problemsIn,
+  type Workers,
+  ZIP_HEALTH_SQL,
+} from './media-alerts.service';
+import { liveWorkersSql } from './worker-duty';
+
+const TWO: Workers = { live: 2, known: 2, expected: 2 };
 
 const FINE: MediaHealth = {
   photos_late: 0,
@@ -14,9 +23,10 @@ const FINE: MediaHealth = {
   films_moving: 0,
   photos_failed: 0,
   photos_done: 40,
-  live: 2,
-  known: 2,
-  expected: 2,
+  zips_failed: 0,
+  zips_done: 9,
+  media: TWO,
+  downloads: TWO,
 };
 
 /** The service over a changeable health and an ops_alerts table in memory. */
@@ -25,8 +35,15 @@ function harness(start: Partial<MediaHealth> = {}) {
   const alerts = new Map<string, { last_sent_at: Date | null; due: boolean }>();
   const db = {
     queryOne: jest.fn(async (sql: string) => {
-      if (sql === MEDIA_HEALTH_SQL) return now;
-      return sql === LIVE_WORKERS_SQL ? { live: now.live } : { known: now.known };
+      if (sql === MEDIA_HEALTH_SQL || sql === ZIP_HEALTH_SQL) return now;
+      for (const [table, workers] of [
+        ['media_workers', now.media],
+        ['download_workers', now.downloads],
+      ] as const) {
+        if (sql === liveWorkersSql(table)) return { live: workers.live };
+        if (sql.includes(table)) return { known: workers.known };
+      }
+      throw new Error(`Unexpected: ${sql}`);
     }),
     query: jest.fn(async (sql: string, params: unknown[] = []) => {
       const name = String(params[0]);
@@ -42,7 +59,10 @@ function harness(start: Partial<MediaHealth> = {}) {
   const service = new MediaAlertsService(
     db as unknown as DatabaseService,
     { send } as unknown as MailService,
-    { get: () => String(now.expected) } as unknown as ConfigService,
+    {
+      get: (name: string) =>
+        String((name === 'MEDIA_WORKERS' ? now.media : now.downloads).expected),
+    } as unknown as ConfigService,
   );
   const subjects = () => send.mock.calls.map(([, email]) => email.subject);
   return { service, now, alerts, send, subjects };
@@ -82,14 +102,28 @@ describe('problemsIn', () => {
     ]);
   });
 
-  it('counts the workers that should be there', () => {
-    expect(problemsIn({ ...FINE, live: 1 }).get('workers-down')).toContain('Only 1 of 2');
-    expect(problemsIn({ ...FINE, live: 0 }).get('workers-down')).toContain('No media worker');
+  it.each([
+    ['media', 'workers-down', 'No media worker'],
+    ['downloads', 'download-workers-down', 'No download worker'],
+  ] as const)('counts the %s workers that should be there', (kind, problem, none) => {
+    const found = (workers: Partial<Workers>) =>
+      problemsIn({ ...FINE, [kind]: { ...TWO, ...workers } });
+    expect([...found({ live: 1 }).keys()]).toEqual([problem]);
+    expect(found({ live: 1 }).get(problem)).toContain('Only 1 of 2');
+    expect(found({ live: 0 }).get(problem)).toContain(none);
     // A server that never had any is not missing one.
-    expect(problemsIn({ ...FINE, live: 0, known: 0, expected: null }).size).toBe(0);
-    expect(problemsIn({ ...FINE, live: 0, known: 1, expected: null }).size).toBe(1);
+    expect(found({ live: 0, known: 0, expected: null }).size).toBe(0);
+    expect(found({ live: 0, known: 1, expected: null }).size).toBe(1);
     // Nor is one whose owner turned them off.
-    expect(problemsIn({ ...FINE, live: 0, known: 2, expected: 0 }).size).toBe(0);
+    expect(found({ live: 0, known: 2, expected: 0 }).size).toBe(0);
+  });
+
+  it('tells zips that all fail from one album that does', () => {
+    const zips = (zips_failed: number, zips_done: number) =>
+      problemsIn({ ...FINE, zips_failed, zips_done }).get('zips-failing');
+    expect(zips(4, 6)).toContain('4 of the 6');
+    expect(zips(1, 1)).toBeUndefined();
+    expect(zips(3, 30)).toBeUndefined();
   });
 });
 
@@ -114,10 +148,10 @@ describe('MediaAlertsService', () => {
   });
 
   it('says when it is over, once it has stayed over', async () => {
-    const { service, now, alerts, subjects } = harness({ live: 0 });
+    const { service, now, alerts, subjects } = harness({ media: { ...TWO, live: 0 } });
     await service.check();
     await service.check();
-    now.live = 2;
+    now.media = TWO;
     await service.check();
     expect(subjects()).toHaveLength(1);
     await service.check();
@@ -129,11 +163,11 @@ describe('MediaAlertsService', () => {
   });
 
   it('says nothing about a moment', async () => {
-    const { service, now, send } = harness({ live: 0 });
+    const { service, now, send } = harness({ media: { ...TWO, live: 0 } });
     await service.check();
-    now.live = 2;
+    now.media = TWO;
     await service.check();
-    now.live = 0;
+    now.media = { ...TWO, live: 0 };
     await service.check();
     expect(send).not.toHaveBeenCalled();
   });

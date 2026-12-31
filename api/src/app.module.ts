@@ -12,6 +12,7 @@ import { CollaboratorsModule } from './collaborators/collaborators.module';
 import { DatabaseExceptionFilter } from './common/filters/database-exception.filter';
 import { CloudflareThrottlerGuard } from './common/guards/cloudflare-throttler.guard';
 import { validateEnv } from './config/env.validation';
+import { THROTTLING } from './config/throttling';
 import { DatabaseModule } from './database/database.module';
 import { FriendsModule } from './friends/friends.module';
 import { HealthModule } from './health/health.module';
@@ -54,14 +55,7 @@ import { YearWrapModule } from './year-wrap/year-wrap.module';
     AdminModule,
     VisitsModule,
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
-    // The object form only to set the message: the apps show a 429's text
-    // word for word, and the library's default is "ThrottlerException: Too
-    // Many Requests". It carries no getTracker, so CloudflareThrottlerGuard's
-    // own per-account tracker still applies.
-    ThrottlerModule.forRoot({
-      throttlers: [{ name: 'default', ttl: 60_000, limit: 120 }],
-      errorMessage: 'Too many attempts. Please wait a while and try again.',
-    }),
+    ThrottlerModule.forRoot(THROTTLING),
     // Drives the due-reminder sweep in NotificationsModule.
     ScheduleModule.forRoot(),
     DatabaseModule,

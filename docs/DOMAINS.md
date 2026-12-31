@@ -81,7 +81,7 @@ that means a full-tree search found nothing outside comments and documentation.
 |---|---|
 | **Purpose** | Album share links sent to a photographer's clients: `client.virgo.ph/s/<token>`. **Intentionally reachable with no Virgo account.** |
 | **Environment** | Production |
-| **Target** | `api` container — the gallery is server-rendered by the API |
+| **Target** | `downloads`, a load balancer that sends downloads to the download workers and the rest to the `api` container, which renders the gallery ([DOWNLOAD_WORKERS.md](DOWNLOAD_WORKERS.md)). Pointed at `http://api:3000`, it works without the workers |
 | **Referenced** | [api/src/albums/share/album-share.service.ts](api/src/albums/share/album-share.service.ts) (`urlFor`), [album-share.controller.ts:131](api/src/albums/share/album-share.controller.ts:131), [api/src/visits/visits.service.ts:11](api/src/visits/visits.service.ts:11) |
 | **Variables** | `CLIENT_DELIVERY_URL`, falling back to `PUBLIC_APP_URL` (the name the running stack uses) |
 | **Required for v1.0.0** | **Yes — this is how deliverables reach clients.** |
@@ -351,7 +351,7 @@ nothing should. These are for you to do by hand.
    | `web.virgo.ph` | `http://web:3000` |
    | `virgo.ph` | `http://web:3000` |
    | `www.virgo.ph` | `http://web:3000` (or a redirect rule to the apex) |
-   | `client.virgo.ph` | `http://api:3000` |
+   | `client.virgo.ph` | `http://downloads:80` |
    | `console.virgo.ph` | `http://dashboard:3002` |
    | `db.virgo.ph` | `http://pgadmin:80` |
 

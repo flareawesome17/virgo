@@ -108,12 +108,15 @@ export async function zipInto(
   });
   // Someone who cancels mid-download leaves us pulling the rest from storage
   // for nobody.
-  out.on('close', () => {
-    if (!out.writableEnded) archive.abort();
-    for (const s of live) s.destroy();
-    live.clear();
-    nudge();
-  });
+  const ended = new Promise<void>((resolve) =>
+    out.on('close', () => {
+      if (!out.writableEnded) archive.abort();
+      for (const s of live) s.destroy();
+      live.clear();
+      nudge();
+      resolve();
+    }),
+  );
 
   archive.pipe(out);
 
@@ -252,6 +255,10 @@ export async function zipInto(
   }
 
   if (out.destroyed) return skipped;
-  await archive.finalize();
+  // Or until the zip is ended early, which can still happen while the last
+  // file is written: once aborted, the archive never says that it is over.
+  const finalized = archive.finalize();
+  finalized.catch(() => undefined);
+  await Promise.race([finalized, ended]);
   return skipped;
 }

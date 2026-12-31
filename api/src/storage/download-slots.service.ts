@@ -29,8 +29,10 @@ interface Visitor {
  * Only what reads from storage takes a place. A file or a zip already on this
  * host's disk holds none of its connections, however slowly it is sent.
  *
- * In memory, like the zip queue: there is one API process, and a restart ends
- * the downloads that were being counted.
+ * In memory, for this process alone, and on purpose: the connections it shares
+ * out are this process's own, and a restart ends the downloads that were being
+ * counted. So a visitor whose downloads are spread over two download workers
+ * may have twice as many running, from twice the connections.
  */
 @Injectable()
 export class DownloadSlotsService {

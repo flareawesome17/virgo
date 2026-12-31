@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { PlansController, QuotaController } from './quota.controller';
 import { QuotaService } from './quota.service';
+import { DownloadAlertsService } from './download-alerts.service';
 import { DownloadAllowanceService } from './download-allowance.service';
 
 /**
@@ -10,7 +11,7 @@ import { DownloadAllowanceService } from './download-allowance.service';
 @Global()
 @Module({
   controllers: [QuotaController, PlansController],
-  providers: [QuotaService, DownloadAllowanceService],
+  providers: [QuotaService, DownloadAllowanceService, DownloadAlertsService],
   exports: [QuotaService, DownloadAllowanceService],
 })
 export class QuotaModule {}

@@ -7,14 +7,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseService } from '../../database/database.service';
-import {
-  DOWNLOAD_URL_TTL_SECONDS,
-  PUBLISHED_URL_TTL_SECONDS,
-} from '../../storage/storage.config';
+import { PUBLISHED_URL_TTL_SECONDS } from '../../storage/storage.config';
 import { HlsService } from '../../storage/hls.service';
 import { MediaLinkService } from '../../storage/media-link.service';
 import { StorageService, viewingCopy } from '../../storage/storage.service';
-import type { ZipFile } from '../../storage/zip-cache.service';
 import { NotifyService } from '../../notifications/notify.service';
 import {
   accessAllows,
@@ -26,7 +22,7 @@ import {
 } from '../../quota/quota.service';
 import { SORT_AT_SQL } from '../../storage/capture-time';
 import { WorkspaceActivityService } from '../../workspaces/workspace-activity.service';
-import { LIVE_ALBUM } from '../../workspaces/live-workspace';
+import { deliveryName, findLink, type LinkRef, partSql, titleOf } from './share-link';
 
 export interface ShareLinkRow {
   id: string;
@@ -65,21 +61,6 @@ export interface PartLink {
 
 /** The most files one selection link may name. A bigger set is the album link's job. */
 export const MAX_LINK_FILES = 2000;
-
-/** A live link as the public routes read it: the link, its album, and its part. */
-interface LinkRef {
-  id: string;
-  album_id: string;
-  user_id: string;
-  name: string;
-  description: string | null;
-  media_kinds: MediaKind[];
-  purpose: SharePurpose;
-  picks_sent_at: Date | null;
-  scope: LinkScope;
-  section_id: string | null;
-  section_name: string | null;
-}
 
 /** Postgres refusing a row a unique index already holds. */
 function isUniqueViolation(err: unknown): boolean {
@@ -204,39 +185,6 @@ export interface PublicAlbumView {
   total: number;
   nextCursor: string | null;
   counts: Record<MediaKind, number>;
-}
-
-// Moved beside the zip streamer, which every download now shares; re-exported
-// so the name keeps resolving where it always has.
-export { safeFileStem } from '../../storage/download-names';
-import { safeFileStem } from '../../storage/download-names';
-
-/**
- * Sequential names for delivered files: "Reyes Wedding - 007.jpg".
- *
- * Sequential numbering is what a delivery gallery wants: a client who
- * downloads 200 photos gets them in the order they were shown, rather than a
- * pile of IMG_4821.JPG, and the album name is on every file once it leaves the
- * zip.
- *
- * `index` is the file's place in the whole link, oldest first — never its
- * place on a page. Numbering per page named the first photograph of every
- * page "- 001", so two downloads from one gallery overwrote each other and
- * neither matched the name the same file had inside the zip.
- *
- * The extension is the key's, except for a HEIC stored as a JPEG
- * (src/storage/heic/): its key still ends in .heic, and a JPEG saved under
- * that name is one no phone would open.
- */
-export function deliveryName(
-  albumName: string,
-  index: number,
-  key: string,
-  contentType?: string | null,
-): string {
-  let ext = /\.([a-z0-9]{1,5})$/i.exec(key)?.[1]?.toLowerCase() ?? 'bin';
-  if (contentType === 'image/jpeg' && (ext === 'heic' || ext === 'heif' || ext === 'hif')) ext = 'jpg';
-  return `${safeFileStem(albumName)} - ${String(index + 1).padStart(3, '0')}.${ext}`;
 }
 
 /**
@@ -654,72 +602,12 @@ export class AlbumShareService {
   }
 
   /**
-   * The condition that keeps a query to the part of the album a link shows,
-   * for user_files (or a select from it) aliased `f`. Appends what it needs to
-   * `params`. Nothing for a whole-album link.
-   *
-   * Every query that reads files through a link takes it — the page, picks,
-   * single downloads and the zip — so a part link cannot be widened through
-   * any of them. Positions are still counted across the album before it
-   * applies, so a file has one name in every link: frame 57 is "- 057" in
-   * the album's link and in a link to its section.
-   */
-  private partSql(link: LinkRef, f: string, params: unknown[]): string {
-    if (link.scope === 'section') {
-      params.push(link.section_id);
-      return ` and ${f}.section_id = $${params.length}`;
-    }
-    if (link.scope === 'files') {
-      params.push(link.id);
-      return ` and exists (select 1 from album_share_link_files lf
-                            where lf.link_id = $${params.length} and lf.file_key = ${f}.key)`;
-    }
-    return '';
-  }
-
-  /** What the page and the zip call what a link shows. */
-  private titleOf(link: LinkRef): string {
-    if (link.scope === 'section' && link.section_name) return `${link.name} - ${link.section_name}`;
-    if (link.scope === 'files') return `${link.name} - selection`;
-    return link.name;
-  }
-
-  /**
    * Resolves a token to the album's media. No authentication.
    *
    * Returns only what a client needs to view the work: the album's name,
    * description and file URLs. Deliberately no owner identity, no album id,
    * no other album, and no write path.
    */
-  /**
-   * A live link, or the one refusal.
-   *
-   * Shared by the page and the zip so a revoked token cannot still be
-   * downloadable through the other route — two copies of this query is two
-   * chances for the expiry rule to drift.
-   */
-  private async linkFor(token: string): Promise<LinkRef> {
-    const link = await this.db.queryOne<LinkRef>(
-      `select l.id, l.album_id, l.user_id, l.media_kinds, l.purpose, l.picks_sent_at,
-              l.scope, l.section_id, s.name as section_name,
-              a.name, a.description
-         from album_share_links l
-         join albums a on a.id = l.album_id
-         left join album_sections s on s.id = l.section_id
-        where l.token = $1
-          and l.revoked_at is null
-          and (l.expires_at is null or l.expires_at > now())
-          -- Off while it or its workspace is in Recently deleted, back on restore.
-          and ${LIVE_ALBUM('a')}`,
-      [token],
-    );
-
-    // Same error whether the token never existed, was revoked or expired —
-    // distinguishing them would confirm which tokens are real.
-    if (!link) throw new ForbiddenException('This link is no longer available');
-    return link;
-  }
-
   /**
    * What a chat shows for a client link someone pasted or sent: the name,
    * how many files, and up to four thumbnails. No authentication beyond the
@@ -743,9 +631,9 @@ export class AlbumShareService {
     /** The one section everything shown is in, when there is one. */
     sectionName: string | null;
   }> {
-    const link = await this.linkFor(token);
+    const link = await findLink(this.db, token);
     const params: unknown[] = [link.user_id, link.album_id, link.media_kinds];
-    const part = this.partSql(link, 'f', params);
+    const part = partSql(link, 'f', params);
 
     const [summary, firsts] = await Promise.all([
       this.db.queryOne<{
@@ -785,7 +673,7 @@ export class AlbumShareService {
       PUBLISHED_URL_TTL_SECONDS,
     );
     return {
-      title: this.titleOf(link),
+      title: titleOf(link),
       part: link.scope,
       total: Number(summary?.total ?? 0),
       counts: {
@@ -812,7 +700,7 @@ export class AlbumShareService {
       picked?: boolean;
     } = {},
   ): Promise<PublicAlbumView> {
-    const link = await this.linkFor(token);
+    const link = await findLink(this.db, token);
 
     if (filter.kind && !link.media_kinds.includes(filter.kind)) {
       throw new ForbiddenException('This media is not included in the link');
@@ -841,7 +729,7 @@ export class AlbumShareService {
     // laptop rather than the order it happened in.
     const params: unknown[] = [link.user_id, link.album_id, link.media_kinds];
     // Outside the numbering below, so a part link keeps the album's numbers.
-    let where = `true${this.partSql(link, 'scoped', params)}`;
+    let where = `true${partSql(link, 'scoped', params)}`;
     if (filter.kind) {
       params.push(filter.kind);
       where += ` and split_part(coalesce(content_type, ''), '/', 1) = $${params.length}`;
@@ -934,7 +822,7 @@ export class AlbumShareService {
     // counts what is on screen. The totals are the whole link: they are what
     // "Download all" is about to hand over.
     const scope: unknown[] = [link.user_id, link.album_id, link.media_kinds];
-    const part = this.partSql(link, 'f', scope);
+    const part = partSql(link, 'f', scope);
     let inScope = '';
     if (filter.section) {
       scope.push(filter.section);
@@ -971,7 +859,7 @@ export class AlbumShareService {
          from album_sections s
          join user_files f on f.section_id = s.id and f.album_id = s.album_id
         where s.album_id = $2 and f.user_id = $1
-          and split_part(coalesce(f.content_type, ''), '/', 1) = any($3::text[])${this.partSql(link, 'f', chapterScope)}
+          and split_part(coalesce(f.content_type, ''), '/', 1) = any($3::text[])${partSql(link, 'f', chapterScope)}
         group by s.id
         order by s.position, s.created_at`,
       chapterScope,
@@ -1106,7 +994,7 @@ export class AlbumShareService {
     fileId: string,
     picked: boolean,
   ): Promise<{ picked: boolean; count: number }> {
-    const link = await this.linkFor(token);
+    const link = await findLink(this.db, token);
     if (link.purpose !== 'client') {
       throw new ForbiddenException('Picking is only available on a client link');
     }
@@ -1114,7 +1002,7 @@ export class AlbumShareService {
     const file = await this.db.queryOne<{ key: string }>(
       `select key from user_files f
         where id = $1 and user_id = $2 and album_id = $3
-          and split_part(coalesce(content_type, ''), '/', 1) = any($4::text[])${this.partSql(link, 'f', params)}`,
+          and split_part(coalesce(content_type, ''), '/', 1) = any($4::text[])${partSql(link, 'f', params)}`,
       params,
     );
     if (!file) throw new NotFoundException('That file is not in this delivery');
@@ -1145,7 +1033,7 @@ export class AlbumShareService {
    * table, and only the client knows which it is.
    */
   async sendPicks(token: string): Promise<{ count: number; sentAt: string }> {
-    const link = await this.linkFor(token);
+    const link = await findLink(this.db, token);
     if (link.purpose !== 'client') {
       throw new ForbiddenException('Picking is only available on a client link');
     }
@@ -1163,7 +1051,7 @@ export class AlbumShareService {
       .notify([link.user_id], {
         topic: 'client-picks',
         title: 'Your client sent their picks',
-        body: `${count} file${count === 1 ? '' : 's'} chosen from “${this.titleOf(link)}”.`,
+        body: `${count} file${count === 1 ? '' : 's'} chosen from “${titleOf(link)}”.`,
         data: { type: 'client_picks', albumId: link.album_id },
       })
       .catch(() => {
@@ -1174,50 +1062,6 @@ export class AlbumShareService {
     return { count, sentAt: row!.picks_sent_at.toISOString() };
   }
 
-  /** The picked files, named as they are everywhere else in the delivery. */
-  async picksForDownload(token: string): Promise<{
-    albumName: string;
-    files: ZipFile[];
-    /** Whose download allowance this spends. Never sent to the client. */
-    ownerId: string;
-  }> {
-    const link = await this.linkFor(token);
-    if (link.purpose !== 'client') {
-      throw new ForbiddenException('Picking is only available on a client link');
-    }
-    const params: unknown[] = [link.user_id, link.album_id, link.media_kinds];
-    const files = await this.db.query<{
-      key: string;
-      position: string;
-      size_bytes: string | null;
-      content_type: string | null;
-    }>(
-      `with scoped as (
-         select key, album_id, size_bytes, content_type, section_id,
-                row_number() over (order by ${SORT_AT_SQL}, key) as position,
-                ${SORT_AT_SQL} as sort_ts
-           from user_files
-          where user_id = $1 and album_id = $2
-            and split_part(coalesce(content_type, ''), '/', 1) = any($3::text[])
-       )
-       select s.key, s.position, s.size_bytes::text as size_bytes, s.content_type
-         from scoped s
-         join album_picks p on p.album_id = s.album_id and p.file_key = s.key
-        where true${this.partSql(link, 's', params)}
-        order by s.sort_ts, s.key`,
-      params,
-    );
-    return {
-      albumName: `${this.titleOf(link)} - picks`,
-      ownerId: link.user_id,
-      files: files.map((f) => ({
-        key: f.key,
-        name: deliveryName(link.name, Number(f.position) - 1, f.key, f.content_type),
-        size: Number(f.size_bytes ?? 0) || 0,
-      })),
-    };
-  }
-
   private async pickCount(link: LinkRef): Promise<number> {
     const params: unknown[] = [link.user_id, link.album_id, link.media_kinds];
     const row = await this.db.queryOne<{ count: string }>(
@@ -1225,126 +1069,9 @@ export class AlbumShareService {
          from album_picks p
          join user_files f on f.key = p.file_key and f.album_id = p.album_id
         where p.album_id = $2 and f.user_id = $1
-          and split_part(coalesce(f.content_type, ''), '/', 1) = any($3::text[])${this.partSql(link, 'f', params)}`,
+          and split_part(coalesce(f.content_type, ''), '/', 1) = any($3::text[])${partSql(link, 'f', params)}`,
       params,
     );
     return Number(row?.count ?? 0);
-  }
-
-  /**
-   * A fresh, correctly named storage link for one file of a client delivery.
-   *
-   * The gallery page used to carry a pre-signed storage URL per file. Those
-   * expire (a tab left open overnight showed an XML "Request has expired"),
-   * and any defect in the signed header surfaces as a raw storage error page
-   * on the client's phone. Pointing the button at this permanent route instead
-   * means the signature is made at the moment of the click, from the same
-   * scope checks as the page, and a failure becomes a page we can word.
-   */
-  async downloadLocation(token: string, fileId: string): Promise<string> {
-    const { key, name } = await this.downloadTarget(token, fileId);
-    const url = await this.storage.mediaUrl(key, DOWNLOAD_URL_TTL_SECONDS, name);
-    if (!url) throw new NotFoundException('That file is not available');
-    return url;
-  }
-
-  /**
-   * Which object a download button means, and what it saves as. Same scope
-   * checks as the page.
-   *
-   * `ownerId` and `sizeBytes` are for metering the owner's download allowance
-   * and are never sent to the client.
-   */
-  async downloadTarget(
-    token: string,
-    fileId: string,
-  ): Promise<{ key: string; name: string; ownerId: string; sizeBytes: number }> {
-    const link = await this.linkFor(token);
-    if (link.purpose !== 'client') {
-      throw new ForbiddenException('Downloads are only available on a client link');
-    }
-    // Numbered exactly as the page and the zip number them, so the file saves
-    // under the same name everywhere.
-    const params: unknown[] = [link.user_id, link.album_id, link.media_kinds, fileId];
-    const row = await this.db.queryOne<{
-      key: string;
-      position: string;
-      size_bytes: string | null;
-      content_type: string | null;
-    }>(
-      `with scoped as (
-         select id, key, size_bytes, content_type, section_id,
-                row_number() over (order by ${SORT_AT_SQL}, key) as position
-           from user_files
-          where user_id = $1 and album_id = $2
-            and split_part(coalesce(content_type, ''), '/', 1) = any($3::text[])
-       )
-       select key, position, size_bytes::text as size_bytes, content_type from scoped
-        where id::text = $4${this.partSql(link, 'scoped', params)}`,
-      params,
-    );
-    if (!row) throw new NotFoundException('That file is not in this delivery');
-    return {
-      key: row.key,
-      name: deliveryName(link.name, Number(row.position) - 1, row.key, row.content_type),
-      ownerId: link.user_id,
-      sizeBytes: Number(row.size_bytes ?? 0) || 0,
-    };
-  }
-
-  /**
-   * The same files a share page shows, as keys — for the zip.
-   *
-   * Separate from `resolve` because the zip needs object keys to stream and
-   * has no use for three signed URLs per file; signing a few hundred of those
-   * to then throw them away is wasted work on the request that is already the
-   * expensive one.
-   */
-  async filesForDownload(token: string): Promise<{
-    albumName: string;
-    files: ZipFile[];
-    /** Whose download allowance this spends. Never sent to the client. */
-    ownerId: string;
-  }> {
-    const link = await this.linkFor(token);
-    // A portfolio link offers no download. Nothing to zip is the existing
-    // "Nothing to download" 404, the same answer as an empty album.
-    if (link.purpose === 'portfolio') {
-      return { albumName: link.name, files: [], ownerId: link.user_id };
-    }
-    // Numbered across the album, then cut to what the link shows, so each file
-    // is named in the zip as it is on the page and in every other link.
-    const params: unknown[] = [link.user_id, link.album_id, link.media_kinds];
-    const files = await this.db.query<{
-      key: string;
-      position: string;
-      size_bytes: string | null;
-      content_type: string | null;
-    }>(
-      `with scoped as (
-         select key, size_bytes, content_type, section_id,
-                row_number() over (order by ${SORT_AT_SQL}, key) as position,
-                ${SORT_AT_SQL} as sort_ts
-           from user_files
-          where user_id = $1
-            and album_id = $2
-            and split_part(coalesce(content_type, ''), '/', 1) = any($3::text[])
-       )
-       select key, position, size_bytes::text as size_bytes, content_type
-         from scoped
-        where true${this.partSql(link, 'scoped', params)}
-        order by sort_ts, key`,
-      params,
-    );
-
-    return {
-      albumName: this.titleOf(link),
-      ownerId: link.user_id,
-      files: files.map((f) => ({
-        key: f.key,
-        name: deliveryName(link.name, Number(f.position) - 1, f.key, f.content_type),
-        size: Number(f.size_bytes ?? 0) || 0,
-      })),
-    };
   }
 }

@@ -6,15 +6,10 @@ import { HttpException } from '@nestjs/common';
 import { PhotoEditsController } from '../photo-edits/photo-edits.controller';
 import type { PhotoEditsService } from '../photo-edits/photo-edits.service';
 import type { PhotoFindService } from '../photo-edits/finder/photo-find.service';
-import type { PhotoReplaceService } from './photo-replace.service';
 import { DOWNLOADS_PER_VISITOR, DownloadSlotsService } from './download-slots.service';
-import type { StorageConfig } from './storage.config';
-import { StorageController } from './storage.controller';
 import type { StorageService } from './storage.service';
-import type { ThumbnailQueueService } from './thumbnail-queue.service';
-import type { ThumbnailsService } from './thumbnails.service';
-import type { UploadHandoffService } from './upload-handoff.service';
 import { streamZip } from './zip';
+import { ZipTicketController } from './zip-ticket.controller';
 
 // A zip that has sent its first bytes and has plenty left, so it is running
 // until its client goes.
@@ -38,7 +33,7 @@ describe('signed-in downloads through this server', () => {
     jest.mocked(streamZip).mockClear();
     opened = [];
     slots = new DownloadSlotsService();
-    const storage = new StorageController(
+    const storage = new ZipTicketController(
       {
         redeemZipTicket: async (token: string) => ({
           userId: token.split('-')[0],
@@ -46,12 +41,7 @@ describe('signed-in downloads through this server', () => {
           files: [],
         }),
       } as unknown as StorageService,
-      {} as unknown as ThumbnailsService,
-      {} as unknown as StorageConfig,
-      {} as unknown as UploadHandoffService,
-      {} as unknown as PhotoReplaceService,
       slots,
-      {} as unknown as ThumbnailQueueService,
     );
     const editor = new PhotoEditsController(
       {
@@ -112,6 +102,12 @@ describe('signed-in downloads through this server', () => {
     await wait(20);
     expect(refused.text()).toBe('You already have 6 downloads running. Wait for one to finish, then try again.');
     expect(streamZip).toHaveBeenCalledTimes(DOWNLOADS_PER_VISITOR);
+  });
+
+  it('starts six zips a minute at most', () => {
+    const handler = ZipTicketController.prototype.zip;
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(6);
+    expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
   });
 
   it('counts accounts, not the office line they share', async () => {

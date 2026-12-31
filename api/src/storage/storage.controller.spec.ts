@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { WipeStorageDto } from './dto/storage.dto';
-import { DownloadSlotsService } from './download-slots.service';
 import { StorageConfig } from './storage.config';
 import { StorageController } from './storage.controller';
 import type { PhotoReplaceService } from './photo-replace.service';
@@ -75,7 +74,6 @@ function controllerOver({
     config,
     handoffs as unknown as UploadHandoffService,
     {} as unknown as PhotoReplaceService,
-    new DownloadSlotsService(),
     previews as unknown as ThumbnailQueueService,
   );
   return { controller, storage, thumbs, handoffs, previews };
@@ -326,6 +324,5 @@ describe('StorageController rate limits', () => {
   it('leaves the destructive routes where they were', () => {
     expect(limitOf('wipe')).toMatchObject({ limit: 3, ttl: 3_600_000 });
     expect(limitOf('removeMany')).toMatchObject({ limit: 30, ttl: 60_000 });
-    expect(limitOf('zip')).toMatchObject({ limit: 6, ttl: 60_000 });
   });
 });

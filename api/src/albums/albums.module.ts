@@ -10,6 +10,8 @@ import { AlbumSectionsController } from './sections/album-sections.controller';
 import { AlbumSectionsService } from './sections/album-sections.service';
 import { AlbumShareController, PublicAlbumController } from './share/album-share.controller';
 import { AlbumShareService } from './share/album-share.service';
+import { PublicDownloadsController } from './share/public-downloads.controller';
+import { ShareDownloadsService } from './share/share-downloads.service';
 import { VisitsModule } from '../visits/visits.module';
 
 @Module({
@@ -19,12 +21,14 @@ import { VisitsModule } from '../visits/visits.module';
     AlbumSectionsController,
     AlbumShareController,
     PublicAlbumController,
+    PublicDownloadsController,
   ],
   providers: [
     AlbumsService,
     AlbumsRepository,
     AlbumSectionsService,
     AlbumShareService,
+    ShareDownloadsService,
     AlbumRetentionService,
     AlbumCoverService,
   ],
